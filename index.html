@@ -71,6 +71,10 @@
   .acard .th{height:84px;background:#1A1D21;border-radius:6px;display:flex;align-items:center;justify-content:center;overflow:hidden}
   .acard .th img{width:100%;height:100%;object-fit:contain;display:block}
   .acard .nm{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 2px}
+  .acard .badge{position:absolute;top:10px;left:10px;font-size:10px;font-family:var(--mono);letter-spacing:.04em;text-transform:uppercase;color:var(--on-accent);background:var(--accent);border-radius:4px;padding:1px 5px;pointer-events:none}
+  .chips{display:flex;gap:6px;padding:0 2px 8px}
+  .chips button{background:transparent;border:1px solid var(--line2);color:var(--muted);border-radius:999px;padding:2px 10px;font-size:11px}
+  .chips button.on{background:var(--raised);color:var(--text);border-color:var(--accent)}
   .acard .sub{font-size:11px;color:var(--muted);padding:0 2px;margin-top:-4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .acard .more{position:absolute;top:10px;right:10px;background:rgba(14,15,17,.85);opacity:0}
   .acard:hover .more,.acard .more:focus-visible,.acard .more.open{opacity:1}
@@ -1977,7 +1981,7 @@ const VIEW_KEYS=['previewLod','turntable'];        // pure view state: never sav
 const uid=()=>crypto.randomUUID?crypto.randomUUID():'id'+Math.random().toString(36).slice(2)+Date.now().toString(36);
 const UIS0={preset:'Broadleaf',rockPreset:'Boulder',clumpPreset:'Custom'};
 const uiState={...UIS0};
-let ed={id:null,images:{},created:0};              // the asset in the editor (id null = not in the library yet)
+let ed={id:null,images:{},created:0,draft:false};              // the asset in the editor (id null = not in the library yet)
 const lib={assets:new Map(),groups:new Map(),ready:false,pending:Promise.resolve()};
 const runtimes=new Map();                          // assetId -> {grass,leaf,baseLeaf,bark,barkCustom,barkBuilt,rockTex}
 const rtPromises=new Map();
@@ -2132,18 +2136,26 @@ function setSaveState(s){ // 'none' | 'dirty' | 'saved'
   el.textContent=s==='dirty'?'Saving…':s==='saved'?'Saved':'';
   el.style.color=s==='dirty'?'var(--muted)':'var(--accent)';
 }
-function saveCurrent(){
-  const now=Date.now();if(!ed.id){ed.id=uid();ed.created=now}
+// Autosave never needs the user to press Save: scratch work (no id yet) is stored as a draft, and a draft stays a draft
+// until the user saves it on purpose (explicit=true), which keeps the same id and just clears the flag.
+const LAST_KEY='ff-last';
+const rememberLast=id=>{try{if(id)localStorage.setItem(LAST_KEY,id);else localStorage.removeItem(LAST_KEY)}catch(e){}};
+function saveCurrent(explicit=false){
+  const now=Date.now();if(!ed.id){ed.id=uid();ed.created=now;ed.draft=!explicit}
+  if(explicit)ed.draft=false;
   const rec={id:ed.id,name:P.name,mode:P.mode,style:P.style,params:snapshotParams(),images:{...ed.images},pieces:snapshotPieces(),
     preset:{...uiState},thumb:makeThumb(),created:ed.created||now,updated:now};
+  if(ed.draft)rec.draft=true;
+  rememberLast(ed.id);
   captureRT(ed.id);
   lib.assets.set(rec.id,rec);persist('assets',rec);
   if(typeof renderLibrary==='function')renderLibrary();
   if(groupMode&&typeof refreshDock==='function')refreshDock();
   setSaveState('saved');return rec;
 }
+function saveExplicit(){clearTimeout(saveTimer);saveTimer=0;return saveCurrent(true)}
 function onEdited(){
-  if(loading||swapLock||!ed.id)return;
+  if(loading||swapLock)return;
   setSaveState('dirty');clearTimeout(saveTimer);
   const tick=()=>{if(swapLock){saveTimer=setTimeout(tick,300);return}saveTimer=0;saveCurrent()};
   saveTimer=setTimeout(tick,800);
@@ -2167,7 +2179,7 @@ async function loadAsset(id,o={}){
     Object.assign(P,P0,a.params,keep);
     if(P.previewLod>=P.lodCount)P.previewLod=P.lodCount-1;
     applyRT(rt);
-    ed={id:a.id,images:{...(a.images||{})},created:a.created};
+    ed={id:a.id,images:{...(a.images||{})},created:a.created,draft:!!a.draft};rememberLast(a.id);
     Object.assign(uiState,UIS0,a.preset||{});
     if(!o.keepView)needFrame=true;
     refreshUI();renderPieces();
@@ -2190,7 +2202,7 @@ function newAsset(){
     const keep={previewLod:P.previewLod,turntable:P.turntable};Object.assign(P,P0,keep);
     const base=makeLeafAtlas(P.tLeafSheet),gb=makeGrassAtlas();
     applyRT({grass:gb,baseGrass:gb,leaf:base,baseLeaf:base,bark:null,barkCustom:false,barkBuilt:null,rockTex:undefined});
-    ed={id:null,images:{},created:0};Object.assign(uiState,UIS0);
+    ed={id:null,images:{},created:0,draft:false};Object.assign(uiState,UIS0);
     needFrame=true;refreshUI();renderPieces();rebuild(true);
   }finally{loading=false}
   if(orphan)disposeRT(orphan);
@@ -2201,6 +2213,10 @@ function duplicateAsset(id){
   const a=lib.assets.get(id);if(!a)return null;
   const now=Date.now(),c=JSON.parse(JSON.stringify(a));c.id=uid();c.name=a.name+' copy';c.params.name=c.name;c.created=c.updated=now;
   lib.assets.set(c.id,c);persist('assets',c);renderLibrary();return c.id;
+}
+function keepDraft(id){ // clears the draft flag without opening the asset
+  if(id===ed.id){saveExplicit();return}
+  const a=lib.assets.get(id);if(!a||!a.draft)return;delete a.draft;a.updated=Date.now();persist('assets',a);renderLibrary();
 }
 function renameAsset(id,name){
   name=String(name).trim();const a=lib.assets.get(id);if(!a||!name)return;
@@ -2215,7 +2231,8 @@ async function deleteAsset(id){
   for(const g of lib.groups.values()){const n=g.members.length;g.members=g.members.filter(m=>m.assetId!==id);if(g.members.length!==n)persist('groups',g)}
   const wasEd=ed.id===id;
   dropRuntime(id);
-  if(wasEd){ed={id:null,images:ed.images,created:0};setSaveState('none')}
+  if(wasEd){ed={id:null,images:ed.images,created:0,draft:false};setSaveState('none')}
+  try{if(localStorage.getItem(LAST_KEY)===id)localStorage.removeItem(LAST_KEY)}catch(e){}
   if(groupMode){await composeGroup({})}
   refreshUI();renderLibrary();
 }
@@ -2774,7 +2791,7 @@ function refreshChrome(){
 const refreshViewUI=refreshChrome;
 
 /* ---- top bar actions + menus */
-$('btnSave').onclick=()=>{if(!flushSave())saveCurrent();showInfo('<b>Saved to library</b>',2200)};
+$('btnSave').onclick=()=>{saveExplicit();showInfo('<b>Saved to library</b>',2200)};
 $('btnExport').onclick=()=>exportGLB();
 {
   const m=$('menuExport');
@@ -2795,6 +2812,7 @@ function openMenu(anchor,items){
   ctx.innerHTML='';
   const render=its=>{ctx.innerHTML='';its.forEach(it=>{
     if(it.sep){ctx.append(h('hr'));return}
+    if(it.hidden)return;
     if(it.confirm){ctx.append(h('div',{class:'confirm'},h('span',{},it.confirm),h('div',{},h('button',{class:'btn sm',type:'button',style:'color:var(--danger);border-color:var(--danger)',onclick:()=>{ctx.hidden=true;it.yes()}},'Delete'),h('button',{class:'btn sm',type:'button',onclick:()=>{ctx.hidden=true}},'Cancel'))));return}
     ctx.append(h('button',{type:'button',role:'menuitem',class:it.danger?'danger':'',disabled:it.disabled,onclick:e=>{e.stopPropagation();if(it.ask)render([{confirm:it.ask,yes:it.fn}]);else{ctx.hidden=true;it.fn()}}},it.label))})};
   render(items);ctx.hidden=false;
@@ -2804,7 +2822,7 @@ function openMenu(anchor,items){
 }
 
 /* ---- library panel */
-let libQuery='',renaming=null,libRendering=false;
+let libQuery='',renaming=null,libRendering=false,libFilter='all';   // libFilter: 'all' | 'drafts'
 const libEl=$('lib');
 {
   const s=h('label',{class:'search'},h('span',{html:ICON.search}),h('input',{type:'search',placeholder:'Search library','aria-label':'Search library',oninput:e=>{libQuery=e.target.value.trim().toLowerCase();renderLibrary()}}));
@@ -2852,23 +2870,29 @@ function renderLibraryInner(gb,ab){
     gl.append(row);
   }
   ab.innerHTML='';
-  const all=[...lib.assets.values()].sort((a,b)=>b.created-a.created);
-  const list=all.filter(a=>!libQuery||(a.name+' '+a.mode+' '+STYLE_LABEL[a.style]).toLowerCase().includes(libQuery));
+  // saved assets first, drafts (autosaved scratch work) after them
+  const all=[...lib.assets.values()].sort((a,b)=>(!!a.draft-!!b.draft)||b.created-a.created);
+  const nDrafts=all.filter(a=>a.draft).length;
+  if(!nDrafts&&libFilter==='drafts')libFilter='all';
+  const list=all.filter(a=>(libFilter!=='drafts'||a.draft)&&(!libQuery||(a.name+' '+a.mode+' '+STYLE_LABEL[a.style]).toLowerCase().includes(libQuery)));
   ab.append(h('div',{class:'sechd'},h('span',{},'Assets'+(all.length?' \u00b7 '+all.length:'')),h('button',{class:'iconbtn',type:'button','aria-label':'New asset',title:'New blank asset',html:ICON.plus,onclick:()=>newAsset()})));
-  if(!all.length)ab.append(h('div',{class:'empty'},'Nothing saved yet. Shape something, then Save to library.'));
+  if(nDrafts)ab.append(h('div',{class:'chips',role:'group','aria-label':'Filter assets'},
+    [['all','All \u00b7 '+all.length],['drafts','Drafts \u00b7 '+nDrafts]].map(([v,l])=>h('button',{type:'button','data-filter':v,class:libFilter===v?'on':'',onclick:()=>{libFilter=v;renderLibrary()}},l))));
+  if(!all.length)ab.append(h('div',{class:'empty'},'Nothing saved yet. Shape something and it is kept as a draft; Save to library keeps it for good.'));
   else if(!list.length)ab.append(h('div',{class:'empty'},'No assets match your search.'));
   const grid=h('div',{class:'agrid'});ab.append(grid);
   for(const a of list){
     const more=h('button',{class:'iconbtn more',type:'button','aria-label':'Asset options',html:ICON.dots});
     more.addEventListener('click',e=>{e.stopPropagation();openMenu(more,[
       {label:'Rename',fn:()=>startRename('asset',a.id)},
+      {label:'Save to library',hidden:!a.draft,fn:()=>keepDraft(a.id)},
       {label:'Duplicate',fn:()=>duplicateAsset(a.id)},
       {label:'Add to open group',disabled:!groupMode||groupMode.group.members.some(m=>m.assetId===a.id),fn:()=>addToGroup(groupMode.group.id,a.id)},
       {sep:true},{label:'Delete',danger:true,ask:`Delete "${a.name}" from the library?`,fn:()=>deleteAsset(a.id)}])});
     const renamingMe=renaming&&renaming.kind==='asset'&&renaming.id===a.id;
     const card=h('div',{class:'acard'+(a.id===ed.id?' sel':''),role:'button',tabindex:'0','data-asset':a.id,title:a.name,
       onclick:()=>{if(!renamingMe)clickAsset(a.id)},onkeydown:e=>{if(e.key==='Enter'&&e.target===card)clickAsset(a.id)}},
-      h('div',{class:'th'},a.thumb?h('img',{src:a.thumb,alt:'',draggable:'false'}):null),
+      h('div',{class:'th'},a.thumb?h('img',{src:a.thumb,alt:'',draggable:'false'}):null),a.draft?h('span',{class:'badge',title:'Autosaved draft: Save to library keeps it'},'Draft'):null,
       renamingMe?renameInput('asset',a.id,a.name):h('div',{class:'nm'},a.name),
       h('div',{class:'sub'},`${NAMES[a.mode]} · ${STYLE_LABEL[a.style]}`),more);
     grid.append(card);
@@ -2979,6 +3003,9 @@ const ready=(async()=>{
     for(const g of await IDB.all('groups'))lib.groups.set(g.id,g);
   }
   lib.ready=true;renderLibrary();
+  // reload brings back what was open last (an asset or a draft)
+  let last=null;try{last=localStorage.getItem(LAST_KEY)}catch(e){}
+  if(last&&lib.assets.has(last)&&!ed.id&&!saveTimer)await loadAsset(last);
 })();
 lib.pending=lib.pending.then(()=>ready);   // a save made before the database is open waits for it instead of being dropped
 // the last edits are on an 800 ms timer: write them when the tab is hidden or closed
@@ -2991,7 +3018,7 @@ window.__ff={P,P0,state,applyClumps,makeClumpAtlas,applyClumpPreset,CLUMP_PRESET
   ready,
   ui:{refreshUI,refreshChrome,refreshPieceEditor,updateFolders,buildInspector,renderLibrary,renderPieces,sections:SECTIONS,get secEls(){return secEls},setType,setStyle,showInfo,
     memberScreenPos,pickAt:(x,y)=>window.__pickAt(x,y),get viewMode(){return viewState.mode},get env(){return envName},setEnv:n=>{setEnv(n);refreshChrome()},get ed(){return ed},uiState,get groupMode(){return groupMode},get camera(){return camera},renderer,get busy(){return $('busy').style.display}},
-  lib:{saveAsset:()=>{flushSave();return saveCurrent().id},loadAsset,listAssets:()=>[...lib.assets.values()].map(a=>({id:a.id,name:a.name,mode:a.mode,style:a.style,hasThumb:!!a.thumb,updated:a.updated})),
+  lib:{saveAsset:()=>{clearTimeout(saveTimer);saveTimer=0;return saveCurrent(true).id},loadAsset,listAssets:()=>[...lib.assets.values()].map(a=>({id:a.id,name:a.name,mode:a.mode,style:a.style,hasThumb:!!a.thumb,updated:a.updated})),
     listGroups:()=>[...lib.groups.values()].map(g=>({id:g.id,name:g.name,arrange:g.arrange,members:g.members.map(m=>({...m}))})),
     newAsset,createGroup,renameGroup,deleteGroup,openGroup,addToGroup,removeFromGroup,closeGroup:()=>closeGroup(),setViewMode,setArrange,selectMember,duplicateAsset,renameAsset,deleteAsset,
     exportGroup,exportGroupFiles,flush:()=>{flushSave();return lib.pending},get assets(){return lib.assets},get groups(){return lib.groups},get runtimes(){return runtimes},buildAssetObject,
