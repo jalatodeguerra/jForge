@@ -71,6 +71,10 @@
   .acard .th{height:84px;background:#1A1D21;border-radius:6px;display:flex;align-items:center;justify-content:center;overflow:hidden}
   .acard .th img{width:100%;height:100%;object-fit:contain;display:block}
   .acard .nm{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 2px}
+  .acard .badge{position:absolute;top:10px;left:10px;font-size:10px;font-family:var(--mono);letter-spacing:.04em;text-transform:uppercase;color:var(--on-accent);background:var(--accent);border-radius:4px;padding:1px 5px;pointer-events:none}
+  .chips{display:flex;gap:6px;padding:0 2px 8px}
+  .chips button{background:transparent;border:1px solid var(--line2);color:var(--muted);border-radius:999px;padding:2px 10px;font-size:11px}
+  .chips button.on{background:var(--raised);color:var(--text);border-color:var(--accent)}
   .acard .sub{font-size:11px;color:var(--muted);padding:0 2px;margin-top:-4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .acard .more{position:absolute;top:10px;right:10px;background:rgba(14,15,17,.85);opacity:0}
   .acard:hover .more,.acard .more:focus-visible,.acard .more.open{opacity:1}
@@ -207,6 +211,29 @@
   .seg.full{width:100%}
   .seg.full button{flex:1;padding:5px 4px;font-size:12px}
   .toast-wrap{display:contents}
+  /* scatter scene */
+  #ovCam,#btnScatterExit,#scpanel{display:none}
+  body.scatter #ovCam{display:flex}body.scatter #btnScatterExit{display:block;background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+  body.scatter #scpanel{display:block}
+  body.scatter #insp>:not(#scpanel){display:none!important}
+  body.scatter #ovViews,body.scatter #ovLod,body.scatter #seedChip,body.scatter #pieces,body.scatter #dock{display:none!important}
+  body.scatter #segMode,body.scatter #segStyle{opacity:.35;pointer-events:none}
+  #dock .scbtn{align-self:stretch;margin-left:2px;padding:0 14px;border-radius:10px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-weight:600;white-space:nowrap;flex:none}
+  #dock .scbtn:hover{background:var(--accent);color:var(--on-accent)}
+  #scpanel .ttl{font-size:15px;font-weight:600}
+  #scpanel .scbtns{display:flex;flex-direction:column;gap:8px;padding-bottom:12px}
+  #scpanel .grp{margin-top:6px}
+  .lyr{border:1px solid var(--line);border-radius:9px;margin-bottom:8px;background:transparent}
+  .lyr.sel{border-color:var(--accent)}
+  .lyr.off .lyh{opacity:.5}
+  .lyh{display:flex;align-items:center;gap:10px;padding:7px 8px;cursor:pointer;border-radius:9px}
+  .lyh:hover{background:var(--hover)}
+  .lyh img,.lyh .ph{width:34px;height:34px;border-radius:6px;object-fit:contain;background:#1A1D21;flex:none}
+  .lyn{flex:1;min-width:0}.lyn .nm{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lyn .sub{color:var(--muted);font-size:11px;font-family:var(--mono)}
+  .lybody{display:none;padding:2px 10px 10px;border-top:1px solid var(--line)}
+  .lyr.sel .lybody{display:block}
+  .lybody .sec.flat{border-top:0}.lybody .sb{padding-top:12px}
+  .lyacts{display:flex;gap:8px}.lyacts .btn{flex:1}
 </style>
 <script type="importmap">
 {"imports":{
@@ -233,7 +260,7 @@
     <aside id="lib" aria-label="Library"></aside>
     <section id="vp" aria-label="Viewport">
       <div id="view"></div>
-      <div class="ov tl"><div class="seg glass" id="ovViews" role="group" aria-label="View mode"></div><div class="seg glass" id="ovEnv" role="group" aria-label="Background"></div></div>
+      <div class="ov tl"><div class="seg glass" id="ovViews" role="group" aria-label="View mode"></div><div class="seg glass" id="ovEnv" role="group" aria-label="Background"></div><button class="btn sm glass" id="btnScatterExit" type="button">← Exit scatter</button><div class="seg glass" id="ovCam" role="group" aria-label="Camera"></div></div>
       <div class="ov tr"><div class="seg glass mono" id="ovLod" role="group" aria-label="Preview LOD" style="font-family:var(--mono)"></div></div>
       <div id="busy"><span class="spin"></span>Working…</div>
       <div id="info"></div>
@@ -241,13 +268,13 @@
       <div id="vpBottom">
         <div class="row1"><div class="chip" id="stats"></div><div class="chip" id="seedChip"></div></div>
         <div id="pieces">
-          <div class="hdr"><button class="iconbtn chev" id="pcToggle" aria-label="Collapse pieces strip"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 4.5 L6 8 L9.5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><b id="pcTitle">Pieces</b><span class="hint" id="pcHint">Click a piece to edit it. Shift+click uses only that piece. Drop an image anywhere to load it.</span></div>
+          <div class="hdr"><button class="iconbtn chev" id="pcToggle" aria-label="Collapse pieces strip"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 4.5 L6 8 L9.5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><b id="pcTitle">Pieces</b><div class="seg sm" id="pcView" role="group" aria-label="Pieces strip shows" style="display:none"></div><span class="hint" id="pcHint">Click a piece to edit it. Shift+click uses only that piece. Drop an image anywhere to load it.</span></div>
           <div class="strip" id="pcStrip"></div>
         </div>
         <div id="dock"></div>
       </div>
     </section>
-    <aside id="insp" aria-label="Inspector"></aside>
+    <aside id="insp" aria-label="Inspector"><div id="scpanel"></div></aside>
   </main>
 </div>
 <div id="shield"></div>
@@ -665,18 +692,22 @@ const P={
   tKind:'branching',tLeafDensity:1.6,tFold:0.2,tCross:false,tFill:14,tTrunks:1,tTrunkSpread:0,tTwigDroop:0,tLeafHang:0,tLeafWidth:1,tFronds:14,tFrondLen:2.5,tFrondDroop:80,tFrondRise:35,tFrondSegs:6,
   tBarkStyle:'brown',tBarkTint:'#ffffff',tLeafSheet:'broad',
   // rocks
-  rTopColor:'#cfc6a6',rBox:0.15,rPoints:36,rJitter:0.25,rStack:1,rFaceVar:0.1,rUseTex:false,
-  rSize:1.2,rSX:1,rSY:0.75,rSZ:0.9,rDetail:3,rAmp:0.18,rFreq:1.2,rOct:4,rRidged:0.4,rCuts:5,rCutDepth:0.4,rCutHard:0.9,rFine:0.02,rFineFreq:6,
-  rBottom:0.55,rFlatten:0.8,rSink:0.08,rCount:1,rPileR:1,rPileVar:0.6,
-  rColor:'#9a948a',rColorVar:0.25,rCavity:0.6,rMoss:0,rMossColor:'#4f6b2a',rMossHeight:0.55,rTexScale:1,
+  rKind:'faceted',rSize:1.2,rSX:1,rSY:0.75,rSZ:0.9,rPlanes:16,rJitter:0.3,rDepth:0.14,rChips:3,rChipDepth:0.3,rBottom:0.6,rSink:0.05,rStack:1,rColR:0.09,
+  rBevel:0.07,rBevelSeg:2,rBevelSegLow:1,rLodCuts:0.6,rRes:76,rTris:0,rLod1:0.3,rLod2:0.1,rAmp:0.035,rFreq:2.2,rWarp:0.05,rCracks:0.025,rCrackScale:1.7,rStrata:0,rStrataThick:0.11,rStrataTilt:7,rFine:0.006,
+  rCount:1,rPileR:1,rPileVar:0.6,
+  rColor:'#8f8a82',rTopColor:'#d6c9a0',rShadowColor:'#5b5d74',rTop:0.35,rEdge:0.4,rColorVar:0.25,rFaceVar:0.08,rCavity:0.6,rDirt:0.4,rSpeckle:0.3,rBands:0,
+  rMoss:0,rMossColor:'#5f7d33',rMossHeight:0.45,rUseTex:false,rTexScale:1,
   // shared shading
   roundness:0.7,backfaces:true,alphaCut:0.45,colorVar:0.25,innerAO:0.45,tint:'#ffffff',
   // pieces
   pieceMode:'mix',split:true,tolerance:0.14,softness:0.08,merge:16,minSize:3,forceKey:false,
   // export / preview
   previewLod:0,lodCount:3,texMax:2048,texPOT:true,texLodScale:true,texOpaqueFmt:'jpeg',texJpegQ:0.85,texAlphaBinary:false,turntable:false,
-  // leaf clumps
-  clumpOn:false,clumpLeaves:9,clumpVars:4,clumpSpread:60,clumpLeafSize:0.45,clumpTwigLen:0.7,clumpTwig:true,clumpTwigColor:'#4a3520',clumpDepth:0.35,clumpRes:512,clumpSeed:1,
+  // clump cards (one card = several pieces of the sheet composed together)
+  clumpOn:false,clumpSeed:1,clumpLayout:'auto',clumpLeaves:9,clumpCountVar:0,clumpVars:4,clumpLeafSize:0.45,clumpSizeJit:0.25,clumpSizeFall:0.25,
+  clumpSpread:60,clumpRotJit:12,clumpFlip:0.5,clumpBend:0,clumpDroop:0,clumpLean:1,clumpBaseW:0.15,clumpRadius:0.5,clumpBlob:1,clumpOutward:0.8,clumpRings:2,
+  clumpHue:0,clumpSat:0,clumpVal:0,clumpTint:0,clumpDepth:0.35,clumpAO:0,clumpPick:'weight',clumpMix:0,
+  clumpTwig:true,clumpTwigColor:'#4a3520',clumpTwigLen:0.7,clumpStemW:1,clumpRes:512,clumpPad:8,clumpLodBest:true,
 };
 const PRESETS={
   'Broadleaf':{},
@@ -696,19 +727,22 @@ const PRESETS={
 
 const ROCK_PRESETS={
   'Boulder':{},
-  'Round stone':{rPoints:60,rCuts:0,rAmp:0.06,rJitter:0.15,rSY:0.65},
-  'Mossy boulder':{rMoss:0.9,rMossHeight:0.4,rSize:1.6,rPoints:44,rCuts:4},
-  'Slab':{rBox:0.4,rSY:0.32,rSX:1.6,rSZ:1.1,rPoints:28,rCuts:6,rCutDepth:0.3,rAmp:0.12},
-  'Cliff chunk':{rSize:3,rSX:1.5,rSY:1.4,rSZ:1,rStack:4,rBox:0.7,rPoints:30,rCuts:5,rCutDepth:0.35,rAmp:0.15,rBottom:0.9},
-  'Spire':{rSize:1.6,rSY:2.4,rSX:0.8,rSZ:0.65,rStack:3,rBox:0.5,rPoints:24,rCuts:4,rBottom:0.9},
-  'Pebble pile':{rCount:14,rSize:0.35,rPileR:0.9,rPoints:16,rCuts:2,rAmp:0.1,rSink:0.15},
-  'Rock cluster':{rCount:5,rSize:0.9,rPileR:1.2,rPileVar:0.8,rPoints:30},
+  'Round stone':{rPlanes:26,rJitter:0.2,rDepth:0.08,rChips:0,rBevel:0.16,rSY:0.62,rCracks:0,rAmp:0.02},
+  'Mossy boulder':{rMoss:0.9,rMossHeight:0.5,rSize:1.6,rPlanes:18,rColor:'#7f7d76'},
+  'Granite':{rPlanes:20,rChips:5,rColor:'#8b877f',rSpeckle:0.45,rCracks:0.03,rBevel:0.05},
+  'Slab':{rSY:0.32,rSX:1.6,rSZ:1.1,rPlanes:13,rChips:4,rBottom:0.75,rCracks:0.03},
+  'Layered cliff':{rSize:2.4,rSX:1.2,rSY:1.1,rSZ:0.85,rStack:3,rPlanes:18,rStrata:0.6,rBands:0.25,rColor:'#a08870',rTopColor:'#cdbb8f',rCracks:0.015,rAmp:0.02},
+  'Cliff chunk':{rSize:3,rSX:1.5,rSY:1.4,rSZ:1,rStack:4,rPlanes:16,rBottom:0.9},
+  'Spire':{rSize:1.6,rSY:2.4,rSX:0.8,rSZ:0.65,rPlanes:14,rChips:2,rBottom:0.9},
+  'Basalt columns':{rKind:'columns',rSize:1.6,rSX:1,rSY:0.9,rSZ:1,rColR:0.1,rDepth:0.3,rJitter:0.4,rColor:'#4f4e4c',rTopColor:'#8c8a7a',rBevel:0.08,rCracks:0,rAmp:0.02,rMoss:0.5,rMossColor:'#9c9a70'},
+  'Pebble pile':{rCount:14,rSize:0.35,rPileR:0.9,rPlanes:12,rChips:1,rBevel:0.12,rSink:0.12},
+  'Rock cluster':{rCount:5,rSize:0.9,rPileR:1.2,rPileVar:0.8},
 };
 const ROCK_DEFAULTS=Object.fromEntries(Object.entries(P).filter(([k])=>/^r[A-Z]/.test(k)));
 const TREE_DEFAULTS=Object.fromEntries(Object.entries(P).filter(([k])=>/^t[A-Z]/.test(k)));
 /* ------------------------------------------------------------- state */
 const state={atlas:{grass:makeGrassAtlas(),leaf:makeLeafAtlas(P.tLeafSheet)},bark:null,barkCustom:false,barkBuilt:null};
-state.base={leaf:state.atlas.leaf}; // the loaded / built-in leaf sheet; state.atlas.leaf may be clumps built from it
+state.base={grass:state.atlas.grass,leaf:state.atlas.leaf}; // the loaded / built-in sheets; state.atlas.* may be clump cards composed from them
 const atlasKey=()=>P.mode==='grass'?'grass':'leaf';
 const curAtlas=()=>state.atlas[atlasKey()];
 
@@ -735,73 +769,260 @@ function syncMaterials(){
   if(changed&&typeof renderPieces==='function')renderPieces();
 }
 
-/* ------------------------------------------------- leaf clump builder */
-// Mixes several pieces of the leaf sheet into bigger "clump" pictures (a twig with fanned
-// leaves), so every card shows many leaves. The clumps become the sheet the cards use.
-function makeClumpAtlas(src){
-  const rng=new RNG(P.clumpSeed*977+13),on=src.pieces.filter(p=>p.on),pcs=on.length?on:[src.pieces[0]];
-  const nV=Math.max(1,Math.round(P.clumpVars)),nL=Math.max(1,Math.round(P.clumpLeaves)),H=+P.clumpRes,tw=P.clumpTwigLen;
-  const sd=src.data,SW=src.W,SH=src.H,gap=8,clumps=[];
-  const sample=(x,y)=>{ // bilinear, premultiplied taps (straight-alpha source with bled colours)
-    const x0=Math.floor(x),y0=Math.floor(y),fx=x-x0,fy=y-y0;let r=0,g=0,b=0,a=0;
-    for(let j=0;j<2;j++)for(let i=0;i<2;i++){const xx=clamp(x0+i,0,SW-1),yy=clamp(y0+j,0,SH-1),w=(i?fx:1-fx)*(j?fy:1-fy),o=(yy*SW+xx)*4,al=sd[o+3]/255*w;
-      r+=sd[o]*al;g+=sd[o+1]*al;b+=sd[o+2]*al;a+=al}
-    return [r,g,b,a];
-  };
-  for(let v=0;v<nV;v++){
-    const tipX=rng.sym()*0.08*tw,leaves=[];
+/* ------------------------------------------------- clump card composer */
+// Composes several pieces of a sprite sheet into bigger "clump" pictures (one card = a twig of leaves, a grass tuft,
+// a bunch of flowers, a dense bush blob, a fern frond, a rosette). The clumps become the sheet the cards use.
+// Everything is deterministic from P.clumpSeed. Old (leaf-twig only) parameters keep their meaning: the Twig layout
+// with the default new options reproduces the original clumps pixel for pixel.
+const CLUMP_LAYOUTS={twig:'Twig',tuft:'Tuft / spray',cluster:'Cluster',frond:'Frond',rosette:'Rosette'};
+const clumpLayoutOf=()=>{const l=P.clumpLayout;if(l&&l!=='auto'&&CLUMP_LAYOUTS[l])return l;return P.mode==='grass'?'tuft':P.mode==='bush'?'cluster':'twig'};
+const CLUMP_PRESETS={
+  'Leafy twig':{clumpLayout:'twig',clumpLeaves:9,clumpCountVar:0.2,clumpVars:4,clumpLeafSize:0.45,clumpSpread:60,clumpBend:0.25,clumpTwig:true,clumpTwigLen:0.7,clumpSizeFall:0.25,clumpHue:6,clumpVal:0.08,clumpTint:0.1,clumpDepth:0.35,clumpAO:0},
+  'Grass tuft':{clumpLayout:'tuft',clumpLeaves:11,clumpCountVar:0.25,clumpVars:5,clumpLeafSize:0.8,clumpSizeJit:0.3,clumpSizeFall:0.4,clumpSpread:34,clumpLean:1.3,clumpRotJit:5,clumpDroop:0.25,clumpFlip:0.5,clumpBaseW:0.12,clumpHue:5,clumpVal:0.12,clumpTint:0.12,clumpDepth:0.3,clumpAO:0.5,clumpPick:'weight',
+    _grass:{gCount:16,gRadius:0.3,gHMin:0.35,gHMax:0.6,gUseAspect:true,gLean:8,gBend:20,gWidthScale:1}},
+  'Wildflower bunch':{clumpLayout:'tuft',clumpLeaves:7,clumpCountVar:0.3,clumpVars:5,clumpLeafSize:0.6,clumpSizeJit:0.3,clumpSizeFall:0.3,clumpSpread:48,clumpLean:1.6,clumpRotJit:8,clumpDroop:0.35,clumpBaseW:0.2,clumpHue:14,clumpSat:0.2,clumpVal:0.15,clumpTint:0.2,clumpDepth:0.25,clumpAO:0.35,clumpPick:'weight',
+    _grass:{gCount:14,gRadius:0.35,gHMin:0.3,gHMax:0.55,gUseAspect:true,gLean:8,gBend:20}},
+  'Dense bush':{clumpLayout:'cluster',clumpLeaves:60,clumpCountVar:0.2,clumpVars:4,clumpLeafSize:0.42,clumpSizeJit:0.3,clumpSizeFall:0.3,clumpRadius:0.36,clumpBlob:1.15,clumpOutward:0.8,clumpRotJit:18,clumpHue:6,clumpVal:0.12,clumpTint:0.1,clumpDepth:0.5,clumpAO:0.45,clumpPick:'weight'},
+  'Fern frond':{clumpLayout:'frond',clumpLeaves:17,clumpCountVar:0.15,clumpVars:4,clumpLeafSize:0.3,clumpSizeJit:0.12,clumpSizeFall:0.65,clumpSpread:58,clumpBend:0.4,clumpDroop:0.3,clumpRotJit:5,clumpTwig:true,clumpTwigLen:1.2,clumpStemW:1.1,clumpTwigColor:'#35502a',clumpDepth:0.15,clumpHue:3,clumpVal:0.06,clumpTint:0.1,clumpAO:0.15,clumpPick:'weight'},
+  'Rosette':{clumpLayout:'rosette',clumpLeaves:14,clumpCountVar:0.1,clumpVars:3,clumpLeafSize:0.5,clumpSizeJit:0.12,clumpSizeFall:0.35,clumpSpread:180,clumpRings:2,clumpRadius:0.3,clumpRotJit:6,clumpFlip:0.5,clumpHue:4,clumpVal:0.1,clumpTint:0.1,clumpDepth:0.3,clumpAO:0.4,clumpPick:'weight'},
+};
+const CLUMP_KEYS=Object.keys(P).filter(k=>/^clump[A-Z]/.test(k));
+function applyClumpPreset(name){
+  const pr=CLUMP_PRESETS[name];if(!pr)return;
+  const keep={clumpOn:P.clumpOn,clumpSeed:P.clumpSeed,clumpRes:P.clumpRes,clumpPad:P.clumpPad,clumpMix:P.clumpMix};
+  for(const k of CLUMP_KEYS)P[k]=P0[k];Object.assign(P,keep);
+  for(const [k,v] of Object.entries(pr))if(k[0]!=='_')P[k]=v;
+  if(pr._grass&&P.mode==='grass')Object.assign(P,pr._grass);
+}
+// 3x3 colour matrices for per-piece hue / saturation / brightness jitter (applied to the sRGB bytes)
+function colMat(hue,sat,val){
+  if(!hue&&sat===1&&val===1)return null;
+  const c=Math.cos(hue*DEG),s=Math.sin(hue*DEG);
+  const H=[0.213+c*0.787-s*0.213,0.715-c*0.715-s*0.715,0.072-c*0.072+s*0.928,
+           0.213-c*0.213+s*0.143,0.715+c*0.285+s*0.140,0.072-c*0.072-s*0.283,
+           0.213-c*0.213-s*0.787,0.715-c*0.715+s*0.715,0.072+c*0.928+s*0.072];
+  const lr=0.213,lg=0.715,lb=0.072,S=[lr*(1-sat)+sat,lg*(1-sat),lb*(1-sat),lr*(1-sat),lg*(1-sat)+sat,lb*(1-sat),lr*(1-sat),lg*(1-sat),lb*(1-sat)+sat];
+  const M=new Array(9);
+  for(let i=0;i<3;i++)for(let j=0;j<3;j++){let t=0;for(let k=0;k<3;k++)t+=S[i*3+k]*H[k*3+j];M[i*3+j]=t*val}
+  return M;
+}
+const mulMat=(A,B)=>{if(!A)return B;if(!B)return A;const M=new Array(9);for(let i=0;i<3;i++)for(let j=0;j<3;j++){let t=0;for(let k=0;k<3;k++)t+=A[i*3+k]*B[k*3+j];M[i*3+j]=t}return M};
+
+// One clump = list of elements {pc,L,w,ax,ay,ang,depth,flip,cm} (piece base at the anchor, growing along ang from +y)
+// plus an optional stem polyline. Returns the layout; the picture is rendered afterwards.
+function layoutClump(v,ctx){
+  const {rng,rng2,pcs,lay}=ctx,nL0=Math.max(1,Math.round(P.clumpLeaves));
+  const nL=Math.max(1,Math.round(nL0*(1+rng2.sym()*P.clumpCountVar)));
+  const tw=P.clumpTwigLen,els=[];let stem=null;
+  const cT=P.clumpTint,cMat=colMat(rng2.sym()*cT*40,1+rng2.sym()*cT*0.4,1+rng2.sym()*cT*0.5);
+  const rotJ=P.clumpRotJit,sJit=P.clumpSizeJit,fall=P.clumpSizeFall,flipP=P.clumpFlip,drp=P.clumpDroop;
+  const onePc=P.clumpPick==='single'?pcs[v%pcs.length]:null;
+  let ei=0;
+  const choose=r=>{const k=ei++;return onePc||(P.clumpPick==='cycle'?pcs[(k+v)%pcs.length]:pickPiece(pcs,r))};
+  const jitterCol=()=>{const h=rng2.sym()*P.clumpHue,s=1+rng2.sym()*P.clumpSat,b=1+rng2.sym()*P.clumpVal;return mulMat(cMat,colMat(h,s,b))};
+  const add=(pc,L,ax,ay,ang,depth,flip)=>{els.push({pc,L,w:L*pc.aspect*(pc.width??1),ax,ay,ang,depth,flip,cm:jitterCol()})};
+  let tipX=0,bow=0;
+  const stemPt=t=>[tipX*t+bow*4*t*(1-t),tw*t];
+  const stemAng=t=>Math.atan2(bow*4*(1-2*t),tw);   // extra tilt from the curve (0 when straight)
+  if(lay==='twig'||lay==='frond'){
+    tipX=rng.sym()*(lay==='twig'?0.08:0.05)*tw;bow=P.clumpBend*tw*0.35; // negative bend curves the other way
+    const N=(lay==='twig'&&!P.clumpBend)?1:16; // a straight twig stays one segment (identical to the original clumps)
+    stem=[];for(let i=0;i<=N;i++){const t=i/N,p=stemPt(t);stem.push([p[0],p[1],t])}
+  }
+  if(lay==='twig'){
     for(let i=0;i<nL;i++){
       const last=i===nL-1&&nL>1,t=nL===1?1:last?1:lerp(0.12,0.95,(i+rng.next())/(nL-1));
       const side=last?0:(i%2?1:-1)*(rng.next()<0.15?-1:1);
-      const ang=(side*lerp(P.clumpSpread,P.clumpSpread*0.3,t)+rng.sym()*12)*DEG;
-      const pc=pickPiece(pcs,rng.next()),L=P.clumpLeafSize*rng.jitter(1,0.25)*lerp(1,0.75,t)*(pc.size??1),w=L*pc.aspect*(pc.width??1);
-      const anchor=[tipX*t,tw*t],dir=[Math.sin(ang),Math.cos(ang)],perp=[Math.cos(ang),-Math.sin(ang)];
-      leaves.push({pc,L,w,anchor,dir,perp,depth:rng.next(),flip:rng.next()<0.5});
+      let ang=(side*lerp(P.clumpSpread,P.clumpSpread*0.3,t)+rng.sym()*rotJ)*DEG;
+      const pc=choose(rng.next()),L=P.clumpLeafSize*rng.jitter(1,sJit)*lerp(1,1-fall,t)*(pc.size??1);
+      const a=stemPt(t);ang+=stemAng(t)+(ang>=0?1:-1)*drp*t*60*DEG;
+      add(pc,L,a[0],a[1],ang,rng.next(),rng.next()<flipP);
     }
-    let xm=0.03,ym=Math.max(tw,0.05);
-    for(const l of leaves)for(const [lx,ly] of [[-l.w/2,0],[l.w/2,0],[-l.w/2,l.L],[l.w/2,l.L]]){
-      const x=l.anchor[0]+l.perp[0]*lx+l.dir[0]*ly,y=l.anchor[1]+l.perp[1]*lx+l.dir[1]*ly;xm=Math.max(xm,Math.abs(x));ym=Math.max(ym,y)}
-    const s=H/ym,W=Math.max(8,Math.ceil(2*xm*s)),acc=new Float32Array(W*H*4); // premultiplied accumulation
+  }else if(lay==='tuft'){
+    const spread=P.clumpSpread*DEG,bw=P.clumpBaseW*P.clumpLeafSize;
+    for(let i=0;i<nL;i++){
+      const s=nL===1?rng.sym()*0.3:lerp(-1,1,(i+0.1+rng.next()*0.8)/nL),as=Math.abs(s),sg=s<0?-1:1;
+      const ang=sg*Math.pow(as,P.clumpLean)*spread+rng.sym()*rotJ*DEG+sg*drp*as*50*DEG;
+      const pc=choose(rng.next()),L=P.clumpLeafSize*rng.jitter(1,sJit)*lerp(1,1-fall,as)*(pc.size??1);
+      add(pc,L,s*bw,0,ang,rng.next(),rng.next()<flipP);
+    }
+  }else if(lay==='cluster'){
+    const R=P.clumpRadius,ob=P.clumpOutward,cy=R*1.0;
+    for(let i=0;i<nL;i++){
+      const r=Math.sqrt(rng.next()),a=rng.next()*Math.PI*2,bx=Math.cos(a)*r*R*P.clumpBlob,by=cy+Math.sin(a)*r*R;
+      let ox=bx,oy=by-cy;const ol=Math.hypot(ox,oy)||1;ox/=ol;oy/=ol;
+      const ra=rng.next()*Math.PI*2;let dx=Math.sin(ra)*(1-ob)+ox*ob,dy=Math.cos(ra)*(1-ob)+oy*ob;
+      const ang=Math.atan2(dx,dy)+rng.sym()*rotJ*DEG+drp*r*0.5*(dx>=0?1:-1)*DEG*60;
+      const pc=choose(rng.next()),L=P.clumpLeafSize*rng.jitter(1,sJit)*lerp(1,1-fall,r)*(pc.size??1);
+      add(pc,L,bx-Math.sin(ang)*L*0.35,by-Math.cos(ang)*L*0.35,ang,clamp(r*0.7+rng.next()*0.3,0,1),rng.next()<flipP);
+    }
+  }else if(lay==='frond'){
+    const pairs=Math.max(0,Math.floor((nL-1)/2)),sp=P.clumpSpread*DEG;
+    for(let k=0;k<pairs;k++){
+      const t=lerp(0.1,0.93,(k+rng.next()*0.3)/Math.max(1,pairs)),sz=lerp(1,1-fall,t),tg=stemAng(t),a=stemPt(t);
+      for(const sd of [-1,1]){
+        const ang=tg+sd*(sp*lerp(1,0.7,t)+drp*t*35*DEG)+rng.sym()*rotJ*DEG;
+        const pc=choose(rng.next()),L=P.clumpLeafSize*rng.jitter(1,sJit)*sz*(pc.size??1);
+        add(pc,L,a[0],a[1],ang,rng.next()*0.5+(sd>0?0.5:0),rng.next()<flipP);
+      }
+    }
+    const pc=choose(rng.next()),a=stemPt(1),L=P.clumpLeafSize*rng.jitter(1,sJit)*(1-fall)*(pc.size??1);
+    add(pc,L,a[0],a[1],stemAng(1)+rng.sym()*rotJ*DEG,rng.next(),rng.next()<flipP);
+  }else{ // rosette
+    const rings=Math.max(1,Math.round(P.clumpRings)),arc=P.clumpSpread*DEG,full=arc>=Math.PI-0.02,R0=P.clumpRadius*0.3;
+    let left=nL;
+    for(let j=0;j<rings;j++){
+      const nj=j===rings-1?left:Math.max(1,Math.round(nL/rings*(1+(rings-1-j)*0.15)));left-=nj;if(nj<=0)continue;
+      const rs=rings===1?1:lerp(1,1-fall,j/(rings-1));
+      for(let k=0;k<nj;k++){
+        const fr=(k+0.5+rng.sym()*0.2)/nj;
+        const ang=(full?Math.PI*2*fr+(j%2)*Math.PI/nj:lerp(-arc,arc,fr))+rng.sym()*rotJ*DEG;
+        const pc=choose(rng.next()),L=P.clumpLeafSize*rng.jitter(1,sJit)*rs*(pc.size??1);
+        add(pc,L,Math.sin(ang)*R0*rs,Math.cos(ang)*R0*rs,ang,clamp(1-j/rings*0.7+rng.next()*0.3,0,1)*0.999,rng.next()<flipP);
+      }
+    }
+  }
+  return {els,stem,tw,lay};
+}
+const cornersOf=l=>{const dx=Math.sin(l.ang),dy=Math.cos(l.ang),px=Math.cos(l.ang),py=-Math.sin(l.ang);
+  l.dir=[dx,dy];l.perp=[px,py];
+  return [[-l.w/2,0],[l.w/2,0],[-l.w/2,l.L],[l.w/2,l.L]].map(([lx,ly])=>[l.ax+px*lx+dx*ly,l.ay+py*lx+dy*ly])};
+
+const _S=[0,0,0,0]; // scratch for sample()
+function makeClumpAtlas(src){
+  const T0=performance.now(),rng=new RNG(P.clumpSeed*977+13),rng2=new RNG(P.clumpSeed*31337+7),on=src.pieces.filter(p=>p.on),pcs=on.length?on:[src.pieces[0]];
+  const lay=clumpLayoutOf(),nV=Math.max(1,Math.round(P.clumpVars)),gap=Math.max(0,Math.round(P.clumpPad));
+  const sd=src.data,SW=src.W,SH=src.H,ctx={rng,rng2,pcs,lay};
+  const sample=(x,y)=>{ // bilinear, premultiplied taps (straight-alpha source with bled colours); 4 taps unrolled, same summation order as a j/i loop
+    const x0=Math.floor(x),y0=Math.floor(y),fx=x-x0,fy=y-y0,mx=SW-1,my=SH-1;
+    const xa=x0<0?0:x0>mx?mx:x0,xb=x0+1<0?0:x0+1>mx?mx:x0+1,ya=y0<0?0:y0>my?my:y0,yb=y0+1<0?0:y0+1>my?my:y0+1;
+    const o0=(ya*SW+xa)*4,o1=(ya*SW+xb)*4,o2=(yb*SW+xa)*4,o3=(yb*SW+xb)*4;
+    const a0=sd[o0+3]/255*((1-fx)*(1-fy)),a1=sd[o1+3]/255*(fx*(1-fy)),a2=sd[o2+3]/255*((1-fx)*fy),a3=sd[o3+3]/255*(fx*fy);
+    let r=0,g=0,b=0,a=0;
+    r+=sd[o0]*a0;g+=sd[o0+1]*a0;b+=sd[o0+2]*a0;a+=a0;
+    r+=sd[o1]*a1;g+=sd[o1+1]*a1;b+=sd[o1+2]*a1;a+=a1;
+    r+=sd[o2]*a2;g+=sd[o2+1]*a2;b+=sd[o2+2]*a2;a+=a2;
+    r+=sd[o3]*a3;g+=sd[o3+1]*a3;b+=sd[o3+2]*a3;a+=a3;
+    _S[0]=r;_S[1]=g;_S[2]=b;_S[3]=a;
+  };
+  // 1. layouts + extents (unit space, base at the origin)
+  const specs=[];
+  for(let v=0;v<nV;v++){
+    const L=layoutClump(v,ctx),tw=L.tw;
+    let xm=0.03,ymax=(lay==='twig'||lay==='frond')?Math.max(tw,0.05):-1e9,ymin=1e9;
+    for(const l of L.els)for(const [x,y] of cornersOf(l)){xm=Math.max(xm,Math.abs(x));ymax=Math.max(ymax,y);ymin=Math.min(ymin,y)}
+    if(lay==='twig'&&P.clumpDroop<=0)ymin=0;else if(lay!=='cluster'&&lay!=='rosette')ymin=Math.min(0,ymin);
+    if(ymax-ymin<0.05)ymax=ymin+0.05;
+    L.xm=xm;L.ymax=ymax;L.ymin=ymin;L.aspect=2*xm/(ymax-ymin);specs.push(L);
+  }
+  // 2. resolution: stay inside a 16M texel budget for big counts at high resolutions
+  let H=+P.clumpRes;const asp=specs.reduce((t,s)=>t+s.aspect,0),budget=4096*4096;
+  if(asp*H*H>budget)H=Math.max(128,Math.floor(Math.sqrt(budget/asp)));
+  const capped=H<+P.clumpRes?H:0;
+  // 3. render each clump (premultiplied float accumulation -> bytes)
+  const T1=performance.now(),clumps=[];
+  for(const L of specs){
+    const {xm,ymax,ymin}=L,s=H/(ymax-ymin),W=Math.max(8,Math.ceil(2*xm*s)),acc=new Float32Array(W*H*4);
     const over=(o,r,g,b,a)=>{const k=1-a;acc[o]=r+acc[o]*k;acc[o+1]=g+acc[o+1]*k;acc[o+2]=b+acc[o+2]*k;acc[o+3]=a+acc[o+3]*k};
-    const toPx=(x,y)=>[(x+xm)*s,(ym-y)*s];
-    if(P.clumpTwig&&tw>0){ // thin twig under the leaves
-      const [ax,ay]=toPx(0,0),[bx,by]=toPx(tipX,tw),rad=Math.max(1.2,H*0.008),dx=bx-ax,dy=by-ay,ll=dx*dx+dy*dy||1;
-      const hx=parseInt(String(P.clumpTwigColor).replace('#',''),16)||0,cr=hx>>16&255,cg=hx>>8&255,cb=hx&255; // sRGB bytes like the sheet
-      for(let y=Math.max(0,Math.floor(Math.min(ay,by)-rad-1));y<Math.min(H,Math.ceil(Math.max(ay,by)+rad+1));y++)
-        for(let x=Math.max(0,Math.floor(Math.min(ax,bx)-rad-1));x<Math.min(W,Math.ceil(Math.max(ax,bx)+rad+1));x++){
-          const t=clamp(((x+0.5-ax)*dx+(y+0.5-ay)*dy)/ll,0,1),ex=ax+dx*t-x-0.5,ey=ay+dy*t-y-0.5,rr=rad*lerp(1,0.45,t);
-          const a=clamp(rr+0.5-Math.sqrt(ex*ex+ey*ey),0,1);if(a>0)over((y*W+x)*4,cr*a,cg*a,cb*a,a)}
+    const toPx=(x,y)=>[(x+xm)*s,(ymax-y)*s];
+    if(P.clumpTwig&&L.stem&&L.tw>0){ // stem / twig under the leaves (tapered capsule per segment)
+      const rad0=Math.max(1.2,H*0.008)*P.clumpStemW,hx=parseInt(String(P.clumpTwigColor).replace('#',''),16)||0,cr=hx>>16&255,cg=hx>>8&255,cb=hx&255; // sRGB bytes like the sheet
+      for(let q=0;q<L.stem.length-1;q++){
+        const A=L.stem[q],B=L.stem[q+1],[ax,ay]=toPx(A[0],A[1]),[bx,by]=toPx(B[0],B[1]),dx=bx-ax,dy=by-ay,ll=dx*dx+dy*dy||1,rad=rad0;
+        const t0=A[2],t1=B[2];
+        for(let y=Math.max(0,Math.floor(Math.min(ay,by)-rad-1));y<Math.min(H,Math.ceil(Math.max(ay,by)+rad+1));y++)
+          for(let x=Math.max(0,Math.floor(Math.min(ax,bx)-rad-1));x<Math.min(W,Math.ceil(Math.max(ax,bx)+rad+1));x++){
+            const t=clamp(((x+0.5-ax)*dx+(y+0.5-ay)*dy)/ll,0,1),ex=ax+dx*t-x-0.5,ey=ay+dy*t-y-0.5,tt=lerp(t0,t1,t),rr=rad*lerp(1,0.45,tt);
+            const a=clamp(rr+0.5-Math.sqrt(ex*ex+ey*ey),0,1);if(a>0)over((y*W+x)*4,cr*a,cg*a,cb*a,a)}
+      }
     }
-    leaves.sort((a,b)=>a.depth-b.depth); // back leaves first, and darker
-    for(const l of leaves){
-      const pc=l.pc,pw=pc.x1-pc.x0,ph=pc.y1-pc.y0,shade=1-P.clumpDepth*(1-l.depth);
+    const els=L.els.slice().sort((a,b)=>a.depth-b.depth); // back first, and darker
+    const ao=P.clumpAO,radial=lay==='cluster'||lay==='rosette',cy0=lay==='cluster'?P.clumpRadius:0,Rmax=Math.max(1e-3,Math.max(xm,(ymax-ymin)/2));
+    for(const l of els){
+      const pc=l.pc,pw=pc.x1-pc.x0,ph=pc.y1-pc.y0,shade=1-P.clumpDepth*(1-l.depth),cm=l.cm;
       let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
-      for(const [lx,ly] of [[-l.w/2,0],[l.w/2,0],[-l.w/2,l.L],[l.w/2,l.L]]){const [px,py]=toPx(l.anchor[0]+l.perp[0]*lx+l.dir[0]*ly,l.anchor[1]+l.perp[1]*lx+l.dir[1]*ly);x0=Math.min(x0,px);x1=Math.max(x1,px);y0=Math.min(y0,py);y1=Math.max(y1,py)}
+      for(const [qx,qy] of cornersOf(l)){const [px,py]=toPx(qx,qy);x0=Math.min(x0,px);x1=Math.max(x1,px);y0=Math.min(y0,py);y1=Math.max(y1,py)}
+      const dx=l.dir[0],dy=l.dir[1],px_=l.perp[0],py_=l.perp[1];
       for(let y=Math.max(0,Math.floor(y0));y<Math.min(H,Math.ceil(y1));y++)for(let x=Math.max(0,Math.floor(x0));x<Math.min(W,Math.ceil(x1));x++){
-        const ux=(x+0.5)/s-xm-l.anchor[0],uy=ym-(y+0.5)/s-l.anchor[1];
-        let u=(ux*l.perp[0]+uy*l.perp[1])/l.w+0.5;const vv=(ux*l.dir[0]+uy*l.dir[1])/l.L;
+        const ux=(x+0.5)/s-xm-l.ax,uy=ymax-(y+0.5)/s-l.ay;
+        let u=(ux*px_+uy*py_)/l.w+0.5;const vv=(ux*dx+uy*dy)/l.L;
         if(u<0||u>1||vv<0||vv>1)continue;if(l.flip)u=1-u;
-        const [r,g,b,a]=sample(pc.x0+u*pw-0.5,pc.y1-vv*ph-0.5);if(a<=0.002)continue;
-        over((y*W+x)*4,r*shade,g*shade,b*shade,a)}
+        sample(pc.x0+u*pw-0.5,pc.y1-vv*ph-0.5);let r=_S[0],g=_S[1],b=_S[2];const a=_S[3];if(a<=0.002)continue;
+        let k=shade;
+        if(ao>0){ // darker near the base (or the centre of round layouts)
+          const gx=(x+0.5)/s-xm,gy=ymax-(y+0.5)/s;
+          const d=radial?clamp(Math.hypot(gx,gy-cy0)/Rmax,0,1):clamp((gy-ymin)/(ymax-ymin)*1.8,0,1);
+          k*=1-ao*(1-d*d*(3-2*d))*0.75}
+        if(cm){const r2=cm[0]*r+cm[1]*g+cm[2]*b,g2=cm[3]*r+cm[4]*g+cm[5]*b,b2=cm[6]*r+cm[7]*g+cm[8]*b;r=Math.min(r2,255*a);g=Math.min(g2,255*a);b=Math.min(b2,255*a)}
+        over((y*W+x)*4,r*k,g*k,b*k,a)}
     }
-    clumps.push({W,acc});
+    const px8=new Uint8ClampedArray(W*H*4);let cov=0;
+    for(let i=0;i<W*H;i++){const a=acc[i*4+3];if(a>1e-4){px8[i*4]=acc[i*4]/a;px8[i*4+1]=acc[i*4+1]/a;px8[i*4+2]=acc[i*4+2]/a;px8[i*4+3]=a*255;if(a>0.5)cov++}}
+    clumps.push({W,px:px8,cov:cov/(W*H)});
   }
-  const AW=clumps.reduce((t,c)=>t+c.W+gap,gap),AH=H+gap*2,out=new Uint8ClampedArray(AW*AH*4),pieces=[];let cx=gap;
-  for(const c of clumps){
-    for(let y=0;y<H;y++)for(let x=0;x<c.W;x++){const i=(y*c.W+x)*4,a=c.acc[i+3],o=((y+gap)*AW+cx+x)*4;
-      if(a>1e-4){out[o]=c.acc[i]/a;out[o+1]=c.acc[i+1]/a;out[o+2]=c.acc[i+2]/a;out[o+3]=a*255}}
-    pieces.push(rectPiece(cx,gap,cx+c.W,gap+H,AW,AH));cx+=c.W+gap;
+  const T2=performance.now();
+  // 4. optional plain single pieces next to the clumps ("mix with single pieces")
+  const mix=clamp(P.clumpMix/100,0,0.95),singles=[],avgExt=specs.reduce((t,s)=>t+s.ymax-s.ymin,0)/specs.length; // a single piece card is about as big as one piece inside a clump card
+  if(mix>0){
+    const t0=pcs.reduce((t,p)=>t+Math.max(0,p.weight??1),0),eq=t0<=0,tot=eq?pcs.length:t0;
+    for(const p of pcs){const pw=p.x1-p.x0,ph=p.y1-p.y0,sc=Math.min(1,H/Math.max(pw,ph)),w=Math.max(2,Math.round(pw*sc)),h=Math.max(2,Math.round(ph*sc));
+      singles.push({p,w,h,wt:(eq?1:Math.max(0,p.weight??1))/tot})}
   }
-  bleed(out,AW,AH);
-  const a=makeAtlas(`${src.name} → ${nV} clump${nV>1?'s':''}`,AW,AH,out,pieces);a.clumpOf=src;return a;
+  // 5. pack: one row of clumps (shelves only when it would be absurdly wide), then shelves of singles
+  const rects=[];const place=(items,maxW)=>{let x=gap,y=gap,rowH=0,right=gap;
+    for(const it of items){if(x>gap&&x+it.w+gap>maxW){x=gap;y+=rowH+gap;rowH=0}it.x=x;it.y=y;x+=it.w+gap;rowH=Math.max(rowH,it.h);right=Math.max(right,x)}
+    return {w:right,h:y+rowH+gap}};
+  const cItems=clumps.map(c=>({c,w:c.W,h:H}));
+  const totW=cItems.reduce((t,i)=>t+i.w+gap,gap),maxW=totW>(P.clumpLodBest?8192:16384)?Math.max(Math.max(...cItems.map(i=>i.w))+2*gap,Math.ceil(Math.sqrt(totW*H)*1.1)):1e9;
+  const pc1=place(cItems,maxW);
+  let AW=pc1.w,AH=pc1.h;
+  if(singles.length){const y0=AH,rowW=Math.max(AW,Math.min(4096,Math.ceil(Math.sqrt(singles.reduce((t,s)=>t+s.w*s.h,0))*1.6)+2*gap)),ps=place(singles,rowW);
+    for(const s of singles)s.y+=y0-gap;AW=Math.max(AW,ps.w);AH=y0+ps.h-gap}
+  const out=new Uint8ClampedArray(AW*AH*4),pieces=[];
+  for(const it of cItems){const c=it.c;
+    for(let y=0;y<H;y++)out.set(c.px.subarray(y*c.W*4,(y+1)*c.W*4),((y+it.y)*AW+it.x)*4);
+    pieces.push(rectPiece(it.x,it.y,it.x+c.W,it.y+H,AW,AH));}
+  const maxCov=Math.max(1e-6,...clumps.map(c=>c.cov));
+  pieces.forEach((p,i)=>{p.q=clumps[i].cov/maxCov;p.clump=true});
+  if(singles.length){
+    const sw=singles.reduce((t,s)=>t+s.wt,0)||1,csum=pieces.length;
+    for(const s of singles){
+      const p=s.p,pw=p.x1-p.x0,ph=p.y1-p.y0;
+      for(let y=0;y<s.h;y++)for(let x=0;x<s.w;x++){
+        sample(p.x0+(x+0.5)/s.w*pw-0.5,p.y0+(y+0.5)/s.h*ph-0.5);const a=_S[3];if(a<=0.002)continue;const o=((s.y+y)*AW+s.x+x)*4;
+        out[o]=_S[0]/a;out[o+1]=_S[1]/a;out[o+2]=_S[2]/a;out[o+3]=Math.min(1,a)*255}
+      const np=rectPiece(s.x,s.y,s.x+s.w,s.y+s.h,AW,AH);
+      Object.assign(np,{size:clamp(P.clumpLeafSize*(p.size??1)/avgExt,0.1,4),width:p.width,lean:p.lean,place:p.place,count:p.count,weight:mix/(1-mix)*csum*s.wt/sw,single:true,q:0});
+      pieces.push(np);
+    }
+  }
+  const T3=performance.now();bleed(out,AW,AH);const T4=performance.now();
+  const a=makeAtlas(`${src.name} → ${nV} clump${nV>1?'s':''}${singles.length?' + '+singles.length+' singles':''}`,AW,AH,out,pieces);a.clumpOf=src;a.capped=capped;a.sig=clumpSig(src);a.ms={layout:Math.round(T1-T0),render:Math.round(T2-T1),pack:Math.round(T3-T2),bleed:Math.round(T4-T3),total:Math.round(performance.now()-T0)};return a;
+}
+// everything the composed picture depends on (used to skip identical rebuilds)
+function clumpSig(src){
+  const o={l:clumpLayoutOf()};for(const k of CLUMP_KEYS)o[k]=P[k];
+  o.p=src.pieces.map(p=>[p.on,p.weight,p.size,p.width].join(','));
+  return JSON.stringify(o);
 }
 function applyClumps(){
-  const b=state.base.leaf,cur=state.atlas.leaf;
-  if(cur&&cur!==b&&cur.clumpOf&&cur.tex)cur.tex.dispose();
-  state.atlas.leaf=P.clumpOn?makeClumpAtlas(b):b;
+  if(P.mode==='rock')return;
+  const act=atlasKey();
+  for(const k of ['grass','leaf']){
+    const b=state.base[k],cur=state.atlas[k],want=P.clumpOn&&k===act;
+    if(want&&cur!==b&&cur.clumpOf===b&&cur.sig===clumpSig(b))continue;
+    if(!want&&cur===b)continue;
+    if(cur&&cur!==b&&cur.clumpOf&&cur.tex)cur.tex.dispose();
+    state.atlas[k]=want?makeClumpAtlas(b):b;
+  }
   if(typeof renderPieces==='function')renderPieces();
 }
-function setLeafBase(a){const old=state.base.leaf;if(old&&old!==a&&old.tex)old.tex.dispose();state.base.leaf=a;applyClumps()}
+function setBase(key,a){const old=state.base[key];if(old&&old!==a&&old.tex)old.tex.dispose();state.base[key]=a;
+  const cur=state.atlas[key];if(cur&&cur!==old&&cur.clumpOf&&cur.tex)cur.tex.dispose();state.atlas[key]=a;applyClumps()}
+const setLeafBase=a=>setBase('leaf',a);
+const clumped=(k=atlasKey())=>state.atlas[k]!==state.base[k];
+let stripView='clumps'; // 'clumps' | 'source': which sheet the pieces strip shows / edits while clumps are on
+const stripAtlas=()=>{const k=atlasKey();return clumped(k)&&stripView==='source'?state.base[k]:state.atlas[k]};
 
 /* ------------------------------------------------------- generators */
 function pieceList(override){
@@ -835,7 +1056,7 @@ function genGrass(rng,pieces){
     const out=r>1e-4?V(pos.x,0,pos.z).normalize():V(1,0,0);
     const yaw=rng.sym()*1.2;const f=out.clone().applyAxisAngle(UP,yaw);
     blades.push({pos,f,pc,h:rng.range(P.gHMin,P.gHMax),lean:rng.range(0.2,1)*P.gLean*DEG*(r/Math.max(P.gRadius,1e-4)*0.7+0.3),
-      bend:rng.range(0.5,1.2)*P.gBend*DEG,w:rng.jitter(1,0.25),tint:cardTint(rng),pr,rnd:i<fixed.length?0:rng.next()});
+      bend:rng.range(0.5,1.2)*P.gBend*DEG,w:rng.jitter(1,0.25),tint:cardTint(rng),pr,rnd:i<fixed.length?0:rng.next()*(P.clumpOn&&P.clumpLodBest?1-0.5*(pc.q||0):1)});
   }
   return blades;
 }
@@ -993,8 +1214,8 @@ function buildCards(cards,center,radii,lod,pieces,mat,name){
   const mb=new MeshBuilder(true);const tint=new THREE.Color(P.tint);const col=new THREE.Color();
   const fold=P.mode==='bush'?P.bFold:P.tFold,cross=P.mode==='bush'?P.bCross:P.tCross;
   for(const c of cards){
-    if(c.rnd>keep)continue;
     const pc=pickPiece(pieces,c.pr);
+    if(c.rnd*(P.clumpOn&&P.clumpLodBest?1-0.5*(pc.q||0):1)>keep)continue; // clump cards: the fuller pictures survive the lower LODs
     const strip=!!c.bend,segs=strip?Math.max(1,(c.segs|0)>>lod):1;
     const h=c.h*(strip?1:grow)*(pc.size??1),w=h*pc.aspect*(c.w||1)*(strip?Math.sqrt(grow):1)*(pc.width??1);
     const side0=c.side?c.side.clone():perpAt(c.dir,c.roll);
@@ -1159,151 +1380,228 @@ function convexHull(pts){
   }
   return faces.map(f=>[f.a,f.b,f.c]);
 }
-function genRockLow(seed,sizeMul,lod){
-  const noise=makeNoise(seed),rng=new RNG(seed*7+13);
-  const keep=[1,0.6,0.38][lod];
-  const S=V(P.rSX,P.rSY,P.rSZ).multiplyScalar(P.rSize*sizeMul/2);
-  const layers=Math.max(1,Math.round(P.rStack));
-  const allPts=[],allFaces=[],layerList=[];
-  for(let L=0;L<layers;L++){
-    // each layer is its own convex block; stacked blocks read as rock strata
-    const LS=layers>1?V(S.x*rng.range(0.85,1.05)*lerp(1,0.8,L/layers),S.y/layers*1.08*rng.range(0.95,1.05),S.z*rng.range(0.85,1.05)*lerp(1,0.8,L/layers)):S.clone();
-    const off=layers>1?V(rng.sym()*S.x*0.15,-S.y+S.y*2*(L+0.5)/layers,rng.sym()*S.z*0.15):V();
-    const yaw=layers>1?rng.sym()*0.5:0;
-    const cuts=[];
-    for(let i=0;i<P.rCuts;i++){
-      const n=V(rng.sym(),layers>1?rng.range(-0.12,0.12):rng.range(-0.2,0.9),rng.sym()).normalize();
-      const ext=Math.sqrt((n.x*LS.x)**2+(n.y*LS.y)**2+(n.z*LS.z)**2);
-      cuts.push({n,d:ext*(1-P.rCutDepth*rng.range(0.25,1))});
-    }
-    const bottom=-LS.y*P.rBottom;
-    const N=Math.max(6,Math.round(P.rPoints));const pts=[];
-    for(let i=0;i<N;i++){
-      // jittered fibonacci sphere keeps facets even-sized
-      const t=(i+0.5)/N,y=1-2*t,r=Math.sqrt(1-y*y),phi=i*2.39996+rng.sym()*0.6;
-      const u=V(Math.cos(phi)*r,y,Math.sin(phi)*r).add(randUnit(rng).multiplyScalar(P.rJitter)).normalize();
-      const pr=rng.next();
-      const bx=u.clone().divideScalar(Math.max(Math.abs(u.x),Math.abs(u.y),Math.abs(u.z)));
-      const p=u.clone().lerp(bx,P.rBox).multiplyScalar(1+P.rAmp*noise(u.x*P.rFreq+3.1,u.y*P.rFreq,u.z*P.rFreq)).multiply(LS);
-      for(const c of cuts){const dd=p.dot(c.n)-c.d;if(dd>0)p.addScaledVector(c.n,-dd*P.rCutHard)}
-      if(p.y<bottom)p.y=bottom+(p.y-bottom)*(1-P.rFlatten);
-      if(layers>1)p.y=clamp(p.y,-LS.y*0.85,LS.y*0.85); // flat ledges between layers
-      if(pr<=keep||i<6)pts.push(p);
-    }
-    if(layers>1){
-      // stacked layers are irregular prisms: two jittered polygon rings plus a bevel ring
-      pts.length=0;const k=Math.max(5,Math.round(P.rPoints/4*(lod?keep+0.3:1))),ph=rng.next()*6.28;
-      const ring=(y,sc,jit)=>{for(let i=0;i<k;i++){const a=ph+i/k*Math.PI*2+rng.sym()*0.25;const rr=sc*(1+rng.sym()*jit);
-        const bx=V(Math.cos(a),0,Math.sin(a));bx.lerp(bx.clone().divideScalar(Math.max(Math.abs(bx.x),Math.abs(bx.z))),P.rBox);
-        pts.push(V(bx.x*LS.x*rr,y,bx.z*LS.z*rr))}};
-      ring(-LS.y*0.95,rng.range(0.85,0.95),P.rJitter*0.4);ring(LS.y*0.95,rng.range(0.8,0.92),P.rJitter*0.4);
-      ring(rng.sym()*LS.y*0.3,1,P.rJitter*0.6);
-      for(const p of pts)for(const c of cuts){const dd=p.dot(c.n)-c.d;if(dd>0)p.addScaledVector(c.n,-dd*P.rCutHard)}
-    }
-    for(const p of pts){p.applyAxisAngle(UP,yaw).add(off)}
-    const faces=convexHull(pts);
-    const o=allPts.length;allPts.push(...pts);for(const f of faces)allFaces.push([f[0]+o,f[1]+o,f[2]+o]);layerList.push({pts,faces});
-  }
-  let minY=Infinity,maxY=-Infinity;for(const f of allFaces)for(const i of f){minY=Math.min(minY,allPts[i].y);maxY=Math.max(maxY,allPts[i].y)}
-  const lift=-minY-P.rSink*(maxY-minY);for(const p of allPts)p.y+=lift;
-  return {pts:allPts,faces:allFaces,noise,layers:layerList};
-}
-// Every rock style starts from the same convex-hull block (so presets and the stacked
-// layers work everywhere). Low poly keeps the flat facets; stylized subdivides and rounds
-// the edges; realistic subdivides, adds surface noise and keeps sharp creases.
+// ---- rocks: every style is built from plane cuts. Low poly keeps the flat cut faces (optionally chamfered);
+// stylized adds a two-step bevel with smooth bevel shading; realistic turns the same cuts into a signed
+// distance field, adds cracks / strata / weathering and meshes it with surface nets.
 const rockStyle=()=>P.style==='cards'?'real':P.style;
-const ROCK_TRI_BUDGET=200000;
-function rockLevels(layers,n,lod){ // icosphere detail of the re-meshed surface
-  const L0=rockStyle()==='real'?Math.round(P.rDetail)+1:3;let L=L0;
-  while(L>1&&layers>1&&4**L*layers>4**L0*1.5)L--; // stacked rocks: similar budget to a single block
-  while(L>1&&20*4**L*layers*n>ROCK_TRI_BUDGET)L--;
-  return Math.max(0,L-lod);
+const sstep=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
+const hash3=(x,y,z)=>{let h=Math.imul(x|0,374761393)^Math.imul(y|0,668265263)^Math.imul(z|0,2147483647);h=Math.imul(h^h>>>13,1274126177);return((h^h>>>16)>>>0)/4294967296};
+function worley3(x,y,z,seed){ // cellular noise: F2-F1 is ~0 along cell borders (cracks)
+  const ix=Math.floor(x),iy=Math.floor(y),iz=Math.floor(z);let f1=9,f2=9;
+  for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)for(let c=-1;c<=1;c++){const cx=ix+a,cy=iy+b,cz=iz+c;
+    const d=Math.hypot(cx+hash3(cx,cy,cz+seed)-x,cy+hash3(cx+seed,cy,cz+17)-y,cz+hash3(cx,cy+seed,cz+31)-z);
+    if(d<f1){f2=f1;f1=d}else if(d<f2)f2=d}
+  return f2-f1;
 }
-function rockUV(n){ // planar projection per hull facet: v runs up the side, seams sit on facet edges
+const ellSupport=(n,S)=>Math.sqrt((n.x*S.x)**2+(n.y*S.y)**2+(n.z*S.z)**2);
+// convex polytope (list of polygons) from half-spaces n·x<=d, by clipping a big cube plane by plane
+function polytope(planes){
+  let B=0;for(const p of planes)B=Math.max(B,Math.abs(p.d));B=B*4+1;const eps=1e-7*B;
+  const cube=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]].map(([x,y,z])=>{const n=V(x,y,z),a=Math.abs(y)>0.5?V(1,0,0):V(0,1,0),b=V().crossVectors(n,a);
+    return {pi:-1,n,poly:[[1,1],[-1,1],[-1,-1],[1,-1]].map(([s,t])=>n.clone().add(a.clone().multiplyScalar(s)).add(b.clone().multiplyScalar(t)).multiplyScalar(B))}});
+  cube.forEach(f=>{const c=V().crossVectors(f.poly[1].clone().sub(f.poly[0]),f.poly[2].clone().sub(f.poly[0]));if(c.dot(f.n)<0)f.poly.reverse()});
+  let faces=cube;
+  planes.forEach((p,pi)=>{const out=[],cap=[];
+    for(const f of faces){const poly=f.poly,res=[];
+      for(let i=0;i<poly.length;i++){const a=poly[i],b=poly[(i+1)%poly.length],da=p.n.dot(a)-p.d,db=p.n.dot(b)-p.d;
+        if(da<=eps){res.push(a);if(da>=-eps)cap.push(a)}
+        if((da<-eps&&db>eps)||(da>eps&&db<-eps)){const x=a.clone().lerp(b,da/(da-db));res.push(x);cap.push(x)}}
+      const clean=res.filter((v,i)=>v.distanceToSquared(res[(i+1)%res.length])>eps*eps);
+      if(clean.length>=3)out.push({pi:f.pi,n:f.n,poly:clean})}
+    const u=[];for(const v of cap)if(!u.some(w=>w.distanceToSquared(v)<eps*eps*100))u.push(v);
+    if(u.length>=3){const c=u.reduce((s,v)=>s.add(v),V()).divideScalar(u.length),t=Math.abs(p.n.y)<0.9?V().crossVectors(p.n,UP).normalize():V(1,0,0),b=V().crossVectors(p.n,t);
+      const ang=v=>{const d=v.clone().sub(c);return Math.atan2(d.dot(b),d.dot(t))};u.sort((x,y)=>ang(x)-ang(y));
+      const cc=V().crossVectors(u[1].clone().sub(u[0]),u[2].clone().sub(u[0]));if(cc.dot(p.n)<0)u.reverse();
+      out.push({pi,n:p.n,poly:u})}
+    faces=out});
+  return faces;
+}
+// adds a chamfer plane along every edge sharper than minDot; bevel = how many chamfer passes made the plane
+function chamferPlanes(planes,width,minDot=0.55){
+  if(width<=0)return planes;
+  const faces=polytope(planes).filter(f=>f.pi>=0),out=planes.slice(),tol=1e-10*(1+width*width)*1e4;
+  for(let i=0;i<faces.length;i++)for(let j=i+1;j<faces.length;j++){const A=faces[i],B=faces[j];if(A.n.dot(B.n)>minDot)continue;
+    let sh=null;for(const a of A.poly){for(const b of B.poly)if(a.distanceToSquared(b)<tol){sh=a;break}if(sh)break}
+    if(!sh)continue;let cnt=0;for(const a of A.poly)for(const b of B.poly)if(a.distanceToSquared(b)<tol)cnt++;if(cnt<2)continue;
+    const n=A.n.clone().add(B.n).normalize();out.push({n,d:n.dot(sh)-width,bevel:Math.max(planes[A.pi].bevel||0,planes[B.pi].bevel||0)+1})}
+  return out;
+}
+function rockPlaneSet(rng,S){
+  const pl=[],count=Math.max(4,Math.round(P.rPlanes));
+  for(let i=0;i<count;i++){const t=(i+0.5)/count,y=1-2*t,r=Math.sqrt(1-y*y),ph=i*2.39996+rng.sym()*0.8;
+    const n=V(Math.cos(ph)*r,y,Math.sin(ph)*r).add(randUnit(rng).multiplyScalar(P.rJitter*0.9)).normalize();
+    if(n.y<-0.55)continue;pl.push({n,d:ellSupport(n,S)*rng.range(1-P.rDepth,1)})}
+  for(let i=0;i<Math.round(P.rChips);i++){const n=V(rng.sym()>0?1:-1,rng.range(-0.1,1),rng.sym()>0?1:-1).add(randUnit(rng).multiplyScalar(0.6)).normalize();
+    pl.push({n,d:ellSupport(n,S)*rng.range(1-P.rChipDepth,1-P.rChipDepth*0.5)})}
+  pl.push({n:V(0,-1,0),d:S.y*P.rBottom,keep:true});
+  for(const [x,y,z] of [[1,0,0],[-1,0,0],[0,1,0],[0,0,1],[0,0,-1]]){const n=V(x,y,z);pl.push({n,d:ellSupport(n,S)*1.02,keep:true})} // keeps sparse sets closed
+  return pl;
+}
+// a rock = chunks (convex pieces): one faceted block, a stack of slabs or a group of columns
+function rockChunks(rng,sizeMul){
+  const S=V(P.rSX,P.rSY,P.rSZ).multiplyScalar(P.rSize*sizeMul/2),out=[],layers=Math.max(1,Math.round(P.rStack));
+  if(P.rKind==='columns'){
+    const maxCols=rockStyle()==='real'?60:160; // realistic columns are a smooth union: keep the part count bounded
+    const R=Math.max(0.01,P.rColR*P.rSize*sizeMul,Math.sqrt(Math.PI*S.x*S.z/(2.66*maxCols))),rad=Math.max(S.x,S.z),ap=R*0.866;
+    const rM=Math.ceil(S.z/(1.52*R))+1,qM=Math.ceil(S.x/(1.75*R)+rM/2)+1;
+    for(let q=-qM;q<=qM;q++)for(let r=-rM;r<=rM;r++){const x=R*1.75*(q+r/2),z=R*1.52*r;
+      const dd=Math.hypot(x/S.x*rad,z/S.z*rad)/rad;if(dd>1)continue;
+      const h=Math.max(R,S.y*2*lerp(1,0.35,dd)*rng.range(1-P.rDepth,1)),pl=[],rot=rng.sym()*P.rJitter*0.3;
+      for(let k=0;k<6;k++){const a=rot+k*Math.PI/3;pl.push({n:V(Math.cos(a),0,Math.sin(a)),d:ap*rng.range(0.9,0.97)})}
+      pl.push({n:V(rng.sym()*P.rJitter*0.4,1,rng.sym()*P.rJitter*0.4).normalize(),d:h/2},{n:V(0,-1,0),d:h/2});
+      out.push({planes:pl,off:V(x,h/2,z),yaw:0,size:R,lim:ap})}
+    return {chunks:out,S,s:Math.max(S.x,S.y,S.z)};
+  }
+  if(layers===1){out.push({planes:rockPlaneSet(rng,S),off:V(),yaw:0,size:Math.min(S.x,S.y,S.z),lim:Math.min(S.x,S.y,S.z)});return {chunks:out,S,s:Math.max(S.x,S.y,S.z)}}
+  // stacked slabs: each a flat irregular prism, narrower towards the top
+  let y=-S.y;const k=Math.max(5,Math.round(P.rPlanes/2));
+  for(let L=0;L<layers;L++){const h=S.y*2/layers*rng.range(0.85,1.15),f=lerp(1,0.75,L/Math.max(1,layers-1));
+    const LS=V(S.x*f*rng.range(0.9,1.08),h/2,S.z*f*rng.range(0.9,1.08)),pl=[];
+    for(let i=0;i<k;i++){const a=i/k*Math.PI*2+rng.sym()*0.35,n=V(Math.cos(a),rng.range(-0.15,0.22)*(0.5+P.rJitter),Math.sin(a)).normalize();
+      pl.push({n,d:Math.hypot(n.x*LS.x,n.z*LS.z)*rng.range(1-P.rDepth,1)})}
+    pl.push({n:V(rng.sym()*0.09,1,rng.sym()*0.09).normalize(),d:LS.y},{n:V(0,-1,0),d:LS.y});
+    out.push({planes:pl,off:V(rng.sym()*S.x*0.12,y+LS.y,rng.sym()*S.z*0.12),yaw:rng.sym()*0.6,size:LS.y*2,lim:Math.min(LS.x,LS.y,LS.z)});y+=h*0.96}
+  return {chunks:out,S,s:Math.max(S.x,S.y,S.z)};
+}
+function rockUV(n){ // planar projection per facet: v runs up the side
   const t=Math.abs(n.y)<0.95?V().crossVectors(UP,n).normalize():V(1,0,0);return [t,V().crossVectors(n,t)];
 }
+// smooth intersection of half-spaces (log-sum-exp): k = edge rounding radius
+function sdPlaneSet(planes,k){
+  const m=planes.length,a=new Float64Array(m*4),t=new Float64Array(m);
+  planes.forEach((p,i)=>{a[i*4]=p.n.x;a[i*4+1]=p.n.y;a[i*4+2]=p.n.z;a[i*4+3]=p.d});
+  return (x,y,z)=>{let mx=-1e9;for(let i=0;i<m;i++){const v=a[i*4]*x+a[i*4+1]*y+a[i*4+2]*z-a[i*4+3];t[i]=v;if(v>mx)mx=v}
+    let s=0;for(let i=0;i<m;i++)s+=Math.exp((t[i]-mx)/k);return mx+k*Math.log(s)};
+}
+const sminR=(a,b,k)=>{const h=clamp(0.5+0.5*(b-a)/k,0,1);return lerp(b,a,h)-k*h*(1-h)};
+function surfaceNets(f,bmin,bmax,cell){
+  const nx=Math.ceil((bmax.x-bmin.x)/cell)+1,ny=Math.ceil((bmax.y-bmin.y)/cell)+1,nz=Math.ceil((bmax.z-bmin.z)/cell)+1;
+  const val=new Float32Array(nx*ny*nz),I=(x,y,z)=>(z*ny+y)*nx+x;
+  for(let z=0;z<nz;z++)for(let y=0;y<ny;y++)for(let x=0;x<nx;x++)val[I(x,y,z)]=f(bmin.x+x*cell,bmin.y+y*cell,bmin.z+z*cell);
+  const cid=new Int32Array(nx*ny*nz).fill(-1),pos=[],c=new Float32Array(8);
+  const E=[[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];
+  for(let z=0;z<nz-1;z++)for(let y=0;y<ny-1;y++)for(let x=0;x<nx-1;x++){let inside=0;
+    for(let k=0;k<8;k++){c[k]=val[I(x+(k&1),y+(k>>1&1),z+(k>>2&1))];if(c[k]<0)inside++}
+    if(inside===0||inside===8)continue;let sx=0,sy=0,sz=0,n=0;
+    for(const [a,b] of E){if((c[a]<0)===(c[b]<0))continue;const t=c[a]/(c[a]-c[b]);
+      sx+=lerp(a&1,b&1,t);sy+=lerp(a>>1&1,b>>1&1,t);sz+=lerp(a>>2&1,b>>2&1,t);n++}
+    cid[I(x,y,z)]=pos.length/3;pos.push(bmin.x+(x+sx/n)*cell,bmin.y+(y+sy/n)*cell,bmin.z+(z+sz/n)*cell)}
+  const idx=[];
+  const quad=(a,b,cc,d,flip)=>{if(a<0||b<0||cc<0||d<0)return;if(flip)idx.push(a,b,cc,a,cc,d);else idx.push(a,cc,b,a,d,cc)};
+  for(let z=0;z<nz-1;z++)for(let y=0;y<ny-1;y++)for(let x=0;x<nx-1;x++){const v0=val[I(x,y,z)]<0;
+    if(y>0&&z>0&&v0!==(val[I(x+1,y,z)]<0))quad(cid[I(x,y-1,z-1)],cid[I(x,y,z-1)],cid[I(x,y,z)],cid[I(x,y-1,z)],v0);
+    if(x>0&&z>0&&v0!==(val[I(x,y+1,z)]<0))quad(cid[I(x-1,y,z-1)],cid[I(x-1,y,z)],cid[I(x,y,z)],cid[I(x,y,z-1)],v0);
+    if(x>0&&y>0&&v0!==(val[I(x,y,z+1)]<0))quad(cid[I(x-1,y-1,z)],cid[I(x,y-1,z)],cid[I(x,y,z)],cid[I(x-1,y,z)],v0)}
+  return {pos,idx};
+}
+const sdfGrad=(f,x,y,z,h)=>V(f(x+h,y,z)-f(x-h,y,z),f(x,y+h,z)-f(x,y-h,z),f(x,y,z+h)-f(x,y,z-h)).normalize();
+// realistic rock SDF: smooth-cut chunks + domain warp + strata + ridged weathering + cracks + grain
+function rockSDF(chunks,s,seed){
+  const parts=chunks.map(ch=>{const sd=sdPlaneSet(ch.planes,Math.max(0.004,P.rBevel*0.25)*s),cy=Math.cos(ch.yaw),sy=Math.sin(ch.yaw),o=ch.off;
+    let r=0;for(const f of polytope(ch.planes))for(const v of f.poly)r=Math.max(r,v.length());
+    return {r,o,f:(x,y,z)=>{x-=o.x;y-=o.y;z-=o.z;return sd(x*cy-z*sy,y,x*sy+z*cy)}}});
+  const nz=makeNoise(seed),nz2=makeNoise(seed+9),tilt=P.rStrataTilt*DEG,up=V(Math.sin(tilt),Math.cos(tilt),0.4*Math.sin(tilt)).normalize();
+  const band=0.15*s,kU=0.012*s,wa=P.rWarp*s,fr=P.rFreq/s,cf=P.rCrackScale/s,th=Math.max(0.01,P.rStrataThick)*s;
+  const ridged=(x,y,z)=>{let a=1,f=1,sum=0,nn=0;for(let o=0;o<5;o++){const v=1-Math.abs(nz(x*f,y*f,z*f)*1.6);sum+=a*v*v;nn+=a;a*=0.5;f*=2.07}return sum/nn-0.5};
+  const base=(x,y,z)=>{let d=1e9;for(const p of parts){const e=Math.hypot(x-p.o.x,y-p.o.y,z-p.o.z)-p.r;if(e>d+kU&&e>band)continue;d=parts.length>1?sminR(d,p.f(x,y,z),kU):p.f(x,y,z)}return d};
+  return (x,y,z)=>{const w=wa*nz2(x/s*1.2,y/s*1.2,z/s*1.2),qx=x+w,qy=y+w*0.6,qz=z-w;let d=base(qx,qy,qz);
+    if(d>band||d<-band*1.4)return d;
+    if(P.rStrata>0){const h=(qx*up.x+qy*up.y+qz*up.z)/th,L=Math.floor(h),t=h-L;
+      d+=P.rStrata*s*(0.08*hash3(L,seed,3)+0.02*nz(x/s*6,L*3.1,z/s*6)+0.03*(1-sstep(0,0.18,Math.min(t,1-t))))}
+    if(P.rAmp>0)d-=P.rAmp*s*ridged(qx*fr,qy*fr,qz*fr);
+    if(P.rCracks>0){const e=worley3(qx*cf,qy*cf*0.85,qz*cf,seed);if(e<0.05)d+=P.rCracks*s*(1-sstep(0,0.035,e))*sstep(0.1,0.35,nz2(x/s*1.1+4,y/s*1.1,z/s*1.1))}
+    if(P.rFine>0)d-=P.rFine*s*nz(x/s*18,y/s*18,z/s*18);
+    return d};
+}
+// coarse LOD: drop the cut planes with the smallest faces (bottom and bounding planes stay)
+function simplifyPlanes(planes,keep){
+  const area=new Map();for(const f of polytope(planes)){if(f.pi<0)continue;let a=0;for(let i=1;i<f.poly.length-1;i++)a+=V().crossVectors(f.poly[i].clone().sub(f.poly[0]),f.poly[i+1].clone().sub(f.poly[0])).length();area.set(f.pi,a)}
+  const cand=planes.map((p,i)=>i).filter(i=>!planes[i].keep&&area.has(i)).sort((a,b)=>area.get(b)-area.get(a));
+  if(cand.length<6)return planes;const drop=new Set(cand.slice(Math.max(4,Math.round(cand.length*keep))));
+  return planes.filter((p,i)=>!drop.has(i));
+}
+const ROCK_TRI_BUDGET=250000;
+const ROCK_BEVEL=[[0.55,1],[0.9,0.35],[0.97,0.13],[0.99,0.05]]; // per bevel segment: min neighbour-face dot to chamfer, width factor
+let rockDraft=false,rockPreview=false; // draft: coarser realistic mesh while a slider is dragged (preview only)
 function buildRocks(lod){
   const st=rockStyle(),mb=new MeshBuilder(true),rng=new RNG(P.seed);
-  const n=Math.max(1,Math.round(P.rCount));
-  const base=new THREE.Color(P.rColor),moss=new THREE.Color(P.rMossColor),top=new THREE.Color(P.rTopColor),col=new THREE.Color(),ts=P.rTexScale;
+  const n=Math.max(1,Math.round(P.rCount)),ts=P.rTexScale,white=new THREE.Color(1,1,1);
+  const base=new THREE.Color(P.rColor),moss=new THREE.Color(P.rMossColor),top=new THREE.Color(P.rTopColor),shadow=new THREE.Color(P.rShadowColor);
+  const light=top.clone().lerp(white,0.45),dirt=new THREE.Color('#4e4232'),alt=base.clone().offsetHSL(0.01,0.02,0.06);
   for(let r=0;r<n;r++){
     const sizeMul=n>1?lerp(1,0.35,rng.next()*P.rPileVar):1;
-    const ang=rng.next()*Math.PI*2,rad=n>1?Math.sqrt(rng.next())*P.rPileR:0;
-    const off=V(Math.cos(ang)*rad,0,Math.sin(ang)*rad);
+    const ang=rng.next()*Math.PI*2,rad=n>1?Math.sqrt(rng.next())*P.rPileR:0,off=V(Math.cos(ang)*rad,0,Math.sin(ang)*rad);
     const rot=new THREE.Quaternion().setFromEuler(new THREE.Euler(n>1?rng.sym()*0.3:0,rng.next()*Math.PI*2,n>1?rng.sym()*0.3:0));
-    const seed=P.seed*31+r*101+1;
-    const rk=genRockLow(seed,sizeMul,st==='lowpoly'?lod:0),noise=rk.noise;
-    if(st==='lowpoly'){
-      const pts=rk.pts,faces=rk.faces;
-      for(const p of pts)p.applyQuaternion(rot).add(off);
-      let hMax=0;for(const p of pts)hMax=Math.max(hMax,p.y);
-      const frng=new RNG(P.seed*13+r);
-      for(const [a,b,c] of faces){
-        const fn=V().crossVectors(pts[b].clone().sub(pts[a]),pts[c].clone().sub(pts[a]));
-        if(fn.lengthSq()<1e-14)continue;fn.normalize();
-        const cen=pts[a].clone().add(pts[b]).add(pts[c]).multiplyScalar(1/3);
-        const shade=1+P.rFaceVar*frng.sym()+P.rColorVar*0.5*noise(cen.x*2.3+7,cen.y*2.3,cen.z*2.3);
-        const ground=lerp(0.7,1,clamp(cen.y/(0.3*hMax+1e-4),0,1));
-        const under=lerp(1-P.rCavity*0.4,1,clamp(fn.y+1,0,1));
-        col.copy(base).multiplyScalar(clamp(shade*ground*under,0,1));
-        if(P.rMoss>0){const m=(fn.y+0.3*noise(cen.x*3,cen.y*3+11,cen.z*3))>(1-P.rMossHeight)?P.rMoss:0;col.lerp(moss.clone().multiplyScalar(clamp(shade,0,1.1)),m)}
-        const [tu,tv]=rockUV(fn);
-        for(const i of [a,b,c]){const p=pts[i];mb.vert(p,fn,p.dot(tu)*ts+r*0.37,p.dot(tv)*ts+r*0.61,col)}
-        const k=mb.count;mb.tri(k-3,k-2,k-1);
-      }
-      continue;
+    const seed=P.seed*31+r*101+1,crng=new RNG(seed),noise=makeNoise(seed),{chunks,s}=rockChunks(crng,sizeMul);
+    const verts=[],tris=[]; // local-space vertices {p,n,c,u,v}
+    if(st!=='real'){
+      // ---- plane-cut polygons
+      const passes=Math.max(0,Math.round(st==='stylized'?P.rBevelSeg:P.rBevelSegLow)-lod);
+      const polys=[];
+      for(const ch of chunks){let pl=lod>=2&&P.rLodCuts<1?simplifyPlanes(ch.planes,P.rLodCuts):ch.planes;let w=Math.min(P.rBevel*ch.size*(st==='stylized'?1:0.8),0.35*ch.lim);if(w<1e-3*ch.lim)w=0;
+        for(let k=0;k<passes&&w>0;k++)pl=chamferPlanes(pl,w*ROCK_BEVEL[k][1],k?ROCK_BEVEL[k][0]:P.rKind==='columns'?0.45:0.55);
+        for(const f of polytope(pl)){const pr=f.pi>=0?pl[f.pi]:{};
+          polys.push({n:f.n.clone().applyAxisAngle(UP,ch.yaw),bevel:pr.bevel||0,pi:f.pi,ch,poly:f.poly.map(v=>v.clone().applyAxisAngle(UP,ch.yaw).add(ch.off))})}}
+      let y0=Infinity,y1=-Infinity;for(const q of polys)for(const v of q.poly){y0=Math.min(y0,v.y);y1=Math.max(y1,v.y)}
+      const H=Math.max(1e-4,y1-y0),cos=Math.cos(35*DEG),key=v=>Math.round(v.x*1e4)+','+Math.round(v.y*1e4)+','+Math.round(v.z*1e4),at=new Map();
+      if(st==='stylized')for(const q of polys)for(const v of q.poly){const k=key(v);if(!at.has(k))at.set(k,[]);at.get(k).push(q.n)}
+      const mossAt=(p,nn)=>P.rMoss>0?sstep(0,0.12,nn.y+0.3*noise(p.x/s*3,p.y/s*3+11,p.z/s*3)-(1-P.rMossHeight))*P.rMoss:0;
+      for(const q of polys){const fn=q.n,[tu,tv]=rockUV(fn),fh=hash3(q.pi*7+3,chunks.indexOf(q.ch),r);
+        const cen=q.poly.reduce((a,v)=>a.add(v),V()).divideScalar(q.poly.length);
+        let fc=null;
+        if(st==='lowpoly'){const ht=(cen.y-y0)/H;
+          fc=base.clone().multiplyScalar(clamp((1+P.rFaceVar*(fh*2-1))*(1+P.rColorVar*0.5*noise(cen.x/s*2.3+7,cen.y/s*2.3,cen.z/s*2.3))*lerp(1-0.35*clamp(P.rCavity,0,1.5),1,sstep(0,0.3,ht))*(fn.y<-0.2?1-0.3*clamp(P.rCavity,0,1.5):1),0,1.3));
+          fc.lerp(top,sstep(0.35,0.9,fn.y)*P.rTop);if(q.bevel)fc.lerp(light,P.rEdge*0.6);fc.lerp(moss.clone().multiplyScalar(1+P.rFaceVar*(fh-0.5)),mossAt(cen,fn))}
+        const ids=q.poly.map(p=>{let nn=fn;
+          if(st==='stylized'){const sum=V();for(const m of at.get(key(p)))if(m.dot(fn)>=cos)sum.add(m);nn=sum.normalize()}
+          let c=fc;if(!c){const ht=(p.y-y0)/H;
+            c=shadow.clone().lerp(base,lerp(1,sstep(0,0.42,ht),clamp(P.rCavity,0,1))).multiplyScalar(clamp((1+0.12*P.rFaceVar*(fh*2-1))*(1+P.rColorVar*0.4*noise(p.x/s*2.3+7,p.y/s*2.3,p.z/s*2.3)),0,1.3));
+            c.lerp(top,sstep(0.35,0.75,nn.y)*P.rTop);if(q.bevel)c.lerp(light,P.rEdge*(q.bevel>1?0.7:0.45));c.lerp(moss,mossAt(p,nn))}
+          verts.push({p,n:nn,c,u:p.dot(tu)*ts+r*0.37,v:p.dot(tv)*ts+r*0.61});return verts.length-1});
+        for(let k=1;k<ids.length-1;k++)tris.push(ids[0],ids[k],ids[k+1])}
+    }else{
+      // ---- SDF sculpt
+      const f=rockSDF(chunks,s,seed);
+      const bmin=V(Infinity,Infinity,Infinity),bmax=V(-Infinity,-Infinity,-Infinity);
+      for(const ch of chunks)for(const fc of polytope(ch.planes))for(const v of fc.poly){const w=v.clone().applyAxisAngle(UP,ch.yaw).add(ch.off);bmin.min(w);bmax.max(w)}
+      const pad=0.12*s+P.rWarp*s;bmin.addScalar(-pad);bmax.addScalar(pad);
+      // resolution: either a triangle target (from the cut surface area, ~2.7 tris per cell² of surface) or cells across
+      const ext=bmax.clone().sub(bmin),lodK=Math.sqrt(1/Math.max(0.01,[1,P.rLod1,P.rLod2][lod])),draftK=rockDraft&&rockPreview?2:1;let cell;
+      if(P.rTris>0){let area=0;for(const ch of chunks)for(const fc of polytope(ch.planes)){if(fc.pi<0)continue;for(let i=1;i<fc.poly.length-1;i++)area+=V().crossVectors(fc.poly[i].clone().sub(fc.poly[0]),fc.poly[i+1].clone().sub(fc.poly[0])).length()/2}
+        cell=Math.sqrt(2.7*area/(P.rTris/n))}
+      else cell=Math.max(ext.x,ext.y,ext.z)/(Math.max(10,P.rRes)*Math.max(0.35,1/Math.cbrt(n))*(P.rKind==='columns'?0.75:1));
+      cell*=lodK*draftK;cell=Math.max(cell,Math.max(ext.x,ext.y,ext.z)/240);
+      while((ext.x/cell)*(ext.z/cell)*4*n>ROCK_TRI_BUDGET*(lod?0.4:1))cell*=1.15; // ~2 tris per surface cell
+      const {pos,idx}=surfaceNets(f,bmin,bmax,cell),h=cell*0.5;
+      let y0=Infinity,y1=-Infinity;for(let i=1;i<pos.length;i+=3){y0=Math.min(y0,pos[i]);y1=Math.max(y1,pos[i])}const H=Math.max(1e-4,y1-y0);
+      const ao=(p,nn)=>{let o=0,wt=1;for(let i=1;i<=5;i++){const hh=0.035*s*i;o+=wt*(hh-f(p.x+nn.x*hh,p.y+nn.y*hh,p.z+nn.z*hh))/hh;wt*=0.6}return clamp(1-o*0.55,0,1)};
+      const curv=p=>{const hh=0.03*s,c0=f(p.x,p.y,p.z);return (f(p.x+hh,p.y,p.z)+f(p.x-hh,p.y,p.z)+f(p.x,p.y+hh,p.z)+f(p.x,p.y-hh,p.z)+f(p.x,p.y,p.z+hh)+f(p.x,p.y,p.z-hh)-6*c0)/hh*s};
+      const nzc=makeNoise(seed+21),cols=[],nors=[],ps=[];
+      for(let i=0;i<pos.length;i+=3){let x=pos[i],y=pos[i+1],z=pos[i+2];
+        {const g=sdfGrad(f,x,y,z,h),d=clamp(f(x,y,z),-h,h);x-=g.x*d;y-=g.y*d;z-=g.z*d}
+        const p=V(x,y,z),nn=sdfGrad(f,x,y,z,h),a=ao(p,nn),cu=curv(p),q=p.clone().divideScalar(s),ht=(y-y0)/H;
+        const c=base.clone().lerp(alt,sstep(-0.3,0.3,nzc(q.x*1.5,q.y*1.5,q.z*1.5))*clamp(P.rColorVar*2,0,1));
+        let k=1+P.rColorVar*0.3*nzc(q.x*4,q.y*4,q.z*4);
+        if(P.rBands>0)k*=1+P.rBands*(hash3(Math.floor(q.y/Math.max(0.02,P.rStrataThick)+0.5*q.x),2,9)-0.5);
+        k*=1+P.rSpeckle*(hash3(Math.round(q.x*90),Math.round(q.y*90),Math.round(q.z*90))-0.5);
+        k*=1+clamp(cu*0.04,0,0.35)*P.rEdge*2;k*=lerp(1-clamp(0.65*P.rCavity,0,0.9),1,a);c.multiplyScalar(clamp(k,0,1.4));
+        c.lerp(dirt,P.rDirt*(1-sstep(0,0.22,ht)));c.lerp(top,P.rTop*0.5*sstep(0.6,0.95,nn.y));
+        if(P.rMoss>0){const l=nzc(q.x*7,q.y*7,q.z*7)+0.5*nzc(q.x*19,q.y*19,q.z*19);
+          c.lerp(moss.clone().multiplyScalar(lerp(0.8,1.15,hash3(Math.round(q.x*9),Math.round(q.z*9),1))),P.rMoss*sstep(1-P.rMossHeight-0.25,1-P.rMossHeight+0.25,nn.y)*sstep(-0.1,0.2,l))}
+        ps.push(p);nors.push(nn);cols.push(c)}
+      // box-projected UVs: one copy of a vertex per projection axis
+      const vid=new Map();
+      for(let t=0;t<idx.length;t+=3){const a=ps[idx[t]],b=ps[idx[t+1]],c=ps[idx[t+2]],fn=V().crossVectors(b.clone().sub(a),c.clone().sub(a));
+        const ax=Math.abs(fn.x)>Math.abs(fn.y)&&Math.abs(fn.x)>Math.abs(fn.z)?0:Math.abs(fn.y)>Math.abs(fn.z)?1:2;
+        for(let k=0;k<3;k++){const i=idx[t+k],kk=i*3+ax;let id=vid.get(kk);
+          if(id===undefined){const p=ps[i],uv=ax===0?[p.z,p.y]:ax===1?[p.x,p.z]:[p.x,p.y];verts.push({p,n:nors[i],c:cols[i],u:uv[0]*ts+r*0.37,v:uv[1]*ts+r*0.61});id=verts.length-1;vid.set(kk,id)}
+          tris.push(id)}}
     }
-    // refine the hull
-    const L=rockLevels(rk.layers.length,n,lod);
-    const mesh={pts:[],faces:[],parent:[]},hullN=[];
-    for(const ly of rk.layers){projectToHull(ly.pts,ly.faces,L,mesh,hullN.length);for(const v of faceNormalsRaw(ly.pts,ly.faces))hullN.push(v.lengthSq()>0?v.normalize():V(0,1,0))}
-    const {pts,faces,parent}=mesh;
-    const nb=neighbours(pts.length,faces),s=P.rSize*sizeMul;
-    if(st==='stylized'){if(L>0)taubin(pts,nb,rk.layers.length>1?Math.max(1,L-1):L+1)} // thin stacked slabs need gentler rounding
-    else{
-      if(L>0)taubin(pts,nb,1);
-      const vn0=vertexNormals(pts.length,faces,faceNormalsRaw(pts,faces));
-      for(let it=0;it<4;it++){const nx=vn0.map((v,i)=>{const a=v.clone();for(const j of nb[i])a.add(vn0[j]);return a.lengthSq()>0?a.normalize():a});nx.forEach((v,i)=>vn0[i]=v)} // smooth push direction: no folds on thin facets
-      const fbm=(x,y,z,fr,oct)=>{let a=1,f=fr,sum=0,nn=0;for(let o=0;o<oct;o++){const v=noise(x*f+3.1,y*f,z*f);sum+=a*lerp(v,0.5-Math.abs(v)*2,P.rRidged);nn+=a;a*=0.5;f*=2.03}return sum/nn};
-      const fade=clamp((L-1)/3,0.25,1); // coarse LODs get less noise so the silhouette stays put
-      let y0=Infinity,y1=-Infinity;for(const f of faces)for(const i of f){y0=Math.min(y0,pts[i].y);y1=Math.max(y1,pts[i].y)}
-      pts.forEach((p,i)=>{if(!nb[i].length)return;const q=p.clone().divideScalar(Math.max(s,1e-3));
-        const keepBase=clamp((p.y-y0)/(0.12*(y1-y0)+1e-4),0,1); // leave the flat base flat
-        const d=P.rAmp*0.12*fbm(q.x,q.y,q.z,P.rFreq*1.5,P.rOct)+P.rFine*0.8*fade*fbm(q.x+9,q.y,q.z,P.rFineFreq*2,2);
-        p.addScaledVector(vn0[i],d*s*keepBase)});
-    }
-    groundMesh(pts,faces);
-    const fnu=faceNormalsRaw(pts,faces),vn=vertexNormals(pts.length,faces,fnu);
-    const cn=creaseNormals(pts.length,faces,fnu,st==='stylized'?70:42);
-    let hMax=0,el=0,ec=0;for(const f of faces){for(const i of f)hMax=Math.max(hMax,pts[i].y);el+=pts[f[0]].distanceTo(pts[f[1]]);ec++}
-    el=el/Math.max(1,ec);
-    const shade=rng.range(0.92,1.06);
-    const vcol=pts.map((p,i)=>{
-      if(!nb[i].length)return null;
-      const a=V();for(const j of nb[i])a.add(pts[j]);a.multiplyScalar(1/nb[i].length).sub(p);
-      const curv=vn[i].dot(a)/Math.max(el,1e-4); // >0 in crevices, <0 on edges
-      const ao=1-clamp(curv*P.rCavity*1.6,0,0.6),edge=1+clamp(-curv*P.rCavity*0.8,0,0.25);
-      const ground=lerp(0.62,1,clamp(p.y/(0.25*hMax+1e-4),0,1));
-      const vary=1+P.rColorVar*0.8*noise(p.x*2.3+7,p.y*2.3,p.z*2.3);
-      const c=base.clone().multiplyScalar(clamp(vary*ao*edge*ground*shade,0,1.2));
-      if(st==='stylized'){const tm=clamp((vn[i].y-0.3)/0.4,0,1);c.lerp(top.clone().multiplyScalar(clamp(vary*shade,0,1.1)),tm*tm*(3-2*tm))}
-      if(P.rMoss>0){const m=clamp((vn[i].y+0.35*noise(p.x*3,p.y*3+11,p.z*3)-(1-P.rMossHeight))*4,0,1)*P.rMoss;c.lerp(moss.clone().multiplyScalar(ao),m)}
-      return c;
-    });
-    const idx=new Map(),uvb=hullN.map(rockUV),uvq=new Map();
-    faces.forEach((f,fi)=>{
-      // project the texture along the hull facet; where smoothing bent the surface far from it, use the face's own direction
-      let uk=parent[fi],basis=uvb[uk];const fn=fnu[fi].clone().normalize();
-      if(fn.dot(hullN[uk])<0.75){const q=V(Math.round(fn.x*2),Math.round(fn.y*2),Math.round(fn.z*2));uk='q'+q.x+q.y+q.z;
-        if(!uvq.has(uk))uvq.set(uk,rockUV(q.lengthSq()?q.normalize():fn));basis=uvq.get(uk)}
-      const tri=f.map((v,k)=>{
-        const nrm=cn[fi][k],key=v*4096+'|'+uk+'|'+Math.round(nrm.x*50)+','+Math.round(nrm.y*50)+','+Math.round(nrm.z*50);
-        let id=idx.get(key);
-        if(id===undefined){const p=pts[v],[tu,tv]=basis;
-          id=mb.vert(p.clone().applyQuaternion(rot).add(off),nrm.clone().applyQuaternion(rot),p.dot(tu)*ts+r*0.37,p.dot(tv)*ts+r*0.61,vcol[v]);idx.set(key,id)}
-        return id});
-      mb.tri(tri[0],tri[1],tri[2]);
-    });
+    // place: rotate, ground, offset
+    let minY=Infinity,maxY=-Infinity;const wp=verts.map(v=>{const p=v.p.clone().applyQuaternion(rot);minY=Math.min(minY,p.y);maxY=Math.max(maxY,p.y);return p});
+    const lift=-minY-P.rSink*(maxY-minY),base0=mb.count;
+    verts.forEach((v,i)=>mb.vert(wp[i].add(off).setY(wp[i].y+lift),v.n.clone().applyQuaternion(rot),v.u,v.v,v.c));
+    for(let t=0;t<tris.length;t+=3)mb.tri(base0+tris[t],base0+tris[t+1],base0+tris[t+2]);
   }
   const m=new THREE.Mesh(mb.build(),mats.rock);m.name='Rock';return m;
 }
@@ -1509,6 +1807,7 @@ const ENVS={
   sky:{bg:'#9fb6c9',fog:[30,80],ground:'#5d6b49',grid:['#3d4a33','#4d5a40'],hemi:['#dfefff','#4a5a3a',1.3]},
 };
 let envName='studio',gridSize=10;
+let scatterMode=null;                // the scatter scene (declared early: setEnv and the render loop look at it)
 function setEnv(n,size=gridSize){
   envName=n;gridSize=size;const e=ENVS[n];
   scene.background=new THREE.Color(e.bg);scene.fog=new THREE.Fog(e.bg,e.fog[0],e.fog[1]);
@@ -1516,6 +1815,7 @@ function setEnv(n,size=gridSize){
   if(grid){scene.remove(grid);grid.geometry.dispose();grid.material.dispose()}
   grid=new THREE.GridHelper(size,Math.round(size),e.grid[0],e.grid[1]);grid.position.y=0.002;scene.add(grid);
   document.getElementById('vp').style.background=e.bg;
+  if(scatterMode){grid.visible=false;scApplyEnv()}
 }
 setEnv('studio');
 
@@ -1533,6 +1833,7 @@ function disposeObj(o){
   });
 }
 function frame(){
+  if(scatterMode)return scFrame();
   const t=groupMode&&groupMode.items.size?groupRoot:current;if(!t)return;
   const box=new THREE.Box3().setFromObject(t);if(box.isEmpty())return;
   const c=box.getCenter(V()),s=box.getSize(V()).length();
@@ -1600,7 +1901,8 @@ function applyViewMode(root){
   }
 }
 function setViewMode(mode){
-  if(!VIEW_MODES.includes(mode))return;viewState.mode=mode;
+  if(!VIEW_MODES.includes(mode)||scatterMode)return;   // wireframe / overdraw / UV are editor-only; hidden while the scatter scene is open
+  viewState.mode=mode;
   applyViewMode(groupMode&&groupMode.items.size?groupRoot:current);
   if(typeof refreshViewUI==='function')refreshViewUI();
 }
@@ -1616,6 +1918,7 @@ function lodStats(previewTris){
   if(window.__stats)window.__stats.lods=lods;return lods;
 }
 function updateStats(s){
+  if(scatterMode)return;
   const a=curAtlas(),cards=P.mode!=='rock'&&P.style==='cards';
   const mset=new Set();current.traverse(o=>{if(o.isMesh)mset.add(o.userData.origMat||o.material)});
   let tex='none';
@@ -1630,7 +1933,7 @@ function rebuild(sync){
   pending=false;clearTimeout(lodTimer);
   if(swapLock){deferredRebuild=true;return}
   syncMaterials();
-  const next=buildObject(P.previewLod);
+  let next;rockPreview=true;try{next=buildObject(P.previewLod)}finally{rockPreview=false}
   const it=groupMode&&groupMode.items.get(ed.id);
   if(it){
     it.wrap.remove(it.obj);disposeObj(it.obj);it.wrap.add(next);it.obj=next;
@@ -1656,12 +1959,15 @@ function resize(){
 }
 new ResizeObserver(resize).observe(view);new ResizeObserver(resize).observe(document.getElementById('vpBottom'));resize();
 // while another asset is swapped in (group export, piece export) the shared materials show its maps: keep the last frame
-renderer.setAnimationLoop(()=>{if(swapLock)return;controls.autoRotate=P.turntable;controls.update();renderer.render(scene,camera)});
+renderer.setAnimationLoop(()=>{if(swapLock)return;controls.autoRotate=P.turntable&&!scatterMode;if(scatterMode)scTick();controls.update();renderer.render(scene,camera);if(scatterMode)scAfterRender()});
 
 /* ------------------------------------------------------ pieces panel */
 function renderPieces(){
-  const a=curAtlas(),strip=document.getElementById('pcStrip');strip.innerHTML='';
-  document.getElementById('pcTitle').textContent=`Pieces (${a.pieces.length}) · ${atlasKey()==='grass'?'grass sheet':'leaf sheet'}`;
+  const k=atlasKey(),isC=clumped(k);if(!isC)stripView='clumps';
+  const a=stripAtlas(),strip=document.getElementById('pcStrip');strip.innerHTML='';
+  document.getElementById('pcTitle').textContent=`${isC&&stripView==='clumps'?'Clumps':'Pieces'} (${a.pieces.length}) · ${isC&&stripView==='clumps'?'composed from the '+(k==='grass'?'grass':'leaf')+' sheet':(k==='grass'?'grass sheet':'leaf sheet')}`;
+  const tgl=document.getElementById('pcView');tgl.style.display=isC?'':'none';
+  if(isC)[...tgl.children].forEach(b=>b.classList.toggle('on',b.dataset.v===stripView));
   a.pieces.forEach((p,i)=>{
     const d=document.createElement('div');d.className='pc'+(p.on?'':' off')+(i===a.sel?' sel':'');
     const cv=document.createElement('canvas');const w=p.x1-p.x0,h=p.y1-p.y0,s=Math.min(1,200/Math.max(w,h));
@@ -1669,19 +1975,23 @@ function renderPieces(){
     d.appendChild(cv);const lb=document.createElement('span');lb.className='n';lb.textContent='#'+(i+1);d.appendChild(lb);
     const tg=document.createElement('button');tg.className='tg'+(p.on?' on':'');tg.title='Use this piece';tg.setAttribute('aria-label','Use piece '+(i+1));tg.setAttribute('aria-pressed',p.on?'true':'false');
     tg.innerHTML=p.on?'<svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 5.2 L4.2 7.4 L8 2.8" fill="none" stroke="#0E0F11" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>':'';
-    tg.onclick=e=>{e.stopPropagation();p.on=!p.on;renderPieces();schedule()};d.appendChild(tg);
-    const tag=[];if(p.count>0)tag.push('×'+p.count);else if((p.weight??1)!==1)tag.push('w'+(+p.weight).toFixed(1));if((p.size??1)!==1)tag.push('s'+(+p.size).toFixed(1));
+    tg.onclick=e=>{e.stopPropagation();p.on=!p.on;pieceChanged()};d.appendChild(tg);
+    const tag=[];if(p.single)tag.push('single');if(p.count>0)tag.push('×'+p.count);else if((p.weight??1)!==1)tag.push('w'+(+p.weight).toFixed(1));if((p.size??1)!==1)tag.push('s'+(+p.size).toFixed(1));
     if(tag.length){const t2=document.createElement('span');t2.className='tag';t2.textContent=tag.join(' ');d.appendChild(t2)}
     d.title='Click: edit this piece. Shift+click: use only this piece.';
     d.onclick=e=>{
       a.sel=i;if(e.shiftKey)a.pieces.forEach((q,j)=>q.on=j===i);
-      renderPieces();schedule();
+      if(e.shiftKey)pieceChanged();else{renderPieces();schedule()}
     };
     strip.appendChild(d);
   });
   try{refreshPieceEditor()}catch(e){}
 }
 
+function pieceChanged(){if(clumped()&&stripView==='source')clumpRe();else{renderPieces();schedule()}} // source-piece edits re-compose the clumps
+(()=>{const t=document.getElementById('pcView');
+  for(const [v,l,tip] of [['source','Source','The pieces of the loaded sheet (edits here re-compose the clumps)'],['clumps','Clumps','The generated clump pictures the cards use']]){
+    const b=document.createElement('button');b.type='button';b.dataset.v=v;b.textContent=l;b.title=tip;b.onclick=()=>{stripView=v;renderPieces()};t.appendChild(b)}})();
 /* ---------------------------------------------------------- loading */
 // counted, so nested busy sections (group export -> per-asset swap) keep the shield up until the outermost one ends;
 // the shield blocks clicks (asset switches, edits) while async work reads P / state
@@ -1703,12 +2013,12 @@ async function setSheet(img,name,key=atlasKey()){
   try{
     const r=splitImage(img,P);
     const na=makeAtlas(name,r.W,r.H,r.data,r.pieces,img);
-    if(key==='leaf')setLeafBase(na);else{const old=state.atlas[key];if(old&&old.tex)old.tex.dispose();state.atlas[key]=na}
+    setBase(key,na);
     if(key==='grass'&&r.pieces.length>1){P.gUseAspect=true;refreshUI()}
     needFrame=true;renderPieces();schedule();
   }finally{busy(false)}
 }
-async function resplit(){const a=atlasKey()==='leaf'?state.base.leaf:curAtlas();if(a.source){try{await setSheet(a.source,a.name)}catch(err){note(err.message)}}}
+async function resplit(){const a=state.base[atlasKey()];if(a.source){try{await setSheet(a.source,a.name)}catch(err){note(err.message)}}}
 async function setBark(img){
   const t=new THREE.Texture(img);finishTex(t,true);if(state.bark)state.bark.dispose();state.bark=t;state.barkCustom=true;schedule();
 }
@@ -1760,7 +2070,7 @@ async function exportGLB(){
 }
 // one asset per piece: each export gets a texture cropped to just that piece
 async function exportEachPiece(){
-  busy(true);const key=atlasKey(),full=state.atlas[key];const all=[];
+  busy(true);const key=atlasKey(),orig=state.atlas[key],full=stripAtlas();const all=[]; // the sheet shown in the strip (source pieces or clumps)
   try{
     for(let i=0;i<full.pieces.length;i++){
       if(!full.pieces[i].on)continue;
@@ -1769,7 +2079,7 @@ async function exportEachPiece(){
       crop.tex.dispose();
     }
   }catch(err){note('Export failed: '+err.message)}
-  finally{state.atlas[key]=full;syncMaterials();busy(false)}
+  finally{state.atlas[key]=orig;syncMaterials();busy(false)}
   if(all.length)deliver(all,safeName(P.name)+'_pieces.zip');
 }
 /* ====================================================================
@@ -1778,8 +2088,9 @@ async function exportEachPiece(){
 const P0=JSON.parse(JSON.stringify(P));            // pristine defaults (every key of P)
 const VIEW_KEYS=['previewLod','turntable'];        // pure view state: never saved with an asset
 const uid=()=>crypto.randomUUID?crypto.randomUUID():'id'+Math.random().toString(36).slice(2)+Date.now().toString(36);
-const uiState={preset:'Broadleaf',rockPreset:'Boulder'};
-let ed={id:null,images:{},created:0};              // the asset in the editor (id null = not in the library yet)
+const UIS0={preset:'Broadleaf',rockPreset:'Boulder',clumpPreset:'Custom'};
+const uiState={...UIS0};
+let ed={id:null,images:{},created:0,draft:false};              // the asset in the editor (id null = not in the library yet)
 const lib={assets:new Map(),groups:new Map(),ready:false,pending:Promise.resolve()};
 const runtimes=new Map();                          // assetId -> {grass,leaf,baseLeaf,bark,barkCustom,barkBuilt,rockTex}
 const rtPromises=new Map();
@@ -1804,17 +2115,26 @@ const persist=(store,rec)=>{lib.pending=lib.pending.then(()=>IDB.put(store,rec))
 const unpersist=(store,id)=>{lib.pending=lib.pending.then(()=>IDB.del(store,id));return lib.pending};
 
 /* ---- snapshots */
+// records saved before the clump composer have only the original leaf-twig clump options: keep them on the Twig layout
+// and the old LOD behaviour so they rebuild exactly as they were
+function migrateParams(p){if(p&&p.clumpOn&&p.clumpLayout===undefined){p.clumpLayout='twig';p.clumpLodBest=false}
+  if(p&&(p.rPoints!==undefined||p.rCuts!==undefined)){ // rocks saved before the plane-cut generator: drop old keys, reset values whose meaning changed
+    for(const k of ['rPoints','rBox','rCuts','rCutDepth','rCutHard','rFlatten','rOct','rRidged','rFineFreq'])delete p[k];
+    Object.assign(p,{rAmp:P0.rAmp,rFine:P0.rFine,rFreq:P0.rFreq,rSink:Math.min(p.rSink??P0.rSink,0.2)})}
+  return p}
 const snapPiece=p=>({on:p.on,weight:p.weight,count:p.count,size:p.size,width:p.width,lean:p.lean,place:p.place});
 function snapshotParams(){const o={};for(const k in P)if(!VIEW_KEYS.includes(k))o[k]=P[k];return o}
 function snapshotPieces(){
-  const L=state.atlas.leaf,B=state.base.leaf;
-  return {grass:state.atlas.grass.pieces.map(snapPiece),leafBase:B.pieces.map(snapPiece),leaf:L===B?null:L.pieces.map(snapPiece),sel:{grass:state.atlas.grass.sel,leaf:L.sel}};
+  const L=state.atlas.leaf,B=state.base.leaf,G=state.atlas.grass,GB=state.base.grass;
+  // grass: pieces = the source sheet (as before), grassClump = composed clumps (new); leafBase / leaf likewise
+  return {grass:GB.pieces.map(snapPiece),grassClump:G===GB?null:G.pieces.map(snapPiece),leafBase:B.pieces.map(snapPiece),leaf:L===B?null:L.pieces.map(snapPiece),
+    sel:{grass:G.sel,grassBase:GB.sel,leaf:L.sel,leafBase:B.sel}};
 }
 function applyPieceSettings(a,arr){if(!arr||!a)return;arr.forEach((s,i)=>{if(a.pieces[i])Object.assign(a.pieces[i],s)})}
 
 /* ---- runtime resources (atlases / textures) per asset */
-const rtFromState=()=>({grass:state.atlas.grass,leaf:state.atlas.leaf,baseLeaf:state.base.leaf,bark:state.bark,barkCustom:state.barkCustom,barkBuilt:state.barkBuilt,rockTex:state.rockTex});
-function applyRT(rt){state.atlas.grass=rt.grass;state.atlas.leaf=rt.leaf;state.base.leaf=rt.baseLeaf;state.bark=rt.bark||null;state.barkCustom=!!rt.barkCustom;state.barkBuilt=rt.barkBuilt||null;state.rockTex=rt.rockTex}
+const rtFromState=()=>({grass:state.atlas.grass,leaf:state.atlas.leaf,baseGrass:state.base.grass,baseLeaf:state.base.leaf,bark:state.bark,barkCustom:state.barkCustom,barkBuilt:state.barkBuilt,rockTex:state.rockTex});
+function applyRT(rt){state.atlas.grass=rt.grass;state.atlas.leaf=rt.leaf;state.base.grass=rt.baseGrass||rt.grass;state.base.leaf=rt.baseLeaf;state.bark=rt.bark||null;state.barkCustom=!!rt.barkCustom;state.barkBuilt=rt.barkBuilt||null;state.rockTex=rt.rockTex}
 const captureRT=id=>{if(id){runtimes.delete(id);runtimes.set(id,rtFromState())}};   // re-insert: Map order = least recently used first
 // Runtimes hold GPU textures (sheets, clumps, bark, rock). Keep the editor's, the open group's and a few recent ones;
 // the rest are rebuilt from the saved record on demand.
@@ -1830,27 +2150,31 @@ function ensureRuntime(a){
   if(rtPromises.has(a.id))return rtPromises.get(a.id);
   const p=(async()=>{
     const prm={...P0,...a.params},im=a.images||{},pc=a.pieces||{};
-    const rt={grass:null,leaf:null,baseLeaf:null,bark:null,barkCustom:false,barkBuilt:null,rockTex:undefined};
+    const rt={grass:null,leaf:null,baseGrass:null,baseLeaf:null,bark:null,barkCustom:false,barkBuilt:null,rockTex:undefined};
     const mk=(img,name)=>{const r=splitImage(img,prm);return makeAtlas(name,r.W,r.H,r.data,r.pieces,img)};
-    rt.grass=im.grass?mk(await loadDataImage(im.grass),'saved image'):makeGrassAtlas();
+    rt.baseGrass=im.grass?mk(await loadDataImage(im.grass),'saved image'):makeGrassAtlas();
     rt.baseLeaf=im.leaf?mk(await loadDataImage(im.leaf),'saved image'):makeLeafAtlas(prm.tLeafSheet);
     if(im.bark){const t=new THREE.Texture(await loadDataImage(im.bark));finishTex(t,true);rt.bark=t;rt.barkCustom=true}
     if(im.rock){rt.rockTex=finishTex(new THREE.Texture(await loadDataImage(im.rock)),true)}
-    applyPieceSettings(rt.grass,pc.grass);applyPieceSettings(rt.baseLeaf,pc.leafBase);
-    if(pc.sel){rt.grass.sel=clamp(pc.sel.grass|0,0,rt.grass.pieces.length-1)}
-    rt.leaf=rt.baseLeaf;
-    if(prm.clumpOn){ // clumps are built from the global P: borrow it for a moment
+    applyPieceSettings(rt.baseGrass,pc.grass);applyPieceSettings(rt.baseLeaf,pc.leafBase);
+    rt.grass=rt.baseGrass;rt.leaf=rt.baseLeaf;
+    if(prm.clumpOn&&prm.mode!=='rock'){ // clumps are built from the global P: borrow it for a moment
       const sp={...P};Object.assign(P,prm);
-      try{rt.leaf=makeClumpAtlas(rt.baseLeaf);applyPieceSettings(rt.leaf,pc.leaf)}finally{Object.assign(P,sp)}
+      try{
+        if(prm.mode==='grass'){rt.grass=makeClumpAtlas(rt.baseGrass);applyPieceSettings(rt.grass,pc.grassClump)}
+        else{rt.leaf=makeClumpAtlas(rt.baseLeaf);applyPieceSettings(rt.leaf,pc.leaf)}
+      }finally{Object.assign(P,sp)}
     }
-    if(pc.sel)rt.leaf.sel=clamp(pc.sel.leaf|0,0,rt.leaf.pieces.length-1);
+    if(pc.sel){const sl=(a,v)=>{if(v!=null)a.sel=clamp(v|0,0,a.pieces.length-1)};
+      sl(rt.baseGrass,pc.sel.grassBase??(rt.grass===rt.baseGrass?pc.sel.grass:0));sl(rt.baseLeaf,pc.sel.leafBase);
+      if(rt.grass!==rt.baseGrass)sl(rt.grass,pc.sel.grass);if(rt.leaf!==rt.baseLeaf)sl(rt.leaf,pc.sel.leaf);else if(pc.sel.leafBase==null)sl(rt.leaf,pc.sel.leaf)}
     runtimes.set(a.id,rt);return rt;
   })().finally(()=>rtPromises.delete(a.id));
   rtPromises.set(a.id,p);return p;
 }
 function disposeRT(rt){
   if(!rt)return;const seen=new Set();
-  for(const t of [rt.grass&&rt.grass.tex,rt.leaf&&rt.leaf.tex,rt.baseLeaf&&rt.baseLeaf.tex,rt.bark,rt.rockTex])if(t&&!seen.has(t)){seen.add(t);t.dispose()}
+  for(const t of [rt.grass&&rt.grass.tex,rt.leaf&&rt.leaf.tex,rt.baseGrass&&rt.baseGrass.tex,rt.baseLeaf&&rt.baseLeaf.tex,rt.bark,rt.rockTex])if(t&&!seen.has(t)){seen.add(t);t.dispose()}
 }
 function dropRuntime(id){const rt=runtimes.get(id);runtimes.delete(id);if(id!==ed.id)disposeRT(rt)}
 
@@ -1912,7 +2236,7 @@ function renderThumb(obj){
 }
 function makeThumb(){ // renders whatever is in P / state right now
   syncMaterials();
-  let o=buildObject(0);
+  let o;const was=[rockDraft,rockPreview];rockDraft=rockPreview=isRock()&&realRock();try{o=buildObject(0)}finally{[rockDraft,rockPreview]=was}
   if(stats(o).tris>60000&&P.lodCount>1){disposeObj(o);o=buildObject(1)}
   const url=renderThumb(o);disposeObj(o);return url;
 }
@@ -1925,18 +2249,26 @@ function setSaveState(s){ // 'none' | 'dirty' | 'saved'
   el.textContent=s==='dirty'?'Saving…':s==='saved'?'Saved':'';
   el.style.color=s==='dirty'?'var(--muted)':'var(--accent)';
 }
-function saveCurrent(){
-  const now=Date.now();if(!ed.id){ed.id=uid();ed.created=now}
+// Autosave never needs the user to press Save: scratch work (no id yet) is stored as a draft, and a draft stays a draft
+// until the user saves it on purpose (explicit=true), which keeps the same id and just clears the flag.
+const LAST_KEY='ff-last';
+const rememberLast=id=>{try{if(id)localStorage.setItem(LAST_KEY,id);else localStorage.removeItem(LAST_KEY)}catch(e){}};
+function saveCurrent(explicit=false){
+  const now=Date.now();if(!ed.id){ed.id=uid();ed.created=now;ed.draft=!explicit}
+  if(explicit)ed.draft=false;
   const rec={id:ed.id,name:P.name,mode:P.mode,style:P.style,params:snapshotParams(),images:{...ed.images},pieces:snapshotPieces(),
     preset:{...uiState},thumb:makeThumb(),created:ed.created||now,updated:now};
+  if(ed.draft)rec.draft=true;
+  rememberLast(ed.id);
   captureRT(ed.id);
   lib.assets.set(rec.id,rec);persist('assets',rec);
   if(typeof renderLibrary==='function')renderLibrary();
   if(groupMode&&typeof refreshDock==='function')refreshDock();
   setSaveState('saved');return rec;
 }
+function saveExplicit(){clearTimeout(saveTimer);saveTimer=0;return saveCurrent(true)}
 function onEdited(){
-  if(loading||swapLock||!ed.id)return;
+  if(loading||swapLock)return;
   setSaveState('dirty');clearTimeout(saveTimer);
   const tick=()=>{if(swapLock){saveTimer=setTimeout(tick,300);return}saveTimer=0;saveCurrent()};
   saveTimer=setTimeout(tick,800);
@@ -1960,8 +2292,8 @@ async function loadAsset(id,o={}){
     Object.assign(P,P0,a.params,keep);
     if(P.previewLod>=P.lodCount)P.previewLod=P.lodCount-1;
     applyRT(rt);
-    ed={id:a.id,images:{...(a.images||{})},created:a.created};
-    Object.assign(uiState,{preset:'Broadleaf',rockPreset:'Boulder'},a.preset||{});
+    ed={id:a.id,images:{...(a.images||{})},created:a.created,draft:!!a.draft};rememberLast(a.id);
+    Object.assign(uiState,UIS0,a.preset||{});
     if(!o.keepView)needFrame=true;
     refreshUI();renderPieces();
     rebuild(true);
@@ -1981,19 +2313,24 @@ function newAsset(){
   loading=true;
   try{
     const keep={previewLod:P.previewLod,turntable:P.turntable};Object.assign(P,P0,keep);
-    const base=makeLeafAtlas(P.tLeafSheet);
-    applyRT({grass:makeGrassAtlas(),leaf:base,baseLeaf:base,bark:null,barkCustom:false,barkBuilt:null,rockTex:undefined});
-    ed={id:null,images:{},created:0};Object.assign(uiState,{preset:'Broadleaf',rockPreset:'Boulder'});
+    const base=makeLeafAtlas(P.tLeafSheet),gb=makeGrassAtlas();
+    applyRT({grass:gb,baseGrass:gb,leaf:base,baseLeaf:base,bark:null,barkCustom:false,barkBuilt:null,rockTex:undefined});
+    ed={id:null,images:{},created:0,draft:false};Object.assign(uiState,UIS0);
     needFrame=true;refreshUI();renderPieces();rebuild(true);
   }finally{loading=false}
   if(orphan)disposeRT(orphan);
   setSaveState('none');document.getElementById('vp').classList.remove('group');renderLibrary();
+  trimRuntimes();   // drafts saved on the way out keep their runtime only while it is recent
 }
 function duplicateAsset(id){
   if(id===ed.id)flushSave();
   const a=lib.assets.get(id);if(!a)return null;
   const now=Date.now(),c=JSON.parse(JSON.stringify(a));c.id=uid();c.name=a.name+' copy';c.params.name=c.name;c.created=c.updated=now;
   lib.assets.set(c.id,c);persist('assets',c);renderLibrary();return c.id;
+}
+function keepDraft(id){ // clears the draft flag without opening the asset
+  if(id===ed.id){saveExplicit();return}
+  const a=lib.assets.get(id);if(!a||!a.draft)return;delete a.draft;a.updated=Date.now();persist('assets',a);renderLibrary();
 }
 function renameAsset(id,name){
   name=String(name).trim();const a=lib.assets.get(id);if(!a||!name)return;
@@ -2003,12 +2340,14 @@ function renameAsset(id,name){
 }
 async function deleteAsset(id){
   const a=lib.assets.get(id);if(!a)return;
+  if(scatterMode&&scatterMode.layers.has(id))exitScatter();   // the layer list would be stale
   if(saveTimer&&id===ed.id){clearTimeout(saveTimer);saveTimer=0}
   lib.assets.delete(id);unpersist('assets',id);
   for(const g of lib.groups.values()){const n=g.members.length;g.members=g.members.filter(m=>m.assetId!==id);if(g.members.length!==n)persist('groups',g)}
   const wasEd=ed.id===id;
   dropRuntime(id);
-  if(wasEd){ed={id:null,images:ed.images,created:0};setSaveState('none')}
+  if(wasEd){ed={id:null,images:ed.images,created:0,draft:false};setSaveState('none')}
+  try{if(localStorage.getItem(LAST_KEY)===id)localStorage.removeItem(LAST_KEY)}catch(e){}
   if(groupMode){await composeGroup({})}
   refreshUI();renderLibrary();
 }
@@ -2134,6 +2473,7 @@ async function openGroup(gid){
 }
 function closeGroup(silent){
   if(!groupMode)return;
+  if(scatterMode)exitScatter();
   flushSave();loadTok++;
   for(const it of groupMode.items.values()){groupRoot.remove(it.wrap);disposeObj(it.obj)}
   scene.remove(groupRoot);selBox.visible=false;
@@ -2192,6 +2532,8 @@ const ICON={
   dots:'<svg width="14" height="14" viewBox="0 0 14 14"><circle cx="3" cy="7" r="1.2" fill="currentColor"/><circle cx="7" cy="7" r="1.2" fill="currentColor"/><circle cx="11" cy="7" r="1.2" fill="currentColor"/></svg>',
   x:'<svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 2 L8 8 M8 2 L2 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
   search:'<svg width="14" height="14" viewBox="0 0 14 14"><circle cx="6" cy="6" r="4.5" fill="none" stroke="#9AA0A8" stroke-width="1.4"/><path d="M9.5 9.5 L13 13" stroke="#9AA0A8" stroke-width="1.4"/></svg>',
+  eye:'<svg width="14" height="14" viewBox="0 0 14 14"><path d="M1 7 C3 3.5 11 3.5 13 7 C11 10.5 3 10.5 1 7 Z" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="7" cy="7" r="1.8" fill="currentColor"/></svg>',
+  eyeoff:'<svg width="14" height="14" viewBox="0 0 14 14"><path d="M1 7 C3 3.5 11 3.5 13 7 C11 10.5 3 10.5 1 7 Z" fill="none" stroke="currentColor" stroke-width="1.3" opacity=".45"/><path d="M2 12 L12 2" stroke="currentColor" stroke-width="1.4"/></svg>',
   back:'<svg width="12" height="12" viewBox="0 0 12 12"><path d="M7.5 2.5 L4 6 L7.5 9.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 const isRock=()=>P.mode==='rock',isSolid=()=>P.style!=='cards',isTree=()=>P.mode==='tree',isPalm=()=>P.tKind==='palm';
@@ -2201,22 +2543,25 @@ const OP=(key,label,opts,o={})=>({t:'o',key,label,opts,...o});
 const CO=(key,label,o={})=>({t:'c',key,label,...o});
 const AC=(key,label,fn,o={})=>({t:'a',key,label,fn,...o});
 const SHEETS={'Broad leaves':'broad','Small leaves':'small','Needles':'needles','Palm fronds':'frond'};
-const pieceRe=()=>{renderPieces();schedule()};
+const pieceRe=()=>pieceChanged();
 const clumpRe=()=>{busy(true);setTimeout(()=>{try{applyClumps();schedule()}finally{busy(false)}},20)};
+const clumpShow=()=>imgShow()&&P.clumpOn;
+const clumpCustom=()=>{uiState.clumpPreset='Custom';clumpRe()}; // hand-editing a clump option leaves the preset
+function clumpToggle(on){if(on){stripView='clumps';if(P.mode==='grass')P.gUseAspect=true}refreshUI();clumpRe()}
 const imgShow=()=>!isRock()&&!isSolid();
 const rockShow=()=>isRock();
 const realRock=()=>rockStyle()==='real';
-const curPiece=()=>{const a=curAtlas();return a.pieces[clamp(a.sel,0,a.pieces.length-1)]};
+const curPiece=()=>{const a=stripAtlas();return a.pieces[clamp(a.sel,0,a.pieces.length-1)]};
 const actions={
   loadCard:()=>document.getElementById('fileCard').click(),
   loadBark:()=>document.getElementById('fileBark').click(),
-  resetCard:()=>{const k=atlasKey();delete ed.images[k];if(k==='leaf')setLeafBase(makeLeafAtlas(P.tLeafSheet));else{state.atlas[k].tex.dispose();state.atlas[k]=makeGrassAtlas()}renderPieces();schedule()},
+  resetCard:()=>{const k=atlasKey();delete ed.images[k];setBase(k,k==='leaf'?makeLeafAtlas(P.tLeafSheet):makeGrassAtlas());renderPieces();schedule()},
   resetBark:()=>{delete ed.images.bark;state.barkCustom=false;state.barkBuilt=null;schedule()},
   randomize:()=>{P.seed=Math.floor(Math.random()*99999);refreshUI();schedule()},
   reframe:()=>frame(),
   exportGLB:()=>exportGLB(),
   exportEach:()=>exportPiecesSafe(),
-  allOn:()=>{curAtlas().pieces.forEach(p=>p.on=true);renderPieces();schedule()},
+  allOn:()=>{stripAtlas().pieces.forEach(p=>p.on=true);pieceChanged()},
   loadRock:()=>{P.rUseTex=true;refreshUI();document.getElementById('fileRock').click()},
   resetRock:()=>{delete ed.images.rock;if(state.rockTex)state.rockTex.dispose();state.rockTex=makeRockTex();schedule()},
   shuffle:()=>{P.clumpSeed++;clumpRe()},
@@ -2244,20 +2589,53 @@ const SECTIONS=[
    AC('loadBark','Load bark image…',actions.loadBark,{show:isTree}),
    AC('resetBark','Reset bark',actions.resetBark,{show:isTree}),
  ]},
- {id:'clump',title:'Leaf clumps (fuller cards)',show:()=>imgShow()&&P.mode!=='grass',controls:[
-   BO('clumpOn','Mix pieces into clumps',{onChange:clumpRe}),
-   SL('clumpLeaves','Leaves per clump',1,40,1,{onFinish:clumpRe}),
-   SL('clumpVars','Clump variations',1,8,1,{onFinish:clumpRe}),
-   SL('clumpLeafSize','Leaf size',0.1,1.2,0.01,{onFinish:clumpRe}),
-   SL('clumpSpread','Fan angle °',0,110,1,{onFinish:clumpRe}),
-   SL('clumpTwigLen','Twig length',0,1.5,0.01,{onFinish:clumpRe}),
-   BO('clumpTwig','Draw twig',{onChange:clumpRe}),
-   CO('clumpTwigColor','Twig colour',{onFinish:clumpRe}),
-   SL('clumpDepth','Back leaf shading',0,0.8,0.01,{onFinish:clumpRe}),
-   OP('clumpRes','Clump resolution',{'256':256,'512':512,'1024':1024},{onChange:clumpRe}),
-   AC('shuffle','Reshuffle clumps',actions.shuffle),
+ {id:'clump',group:'Clump cards',title:'Compose clump cards',show:imgShow,open:true,controls:[
+   BO('clumpOn','Mix pieces into clump cards',{onChange:clumpToggle}),
+   OP('clumpPreset','Preset',Object.fromEntries([['Custom','Custom'],...Object.keys(CLUMP_PRESETS).map(k=>[k,k])]),{obj:()=>uiState,show:clumpShow,onChange:v=>{if(v!=='Custom'){applyClumpPreset(v);if(P.mode==='grass')P.gUseAspect=true;refreshUI();clumpRe()}}}),
+   OP('clumpLayout','Layout',{Auto:'auto','Twig (fan along a stem)':'twig','Tuft / spray (rise from a base)':'tuft','Cluster (dense blob)':'cluster','Frond (pairs on a stem)':'frond','Rosette (ring)':'rosette'},{show:clumpShow,onChange:clumpCustom}),
+   SL('clumpVars','Clump variations',1,16,1,{show:clumpShow,onFinish:clumpCustom}),
+   SL('clumpLeaves','Pieces per clump',1,80,1,{show:clumpShow,onFinish:clumpCustom}),
+   SL('clumpCountVar','Count variation',0,1,0.01,{show:clumpShow,onFinish:clumpCustom}),
+   OP('clumpRes','Clump resolution',{'256':256,'512':512,'1024':1024,'2048':2048},{show:clumpShow,onChange:clumpRe}),
+   SL('clumpPad','Padding (px)',0,32,1,{show:clumpShow,onFinish:clumpRe}),
+   AC('shuffle','Reshuffle clumps',actions.shuffle,{show:clumpShow}),
  ]},
- {id:'piece',title:()=>{const a=curAtlas();return `Selected piece #${clamp(a.sel,0,a.pieces.length-1)+1}`},show:imgShow,dynamic:true,build:()=>{
+ {id:'clumpshape',group:'Clump cards',title:'Clump size & shape',show:clumpShow,controls:[
+   SL('clumpLeafSize','Piece size',0.1,1.5,0.01,{onFinish:clumpCustom}),
+   SL('clumpSizeJit','Size jitter',0,0.8,0.01,{onFinish:clumpCustom}),
+   SL('clumpSizeFall','Size falloff (stem / edge)',0,0.9,0.01,{onFinish:clumpCustom}),
+   SL('clumpSpread','Fan / spread angle °',0,180,1,{show:()=>clumpLayoutOf()!=='cluster',onFinish:clumpCustom}),
+   SL('clumpRotJit','Rotation jitter °',0,60,1,{onFinish:clumpCustom}),
+   SL('clumpFlip','Flip chance',0,1,0.01,{onFinish:clumpCustom}),
+   SL('clumpBend','Stem curve',-1,1,0.01,{show:()=>['twig','frond'].includes(clumpLayoutOf()),onFinish:clumpCustom}),
+   SL('clumpDroop','Gravity droop',0,1,0.01,{show:()=>clumpLayoutOf()!=='rosette',onFinish:clumpCustom}),
+   SL('clumpLean','Outward lean curve',0.3,3,0.01,{show:()=>clumpLayoutOf()==='tuft',onFinish:clumpCustom}),
+   SL('clumpBaseW','Base spread',0,1,0.01,{show:()=>clumpLayoutOf()==='tuft',onFinish:clumpCustom}),
+   SL('clumpRadius','Blob / ring radius',0.05,1.5,0.01,{show:()=>['cluster','rosette'].includes(clumpLayoutOf()),onFinish:clumpCustom}),
+   SL('clumpBlob','Blob width',0.4,2.5,0.01,{show:()=>clumpLayoutOf()==='cluster',onFinish:clumpCustom}),
+   SL('clumpOutward','Face outward',0,1,0.01,{show:()=>clumpLayoutOf()==='cluster',onFinish:clumpCustom}),
+   SL('clumpRings','Rings',1,4,1,{show:()=>clumpLayoutOf()==='rosette',onFinish:clumpCustom}),
+ ]},
+ {id:'clumpcolor',group:'Clump cards',title:'Clump colour',show:clumpShow,controls:[
+   SL('clumpHue','Hue shift per piece °',0,90,1,{onFinish:clumpCustom}),
+   SL('clumpSat','Saturation jitter',0,0.8,0.01,{onFinish:clumpCustom}),
+   SL('clumpVal','Brightness jitter',0,0.6,0.01,{onFinish:clumpCustom}),
+   SL('clumpTint','Tint jitter per clump',0,1,0.01,{onFinish:clumpCustom}),
+   SL('clumpDepth','Back-to-front shading',0,0.8,0.01,{onFinish:clumpCustom}),
+   SL('clumpAO','Base / centre darkening',0,1,0.01,{onFinish:clumpCustom}),
+ ]},
+ {id:'clumppick',group:'Clump cards',title:'Piece choice & mixing',show:clumpShow,controls:[
+   OP('clumpPick','Piece choice',{'By weight':'weight','One type per clump':'single','Cycle in order':'cycle'},{onChange:clumpCustom}),
+   SL('clumpMix','Mix with single pieces %',0,90,1,{onFinish:clumpCustom}),
+   BO('clumpLodBest','Keep fuller clumps at lower LODs',{}),
+ ]},
+ {id:'clumpstem',group:'Clump cards',title:'Stem / twig',show:()=>clumpShow()&&['twig','frond'].includes(clumpLayoutOf()),controls:[
+   BO('clumpTwig','Draw stem',{onChange:clumpCustom}),
+   CO('clumpTwigColor','Stem colour',{onFinish:clumpCustom}),
+   SL('clumpTwigLen','Stem length',0,1.5,0.01,{onFinish:clumpCustom}),
+   SL('clumpStemW','Stem thickness',0.2,4,0.01,{onFinish:clumpCustom}),
+ ]},
+ {id:'piece',title:()=>{const a=stripAtlas();return `Selected ${clumped()&&stripView==='clumps'?'clump':'piece'} #${clamp(a.sel,0,a.pieces.length-1)+1}`},show:imgShow,dynamic:true,build:()=>{
    const p=curPiece();if(!p)return [];const o=()=>curPiece(),grass=()=>P.mode==='grass';
    return [
      BO('on','Use it',{obj:o,onChange:pieceRe}),
@@ -2269,7 +2647,7 @@ const SECTIONS=[
      OP('place','Placement',{Anywhere:'any','Centre':'center','Edge':'edge'},{obj:o,show:grass}),
      AC('resetPiece','Reset piece',()=>{Object.assign(curPiece(),{weight:1,count:0,size:1,width:1,lean:1,place:'any'});pieceRe()}),
    ]}},
- {id:'grass',title:'Grass clump',show:()=>P.mode==='grass',open:true,controls:[
+ {id:'grass',title:'Grass patch (blades)',show:()=>P.mode==='grass',open:true,controls:[
    SL('gCount','Blades',1,400,1),SL('gRadius','Clump radius',0,1.5,0.01),SL('gHMin','Height min',0.02,3,0.01),SL('gHMax','Height max',0.02,3,0.01),
    BO('gUseAspect','Width from image'),SL('gWidth','Blade width',0.005,0.5,0.005),SL('gWidthScale','Width scale',0.2,3,0.05),
    SL('gLean','Lean °',0,80,1),SL('gBend','Bend °',0,120,1),SL('gSegs','Segments',1,10,1),SL('gNormalUp','Normals point up',0,1,0.01),SL('gBaseAO','Base darkening',0,1,0.01),
@@ -2310,20 +2688,35 @@ const SECTIONS=[
    SL('colorVar','Color variation',0,1,0.01),SL('innerAO','Inner darkening',0,1,0.01),CO('tint','Tint'),
  ]},
  {id:'rshape',group:'Rock',title:'Shape',show:rockShow,open:true,controls:[
-   SL('rPoints','Facets',6,200,1),SL('rJitter','Facet irregularity',0,1,0.01),SL('rStack','Stacked layers',1,8,1),SL('rBox','Blockiness',0,1,0.01),
+   OP('rKind','Form',{'Faceted block':'faceted','Columns (basalt)':'columns'}),
    SL('rSize','Size (m)',0.05,10,0.01),SL('rSX','Width',0.1,4,0.01),SL('rSY','Height',0.1,4,0.01),SL('rSZ','Depth',0.1,4,0.01),
-   SL('rAmp','Lumpiness',0,0.8,0.01),SL('rFreq','Lump scale',0.2,5,0.05),
-   SL('rOct','Noise octaves',1,6,1,{show:realRock}),SL('rRidged','Sharpness',0,1,0.01,{show:realRock}),
-   SL('rCuts','Flat facets',0,30,1),SL('rCutDepth','Facet depth',0,0.9,0.01),SL('rCutHard','Facet hardness',0,1,0.01),
-   SL('rFine','Fine detail',0,0.1,0.001,{show:realRock}),SL('rFineFreq','Fine detail scale',1,20,0.5,{show:realRock}),
-   SL('rBottom','Flat base level',0.1,1,0.01),SL('rFlatten','Flat base amount',0,1,0.01),SL('rSink','Sink into ground',0,0.5,0.01),
-   SL('rDetail','Surface detail',0,5,1,{show:realRock}),
+   SL('rJitter','Irregularity',0,1,0.01),SL('rDepth','Cut depth variation',0,0.5,0.01),
+   SL('rChips','Corner chips',0,12,1,{show:()=>P.rKind!=='columns'}),SL('rChipDepth','Chip depth',0,0.6,0.01,{show:()=>P.rKind!=='columns'}),
+   SL('rStack','Stacked layers',1,8,1,{show:()=>P.rKind!=='columns'}),SL('rColR','Column radius',0.02,0.4,0.005,{show:()=>P.rKind==='columns'}),
+   SL('rBevel','Edge bevel',0,0.3,0.005),
+   SL('rBottom','Flat base level',0.1,1,0.01,{show:()=>P.rKind!=='columns'}),SL('rSink','Sink into ground',0,0.5,0.01),
+ ]},
+ {id:'rsurf',group:'Rock',title:'Surface (realistic)',show:()=>rockShow()&&realRock(),open:true,controls:[
+SL('rAmp','Weathering',0,0.15,0.001),SL('rFreq','Weathering scale',0.5,6,0.05),SL('rWarp','Warp',0,0.2,0.005),
+   SL('rCracks','Cracks',0,0.08,0.001),SL('rCrackScale','Crack spacing',0.5,5,0.05),
+   SL('rStrata','Strata',0,1,0.01),SL('rStrataThick','Strata thickness',0.03,0.4,0.005),SL('rStrataTilt','Strata tilt (°)',0,45,0.5),
+   SL('rFine','Fine grain',0,0.03,0.0005),
+ ]},
+ {id:'rtopo',group:'Rock',title:'Topology',show:rockShow,open:true,controls:[
+   SL('rPlanes','Cut planes (facets)',4,40,1),
+   SL('rBevelSegLow','Bevel segments',0,4,1,{show:()=>rockStyle()==='lowpoly'}),SL('rBevelSeg','Bevel segments',0,4,1,{show:()=>rockStyle()==='stylized'}),
+   SL('rLodCuts','LOD2 cuts kept',0.2,1,0.05,{show:()=>!realRock()}),
+   SL('rTris','Triangle target (0 = use resolution)',0,200000,500,{show:realRock}),SL('rRes','Resolution (cells across)',16,220,1,{show:()=>realRock()&&!(P.rTris>0)}),
+   SL('rLod1','LOD1 triangles (fraction)',0.02,1,0.01,{show:realRock}),SL('rLod2','LOD2 triangles (fraction)',0.01,1,0.01,{show:realRock}),
  ]},
  {id:'rpile',group:'Rock',title:'Pile',show:rockShow,controls:[SL('rCount','Rocks',1,60,1),SL('rPileR','Spread radius',0,6,0.05),SL('rPileVar','Size variation',0,1,0.01)]},
  {id:'rcolor',group:'Rock',title:'Color',show:rockShow,controls:[
-   CO('rColor','Rock color'),CO('rTopColor','Top colour (stylized)',{show:()=>P.style==='stylized'}),SL('rColorVar','Color variation',0,1,0.01),SL('rFaceVar','Per-facet shade',0,0.5,0.01),
-   BO('rUseTex','Use texture'),SL('rCavity','Crevice darkening',0,2,0.01),SL('rMoss','Moss amount',0,1,0.01),SL('rMossHeight','Moss spread',0,1,0.01),CO('rMossColor','Moss color'),
-   AC('loadRock','Load rock texture…',actions.loadRock),AC('resetRock','Reset rock texture',actions.resetRock),SL('rTexScale','Texture tiling',0.1,8,0.05),
+   CO('rColor','Rock color'),CO('rTopColor','Top colour'),SL('rTop','Top colour amount',0,1,0.01),
+   CO('rShadowColor','Shadow colour (stylized)',{show:()=>P.style==='stylized'}),SL('rEdge','Edge highlight',0,1,0.01),
+   SL('rColorVar','Color variation',0,1,0.01),SL('rFaceVar','Per-face shade',0,0.5,0.01,{show:()=>!realRock()}),SL('rCavity','Shadow / crevice darkening',0,1.5,0.01),
+   SL('rDirt','Ground dirt',0,1,0.01,{show:realRock}),SL('rSpeckle','Speckle',0,1,0.01,{show:realRock}),SL('rBands','Strata colour bands',0,1,0.01,{show:realRock}),
+   SL('rMoss','Moss / lichen',0,1,0.01),SL('rMossHeight','Moss spread',0,1,0.01),CO('rMossColor','Moss color'),
+   BO('rUseTex','Use texture'),AC('loadRock','Load rock texture…',actions.loadRock),AC('resetRock','Reset rock texture',actions.resetRock),SL('rTexScale','Texture tiling',0.1,8,0.05),
  ]},
  {id:'look',title:'Low poly / stylized look',show:()=>isSolid()&&!isRock(),open:true,controls:(()=>{
    const tb=()=>P.mode==='tree'||P.mode==='bush',t=()=>P.mode==='tree',g=()=>P.mode==='grass';
@@ -2350,7 +2743,9 @@ const SECTIONS=[
 
 const decimalsOf=s=>{const t=String(s);return t.includes('.')?t.split('.')[1].length:0};
 const getObj=c=>c.obj?c.obj():P;
-function commit(c,v){getObj(c)[c.key]=v;if(c.onChange)c.onChange(v);schedule();updateVisibility()}
+function commit(c,v){getObj(c)[c.key]=v;if(c.onChange)c.onChange(v);if(!c.nosched){draftRock();schedule();updateVisibility()}}
+// realistic rocks take a second or more: while a control is being dragged, preview a coarser mesh, then refine
+function draftRock(){if(!isRock()||!realRock())return;rockDraft=true;clearTimeout(draftRock.t);draftRock.t=setTimeout(()=>{rockDraft=false;schedule(true)},450)}   // nosched: scatter controls edit scene settings, not the asset
 function finish(c,v){if(c.onFinish)c.onFinish(v)}
 
 function mkSlider(c){
@@ -2417,7 +2812,7 @@ function renderSection(s){
   if(s.titleEl)s.titleEl.textContent=typeof s.sec.title==='function'?s.sec.title():s.sec.title;
 }
 function buildInspector(){
-  const root=document.getElementById('insp');root.innerHTML='';
+  const root=document.getElementById('insp'),keepSc=document.getElementById('scpanel');root.innerHTML='';
   // header: editable name, subtitle, preset
   const nm=h('input',{class:'nm',id:'nameInp',type:'text','aria-label':'Asset name',spellcheck:'false'});
   nm.addEventListener('input',()=>{P.name=nm.value;if(ed.id){const a=lib.assets.get(ed.id);if(a){a.name=P.name;renderLibrary()}}schedule()});
@@ -2429,6 +2824,7 @@ function buildInspector(){
     h('div',{class:'nmwrap'},nm,h('div',{class:'sub'},h('span',{id:'subTxt'}),h('span',{id:'saved'})))));
   root.append(h('div',{class:'presetrow',id:'presetWrap'},h('span',{class:'lbl'},'Preset'),h('div',{class:'sel-wrap'},presetSel)));
   const holder=h('div',{id:'secs'});root.append(holder);
+  if(keepSc)root.append(keepSc);
   secEls.length=0;let lastGroup=null;
   for(const sec of SECTIONS){
     let gl=null;
@@ -2471,7 +2867,7 @@ function refreshUI(){
   if(typeof refreshChrome==='function')refreshChrome();
 }
 function setType(v){
-  P.mode=v;P.name=NAMES[v];updateFolders();renderPieces();needFrame=true;refreshUI();schedule();
+  P.mode=v;P.name=NAMES[v];applyClumps();updateFolders();renderPieces();needFrame=true;refreshUI();schedule();
 }
 function setStyle(v){
   P.style=v;P.rUseTex=P.style==='cards';refreshUI();updateFolders();needFrame=true;schedule();
@@ -2531,7 +2927,7 @@ function refreshChrome(){
 const refreshViewUI=refreshChrome;
 
 /* ---- top bar actions + menus */
-$('btnSave').onclick=()=>{if(!flushSave())saveCurrent();showInfo('<b>Saved to library</b>',2200)};
+$('btnSave').onclick=()=>{saveExplicit();showInfo('<b>Saved to library</b>',2200)};
 $('btnExport').onclick=()=>exportGLB();
 {
   const m=$('menuExport');
@@ -2552,6 +2948,7 @@ function openMenu(anchor,items){
   ctx.innerHTML='';
   const render=its=>{ctx.innerHTML='';its.forEach(it=>{
     if(it.sep){ctx.append(h('hr'));return}
+    if(it.hidden)return;
     if(it.confirm){ctx.append(h('div',{class:'confirm'},h('span',{},it.confirm),h('div',{},h('button',{class:'btn sm',type:'button',style:'color:var(--danger);border-color:var(--danger)',onclick:()=>{ctx.hidden=true;it.yes()}},'Delete'),h('button',{class:'btn sm',type:'button',onclick:()=>{ctx.hidden=true}},'Cancel'))));return}
     ctx.append(h('button',{type:'button',role:'menuitem',class:it.danger?'danger':'',disabled:it.disabled,onclick:e=>{e.stopPropagation();if(it.ask)render([{confirm:it.ask,yes:it.fn}]);else{ctx.hidden=true;it.fn()}}},it.label))})};
   render(items);ctx.hidden=false;
@@ -2561,7 +2958,7 @@ function openMenu(anchor,items){
 }
 
 /* ---- library panel */
-let libQuery='',renaming=null,libRendering=false;
+let libQuery='',renaming=null,libRendering=false,libFilter='all';   // libFilter: 'all' | 'drafts'
 const libEl=$('lib');
 {
   const s=h('label',{class:'search'},h('span',{html:ICON.search}),h('input',{type:'search',placeholder:'Search library','aria-label':'Search library',oninput:e=>{libQuery=e.target.value.trim().toLowerCase();renderLibrary()}}));
@@ -2578,6 +2975,7 @@ function renameInput(kind,id,value){
   return inp;
 }
 async function clickAsset(id){
+  if(scatterMode&&scatterMode.layers.has(id)){scSelect(id);return true}
   if(groupMode){
     if(groupMode.items.has(id))return selectMember(id);
     closeGroup();
@@ -2609,23 +3007,29 @@ function renderLibraryInner(gb,ab){
     gl.append(row);
   }
   ab.innerHTML='';
-  const all=[...lib.assets.values()].sort((a,b)=>b.created-a.created);
-  const list=all.filter(a=>!libQuery||(a.name+' '+a.mode+' '+STYLE_LABEL[a.style]).toLowerCase().includes(libQuery));
+  // saved assets first, drafts (autosaved scratch work) after them
+  const all=[...lib.assets.values()].sort((a,b)=>(!!a.draft-!!b.draft)||b.created-a.created);
+  const nDrafts=all.filter(a=>a.draft).length;
+  if(!nDrafts&&libFilter==='drafts')libFilter='all';
+  const list=all.filter(a=>(libFilter!=='drafts'||a.draft)&&(!libQuery||(a.name+' '+a.mode+' '+STYLE_LABEL[a.style]).toLowerCase().includes(libQuery)));
   ab.append(h('div',{class:'sechd'},h('span',{},'Assets'+(all.length?' \u00b7 '+all.length:'')),h('button',{class:'iconbtn',type:'button','aria-label':'New asset',title:'New blank asset',html:ICON.plus,onclick:()=>newAsset()})));
-  if(!all.length)ab.append(h('div',{class:'empty'},'Nothing saved yet. Shape something, then Save to library.'));
+  if(nDrafts)ab.append(h('div',{class:'chips',role:'group','aria-label':'Filter assets'},
+    [['all','All \u00b7 '+all.length],['drafts','Drafts \u00b7 '+nDrafts]].map(([v,l])=>h('button',{type:'button','data-filter':v,class:libFilter===v?'on':'',onclick:()=>{libFilter=v;renderLibrary()}},l))));
+  if(!all.length)ab.append(h('div',{class:'empty'},'Nothing saved yet. Shape something, then Save to library. Unsaved edits are kept as drafts.'));
   else if(!list.length)ab.append(h('div',{class:'empty'},'No assets match your search.'));
   const grid=h('div',{class:'agrid'});ab.append(grid);
   for(const a of list){
     const more=h('button',{class:'iconbtn more',type:'button','aria-label':'Asset options',html:ICON.dots});
     more.addEventListener('click',e=>{e.stopPropagation();openMenu(more,[
       {label:'Rename',fn:()=>startRename('asset',a.id)},
+      {label:'Save to library',hidden:!a.draft,fn:()=>keepDraft(a.id)},
       {label:'Duplicate',fn:()=>duplicateAsset(a.id)},
-      {label:'Add to open group',disabled:!groupMode||groupMode.group.members.some(m=>m.assetId===a.id),fn:()=>addToGroup(groupMode.group.id,a.id)},
+      {label:'Add to open group',disabled:!groupMode||!!scatterMode||groupMode.group.members.some(m=>m.assetId===a.id),fn:()=>addToGroup(groupMode.group.id,a.id)},
       {sep:true},{label:'Delete',danger:true,ask:`Delete "${a.name}" from the library?`,fn:()=>deleteAsset(a.id)}])});
     const renamingMe=renaming&&renaming.kind==='asset'&&renaming.id===a.id;
     const card=h('div',{class:'acard'+(a.id===ed.id?' sel':''),role:'button',tabindex:'0','data-asset':a.id,title:a.name,
       onclick:()=>{if(!renamingMe)clickAsset(a.id)},onkeydown:e=>{if(e.key==='Enter'&&e.target===card)clickAsset(a.id)}},
-      h('div',{class:'th'},a.thumb?h('img',{src:a.thumb,alt:'',draggable:'false'}):null),
+      h('div',{class:'th'},a.thumb?h('img',{src:a.thumb,alt:'',draggable:'false'}):null),a.draft?h('span',{class:'badge',title:'Autosaved draft: Save to library keeps it'},'Draft'):null,
       renamingMe?renameInput('asset',a.id,a.name):h('div',{class:'nm'},a.name),
       h('div',{class:'sub'},`${NAMES[a.mode]} · ${STYLE_LABEL[a.style]}`),more);
     grid.append(card);
@@ -2662,9 +3066,10 @@ function refreshDock(){
   if(!any)mem.append(h('div',{style:'color:var(--muted);align-self:center;padding:0 6px'},'Empty group'));
   const add=h('button',{class:'addm',type:'button',onclick:()=>togglePicker()},'+ Add from library');
   const arr=h('div',{class:'arr'},h('span',{},'Arrange'),h('div',{class:'seg sm',role:'group','aria-label':'Arrange'},
-    [['row','Row'],['grid','Grid'],['scatter','Scatter']].map(([v,l])=>h('button',{type:'button','data-v':v,class:g.arrange===v?'on':'',onclick:()=>setArrange(v)},l))));
+    [['row','Row'],['grid','Grid'],['scatter','Pile']].map(([v,l])=>h('button',{type:'button','data-v':v,class:g.arrange===v?'on':'',onclick:()=>setArrange(v)},l))));
   const picker=h('div',{class:'menu',id:'picker',hidden:!pickerOpen,role:'menu'});
-  dock.append(add,arr,picker);dock.style.position='relative';
+  const scb=h('button',{class:'scbtn',type:'button',id:'btnScatter',title:'Scatter this group over generated terrain to test it in a scene',onclick:()=>enterScatter(g.id)},'Scatter scene \u25B8');
+  dock.append(add,arr,scb,picker);dock.style.position='relative';
   if(pickerOpen)fillPicker();
   mem.scrollLeft=sl;
   const act=mem.querySelector('.mc.sel');
@@ -2718,6 +3123,7 @@ addEventListener('keydown',e=>{
   const t=e.target;if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||t.isContentEditable))return;
   if(e.ctrlKey||e.metaKey||e.altKey)return;
   const k=e.key.toLowerCase();
+  if(scatterMode){if(k==='f')frame();else if(k==='escape')exitScatter();else if(k==='1')scApplyCam('orbit');else if(k==='2')scApplyCam('walk');else if(k==='3')scApplyCam('top');else return;e.preventDefault();return}
   if(k==='f')frame();
   else if(k==='w'){setViewMode(VIEW_MODES[(VIEW_MODES.indexOf(viewState.mode)+1)%VIEW_MODES.length])}
   else if(k==='1'||k==='2'||k==='3')setPreviewLod(+k-1);
@@ -2726,34 +3132,547 @@ addEventListener('keydown',e=>{
   e.preventDefault();
 });
 
+/* ====================================================================
+   SCATTER SCENE
+   Turns a group into a test environment: generated terrain, one placement layer per asset, drawn with
+   THREE.InstancedMesh per sub-mesh and LOD. Nothing here touches the editor's materials or the export path:
+   the scene builds its own geometry / materials through buildAssetObject (cloned materials) and owns them.
+   ==================================================================== */
+const SC_MAX_LAYER=60000;
+const SC_TERRAIN0={size:100,height:3.2,rough:0.45,seed:7,color:'#5a7a36',color2:'#a39a52',variation:0.55};
+const SC_SCENE0={env:'sky',fog:220,lodBias:1,shadows:true,windOn:true,wind:0.35,cam:'orbit'};
+const SC_LAYER0={on:true,density:20,smin:0.85,smax:1.2,rot:true,align:0.2,sink:0.02,spacing:0,clump:0.4,clumpSize:12,slope:35,hmin:-50,hmax:50,tint:0.12,shadow:true,seed:1};
+const SC_ENV={studio:{hor:'#191C20',zen:'#191C20'},sky:{hor:'#c9d9e4',zen:'#6e9dcc'}};
+const SC_DENSITY={grass:[0,800,5],bush:[0,40,0.5],tree:[0,12,0.1],rock:[0,30,0.25]};
+function scLayerDefaults(a,i){
+  const d={...SC_LAYER0,seed:(i+1)*101+3};
+  if(a.mode==='grass')Object.assign(d,{density:260,smin:0.8,smax:1.4,align:0.7,sink:0.03,spacing:0.1,clump:0.45,clumpSize:6,slope:42,tint:0.22,shadow:false});
+  else if(a.mode==='bush')Object.assign(d,{density:2.5,smin:0.8,smax:1.3,align:0.4,sink:0.04,spacing:1.6,clump:0.8,clumpSize:12,slope:35,tint:0.14});
+  else if(a.mode==='tree')Object.assign(d,{density:0.6,smin:0.85,smax:1.3,align:0.1,sink:0.02,spacing:4.5,clump:0.85,clumpSize:26,slope:28,tint:0.1});
+  else Object.assign(d,{density:1.4,smin:0.5,smax:1.5,align:0.6,sink:0.16,spacing:1.5,clump:0.3,clumpSize:16,slope:50,tint:0.12});
+  return d;
+}
+function scEnsure(g){
+  const s=g.scatter=g.scatter||{};
+  s.terrain={...SC_TERRAIN0,...s.terrain};s.scene={...SC_SCENE0,...s.scene};s.layers=s.layers||{};
+  g.members.forEach((m,i)=>{const a=lib.assets.get(m.assetId);if(a)s.layers[m.assetId]={...scLayerDefaults(a,i),...s.layers[m.assetId]}});
+  return s;
+}
+const scKits=new Map();            // assetId -> {stamp,lods:[{parts:[{geo,mat}],tris}],height,r,cy}
+const scWindU={uTime:{value:0},uWind:{value:0}};
+const scRoot=new THREE.Group();scRoot.name='scatter';
+const skyDome=new THREE.Mesh(new THREE.SphereGeometry(1,32,16),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
+  uniforms:{hor:{value:new THREE.Color()},zen:{value:new THREE.Color()}},
+  vertexShader:'varying vec3 vD;void main(){vD=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:'uniform vec3 hor;uniform vec3 zen;varying vec3 vD;void main(){float t=clamp(vD.y,0.,1.);gl_FragColor=vec4(mix(hor,zen,pow(t,0.5)),1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}'}));
+skyDome.frustumCulled=false;skyDome.renderOrder=-10;skyDome.scale.setScalar(1500);skyDome.visible=false;skyDome.name='sky';
+const scFar=new THREE.Mesh(new THREE.PlaneGeometry(6000,6000),new THREE.MeshStandardMaterial({roughness:1}));
+scFar.rotation.x=-Math.PI/2;scFar.position.y=-0.06;
+// the far ground is painted first and never tests depth: a 6 km plane clipped by the near plane z-fights / mis-sorts otherwise
+scFar.material.depthTest=false;scFar.material.depthWrite=false;scFar.renderOrder=-5;scFar.frustumCulled=false;scFar.receiveShadow=true;scFar.name='far ground';
+let scGroundTex=null;
+function scGroundTexture(){
+  if(scGroundTex)return scGroundTex;
+  const S=512,c=document.createElement('canvas');c.width=c.height=S;const x=c.getContext('2d'),rng=new RNG(99);
+  x.fillStyle='#bdbdbd';x.fillRect(0,0,S,S);
+  const wrap=(fn)=>{for(const ox of [-S,0,S])for(const oy of [-S,0,S])fn(ox,oy)};
+  for(let i=0;i<70;i++){const px=rng.next()*S,py=rng.next()*S,r=18+rng.next()*60,v=rng.next()<0.5?255:90,a=0.05+rng.next()*0.08;
+    wrap((ox,oy)=>{const gr=x.createRadialGradient(px+ox,py+oy,0,px+ox,py+oy,r);gr.addColorStop(0,`rgba(${v},${v},${v},${a})`);gr.addColorStop(1,`rgba(${v},${v},${v},0)`);x.fillStyle=gr;x.fillRect(px+ox-r,py+oy-r,r*2,r*2)})}
+  for(let i=0;i<9000;i++){const px=rng.next()*S,py=rng.next()*S,l=2+rng.next()*7,a=rng.next()*Math.PI,v=rng.next()<0.55?(110+rng.next()*60)|0:(210+rng.next()*45)|0;
+    x.strokeStyle=`rgba(${v},${v},${v},${0.18+rng.next()*0.3})`;x.lineWidth=0.6+rng.next()*1.1;
+    wrap((ox,oy)=>{x.beginPath();x.moveTo(px+ox,py+oy);x.lineTo(px+ox+Math.cos(a)*l,py+oy+Math.sin(a)*l);x.stroke()})}
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;
+  return scGroundTex=t;
+}
+const smooth01=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
+
+/* ---- terrain: a heightfield sampled by both the mesh and the placement code, so instances sit on the surface */
+function scMakeTerrain(t){
+  const size=t.size,seg=clamp(Math.round(size/0.8),40,220),n=seg+1,half=size/2,step=size/seg;
+  const nz=makeNoise((t.seed|0)*13+5),H=new Float32Array(n*n),gain=0.22+t.rough*0.5;
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+    const x=-half+i*step,z=-half+j*step;let a=1,f=1/46,sum=0,norm=0;
+    for(let o=0;o<4;o++){sum+=a*nz(x*f+3.1,0.37*o+0.1,z*f-1.7);norm+=a;a*=gain;f*=2.07}
+    const e=Math.min(half-Math.abs(x),half-Math.abs(z));
+    H[j*n+i]=sum/norm*t.height*1.6*smooth01(0,size*0.12,e);   // hills die out at the border so the patch meets the flat far ground
+  }
+  const at=(i,j)=>H[clamp(j,0,seg)*n+clamp(i,0,seg)];
+  const terr={size,seg,n,half,step,H,
+    h(x,z){const u=clamp((x+half)/step,0,seg-1e-6),v=clamp((z+half)/step,0,seg-1e-6),i=u|0,j=v|0,fu=u-i,fv=v-j;
+      return lerp(lerp(H[j*n+i],H[j*n+i+1],fu),lerp(H[(j+1)*n+i],H[(j+1)*n+i+1],fu),fv)},
+    normal(x,z,out){const e=step*0.75,dx=terr.h(x+e,z)-terr.h(x-e,z),dz=terr.h(x,z+e)-terr.h(x,z-e);return out.set(-dx,2*e,-dz).normalize()},
+  };
+  const pos=new Float32Array(n*n*3),nor=new Float32Array(n*n*3),uv=new Float32Array(n*n*2),col=new Float32Array(n*n*3),idx=new Uint32Array(seg*seg*6);
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+    const k=j*n+i;pos[k*3]=-half+i*step;pos[k*3+1]=H[k];pos[k*3+2]=-half+j*step;
+    const dx=at(i+1,j)-at(i-1,j),dz=at(i,j+1)-at(i,j-1),l=Math.hypot(dx,2*step,dz);nor[k*3]=-dx/l;nor[k*3+1]=2*step/l;nor[k*3+2]=-dz/l;
+    uv[k*2]=i/seg*size/4;uv[k*2+1]=j/seg*size/4;
+  }
+  let q=0;for(let j=0;j<seg;j++)for(let i=0;i<seg;i++){const a=j*n+i,b=a+1,c=a+n,d=c+1;idx.set([a,c,b,b,c,d],q);q+=6}
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('normal',new THREE.BufferAttribute(nor,3));
+  g.setAttribute('uv',new THREE.BufferAttribute(uv,2));g.setAttribute('color',new THREE.BufferAttribute(col,3));g.setIndex(new THREE.BufferAttribute(idx,1));
+  g.computeBoundingSphere();terr.geo=g;
+  return terr;
+}
+// ground colour = tint (dry/lush variation by low-frequency noise) + darker earth on steep slopes; fades to the far ground at the border
+function scPaintTerrain(terr,t){
+  const {n,half,step,H,geo}=terr,col=geo.attributes.color.array,nz=makeNoise((t.seed|0)*7+91),nz2=makeNoise((t.seed|0)*3+17);
+  const c1=new THREE.Color(t.color),c2=new THREE.Color(t.color2),earth=new THREE.Color('#6f6048'),far=new THREE.Color(t.color).lerp(c2,t.variation*0.3),c=new THREE.Color();
+  const nor=geo.attributes.normal.array;
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+    const k=j*n+i,x=-half+i*step,z=-half+j*step;
+    const m=clamp(nz(x/17,0.5,z/17)*1.1+0.5,0,1),fine=nz2(x/2.3,0.2,z/2.3)*0.5;
+    c.copy(c1).lerp(c2,smooth01(0.25,0.8,m)*t.variation);
+    c.lerp(earth,smooth01(0.82,0.62,nor[k*3+1])*0.55);
+    const b=1+fine*0.16;c.multiplyScalar(b);
+    const e=Math.min(half-Math.abs(x),half-Math.abs(z));c.lerp(far,1-smooth01(0,size01(terr),e));
+    col[k*3]=c.r;col[k*3+1]=c.g;col[k*3+2]=c.b;
+  }
+  geo.attributes.color.needsUpdate=true;
+  scFar.material.color.copy(far).multiplyScalar(1.0);
+}
+const size01=terr=>terr.size*0.05;
+
+/* ---- kits: every LOD of an asset, built once ---- */
+function scDisposeKit(k){if(!k)return;for(const l of k.lods)for(const p of l.parts){p.geo.dispose();p.mat.dispose()}}
+function scPatchWind(mat,height){
+  mat.userData.scatter=true;
+  mat.onBeforeCompile=sh=>{
+    sh.uniforms.uTime=scWindU.uTime;sh.uniforms.uWind=scWindU.uWind;sh.uniforms.uWindH={value:Math.max(0.2,height)};
+    sh.vertexShader='uniform float uTime;uniform float uWind;uniform float uWindH;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+ #ifdef USE_INSTANCING
+ vec3 ffIp = vec3(instanceMatrix[3][0],instanceMatrix[3][1],instanceMatrix[3][2]);
+ #else
+ vec3 ffIp = vec3(0.0);
+ #endif
+ float ffK = clamp(position.y/uWindH,0.0,1.0); ffK*=ffK;
+ float ffPh = ffIp.x*0.37+ffIp.z*0.29;
+ vec2 ffSw = vec2(sin(uTime*1.6+ffPh)+0.45*sin(uTime*3.3+ffPh*1.9), 0.6*cos(uTime*1.25+ffPh*0.8));
+ transformed.xz += ffSw*ffK*uWind*uWindH*0.06;`);
+  };
+  mat.customProgramCacheKey=()=>'ff-wind';
+}
+async function scBuildKit(a){
+  const old=scKits.get(a.id);if(old&&old.stamp===a.updated)return old;
+  scDisposeKit(old);scKits.delete(a.id);
+  await ensureRuntime(a);
+  const nl=clamp(({...P0,...a.params}).lodCount|0||3,1,3),lods=[];
+  for(let l=0;l<nl;l++){
+    const obj=buildAssetObject(a,l);if(!obj)throw new Error('Could not build '+a.name);
+    obj.updateMatrixWorld(true);const parts=[];let tris=0;
+    obj.traverse(o=>{if(!o.isMesh)return;
+      const geo=o.matrixWorld.equals(new THREE.Matrix4())?o.geometry:o.geometry.clone().applyMatrix4(o.matrixWorld);
+      const mat=o.material;mat.userData.own=true;
+      tris+=(geo.index?geo.index.count:geo.attributes.position.count)/3;parts.push({geo,mat,rock:a.mode==='rock'})});
+    lods.push({parts,tris});
+  }
+  const box=new THREE.Box3();for(const p of lods[0].parts){p.geo.computeBoundingBox();box.union(p.geo.boundingBox)}
+  const sz=box.getSize(V()),ctr=box.getCenter(V());
+  const kit={stamp:a.updated,lods,height:Math.max(0.1,box.max.y),r:Math.max(0.1,sz.length()/2),cy:ctr.y,sizeY:sz.y};
+  if(a.mode!=='rock')for(const l of lods)for(const p of l.parts)scPatchWind(p.mat,kit.height);
+  scKits.set(a.id,kit);return kit;
+}
+
+/* ---- placement ---- */
+function scPlace(L,terr,kit){
+  const rng=new RNG(L.seed*7919+13),half=terr.size/2-1.5,area=(2*half)**2;
+  const target=Math.min(SC_MAX_LAYER,Math.round(L.density*area/100));
+  const m=new Float32Array(target*16),col=new Float32Array(target*3),scl=new Float32Array(target);
+  const out={n:0,m,col,sc:scl,target};if(!target)return out;
+  const nz=makeNoise(L.seed*31+7),cs=Math.max(1,L.clumpSize),sp=L.spacing,sp2=sp*sp;
+  let grid=null,cell=0,gw=0;const px=new Float32Array(target),pz=new Float32Array(target);
+  if(sp>0.02){cell=sp/Math.SQRT2;gw=Math.ceil(2*half/cell)+2;grid=new Int32Array(gw*gw).fill(-1)}
+  const cosMax=Math.cos(L.slope*DEG),maxT=target*14+500;
+  const q=new THREE.Quaternion(),q2=new THREE.Quaternion(),pos=V(),scv=V(),nrm=V(),up=V(),mat=new THREE.Matrix4(),smin=Math.min(L.smin,L.smax),smax=Math.max(L.smin,L.smax);
+  let n=0,tries=0;
+  while(n<target&&tries<maxT){
+    tries++;
+    const x=(rng.next()*2-1)*half,z=(rng.next()*2-1)*half;
+    if(L.clump>0){const v=nz(x/cs,0.31,z/cs)*1.25+0.5,mk=smooth01(0.2,0.75,v);if(rng.next()>1-L.clump*(1-mk))continue}
+    const y=terr.h(x,z);if(y<L.hmin||y>L.hmax)continue;
+    terr.normal(x,z,nrm);if(nrm.y<cosMax)continue;
+    let gx=0,gz=0;
+    if(grid){
+      gx=Math.floor((x+half)/cell);gz=Math.floor((z+half)/cell);let bad=false;
+      for(let a=Math.max(0,gz-2);a<=Math.min(gw-1,gz+2)&&!bad;a++)for(let b=Math.max(0,gx-2);b<=Math.min(gw-1,gx+2);b++){
+        const o=grid[a*gw+b];if(o<0)continue;const dx=px[o]-x,dz=pz[o]-z;if(dx*dx+dz*dz<sp2){bad=true;break}}
+      if(bad)continue;grid[gz*gw+gx]=n;
+    }
+    px[n]=x;pz[n]=z;
+    const s=smin+(smax-smin)*rng.next(),sxz=s*(1+rng.sym()*0.07),sy=s*(1+rng.sym()*0.1);
+    up.copy(UP).lerp(nrm,L.align).normalize();q.setFromUnitVectors(UP,up);
+    q2.setFromAxisAngle(UP,L.rot?rng.next()*Math.PI*2:0);q.multiply(q2);
+    pos.set(x,y-L.sink*kit.sizeY*sy,z);scv.set(sxz,sy,sxz);
+    mat.compose(pos,q,scv);mat.toArray(m,n*16);scl[n]=s;
+    const b=1-L.tint*rng.next(),w=rng.next();
+    col[n*3]=b*(1+L.tint*0.5*(w-0.5));col[n*3+1]=b;col[n*3+2]=b*(1-L.tint*0.45*w);
+    n++;
+  }
+  out.n=n;return out;
+}
+
+/* ---- instanced meshes per layer / LOD / part ---- */
+function scDisposeMeshes(ly){
+  if(!ly.meshes)return;
+  for(const arr of ly.meshes)for(const m of arr){scRoot.remove(m);m.dispose()}
+  ly.meshes=null;ly.iMat=null;ly.iCol=null;
+}
+function scBuildMeshes(ly){
+  scDisposeMeshes(ly);const n=ly.pl.n;if(!n)return;
+  ly.iMat=[];ly.iCol=[];ly.meshes=[];
+  ly.kit.lods.forEach((lod,l)=>{
+    const im=new THREE.InstancedBufferAttribute(new Float32Array(n*16),16),ic=new THREE.InstancedBufferAttribute(new Float32Array(n*3),3);
+    im.setUsage(THREE.DynamicDrawUsage);ic.setUsage(THREE.DynamicDrawUsage);ly.iMat.push(im);ly.iCol.push(ic);
+    ly.meshes.push(lod.parts.map(p=>{
+      const mesh=new THREE.InstancedMesh(p.geo,p.mat,1);mesh.instanceMatrix=im;mesh.instanceColor=ic;mesh.count=0;mesh.visible=false;
+      mesh.frustumCulled=false;mesh.castShadow=!!ly.L.shadow;mesh.receiveShadow=true;mesh.userData.layer=ly.id;scRoot.add(mesh);return mesh}));
+  });
+  ly.counts=ly.kit.lods.map(()=>0);
+}
+const scFrustum=new THREE.Frustum(),scPV=new THREE.Matrix4();
+const scLast={pos:V(),quat:new THREE.Quaternion(),t:0,dirty:true};
+function scUpdateLOD(){
+  const S=scatterMode;if(!S)return;
+  camera.updateMatrixWorld();scPV.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);scFrustum.setFromProjectionMatrix(scPV);
+  const pl=scFrustum.planes,cx=camera.position.x,cy=camera.position.y,cz=camera.position.z,bias=S.cfg.scene.lodBias;
+  const cull=S.cfg.scene.cam==='top'?1e9:S.cfg.scene.fog*1.04,T0=16*bias,T1=40*bias;
+  let inst=0,tris=0,total=0;const lodTot=[0,0,0];
+  for(const ly of S.layers.values()){
+    total+=ly.pl.n;
+    if(!ly.meshes)continue;
+    const vis=ly.L.on,n=ly.pl.n,m=ly.pl.m,col=ly.pl.col,sc=ly.pl.sc,k=ly.kit,nl=k.lods.length,cnt=new Array(nl).fill(0);
+    if(vis){
+      for(let i=0;i<n;i++){
+        const o=i*16,s=sc[i],r=k.r*s*1.05,px=m[o+12],py=m[o+13]+k.cy*s,pz=m[o+14];
+        const dx=px-cx,dy=py-cy,dz=pz-cz,d=Math.sqrt(dx*dx+dy*dy+dz*dz);
+        if(d-r>cull)continue;
+        let ok=true;for(let p=0;p<6;p++){const P_=pl[p];if(P_.normal.x*px+P_.normal.y*py+P_.normal.z*pz+P_.constant<-r){ok=false;break}}
+        if(!ok)continue;
+        const ratio=d/(k.r*s);let l=ratio<T0?0:ratio<T1?1:2;if(l>=nl)l=nl-1;
+        const a=ly.iMat[l].array,c=ly.iCol[l].array,w=cnt[l]++;
+        const ow=w*16;for(let e=0;e<16;e++)a[ow+e]=m[o+e];
+        c[w*3]=col[i*3];c[w*3+1]=col[i*3+1];c[w*3+2]=col[i*3+2];
+      }
+    }
+    for(let l=0;l<nl;l++){
+      const c=cnt[l],im=ly.iMat[l],ic=ly.iCol[l];
+      im.clearUpdateRanges();ic.clearUpdateRanges();if(c){im.addUpdateRange(0,c*16);ic.addUpdateRange(0,c*3)}
+      im.needsUpdate=ic.needsUpdate=true;
+      for(const mesh of ly.meshes[l]){mesh.count=c;mesh.visible=c>0}
+      inst+=c;tris+=c*k.lods[l].tris;lodTot[l]+=c;
+    }
+    ly.counts=cnt;
+  }
+  S.stat.inst=inst;S.stat.total=total;S.stat.tris=tris;S.stat.lod=lodTot;
+  scLast.pos.copy(camera.position);scLast.quat.copy(camera.quaternion);scLast.dirty=false;scLast.t=performance.now();
+}
+
+/* ---- lifecycle ---- */
+let scBusyTok=0;
+function scTerrainMesh(S){
+  if(S.terrMesh){scRoot.remove(S.terrMesh);S.terrMesh.geometry.dispose()}
+  S.terr=scMakeTerrain(S.cfg.terrain);scPaintTerrain(S.terr,S.cfg.terrain);
+  const mesh=new THREE.Mesh(S.terr.geo,S.groundMat);mesh.receiveShadow=true;mesh.name='terrain';scRoot.add(mesh);S.terrMesh=mesh;
+}
+async function scAddLayer(S,m){
+  const a=lib.assets.get(m.assetId);if(!a)return;
+  const ly={id:a.id,asset:a,L:S.cfg.layers[a.id],kit:null,pl:null,meshes:null,counts:[0,0,0]};
+  ly.kit=await scBuildKit(a);S.layers.set(a.id,ly);
+  ly.pl=scPlace(ly.L,S.terr,ly.kit);scBuildMeshes(ly);
+}
+async function enterScatter(gid){
+  if(scatterMode)return true;
+  const g=lib.groups.get(gid||(groupMode&&groupMode.group.id));if(!g)return false;
+  if(!groupMode||groupMode.group!==g)await openGroup(g.id);
+  if(groupMode.group!==g||scatterMode)return false;
+  flushSave();
+  const tok=++scBusyTok;busy(true);
+  try{
+    const cfg=scEnsure(g);
+    const S={group:g,cfg,layers:new Map(),sel:null,keys:new Set(),stat:{inst:0,total:0,tris:0,lod:[0,0,0],fps:0,calls:0,gtris:0},groundMat:null,prev:{env:envName,grid:gridSize,fov:camera.fov},shadowC:V(1e9,0,0),lastStat:0,t:performance.now()};
+    S.groundMat=new THREE.MeshStandardMaterial({map:scGroundTexture(),vertexColors:true,roughness:1,metalness:0});
+    scTerrainMesh(S);
+    for(const m of g.members)await scAddLayer(S,m);
+    if(tok!==scBusyTok||groupMode&&groupMode.group!==g){scDisposeScatter(S);return false}
+    scatterMode=S;
+    S.sel=g.members.length?g.members[0].assetId:null;
+    groupRoot.visible=false;selBox.visible=false;ground.visible=false;if(grid)grid.visible=false;
+    scene.add(scRoot,skyDome);scRoot.add(scFar);
+    document.body.classList.add('scatter');
+    setEnv(cfg.scene.env);scApplyScene();scApplyCam(cfg.scene.cam,true);
+    scBuildPanel();scUpdateLOD();scUpdateStatChip(true);refreshChrome();
+    return true;
+  }catch(err){note('Scatter failed: '+(err.message||err));console.error(err);return false}
+  finally{busy(false)}
+}
+function scDisposeScatter(S){
+  for(const ly of S.layers.values())scDisposeMeshes(ly);
+  if(S.terrMesh){scRoot.remove(S.terrMesh);S.terrMesh.geometry.dispose();S.terrMesh=null}
+  if(S.groundMat)S.groundMat.dispose();
+}
+function exitScatter(){
+  const S=scatterMode;if(!S){scBusyTok++;return}
+  scBusyTok++;scSave(true);
+  scatterMode=null;
+  scDisposeScatter(S);
+  for(const k of scKits.values())scDisposeKit(k);scKits.clear();
+  scene.remove(scRoot,skyDome);scRoot.remove(scFar);
+  document.body.classList.remove('scatter');
+  groupRoot.visible=true;ground.visible=true;
+  controls.enableZoom=controls.enablePan=true;controls.minDistance=0;controls.maxDistance=Infinity;controls.minPolarAngle=0;controls.maxPolarAngle=Math.PI;
+  camera.fov=S.prev.fov;camera.updateProjectionMatrix();
+  sun.shadow.mapSize.set(2048,2048);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null}
+  setEnv(S.prev.env,S.prev.grid);if(grid)grid.visible=true;
+  if(current){const st=stats(current);updateStats(st);clearTimeout(lodTimer);lodTimer=setTimeout(()=>lodStats(st.tris),350)}
+  scWindU.uWind.value=0;
+  $('scpanel').innerHTML='';
+  if(groupMode){groupMode.items.forEach(updateMemberBox);needFrame=true;frame()}
+  refreshChrome();refreshDock();renderLibrary();
+}
+let scSaveT=0;
+function scSave(now){
+  const S=scatterMode;if(!S)return;clearTimeout(scSaveT);
+  const go=()=>{scSaveT=0;persist('groups',S.group)};
+  if(now)go();else scSaveT=setTimeout(go,400);
+}
+
+/* ---- scene settings: environment, fog, shadows, wind ---- */
+function scApplyEnv(){
+  const S=scatterMode,e=SC_ENV[envName]||SC_ENV.sky,fog=S.cfg.scene.fog,top=S.cfg.scene.cam==='top';
+  const hor=new THREE.Color(e.hor);scene.background=hor;scene.fog=new THREE.Fog(hor,top?1e6:fog*0.22,top?2e6:fog);
+  skyDome.visible=envName==='sky';skyDome.material.uniforms.hor.value.copy(hor);skyDome.material.uniforms.zen.value.set(e.zen);
+  S.cfg.scene.env=envName;
+}
+function scApplyScene(){
+  const S=scatterMode,sc=S.cfg.scene;
+  scApplyEnv();
+  S.groundMat.color.set(0xffffff);
+  scFar.material.map=scGroundTexture();scFar.material.map.repeat.set(1,1);
+  sun.castShadow=!!sc.shadows;scWindU.uWind.value=sc.windOn?sc.wind:0;
+  for(const ly of S.layers.values())if(ly.meshes)for(const arr of ly.meshes)for(const m of arr)m.castShadow=sc.shadows&&!!ly.L.shadow;
+  scLast.dirty=true;
+}
+function scSunFollow(force){
+  const S=scatterMode;if(!S)return;const t=controls.target,e=S.cfg.scene.cam==='walk'?42:clamp(S.terr.size*0.55,22,75);
+  if(!force&&S.shadowC.distanceTo(t)<e*0.25&&S.shadowE===e)return;
+  S.shadowC.copy(t);S.shadowE=e;
+  const dir=V(6,10,4).normalize();sun.position.copy(t).addScaledVector(dir,120);sun.target.position.copy(t);sun.target.updateMatrixWorld();
+  Object.assign(sun.shadow.camera,{left:-e,right:e,top:e,bottom:-e,near:5,far:260});sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.mapSize.set(e>50?4096:2048,e>50?4096:2048);
+  if(sun.shadow.map&&sun.shadow.map.width!==sun.shadow.mapSize.x){sun.shadow.map.dispose();sun.shadow.map=null}
+}
+
+/* ---- cameras ---- */
+const EYE=1.7;
+function scApplyCam(kind,fresh){
+  const S=scatterMode;if(!S)return;const sc=S.cfg.scene,size=S.terr.size;sc.cam=kind;
+  controls.enableZoom=controls.enablePan=true;controls.minDistance=0.3;controls.maxDistance=size*3;controls.minPolarAngle=0;controls.maxPolarAngle=Math.PI/2.02;
+  camera.fov=45;camera.near=0.1;camera.far=2500;
+  if(kind==='orbit'){
+    const c=V(0,S.terr.h(0,0)+1.5,0),d=size*0.58;   // the camera stays above the patch so the near ground is not bare
+    controls.target.copy(c);camera.position.copy(c).add(V(0.3,0.55,0.78).normalize().multiplyScalar(d));
+  }else if(kind==='top'){
+    controls.target.set(0,0,0);camera.position.set(0.001,size*1.3,0);controls.maxPolarAngle=Math.PI/2.02;
+  }else{ // walk: eye height above the ground, looking over the patch, zoom/pan off (WASD moves)
+    camera.fov=62;const z=Math.min(size*0.28,40),x=-size*0.08,y=S.terr.h(x,z)+EYE;
+    camera.position.set(x,y,z);const fwd=V(0.18,-0.015,-1).normalize();controls.target.copy(camera.position).addScaledVector(fwd,0.02);
+    controls.enableZoom=controls.enablePan=false;controls.minDistance=0.02;controls.maxDistance=0.02;controls.minPolarAngle=0.35;controls.maxPolarAngle=Math.PI-0.25;
+  }
+  camera.updateProjectionMatrix();controls.update();scApplyEnv();scSunFollow(true);scLast.dirty=true;scSave();
+  document.querySelectorAll('#ovCam button').forEach(b=>b.classList.toggle('on',b.dataset.v===kind));
+}
+function scWalk(dt){
+  const S=scatterMode;if(!S||S.cfg.scene.cam!=='walk'||!S.keys.size)return;
+  const f=V();camera.getWorldDirection(f);f.y=0;if(f.lengthSq()<1e-6)return;f.normalize();const r=V(-f.z,0,f.x);
+  const v=V();if(S.keys.has('w')||S.keys.has('arrowup'))v.add(f);if(S.keys.has('s')||S.keys.has('arrowdown'))v.sub(f);
+  if(S.keys.has('d')||S.keys.has('arrowright'))v.add(r);if(S.keys.has('a')||S.keys.has('arrowleft'))v.sub(r);
+  if(!v.lengthSq())return;v.normalize().multiplyScalar((S.keys.has('shift')?7:2.6)*dt);
+  const half=S.terr.half-1;
+  const nx=clamp(camera.position.x+v.x,-half,half),nz=clamp(camera.position.z+v.z,-half,half),ny=S.terr.h(nx,nz)+EYE;
+  const d=V(nx-camera.position.x,ny-camera.position.y,nz-camera.position.z);camera.position.add(d);controls.target.add(d);
+}
+function scFrame(){scApplyCam(scatterMode.cfg.scene.cam)}
+
+/* ---- per-frame work (called from the render loop before drawing) ---- */
+function scTick(){
+  const S=scatterMode;if(!S)return;
+  const now=performance.now(),dt=Math.min(0.25,(now-S.t)/1000);S.t=now;
+  if(dt>0)S.stat.fps=S.stat.fps?S.stat.fps*0.9+0.1/dt:1/dt;
+  scWalk(dt);scWindU.uTime.value=now/1000;
+  skyDome.position.copy(camera.position);
+  const moved=camera.position.distanceToSquared(scLast.pos)>0.0004||1-Math.abs(camera.quaternion.dot(scLast.quat))>2e-6;
+  if((moved||scLast.dirty)&&now-scLast.t>110){scUpdateLOD();}
+  scSunFollow(false);
+  if(now-S.lastStat>500){S.lastStat=now;scUpdateStatChip()}
+}
+function scAfterRender(){
+  const S=scatterMode;if(!S)return;const i=renderer.info.render;S.stat.calls=i.calls;S.stat.gtris=i.triangles;
+}
+function scUpdateStatChip(){
+  const S=scatterMode;if(!S)return;const s=S.stat,f=n=>Math.round(n).toLocaleString();
+  $('stats').innerHTML=`<div class="l1"><span><span class="k">instances</span> ${f(s.inst)} <span class="k">/ ${f(s.total)}</span></span><span><span class="k">tris</span> ${fmtTris(s.tris)}</span><span><span class="k">draws</span> ${s.calls}</span><span><span class="k">fps</span> ${s.fps?s.fps.toFixed(0):'…'}</span></div>`+
+    `<div class="l2">LOD0 ${f(s.lod[0])} · LOD1 ${f(s.lod[1])} · LOD2 ${f(s.lod[2])}</div>`;
+}
+
+/* ---- editing: layers and terrain are re-placed shortly after a control moves ---- */
+const scQ={timer:0,layers:new Set(),terrain:false,color:false};
+function scQueue(opts){
+  if(opts.terrain)scQ.terrain=true;if(opts.color)scQ.color=true;if(opts.layer)scQ.layers.add(opts.layer);
+  clearTimeout(scQ.timer);scQ.timer=setTimeout(scFlushQ,opts.now?0:150);
+}
+function scFlushQ(){
+  const S=scatterMode;if(!S){scQ.layers.clear();scQ.terrain=scQ.color=false;return}
+  scQ.timer=0;
+  if(scQ.terrain){scTerrainMesh(S);for(const ly of S.layers.values())scReplace(S,ly)}
+  else{
+    if(scQ.color)scPaintTerrain(S.terr,S.cfg.terrain);
+    for(const id of scQ.layers){const ly=S.layers.get(id);if(ly)scReplace(S,ly)}
+  }
+  scQ.layers.clear();scQ.terrain=scQ.color=false;
+  scApplyScene();scUpdateLOD();scUpdateStatChip();scRefreshCounts();scSave();
+}
+function scReplace(S,ly){ly.pl=scPlace(ly.L,S.terr,ly.kit);scBuildMeshes(ly);scApplyScene()}
+
+/* ---- layout export ---- */
+function scLayout(){
+  const S=scatterMode;if(!S)return null;const r=(v,d)=>+v.toFixed(d),p=V(),q=new THREE.Quaternion(),s=V(),mt=new THREE.Matrix4();
+  const t=S.cfg.terrain,T=S.terr,gridN=Math.min(T.seg,128),hg=[];
+  for(let j=0;j<=gridN;j++)for(let i=0;i<=gridN;i++)hg.push(r(T.h(-T.half+i/gridN*T.size,-T.half+j/gridN*T.size),3));
+  return {format:'foliage-forge-scatter',version:1,units:'m',up:'Y',generator:'Foliage Forge',group:S.group.name,
+    terrain:{...t,heightGrid:{n:gridN+1,size:T.size,order:'row-major, rows run along +z, columns along +x, origin at the patch centre',data:hg}},
+    assets:S.group.members.filter(m=>S.layers.has(m.assetId)).map(m=>{
+      const ly=S.layers.get(m.assetId),a=ly.asset,pl=ly.pl,tr=[];
+      if(ly.L.on)for(let i=0;i<pl.n;i++){mt.fromArray(pl.m,i*16).decompose(p,q,s);tr.push([r(p.x,3),r(p.y,3),r(p.z,3),r(q.x,4),r(q.y,4),r(q.z,4),r(q.w,4),r(s.x,3),r(s.y,3),r(s.z,3)])}
+      return {id:a.id,name:a.name,type:a.mode,style:a.style,visible:ly.L.on,count:tr.length,format:'[px,py,pz,qx,qy,qz,qw,sx,sy,sz]',settings:{...ly.L},transforms:tr};
+    })};
+}
+function scExportLayout(save=true){
+  const lay=scLayout();if(!lay)return null;
+  if(save)download(new Blob([JSON.stringify(lay)],{type:'application/json'}),safeName(lay.group)+'_scatter_layout.json');
+  return lay;
+}
+
+/* ---- panel (replaces the inspector while the scene is open) ---- */
+function scCtl(c){return mkControl({nosched:true,...c})}
+function scSection(title,ctls,open=true){
+  const body=h('div',{class:'sb'}),built=ctls.map(c=>{const m=scCtl(c);body.append(m.el);return m});
+  const head=h('button',{class:'sh',type:'button','aria-expanded':open?'true':'false'},h('span',{},title),h('span',{class:'chev',html:ICON.chev}));
+  const el=h('div',{class:'sec'+(open?'':' closed')},head,body);
+  head.addEventListener('click',()=>{const c=el.classList.toggle('closed');head.setAttribute('aria-expanded',c?'false':'true')});
+  return {el,built};
+}
+function scRefreshCounts(){
+  const S=scatterMode;if(!S)return;
+  document.querySelectorAll('#scpanel [data-count]').forEach(e=>{const ly=S.layers.get(e.dataset.count);if(ly)e.textContent=Math.round(ly.pl.n).toLocaleString()+(ly.pl.n<ly.pl.target?' (full)':'')});
+}
+function scBuildPanel(){
+  const S=scatterMode,root=$('scpanel'),g=S.group,cfg=S.cfg;root.innerHTML='';
+  const T=cfg.terrain,SCN=cfg.scene;
+  root.append(h('div',{class:'ihead'},h('div',{class:'nmwrap'},h('div',{class:'ttl'},'Scatter scene'),h('div',{class:'sub'},g.name+' · '+g.members.length+' layers · '+(T.size)+' m'))));
+  root.append(h('div',{class:'scbtns'},
+    h('button',{class:'abtn accent',type:'button',id:'btnScExit',onclick:()=>exitScatter()},'← Back to group'),
+    h('button',{class:'abtn',type:'button',id:'btnScExport',onclick:()=>scExportLayout()},'Export scene layout (JSON)')));
+  const tq=o=>()=>scQueue(o);
+  root.append(scSection('Terrain',[
+    SL('size','Size (m)',20,200,10,{obj:()=>T,onChange:tq({terrain:true})}),
+    SL('height','Hill height (m)',0,10,0.1,{obj:()=>T,onChange:tq({terrain:true})}),
+    SL('rough','Roughness',0,1,0.01,{obj:()=>T,onChange:tq({terrain:true})}),
+    SL('seed','Terrain seed',0,999,1,{obj:()=>T,onChange:tq({terrain:true})}),
+    CO('color','Ground colour',{obj:()=>T,onChange:tq({color:true})}),
+    CO('color2','Variation colour',{obj:()=>T,onChange:tq({color:true})}),
+    SL('variation','Colour variation',0,1,0.01,{obj:()=>T,onChange:tq({color:true})}),
+  ]).el);
+  root.append(scSection('Scene',[
+    SL('fog','Fog distance (m)',30,800,10,{obj:()=>SCN,onChange:()=>{scApplyEnv();scLast.dirty=true;scSave()}}),
+    SL('lodBias','LOD distance bias',0.3,3,0.05,{obj:()=>SCN,onChange:()=>{scLast.dirty=true;scSave()}}),
+    BO('shadows','Shadows',{obj:()=>SCN,onChange:()=>{scApplyScene();scSave()}}),
+    BO('windOn','Wind sway',{obj:()=>SCN,onChange:()=>{scApplyScene();scSave()}}),
+    SL('wind','Wind strength',0,1,0.01,{obj:()=>SCN,onChange:()=>{scApplyScene();scSave()}}),
+  ]).el);
+  root.append(h('div',{class:'grp'},'Layers'));
+  for(const m of g.members){
+    const ly=S.layers.get(m.assetId);if(!ly)continue;const a=ly.asset,L=ly.L,dm=SC_DENSITY[a.mode]||SC_DENSITY.bush;
+    const lq=()=>scQueue({layer:a.id});
+    const eye=h('button',{class:'iconbtn eye',type:'button','aria-label':'Toggle visibility',title:'Show / hide layer','aria-pressed':L.on?'true':'false',html:L.on?ICON.eye:ICON.eyeoff});
+    eye.addEventListener('click',e=>{e.stopPropagation();L.on=!L.on;eye.innerHTML=L.on?ICON.eye:ICON.eyeoff;eye.setAttribute('aria-pressed',L.on);card.classList.toggle('off',!L.on);scLast.dirty=true;scSave()});
+    const sec=scSection('Settings',[
+      SL('density','Density / 100 m²',dm[0],dm[1],dm[2],{obj:()=>L,onChange:lq}),
+      SL('smin','Scale min',0.1,3,0.05,{obj:()=>L,onChange:lq}),SL('smax','Scale max',0.1,3,0.05,{obj:()=>L,onChange:lq}),
+      BO('rot','Random Y rotation',{obj:()=>L,onChange:lq}),
+      SL('align','Align to slope',0,1,0.01,{obj:()=>L,onChange:lq}),
+      SL('sink','Sink (fraction of height)',0,0.5,0.01,{obj:()=>L,onChange:lq}),
+      SL('spacing','Min spacing (m)',0,8,0.05,{obj:()=>L,onChange:lq}),
+      SL('clump','Clumping',0,1,0.01,{obj:()=>L,onChange:lq}),
+      SL('clumpSize','Clump size (m)',2,60,1,{obj:()=>L,onChange:lq}),
+      SL('slope','Max slope (°)',0,80,1,{obj:()=>L,onChange:lq}),
+      SL('hmin','Min height (m)',-20,40,0.1,{obj:()=>L,onChange:lq}),SL('hmax','Max height (m)',-20,40,0.1,{obj:()=>L,onChange:lq}),
+      SL('tint','Colour variation',0,0.6,0.01,{obj:()=>L,onChange:lq}),
+      BO('shadow','Casts shadows',{obj:()=>L,onChange:()=>{scApplyScene();scSave()}}),
+      SL('seed','Layer seed',0,9999,1,{obj:()=>L,onChange:lq}),
+    ],true);
+    sec.el.querySelector('.sh').remove();sec.el.classList.add('flat');
+    const acts=h('div',{class:'lyacts'},
+      h('button',{class:'btn sm',type:'button',onclick:()=>{L.seed=Math.floor(Math.random()*9999);sec.built.forEach(b=>b.update());scQueue({layer:a.id,now:true})}},'Re-roll seed'),
+      h('button',{class:'btn sm','data-edit':a.id,type:'button',onclick:()=>{exitScatter();selectMember(a.id)}},'Edit asset…'));
+    const body=h('div',{class:'lybody'},sec.el,acts);
+    const card=h('div',{class:'lyr'+(S.sel===a.id?' sel':'')+(L.on?'':' off'),'data-layer':a.id},
+      h('div',{class:'lyh',role:'button',tabindex:'0',onclick:()=>scSelect(a.id),onkeydown:e=>{if(e.key==='Enter'&&e.target===e.currentTarget)scSelect(a.id)}},
+        a.thumb?h('img',{src:a.thumb,alt:''}):h('span',{class:'ph'}),
+        h('div',{class:'lyn'},h('div',{class:'nm'},a.name),h('div',{class:'sub'},NAMES[a.mode]+' · ',h('span',{'data-count':a.id},ly.pl.n.toLocaleString()),' inst')),eye),
+      body);
+    root.append(card);
+  }
+  scRefreshCounts();
+}
+function scSelect(id){
+  const S=scatterMode;if(!S)return;S.sel=id;
+  document.querySelectorAll('#scpanel .lyr').forEach(e=>e.classList.toggle('sel',e.dataset.layer===id));
+  const el=document.querySelector(`#scpanel .lyr[data-layer="${id}"]`);if(el)el.scrollIntoView({block:'nearest'});
+}
+// camera preset + exit buttons in the viewport overlay
+segButtons($('ovCam'),[['orbit','Orbit'],['walk','Walk'],['top','Top']],v=>{if(scatterMode)scApplyCam(v)});
+$('btnScatterExit').onclick=()=>exitScatter();
+addEventListener('keydown',e=>{if(scatterMode&&e.key==='Shift')scatterMode.keys.add('shift')});
+addEventListener('keydown',e=>{if(!scatterMode)return;const t=e.target;if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'))return;
+  const k=e.key.toLowerCase();if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)&&scatterMode.cfg.scene.cam==='walk'){scatterMode.keys.add(k);e.preventDefault()}});
+addEventListener('keyup',e=>{if(scatterMode){scatterMode.keys.delete(e.key.toLowerCase())}});
+addEventListener('blur',()=>{if(scatterMode)scatterMode.keys.clear()});
+
+
 /* ---- boot */
 buildInspector();refreshUI();renderPieces();renderLibrary();
 rebuild(true);
 const ready=(async()=>{
   const ok=await IDB.open();
   if(ok){
-    for(const a of await IDB.all('assets'))lib.assets.set(a.id,a);
+    for(const a of await IDB.all('assets')){migrateParams(a.params);lib.assets.set(a.id,a)}
     for(const g of await IDB.all('groups'))lib.groups.set(g.id,g);
   }
   lib.ready=true;renderLibrary();
+  // reload brings back what was open last (an asset or a draft)
+  let last=null;try{last=localStorage.getItem(LAST_KEY)}catch(e){}
+  if(last&&lib.assets.has(last)&&!ed.id&&!saveTimer)await loadAsset(last);
 })();
 lib.pending=lib.pending.then(()=>ready);   // a save made before the database is open waits for it instead of being dropped
 // the last edits are on an 800 ms timer: write them when the tab is hidden or closed
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushSave()});
-addEventListener('pagehide',()=>flushSave());
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){flushSave();if(scSaveT)scSave(true)}});
+addEventListener('pagehide',()=>{flushSave();if(scSaveT)scSave(true)});
 
-window.__ff={P,state,buildObject,exporter,splitImage,setSheet,schedule,rebuild,exportFiles,patchGLB,cropAtlas,makeZip,PRESETS,ROCK_PRESETS,TREE_DEFAULTS,ROCK_DEFAULTS,
+window.__ff={P,P0,state,applyClumps,makeClumpAtlas,applyClumpPreset,CLUMP_PRESETS,CLUMP_LAYOUTS,migrateParams,setBase,get stripView(){return stripView},set stripView(v){stripView=v},buildObject,exporter,splitImage,setSheet,schedule,rebuild,exportFiles,patchGLB,cropAtlas,makeZip,PRESETS,ROCK_PRESETS,TREE_DEFAULTS,ROCK_DEFAULTS,
   forceFrame:()=>{needFrame=true},reframe:()=>frame(),exportEachPiece,stats,scene,get current(){return current},exportGLB,get actions(){return actions},
   get gui(){return {controllersRecursive:()=>[],harmless:true}},
   ready,
   ui:{refreshUI,refreshChrome,refreshPieceEditor,updateFolders,buildInspector,renderLibrary,renderPieces,sections:SECTIONS,get secEls(){return secEls},setType,setStyle,showInfo,
     memberScreenPos,pickAt:(x,y)=>window.__pickAt(x,y),get viewMode(){return viewState.mode},get env(){return envName},setEnv:n=>{setEnv(n);refreshChrome()},get ed(){return ed},uiState,get groupMode(){return groupMode},get camera(){return camera},renderer,get busy(){return $('busy').style.display}},
-  lib:{saveAsset:()=>{flushSave();return saveCurrent().id},loadAsset,listAssets:()=>[...lib.assets.values()].map(a=>({id:a.id,name:a.name,mode:a.mode,style:a.style,hasThumb:!!a.thumb,updated:a.updated})),
+  lib:{saveAsset:()=>{clearTimeout(saveTimer);saveTimer=0;return saveCurrent(true).id},loadAsset,listAssets:()=>[...lib.assets.values()].map(a=>({id:a.id,name:a.name,mode:a.mode,style:a.style,hasThumb:!!a.thumb,updated:a.updated})),
     listGroups:()=>[...lib.groups.values()].map(g=>({id:g.id,name:g.name,arrange:g.arrange,members:g.members.map(m=>({...m}))})),
     newAsset,createGroup,renameGroup,deleteGroup,openGroup,addToGroup,removeFromGroup,closeGroup:()=>closeGroup(),setViewMode,setArrange,selectMember,duplicateAsset,renameAsset,deleteAsset,
     exportGroup,exportGroupFiles,flush:()=>{flushSave();return lib.pending},get assets(){return lib.assets},get groups(){return lib.groups},get runtimes(){return runtimes},buildAssetObject,
     get items(){return groupMode?[...groupMode.items.entries()].map(([id,it])=>({id,tris:it.tris,x:it.wrap.position.x,z:it.wrap.position.z,rotY:it.wrap.rotation.y,size:it.size})):[]},
-    get selBox(){return selBox}}};
+    get selBox(){return selBox}},
+  scatter:{enter:enterScatter,exit:()=>exitScatter(),get mode(){return scatterMode},update:()=>{scUpdateLOD();scUpdateStatChip()},cam:k=>scApplyCam(k),layout:scExportLayout,flush:()=>scFlushQ(),queue:scQueue,select:scSelect,
+    info:()=>{const S=scatterMode;if(!S)return null;return {stat:{...S.stat},cam:S.cfg.scene.cam,terr:{size:S.terr.size},layers:[...S.layers.values()].map(l=>({id:l.id,name:l.asset.name,n:l.pl.n,target:l.pl.target,counts:[...l.counts],lodTris:l.kit.lods.map(x=>x.tris),meshes:l.meshes?l.meshes.map(a=>a.length):[]}))}}}};
 
 </script>
 </body>
