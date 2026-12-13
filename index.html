@@ -1433,24 +1433,26 @@ function rockPlaneSet(rng,S){
     if(n.y<-0.55)continue;pl.push({n,d:ellSupport(n,S)*rng.range(1-P.rDepth,1)})}
   for(let i=0;i<Math.round(P.rChips);i++){const n=V(rng.sym()>0?1:-1,rng.range(-0.1,1),rng.sym()>0?1:-1).add(randUnit(rng).multiplyScalar(0.6)).normalize();
     pl.push({n,d:ellSupport(n,S)*rng.range(1-P.rChipDepth,1-P.rChipDepth*0.5)})}
-  pl.push({n:V(0,-1,0),d:S.y*P.rBottom});
-  for(const [x,y,z] of [[1,0,0],[-1,0,0],[0,1,0],[0,0,1],[0,0,-1]]){const n=V(x,y,z);pl.push({n,d:ellSupport(n,S)*1.02})} // keeps sparse sets closed
+  pl.push({n:V(0,-1,0),d:S.y*P.rBottom,keep:true});
+  for(const [x,y,z] of [[1,0,0],[-1,0,0],[0,1,0],[0,0,1],[0,0,-1]]){const n=V(x,y,z);pl.push({n,d:ellSupport(n,S)*1.02,keep:true})} // keeps sparse sets closed
   return pl;
 }
 // a rock = chunks (convex pieces): one faceted block, a stack of slabs or a group of columns
 function rockChunks(rng,sizeMul){
   const S=V(P.rSX,P.rSY,P.rSZ).multiplyScalar(P.rSize*sizeMul/2),out=[],layers=Math.max(1,Math.round(P.rStack));
   if(P.rKind==='columns'){
-    const R=Math.max(0.02,P.rColR*P.rSize*sizeMul),rad=Math.max(S.x,S.z),ap=R*0.866;
-    for(let q=-12;q<=12;q++)for(let r=-12;r<=12;r++){const x=R*1.75*(q+r/2),z=R*1.52*r;
+    const maxCols=rockStyle()==='real'?60:160; // realistic columns are a smooth union: keep the part count bounded
+    const R=Math.max(0.01,P.rColR*P.rSize*sizeMul,Math.sqrt(Math.PI*S.x*S.z/(2.66*maxCols))),rad=Math.max(S.x,S.z),ap=R*0.866;
+    const rM=Math.ceil(S.z/(1.52*R))+1,qM=Math.ceil(S.x/(1.75*R)+rM/2)+1;
+    for(let q=-qM;q<=qM;q++)for(let r=-rM;r<=rM;r++){const x=R*1.75*(q+r/2),z=R*1.52*r;
       const dd=Math.hypot(x/S.x*rad,z/S.z*rad)/rad;if(dd>1)continue;
       const h=Math.max(R,S.y*2*lerp(1,0.35,dd)*rng.range(1-P.rDepth,1)),pl=[],rot=rng.sym()*P.rJitter*0.3;
-      for(let k=0;k<6;k++){const a=rot+Math.PI/6+k*Math.PI/3;pl.push({n:V(Math.cos(a),0,Math.sin(a)),d:ap*rng.range(0.9,0.97)})}
+      for(let k=0;k<6;k++){const a=rot+k*Math.PI/3;pl.push({n:V(Math.cos(a),0,Math.sin(a)),d:ap*rng.range(0.9,0.97)})}
       pl.push({n:V(rng.sym()*P.rJitter*0.4,1,rng.sym()*P.rJitter*0.4).normalize(),d:h/2},{n:V(0,-1,0),d:h/2});
-      out.push({planes:pl,off:V(x,h/2,z),yaw:0,size:R})}
+      out.push({planes:pl,off:V(x,h/2,z),yaw:0,size:R,lim:ap})}
     return {chunks:out,S,s:Math.max(S.x,S.y,S.z)};
   }
-  if(layers===1){out.push({planes:rockPlaneSet(rng,S),off:V(),yaw:0,size:Math.min(S.x,S.y,S.z)});return {chunks:out,S,s:Math.max(S.x,S.y,S.z)}}
+  if(layers===1){out.push({planes:rockPlaneSet(rng,S),off:V(),yaw:0,size:Math.min(S.x,S.y,S.z),lim:Math.min(S.x,S.y,S.z)});return {chunks:out,S,s:Math.max(S.x,S.y,S.z)}}
   // stacked slabs: each a flat irregular prism, narrower towards the top
   let y=-S.y;const k=Math.max(5,Math.round(P.rPlanes/2));
   for(let L=0;L<layers;L++){const h=S.y*2/layers*rng.range(0.85,1.15),f=lerp(1,0.75,L/Math.max(1,layers-1));
@@ -1458,7 +1460,7 @@ function rockChunks(rng,sizeMul){
     for(let i=0;i<k;i++){const a=i/k*Math.PI*2+rng.sym()*0.35,n=V(Math.cos(a),rng.range(-0.15,0.22)*(0.5+P.rJitter),Math.sin(a)).normalize();
       pl.push({n,d:Math.hypot(n.x*LS.x,n.z*LS.z)*rng.range(1-P.rDepth,1)})}
     pl.push({n:V(rng.sym()*0.09,1,rng.sym()*0.09).normalize(),d:LS.y},{n:V(0,-1,0),d:LS.y});
-    out.push({planes:pl,off:V(rng.sym()*S.x*0.12,y+LS.y,rng.sym()*S.z*0.12),yaw:rng.sym()*0.6,size:LS.y*2});y+=h*0.985}
+    out.push({planes:pl,off:V(rng.sym()*S.x*0.12,y+LS.y,rng.sym()*S.z*0.12),yaw:rng.sym()*0.6,size:LS.y*2,lim:Math.min(LS.x,LS.y,LS.z)});y+=h*0.96}
   return {chunks:out,S,s:Math.max(S.x,S.y,S.z)};
 }
 function rockUV(n){ // planar projection per facet: v runs up the side
@@ -1495,7 +1497,7 @@ function surfaceNets(f,bmin,bmax,cell){
 const sdfGrad=(f,x,y,z,h)=>V(f(x+h,y,z)-f(x-h,y,z),f(x,y+h,z)-f(x,y-h,z),f(x,y,z+h)-f(x,y,z-h)).normalize();
 // realistic rock SDF: smooth-cut chunks + domain warp + strata + ridged weathering + cracks + grain
 function rockSDF(chunks,s,seed){
-  const parts=chunks.map(ch=>{const sd=sdPlaneSet(ch.planes,Math.max(0.004,P.rBevel*0.25)*s),cy=Math.cos(-ch.yaw),sy=Math.sin(-ch.yaw),o=ch.off;
+  const parts=chunks.map(ch=>{const sd=sdPlaneSet(ch.planes,Math.max(0.004,P.rBevel*0.25)*s),cy=Math.cos(ch.yaw),sy=Math.sin(ch.yaw),o=ch.off;
     let r=0;for(const f of polytope(ch.planes))for(const v of f.poly)r=Math.max(r,v.length());
     return {r,o,f:(x,y,z)=>{x-=o.x;y-=o.y;z-=o.z;return sd(x*cy-z*sy,y,x*sy+z*cy)}}});
   const nz=makeNoise(seed),nz2=makeNoise(seed+9),tilt=P.rStrataTilt*DEG,up=V(Math.sin(tilt),Math.cos(tilt),0.4*Math.sin(tilt)).normalize();
@@ -1510,6 +1512,13 @@ function rockSDF(chunks,s,seed){
     if(P.rCracks>0){const e=worley3(qx*cf,qy*cf*0.85,qz*cf,seed);if(e<0.05)d+=P.rCracks*s*(1-sstep(0,0.035,e))*sstep(0.1,0.35,nz2(x/s*1.1+4,y/s*1.1,z/s*1.1))}
     if(P.rFine>0)d-=P.rFine*s*nz(x/s*18,y/s*18,z/s*18);
     return d};
+}
+// coarse LOD: drop the cut planes with the smallest faces (bottom and bounding planes stay)
+function simplifyPlanes(planes,keep){
+  const area=new Map();for(const f of polytope(planes)){if(f.pi<0)continue;let a=0;for(let i=1;i<f.poly.length-1;i++)a+=V().crossVectors(f.poly[i].clone().sub(f.poly[0]),f.poly[i+1].clone().sub(f.poly[0])).length();area.set(f.pi,a)}
+  const cand=planes.map((p,i)=>i).filter(i=>!planes[i].keep&&area.has(i)).sort((a,b)=>area.get(b)-area.get(a));
+  if(cand.length<6)return planes;const drop=new Set(cand.slice(Math.max(4,Math.round(cand.length*keep))));
+  return planes.filter((p,i)=>!drop.has(i));
 }
 const ROCK_TRI_BUDGET=250000;
 let rockDraft=false,rockPreview=false; // draft: coarser realistic mesh while a slider is dragged (preview only)
@@ -1526,9 +1535,9 @@ function buildRocks(lod){
     const verts=[],tris=[]; // local-space vertices {p,n,c,u,v}
     if(st!=='real'){
       // ---- plane-cut polygons
-      const passes=st==='stylized'?[2,1,0][lod]:(lod<2?1:0);
+      const passes=st==='stylized'?[2,1,0][lod]:(lod<1?1:0);
       const polys=[];
-      for(const ch of chunks){let pl=ch.planes;const w=P.rBevel*ch.size*(st==='stylized'?1:0.8);
+      for(const ch of chunks){let pl=lod>=2?simplifyPlanes(ch.planes,0.6):ch.planes;let w=Math.min(P.rBevel*ch.size*(st==='stylized'?1:0.8),0.35*ch.lim);if(w<1e-3*ch.lim)w=0;
         if(passes>=1)pl=chamferPlanes(pl,w,P.rKind==='columns'?0.45:0.55);if(passes>=2)pl=chamferPlanes(pl,w*0.35,0.9);
         for(const f of polytope(pl)){const pr=f.pi>=0?pl[f.pi]:{};
           polys.push({n:f.n.clone().applyAxisAngle(UP,ch.yaw),bevel:pr.bevel||0,pi:f.pi,ch,poly:f.poly.map(v=>v.clone().applyAxisAngle(UP,ch.yaw).add(ch.off))})}}
@@ -1555,7 +1564,7 @@ function buildRocks(lod){
       const bmin=V(Infinity,Infinity,Infinity),bmax=V(-Infinity,-Infinity,-Infinity);
       for(const ch of chunks)for(const fc of polytope(ch.planes))for(const v of fc.poly){const w=v.clone().applyAxisAngle(UP,ch.yaw).add(ch.off);bmin.min(w);bmax.max(w)}
       const pad=0.12*s+P.rWarp*s;bmin.addScalar(-pad);bmax.addScalar(pad);
-      const ext=bmax.clone().sub(bmin);let N=[28,40,56,76,100,128][clamp(Math.round(P.rDetail),0,5)]*[1,0.55,0.32][lod]*Math.max(0.35,1/Math.cbrt(n))*(rockDraft&&rockPreview?0.5:1);
+      const ext=bmax.clone().sub(bmin);let N=[28,40,56,76,100,128][clamp(Math.round(P.rDetail),0,5)]*[1,0.55,0.32][lod]*Math.max(0.35,1/Math.cbrt(n))*(rockDraft&&rockPreview?0.5:1)*(P.rKind==='columns'?0.75:1);
       let cell=Math.max(ext.x,ext.y,ext.z)/Math.max(10,N);
       while((ext.x/cell)*(ext.z/cell)*4*n>ROCK_TRI_BUDGET*(lod?0.4:1))cell*=1.15; // ~2 tris per surface cell
       const {pos,idx}=surfaceNets(f,bmin,bmax,cell),h=cell*0.5;
@@ -2103,7 +2112,11 @@ const unpersist=(store,id)=>{lib.pending=lib.pending.then(()=>IDB.del(store,id))
 /* ---- snapshots */
 // records saved before the clump composer have only the original leaf-twig clump options: keep them on the Twig layout
 // and the old LOD behaviour so they rebuild exactly as they were
-function migrateParams(p){if(p&&p.clumpOn&&p.clumpLayout===undefined){p.clumpLayout='twig';p.clumpLodBest=false}return p}
+function migrateParams(p){if(p&&p.clumpOn&&p.clumpLayout===undefined){p.clumpLayout='twig';p.clumpLodBest=false}
+  if(p&&(p.rPoints!==undefined||p.rCuts!==undefined)){ // rocks saved before the plane-cut generator: drop old keys, reset values whose meaning changed
+    for(const k of ['rPoints','rBox','rCuts','rCutDepth','rCutHard','rFlatten','rOct','rRidged','rFineFreq'])delete p[k];
+    Object.assign(p,{rAmp:P0.rAmp,rFine:P0.rFine,rFreq:P0.rFreq,rSink:Math.min(p.rSink??P0.rSink,0.2)})}
+  return p}
 const snapPiece=p=>({on:p.on,weight:p.weight,count:p.count,size:p.size,width:p.width,lean:p.lean,place:p.place});
 function snapshotParams(){const o={};for(const k in P)if(!VIEW_KEYS.includes(k))o[k]=P[k];return o}
 function snapshotPieces(){
@@ -2218,7 +2231,7 @@ function renderThumb(obj){
 }
 function makeThumb(){ // renders whatever is in P / state right now
   syncMaterials();
-  let o=buildObject(0);
+  let o;const was=[rockDraft,rockPreview];rockDraft=rockPreview=isRock()&&realRock();try{o=buildObject(0)}finally{[rockDraft,rockPreview]=was}
   if(stats(o).tris>60000&&P.lodCount>1){disposeObj(o);o=buildObject(1)}
   const url=renderThumb(o);disposeObj(o);return url;
 }
