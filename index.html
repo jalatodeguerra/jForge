@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Foliage Forge</title>
+<title>jForge</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:,">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -64,6 +64,19 @@
   .grow-item .ct{color:var(--muted);font-family:var(--mono);font-size:12px}
   .grow-item .more{opacity:0}
   .grow-item:hover .more,.grow-item .more:focus-visible{opacity:1}
+  .grow-item.drop-over,#assetsBox.drop-over{outline:1.5px dashed var(--accent);outline-offset:-2px;background:rgba(182,243,107,.08);border-radius:8px}
+  .projbar{display:flex;align-items:center;gap:6px}
+  .projbar select{flex:1;min-width:0;height:32px;background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:0 8px;color:var(--text);font-size:12px;font-weight:500;outline:none}
+  .projbar select:focus{border-color:var(--line2)}
+  .gmem{display:flex;flex-direction:column;gap:2px;padding:2px 0 6px 14px;border-left:1px solid var(--line);margin-left:10px}
+  .gmem-item{display:flex;align-items:center;gap:7px;padding:4px 6px;border-radius:6px;cursor:pointer;color:#C9CDD2;font-size:12px;min-width:0}
+  .gmem-item:hover,.gmem-item.sel{background:var(--hover);color:var(--text)}
+  .gmem-item.sel{box-shadow:inset 2px 0 0 var(--accent)}
+  .gmem-item img,.gmem-item .ph{width:22px;height:22px;border-radius:4px;object-fit:cover;background:#1A1D21;flex:none}
+  .gmem-item .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .gmem-item .x{opacity:0;background:none;border:0;color:var(--muted);width:18px;height:18px;border-radius:4px;display:grid;place-items:center;padding:0;flex:none}
+  .gmem-item:hover .x{opacity:1}.gmem-item .x:hover{color:var(--text);background:var(--raised)}
+  .acard[draggable="true"],.gmem-item[draggable="true"]{cursor:grab}
   .agrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
   .acard{position:relative;display:flex;flex-direction:column;gap:6px;padding:6px;border-radius:8px;text-align:left;background:transparent;border:1px solid var(--line);color:var(--text);min-width:0}
   .acard:hover{background:var(--hover)}
@@ -85,7 +98,7 @@
   #view{position:absolute;inset:0}
   #view canvas{display:block;outline:none}
   .ov{position:absolute;display:flex;align-items:center;gap:8px;z-index:5}
-  .ov.tl{top:14px;left:14px}.ov.tr{top:14px;right:14px}
+  .ov.tl{top:14px;left:14px}.ov.tr{top:14px;right:14px;flex-direction:column;align-items:flex-end;gap:6px}
   .glass{background:var(--glass);border:1px solid var(--raised);border-radius:8px}
   .glass.seg{padding:3px}
   .vsep{width:1px;height:18px;background:var(--raised);margin:0 2px}
@@ -211,12 +224,22 @@
   .seg.full{width:100%}
   .seg.full button{flex:1;padding:5px 4px;font-size:12px}
   .toast-wrap{display:contents}
+  .crv{display:flex;flex-direction:column;gap:6px}
+  .crv .ch{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .crv canvas{width:100%;height:112px;background:#101215;border:1px solid var(--line2);border-radius:7px;touch-action:none;cursor:crosshair;display:block}
+  .crv .rd{font-family:var(--mono);font-size:11px;color:var(--muted);min-height:15px}
+  .crv .mini{background:none;border:1px solid var(--line2);border-radius:6px;padding:1px 9px;font-size:11px;color:var(--muted)}
+  .crv .mini:hover{color:var(--text);background:var(--raised)}
+  .sec.adv>.sh>span:first-child::after{content:"Advanced";margin-left:8px;font-size:10px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);border:1px solid var(--line2);border-radius:5px;padding:0 5px;vertical-align:1px}
+  .bud{display:flex;flex-direction:column;gap:5px;font-family:var(--mono);font-size:12px}
+  .bud div{display:flex;justify-content:space-between;color:var(--muted)}.bud b{color:var(--text);font-weight:500}
+  #stats .l3{color:var(--muted);font-size:11px}
   /* scatter scene */
   #ovCam,#btnScatterExit,#scpanel{display:none}
   body.scatter #ovCam{display:flex}body.scatter #btnScatterExit{display:block;background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
   body.scatter #scpanel{display:block}
   body.scatter #insp>:not(#scpanel){display:none!important}
-  body.scatter #ovViews,body.scatter #ovLod,body.scatter #seedChip,body.scatter #pieces,body.scatter #dock{display:none!important}
+  body.scatter #ovViews,body.scatter #ovLod,body.scatter #ovProj,body.scatter #ovCamView,body.scatter #seedChip,body.scatter #pieces,body.scatter #dock{display:none!important}
   body.scatter #segMode,body.scatter #segStyle{opacity:.35;pointer-events:none}
   #dock .scbtn{align-self:stretch;margin-left:2px;padding:0 14px;border-radius:10px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-weight:600;white-space:nowrap;flex:none}
   #dock .scbtn:hover{background:var(--accent);color:var(--on-accent)}
@@ -245,7 +268,7 @@
 <body>
 <div id="app">
   <header id="top">
-    <div class="logo"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2 L17 9 L13 16 H7 L3 9 Z" fill="none" stroke="#B6F36B" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 16 V19" stroke="#B6F36B" stroke-width="1.6"/></svg>Foliage Forge</div>
+    <div class="logo"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2 L17 9 L13 16 H7 L3 9 Z" fill="none" stroke="#B6F36B" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 16 V19" stroke="#B6F36B" stroke-width="1.6"/></svg>jForge</div>
     <div class="seg" id="segMode" role="group" aria-label="Type" style="margin-left:16px"></div>
     <div class="seg" id="segStyle" role="group" aria-label="Style"></div>
     <div class="grow"></div>
@@ -261,7 +284,7 @@
     <section id="vp" aria-label="Viewport">
       <div id="view"></div>
       <div class="ov tl"><div class="seg glass" id="ovViews" role="group" aria-label="View mode"></div><div class="seg glass" id="ovEnv" role="group" aria-label="Background"></div><button class="btn sm glass" id="btnScatterExit" type="button">← Exit scatter</button><div class="seg glass" id="ovCam" role="group" aria-label="Camera"></div></div>
-      <div class="ov tr"><div class="seg glass mono" id="ovLod" role="group" aria-label="Preview LOD" style="font-family:var(--mono)"></div></div>
+      <div class="ov tr"><div class="seg glass mono" id="ovLod" role="group" aria-label="Preview LOD" style="font-family:var(--mono)"></div><div style="display:flex;gap:6px"><div class="seg glass" id="ovCamView" role="group" aria-label="Camera angle"></div><div class="seg glass" id="ovProj" role="group" aria-label="Projection"></div></div></div>
       <div id="busy"><span class="spin"></span>Working…</div>
       <div id="info"></div>
       <div id="drop">Drop image: it becomes the foliage sheet for this mode</div>
@@ -304,6 +327,27 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 function randUnit(rng){const u=rng.sym(),th=rng.next()*Math.PI*2,s=Math.sqrt(1-u*u);return V(s*Math.cos(th),u,s*Math.sin(th))}
 function anyPerp(t){const a=Math.abs(t.y)<0.9?UP:V(1,0,0);return V().crossVectors(t,a).normalize()}
 function perpAt(T,phi){const a=anyPerp(T),b=V().crossVectors(T,a);return a.multiplyScalar(Math.cos(phi)).addScaledVector(b,Math.sin(phi))}
+
+/* ---- curves: [[x,y],…] control points, x rising from 0 to 1, evaluated with a monotone cubic (no overshoot) */
+const crvCache=new WeakMap();
+function crvSlopes(c){
+  let m=crvCache.get(c);if(m)return m;
+  const n=c.length,d=[],t=new Array(n).fill(0);
+  for(let i=0;i<n-1;i++)d.push((c[i+1][1]-c[i][1])/Math.max(1e-6,c[i+1][0]-c[i][0]));
+  t[0]=d[0];t[n-1]=d[n-2];
+  for(let i=1;i<n-1;i++)t[i]=d[i-1]*d[i]<=0?0:(d[i-1]+d[i])/2;
+  for(let i=0;i<n-1;i++){if(d[i]===0){t[i]=t[i+1]=0;continue}const a=t[i]/d[i],b=t[i+1]/d[i],s2=a*a+b*b;if(s2>9){const k=3/Math.sqrt(s2);t[i]=k*a*d[i];t[i+1]=k*b*d[i]}}
+  crvCache.set(c,t);return t;
+}
+function crv(c,x){
+  const n=c.length;if(x<=c[0][0])return c[0][1];if(x>=c[n-1][0])return c[n-1][1];
+  let i=0;while(i<n-2&&x>c[i+1][0])i++;
+  const t=crvSlopes(c),h=Math.max(1e-6,c[i+1][0]-c[i][0]),u=(x-c[i][0])/h,u2=u*u,u3=u2*u;
+  return (2*u3-3*u2+1)*c[i][1]+(u3-2*u2+u)*h*t[i]+(-2*u3+3*u2)*c[i+1][1]+(u3-u2)*h*t[i+1];
+}
+const crvConst=(c,v)=>c.every(p=>Math.abs(p[1]-v)<1e-9);
+const crvSame=(a,b)=>a.length===b.length&&a.every((p,i)=>p[0]===b[i][0]&&p[1]===b[i][1]);
+const hashV=(v,k)=>{const s=Math.sin(v.x*12.9898+v.y*78.233+v.z*37.719+k*4.1414)*43758.5453;return s-Math.floor(s)}; // stable per-card pseudo random (no RNG stream use)
 
 class MeshBuilder{
   constructor(color=true){this.p=[];this.n=[];this.uv=[];this.c=color?[]:null;this.i=[]}
@@ -699,6 +743,18 @@ const P={
   rMoss:0,rMossColor:'#5f7d33',rMossHeight:0.45,rUseTex:false,rTexScale:1,
   // shared shading
   roundness:0.7,backfaces:true,alphaCut:0.45,colorVar:0.25,innerAO:0.45,tint:'#ffffff',
+  // geometry controls: every default reproduces the original output exactly
+  // curves are point arrays [[x,y],…] (3–6 points, x rising from 0 to 1); never edited in place
+  tCrvRadius:[[0,1],[0.5,1],[1,1]],tCrvLength:[[0,0.48],[0.25,0.89],[0.5,0.99],[0.75,0.74],[1,0.25]],tCrvAngle:[[0,1],[0.5,1],[1,1]],
+  tRadialFall:0.65,tOval:0,tFlutes:0,tFluteDepth:0.15,tButtress:0,tButtressH:0.18,tButtressAmt:1,tTwist:0,
+  tBend:0,tBendDir:0,tBendAt:0.5,tWobbleAmt:0,tWobbleFreq:2,tGrav0:0,tGrav1:0,tGrav2:0,tGrav3:0,tPhoto:0,tPhotoAz:0,tPhotoEl:50,tKinks:0,tKinkAmt:0.4,
+  tAngle2:0,tAngle3:0,tLenRatio2:1,tLenRatio3:1,tRadRatio2:1,tRadRatio3:1,tStart2:0,tStart3:0,tEnd1:1,tEnd2:1,tEnd3:1,
+  tPhyllo:'spiral',tWhorl:3,tTaperPow:1,tBrTaperPow:1,tBrTipMul:1,tSegPerM:0,tSegPerMDecay:1,tWeld:0,
+  tRoots:0,tRootLen:4,tRootThick:0.45,tRootSpread:0.5,
+  cShape:'quad',cShapeN:12,cSegsL:1,cSegsW:1,cCurl:0,cCurlW:0,cTwist:0,cSag:0,cVar:0,cPivot:0,cOrient:'outward',cNormals:'blend',
+  gCrvBend:[[0,0],[0.5,0.5],[1,1]],gCrvWidth:[[0,1],[0.5,1],[1,1]],gTaper:0,
+  tBlobSub:0,tFacetJit:0,tFoliageShade:'auto',tTrunkShade:'auto',tConeOverlap:1,tConeDroop:0,
+  nMode:'default',nAngle:40,
   // pieces
   pieceMode:'mix',split:true,tolerance:0.14,softness:0.08,merge:16,minSize:3,forceKey:false,
   // export / preview
@@ -711,18 +767,40 @@ const P={
 };
 const PRESETS={
   'Broadleaf':{},
-  'Oak':{tBlobSize:1.15,tBlobs:12,tTrunkLen:2.4,tTrunkRad:0.32,tFlare:0.8,tLevels:3,tC1:6,tC2:5,tC3:3,tAngle:62,tAngleVar:15,tLenRatio:0.78,tRadRatio:0.6,tChildStart:0.45,tGnarl:0.22,tUpPull:0.0,tTwigDroop:0.03,tLeaves:7,tLeafSize:0.6,tBarkStyle:'dark',tBarkU:3},
+  'Oak':{tButtress:5,tButtressH:0.16,tButtressAmt:0.5,tRoots:5,tRootLen:3.6,tRootThick:0.6,tRootSpread:0.6,tBlobSize:1.15,tBlobs:12,tTrunkLen:2.4,tTrunkRad:0.32,tFlare:0.8,tLevels:3,tC1:6,tC2:5,tC3:3,tAngle:62,tAngleVar:15,tLenRatio:0.78,tRadRatio:0.6,tChildStart:0.45,tGnarl:0.22,tUpPull:0.0,tTwigDroop:0.03,tLeaves:7,tLeafSize:0.6,tBarkStyle:'dark',tBarkU:3},
   'Birch':{tBlobSize:0.7,tBlobs:12,tLeafColor:'#5b8f2e',tLeafColor2:'#d2e27a',tTrunkColor:'#e4e0d6',tTrunkLen:7,tTrunkRad:0.12,tFlare:0.3,tC1:14,tC2:5,tAngle:38,tLenRatio:0.38,tShape:'flame',tUpPull:0.06,tTwigDroop:0.1,tLeaves:12,tLeafSize:0.38,tLeafHang:0.3,tChildStart:0.35,tBarkStyle:'birch',tLeafSheet:'small',tBarkV:0.3},
   'Birch clump':{tBlobSize:0.65,tBlobs:16,tLeafColor:'#5b8f2e',tLeafColor2:'#d2e27a',tTrunkColor:'#e4e0d6',tTrunks:3,tTrunkSpread:14,tTrunkLen:6,tTrunkRad:0.1,tFlare:0.2,tC1:9,tC2:4,tAngle:38,tLenRatio:0.4,tShape:'flame',tUpPull:0.06,tTwigDroop:0.1,tLeaves:11,tLeafSize:0.36,tLeafHang:0.3,tChildStart:0.4,tBarkStyle:'birch',tLeafSheet:'small',tBarkV:0.3},
   'Willow':{tBlobSize:0.85,tBlobs:16,tBlobLump:0.3,tLeafColor:'#5d8a2c',tLeafColor2:'#c3d873',tTrunkLen:2.6,tTrunkRad:0.26,tFlare:0.6,tC1:9,tC2:7,tAngle:55,tLenRatio:0.95,tChildStart:0.6,tUpPull:0.1,tTwigDroop:0.38,tGnarl:0.08,tLeaves:16,tLeafSize:0.34,tLeafHang:0.75,tLeafStart:0.1,tLeafSheet:'small',tBarkStyle:'dark',tSegs:14},
   'Pine':{tBlobSize:1.0,tBlobs:9,tLeafColor:'#2c5a2b',tLeafColor2:'#6f9a45',tTrunkColor:'#8a4b2e',tTrunkLen:9,tTrunkRad:0.2,tC1:14,tC2:6,tChildStart:0.62,tAngle:62,tLenRatio:0.42,tShape:'spherical',tUpPull:0.05,tGnarl:0.2,tTrunkGnarl:0.07,tLeaves:14,tLeafSize:0.85,tLeafWidth:1.3,tLeafAngle:30,tLeafSheet:'needles',tBarkStyle:'pine',tBarkU:3},
-  'Spruce / Fir':{tLeafColor:'#244d2c',tLeafColor2:'#5f8f4a',tConeR:1.7,tTiers:6,tTrunkLen:7,tTrunkRad:0.18,tC1:30,tC2:4,tAngle:82,tAngleVar:6,tLenRatio:0.32,tShape:'conical',tUpPull:-0.03,tTwigDroop:0.05,tLeaves:12,tLeafSize:0.6,tLeafAngle:25,tChildStart:0.12,tGnarl:0.05,tRadRatio:0.35,tLeafSheet:'needles',tBarkStyle:'dark'},
+  'Spruce / Fir':{tPhyllo:'whorled',tWhorl:5,tGrav1:-0.02,tLeafColor:'#244d2c',tLeafColor2:'#5f8f4a',tConeR:1.7,tTiers:6,tTrunkLen:7,tTrunkRad:0.18,tC1:45,tC2:4,tAngle:82,tAngleVar:6,tLenRatio:0.32,tShape:'conical',tUpPull:-0.03,tTwigDroop:0.05,tLeaves:12,tLeafSize:0.6,tLeafAngle:25,tChildStart:0.12,tGnarl:0.05,tRadRatio:0.35,tLeafSheet:'needles',tBarkStyle:'dark'},
   'Cypress':{tCanopy:'hull',tBlobSize:0.7,tBlobs:12,tLeafColor:'#2a5530',tLeafColor2:'#679552',tTrunkLen:7,tTrunkRad:0.15,tC1:40,tC2:3,tChildStart:0.08,tAngle:24,tAngleVar:8,tLenRatio:0.2,tShape:'flame',tUpPull:0.1,tGnarl:0.06,tLeaves:9,tLeafSize:0.55,tLeafAngle:20,tLeafSheet:'needles',tBarkStyle:'dark'},
   'Acacia (umbrella)':{tBlobSize:0.9,tBlobs:12,tLeafColor:'#6a8a2e',tLeafColor2:'#c9c867',tTrunkLen:3.2,tTrunkRad:0.17,tTrunkSpread:8,tLevels:3,tC1:4,tC2:4,tC3:4,tChildStart:0.7,tAngle:42,tAngleVar:10,tLenRatio:0.75,tShape:'inverse',tUpPull:0.02,tTwigDroop:0.02,tGnarl:0.18,tLeaves:7,tLeafSize:0.5,tLeafAngle:70,tLeafSheet:'small',tBarkStyle:'dark'},
-  'Palm':{tLeafColor:'#3f7d2e',tLeafColor2:'#b9d45e',tTrunkColor:'#8a7352',tKind:'palm',tTrunkLen:6,tTrunkRad:0.17,tTaper:0.7,tFlare:0.5,tTrunkGnarl:0.03,tTrunkSpread:16,tSegs:14,tRadial:10,tFronds:14,tFrondLen:2.6,tFrondDroop:85,tFrondRise:40,tLeafWidth:1.5,tLeafSheet:'frond',tBarkStyle:'palm',tBarkV:1.2,tBarkU:3},
+  'Palm':{tBend:34,tBendDir:35,tBendAt:0.6,tWobbleAmt:0.05,tWobbleFreq:1.5,tLeafColor:'#3f7d2e',tLeafColor2:'#b9d45e',tTrunkColor:'#8a7352',tKind:'palm',tTrunkLen:6,tTrunkRad:0.17,tTaper:0.7,tFlare:0.5,tTrunkGnarl:0.03,tTrunkSpread:16,tSegs:14,tRadial:10,tFronds:14,tFrondLen:2.6,tFrondDroop:85,tFrondRise:40,tLeafWidth:1.5,tLeafSheet:'frond',tBarkStyle:'palm',tBarkV:1.2,tBarkU:3},
   'Sapling':{tBlobSize:0.4,tBlobs:6,tTrunkLen:1.4,tTrunkRad:0.03,tFlare:0,tC1:5,tC2:3,tAngle:45,tLenRatio:0.5,tLeaves:6,tLeafSize:0.3,tChildStart:0.35,tRadial:6},
   'Gnarly old':{tBlobSize:1.0,tBlobs:12,tTrunkColor:'#4d3a2c',tTrunkLen:2.6,tTrunkRad:0.3,tLevels:3,tC1:5,tC2:4,tC3:3,tAngle:55,tLenRatio:0.7,tShape:'spherical',tUpPull:0.02,tLeaves:6,tLeafSize:0.6,tChildStart:0.5,tGnarl:0.3,tTrunkGnarl:0.15,tBarkStyle:'dark'},
   'Dead tree':{tTrunkColor:'#7a6e64',tTrunkLen:3.2,tTrunkRad:0.18,tLevels:3,tC1:6,tC2:4,tC3:3,tAngle:45,tLenRatio:0.6,tShape:'spherical',tLeaves:0,tGnarl:0.25,tBarkStyle:'dark',tBarkTint:'#b8b0a8'},
+  'Maple':{tButtress:4,tButtressH:0.14,tButtressAmt:0.35,tRoots:4,tRootLen:2.8,tRootThick:0.45,tRootSpread:0.5,tBlobSize:1.05,tBlobs:14,tLeafColor:'#b8451e',tLeafColor2:'#f0a830',tTrunkLen:2.8,tTrunkRad:0.25,tFlare:0.65,tLevels:3,tC1:7,tC2:5,tC3:3,tAngle:54,tAngleVar:14,tLenRatio:0.68,tRadRatio:0.58,tChildStart:0.42,tGnarl:0.16,tLeaves:9,tLeafSize:0.62,tBarkStyle:'dark'},
+  'Redwood':{tButtress:6,tButtressH:0.16,tButtressAmt:0.55,tFlutes:6,tFluteDepth:0.12,tPhyllo:'whorled',tWhorl:5,tLeafColor:'#224a28',tLeafColor2:'#528240',tTrunkColor:'#6e3622',tTrunkLen:14,tTrunkRad:0.52,tFlare:0.9,tTaper:0.1,tConeR:1.9,tTiers:7,tC1:36,tC2:4,tAngle:78,tAngleVar:8,tLenRatio:0.24,tRadRatio:0.3,tChildStart:0.45,tShape:'conical',tUpPull:-0.02,tLeaves:11,tLeafSize:0.6,tLeafSheet:'needles',tBarkStyle:'pine',tBarkU:4},
+  'Bonsai':{tRoots:4,tRootLen:1.6,tRootThick:0.5,tRootSpread:0.6,tBend:38,tBendDir:25,tBendAt:0.45,tTwist:55,tTrunkLen:1.5,tTrunkRad:0.14,tFlare:0.7,tLevels:3,tC1:5,tC2:4,tC3:3,tAngle:64,tAngleVar:18,tLenRatio:0.65,tChildStart:0.48,tGnarl:0.28,tTrunkGnarl:0.16,tLeaves:10,tLeafSize:0.38,tBlobSize:0.55,tBlobs:10,tLeafSheet:'small',tBarkStyle:'dark'},
+  'Olive':{tTrunks:2,tTrunkSpread:12,tLeafColor:'#6e8259',tLeafColor2:'#b4c49a',tTrunkColor:'#6b6052',tTrunkLen:2.2,tTrunkRad:0.2,tFlare:0.5,tLevels:3,tC1:6,tC2:5,tC3:3,tAngle:56,tAngleVar:16,tLenRatio:0.66,tChildStart:0.52,tGnarl:0.24,tTrunkGnarl:0.18,tLeaves:9,tLeafSize:0.42,tLeafSheet:'small',tBarkStyle:'dark'},
+  'Autumn Birch':{tBlobSize:0.7,tBlobs:12,tLeafColor:'#c98a22',tLeafColor2:'#f2cc4b',tTrunkColor:'#e4e0d6',tTrunkLen:7,tTrunkRad:0.12,tFlare:0.3,tC1:14,tC2:5,tAngle:38,tLenRatio:0.38,tShape:'flame',tUpPull:0.06,tTwigDroop:0.1,tLeaves:12,tLeafSize:0.38,tLeafHang:0.3,tChildStart:0.35,tBarkStyle:'birch',tLeafSheet:'small',tBarkV:0.3},
+};
+
+const BUSH_PRESETS={
+  'Shrub':{},
+  'Boxwood hedge':{bRxz:0.55,bRy:0.65,bLift:0.48,bCount:220,bSize:0.28,bSizeVar:0.15,bShell:0.85,bOutward:0.4,tLeafColor:'#2f6324',tLeafColor2:'#699e42',tLeafSheet:'small'},
+  'Fern mound':{bRxz:0.85,bRy:0.35,bLift:0.18,bCount:90,bSize:0.62,bSizeVar:0.25,bShell:0.6,bOutward:0.88,bFold:0.12,tLeafColor:'#3b7a2a',tLeafColor2:'#99cc55',tLeafSheet:'frond'},
+  'Juniper':{bRxz:0.95,bRy:0.28,bLift:0.2,bCount:160,bSize:0.36,bSizeVar:0.3,bShell:0.55,bOutward:0.75,tLeafColor:'#295432',tLeafColor2:'#628c54',tLeafSheet:'needles'},
+  'Bramble':{bRxz:1.0,bRy:0.48,bLift:0.32,bCount:180,bSize:0.42,bSizeVar:0.45,bShell:0.35,bOutward:0.8,bCross:true,tLeafColor:'#3f6b28',tLeafColor2:'#89a844'},
+  'Autumn shrub':{bRxz:0.75,bRy:0.55,bLift:0.4,bCount:160,bSize:0.4,bSizeVar:0.35,bShell:0.5,bOutward:0.7,tLeafColor:'#b84b1e',tLeafColor2:'#eba434'},
+};
+const GRASS_PRESETS={
+  'Meadow tuft':{},
+  'Tall reeds':{gCount:32,gRadius:0.28,gHMin:0.9,gHMax:1.5,gWidth:0.045,gLean:12,gBend:48,gSegs:6,gTaper:0.6,gColor:'#4d7a32',gColor2:'#c8cf6b'},
+  'Lawn patch':{gCount:80,gRadius:0.32,gHMin:0.1,gHMax:0.18,gWidth:0.032,gLean:15,gBend:20,gSegs:3,gColor:'#3d7d28',gColor2:'#86c248'},
+  'Savanna dry':{gCount:55,gRadius:0.3,gHMin:0.4,gHMax:0.9,gWidth:0.035,gLean:28,gBend:55,gSegs:5,gTaper:0.5,gColor:'#9c8133',gColor2:'#e0c96e'},
+  'Sedge':{gCount:48,gRadius:0.2,gHMin:0.35,gHMax:0.65,gWidth:0.04,gLean:34,gBend:68,gSegs:5,gColor:'#2e6638',gColor2:'#7ab356'},
+  'Forest fern grass':{gCount:36,gRadius:0.26,gHMin:0.28,gHMax:0.52,gWidth:0.065,gLean:26,gBend:42,gSegs:4,gColor:'#2c6326',gColor2:'#74ad44'},
 };
 
 const ROCK_PRESETS={
@@ -740,6 +818,8 @@ const ROCK_PRESETS={
 };
 const ROCK_DEFAULTS=Object.fromEntries(Object.entries(P).filter(([k])=>/^r[A-Z]/.test(k)));
 const TREE_DEFAULTS=Object.fromEntries(Object.entries(P).filter(([k])=>/^t[A-Z]/.test(k)));
+const BUSH_DEFAULTS=Object.fromEntries(Object.entries(P).filter(([k])=>/^b[A-Z]/.test(k)||k==='tLeafColor'||k==='tLeafColor2'||k==='tLeafSheet'));
+const GRASS_DEFAULTS=Object.fromEntries(Object.entries(P).filter(([k])=>/^g[A-Z]/.test(k)||k==='gColor'||k==='gColor2'));
 /* ------------------------------------------------------------- state */
 const state={atlas:{grass:makeGrassAtlas(),leaf:makeLeafAtlas(P.tLeafSheet)},bark:null,barkCustom:false,barkBuilt:null};
 state.base={grass:state.atlas.grass,leaf:state.atlas.leaf}; // the loaded / built-in sheets; state.atlas.* may be clump cards composed from them
@@ -1063,6 +1143,7 @@ function genGrass(rng,pieces){
 function buildGrass(blades,lod,pieces){
   const keep=[1,0.55,0.3][lod],segs=Math.max(1,P.gSegs-lod*Math.ceil(P.gSegs/3)),wsc=1/Math.sqrt(keep);
   const mb=new MeshBuilder(true);const col=new THREE.Color();const tint=new THREE.Color(P.tint);
+  const bendC=!crvSame(P.gCrvBend,[[0,0],[0.5,0.5],[1,1]]),widC=!crvConst(P.gCrvWidth,1);
   for(const b of blades){
     if(b.rnd>keep)continue;
     const pc=b.pc||pickPiece(pieces,b.pr),bh=b.h*(pc.size??1),bl=pc.lean??1;
@@ -1071,14 +1152,16 @@ function buildGrass(blades,lod,pieces){
     const solid=solidStyle(),hw=width/2*(solid?1.6:1);let pt=b.pos.clone();const step=bh/segs;
     const base=mb.count;const back=[];
     for(let i=0;i<=segs;i++){
-      const t=i/segs,th=(b.lean+b.bend*t)*bl;
+      const t=i/segs,th=(b.lean+b.bend*(bendC?crv(P.gCrvBend,t):t))*bl;
       const T=V().addScaledVector(b.f,Math.sin(th)).addScaledVector(UP,Math.cos(th)).normalize();
       const gn=V().crossVectors(s,T).normalize();
       const n=gn.clone().lerp(UP,P.gNormalUp).normalize();
       col.copy(b.tint).multiply(tint).multiplyScalar(lerp(P.gBaseAO,1,Math.pow(t,0.7)));
       const v=lerp(pc.v0,pc.v1,t);
       if(solid)col.copy(new THREE.Color(P.gColor)).lerp(new THREE.Color(P.gColor2),t).multiply(b.tint).multiply(tint);
-      const tw=solid?Math.max(0.002,1-t):1;
+      let tw=solid?Math.max(0.002,1-t):1;
+      if(widC)tw=Math.max(0.002,tw*crv(P.gCrvWidth,t));
+      if(P.gTaper>0)tw=Math.max(0.002,tw*(1-P.gTaper*Math.pow(t,1.5)));
       const L=pt.clone().addScaledVector(s,-hw*tw),R=pt.clone().addScaledVector(s,hw*tw);
       mb.vert(L,n,pc.u0,v,col);mb.vert(R,n,pc.u1,v,col);
       back.push([L,R,gn.clone().negate().lerp(UP,P.gNormalUp).normalize(),v,col.clone()]);
@@ -1120,38 +1203,71 @@ function shapeFactor(t){
     case 'spherical':return 0.25+0.75*Math.sin(Math.PI*clamp(t*0.9+0.1,0,1));
     case 'flame':return t<0.7?0.2+0.8*t/0.7:0.2+0.8*(1-t)/0.3;
     case 'inverse':return 0.35+0.65*t;
+    case 'custom':return crv(P.tCrvLength,t);
     default:return 1;
   }
 }
+// lights for phototropism
+const lightDir=()=>{const az=P.tPhotoAz*DEG,el=P.tPhotoEl*DEG;return V(Math.cos(el)*Math.cos(az),Math.sin(el),Math.cos(el)*Math.sin(az))};
 function genTree(rng){
-  const branches=[],cards=[];const kids=[P.tC1,P.tC2,P.tC3];
+  const branches=[],cards=[],roots=[];const kids=[P.tC1,P.tC2,P.tC3];
   const palm=P.tKind==='palm',levels=palm?0:P.tLevels;
-  function grow(start,dir,length,radius,level){
-    const segs=Math.max(3,Math.round(P.tSegs*Math.pow(0.7,level)));
+  // geometry controls (each is skipped at its default so the original path stays bit-identical)
+  const radCrv=!crvConst(P.tCrvRadius,1),angCrv=!crvConst(P.tCrvAngle,1),krng=new RNG(P.seed*53+3),light=P.tPhoto>0?lightDir():null;
+  const phase=((P.seed*0.6180339)%1)*Math.PI*2,bendH=V(Math.cos(P.tBendDir*DEG),0,Math.sin(P.tBendDir*DEG)),wobH=V(Math.cos(phase),0,Math.sin(phase));
+  function grow(start,dir,length,radius,level,weldR=0){
+    const segs=P.tSegPerM>0?Math.max(3,Math.round(length*P.tSegPerM*Math.pow(P.tSegPerMDecay,level))):Math.max(3,Math.round(P.tSegs*Math.pow(0.7,level)));
     const pts=[start.clone()],rad=[radius];let d=dir.clone().normalize();const p=start.clone();const step=length/segs;
     const droop=level>0&&level===levels?P.tTwigDroop:0;
+    const grav=P['tGrav'+Math.min(level,3)];
+    let bw=null,bsum=0,bcum=0,boff=0;
+    if(level===0&&P.tBend!==0){bw=[];for(let i=1;i<=segs;i++){const w=Math.exp(-Math.pow(((i-0.5)/segs-P.tBendAt)/0.25,2));bw.push(w);bsum+=w}}
     for(let i=1;i<=segs;i++){
       const t=i/segs;
       if(level===0)d.addScaledVector(randUnit(rng),P.tTrunkGnarl).lerp(UP,palm?0.05:0.08);
       else d.addScaledVector(randUnit(rng),P.tGnarl).addScaledVector(UP,P.tUpPull-droop);
-      d.normalize();p.addScaledVector(d,step);pts.push(p.clone());
-      let r=radius*lerp(1,P.tTaper,t);rad.push(r);
+      if(grav)(level===0?d.lerp(UP,grav):d.addScaledVector(UP,grav));
+      if(light)d.lerp(light,P.tPhoto*0.06*(level>0?1:0.35));
+      if(level>0&&P.tKinks>0&&P.tKinkAmt>0)for(let kk=0;kk<P.tKinks;kk++)if(i===Math.round(segs*(kk+1)/(P.tKinks+1))){d.addScaledVector(randUnit(krng),P.tKinkAmt*0.9);break}
+      d.normalize();p.addScaledVector(d,step);
+      if(bw||P.tWobbleAmt>0){ // lateral offsets live on the points only, so the growth direction keeps its own pull
+        const q=p.clone();
+        if(bw){bcum+=bw[i-1]/bsum;boff+=step*Math.sin(P.tBend*DEG*bcum);q.addScaledVector(bendH,boff)}
+        if(P.tWobbleAmt>0&&level===0)q.addScaledVector(wobH,P.tWobbleAmt*length*0.5*Math.sin(Math.PI*2*P.tWobbleFreq*t)*Math.min(1,t*4));
+        pts.push(q);
+      }else pts.push(p.clone());
+      let r=radius*lerp(1,P.tTaper,t);
+      if(level===0){if(P.tTaperPow!==1)r=radius*lerp(1,P.tTaper,Math.pow(t,P.tTaperPow))}
+      else if(P.tBrTaperPow!==1||P.tBrTipMul!==1)r=radius*lerp(1,P.tTaper*P.tBrTipMul,Math.pow(t,P.tBrTaperPow));
+      rad.push(r);
     }
     if(level===0&&P.tFlare>0)for(let i=0;i<rad.length;i++){const t=i/(rad.length-1);rad[i]*=1+P.tFlare*Math.pow(Math.max(0,1-t*4),3)}
+    if(level===0&&radCrv)for(let i=0;i<rad.length;i++)rad[i]*=crv(P.tCrvRadius,i/(rad.length-1));
+    if(weldR>0&&level>0){const k=Math.min(3,weldR*0.95/Math.max(radius,1e-4));for(let i=0;i<rad.length;i++){const t=i/(rad.length-1);rad[i]*=1+P.tWeld*(k-1)*Math.pow(Math.max(0,1-t*5),2)}}
     const br={pts,rad,level,length};branches.push(br);
     if(level<levels){
-      const n=kids[level]||0;
+      const n=kids[level]||0,cl=level+1;
+      const st=P.tChildStart+(cl===2?P.tStart2:cl===3?P.tStart3:0),en=P['tEnd'+cl];
+      const lenMul=cl===2?P.tLenRatio2:cl===3?P.tLenRatio3:1,radMul=cl===2?P.tRadRatio2:cl===3?P.tRadRatio3:1,angAdd=cl===2?P.tAngle2:cl===3?P.tAngle3:0;
+      const W=Math.max(2,Math.round(P.tWhorl)),ng=Math.ceil(n/W);
       for(let k=0;k<n;k++){
-        const t=clamp(P.tChildStart+(1-P.tChildStart)*((k+0.2+rng.next()*0.6)/n),0,0.97);
+        let t=clamp(st+(en-st)*((k+0.2+rng.next()*0.6)/n),0,0.97);
+        if(P.tPhyllo==='whorled')t=clamp(st+(en-st)*((Math.floor(k/W)+0.5)/ng),0,0.97);
         const s=sampleBranch(br,t);
-        const phi=k*2.39996+rng.sym()*0.4;const perp=perpAt(s.T,phi);
-        const a=(P.tAngle+rng.sym()*P.tAngleVar)*DEG;
+        const jit=rng.sym()*0.4;
+        const phi=P.tPhyllo==='spiral'?k*2.39996+jit:P.tPhyllo==='alternate'?k*Math.PI+jit*0.3:P.tPhyllo==='opposite'?Math.floor(k/2)*Math.PI/2+(k%2)*Math.PI+jit*0.2:Math.floor(k/W)*0.9+(k%W)*Math.PI*2/W+jit*0.15;
+        const perp=perpAt(s.T,phi);
+        const lt=(t-st)/Math.max(1e-3,1-st);
+        let a=(P.tAngle+angAdd+rng.sym()*P.tAngleVar)*DEG;
+        if(angCrv)a*=crv(P.tCrvAngle,lt);
         const cd=s.T.clone().multiplyScalar(Math.cos(a)).addScaledVector(perp,Math.sin(a)).normalize();
-        const lt=(t-P.tChildStart)/Math.max(1e-3,1-P.tChildStart);
         const lf=level===0?Math.max(0.1,shapeFactor(lt)):(1-0.5*t);
-        const cl=length*P.tLenRatio*lf*rng.jitter(1,0.2);
-        const cr=Math.min(s.r*0.85,radius*P.tRadRatio*(0.5+0.5*lf));
-        grow(s.p,cd,cl,Math.max(cr,0.004),level+1);
+        let cl2=length*P.tLenRatio*lf*rng.jitter(1,0.2);
+        if(lenMul!==1)cl2*=lenMul;
+        let cr=Math.min(s.r*0.85,radius*P.tRadRatio*(0.5+0.5*lf));
+        if(radMul!==1)cr=Math.min(s.r*0.85,radius*P.tRadRatio*(0.5+0.5*lf)*radMul);
+        let sp=s.p;if(P.tWeld>0)sp=s.p.clone().addScaledVector(cd,-s.r*P.tWeld*0.6);
+        grow(sp,cd,cl2,Math.max(cr,0.004),level+1,P.tWeld>0?s.r:0);
       }
     }
     const isTip=level===levels,isParent=P.tLeavesOnParent&&level===levels-1&&level>0;
@@ -1180,6 +1296,22 @@ function genTree(rng){
     const br=grow(start,dir,P.tTrunkLen*(nT>1?rng.range(0.8,1):1),P.tTrunkRad*(nT>1?rng.range(0.8,1):1),0);
     tops.push(br);
   }
+  if(P.tRoots>0){ // surface roots: tapering tubes that leave the trunk base, run along the ground and dive in
+    const rr=new RNG(P.seed*61+9),nR=Math.round(P.tRoots);
+    for(const tb of tops){
+      const Rb=tb.rad[0],R0=tb.rad[Math.min(3,tb.rad.length-1)],base=tb.pts[0],az0r=rr.next()*Math.PI*2;
+      for(let k=0;k<nR;k++){
+        const az=az0r+k*Math.PI*2/nR+rr.sym()*0.35*P.tRootSpread,len=R0*P.tRootLen*rr.range(0.7,1.2),th=R0*P.tRootThick*rr.range(0.75,1.15);
+        const dir=V(Math.cos(az),0,Math.sin(az)),side=V(-dir.z,0,dir.x),sw=rr.sym()*P.tRootSpread*0.6,y0=Math.max(th*1.2,R0*0.35),S=8;
+        const pts=[],rad=[];
+        for(let i=0;i<=S;i++){const t=i/S;
+          const out=Rb*0.55+len*t,y=base.y+y0*Math.pow(1-t,2)-th*0.9*t*t*t;
+          pts.push(base.clone().addScaledVector(dir,out).addScaledVector(side,sw*len*t*t*0.5+Math.sin(t*5+k)*0.08*len*P.tRootSpread*t));pts[i].y=y;
+          rad.push(Math.max(0.004,th*(1.25-1.1*Math.pow(t,0.8))));}
+        roots.push({pts,rad,level:1,length:len,root:true});
+      }
+    }
+  }
   if(palm){
     for(const br of tops){
       const top=br.pts[br.pts.length-1];
@@ -1206,13 +1338,81 @@ function genTree(rng){
       cards.push({base:pos.addScaledVector(dir,-P.tLeafSize*0.6),dir,roll:frng.next()*Math.PI*2,h:P.tLeafSize*frng.range(1.4,1.9),w:P.tLeafWidth,tint:cardTint(frng),pr:frng.next(),rnd:0,fill:true});
     }
   }
-  return {branches,cards,center,radii};
+  return {branches,cards,roots,center,radii};
 }
 
+
+// ---- card silhouettes: opaque extents of a piece, per horizontal band, cached per piece
+const alphaTabs=new WeakMap();
+function alphaBands(atlas,pc){
+  const cut=Math.round(P.alphaCut*255);let e=alphaTabs.get(pc);if(e&&e.cut===cut&&e.a===atlas)return e;
+  const B=48,mn=new Array(B).fill(Infinity),mx=new Array(B).fill(-Infinity),{x0,x1,y0,y1}=pc,W=atlas.W,d=atlas.data,wpx=Math.max(1,x1-x0),hpx=Math.max(1,y1-y0);
+  for(let y=y0;y<y1;y++){const b=Math.min(B-1,Math.floor((y1-1-y)/hpx*B));
+    for(let x=x0;x<x1;x++)if(d[(y*W+x)*4+3]>=cut){const u=(x+0.5-x0)/wpx*2-1;if(u<mn[b])mn[b]=u;if(u>mx[b])mx[b]=u}}
+  e={cut,a:atlas,B,mn,mx};alphaTabs.set(pc,e);return e;
+}
+function alphaExt(atlas,pc,R){ // [left,right] (-1..1) of the opaque part for each of R rows from the base to the tip
+  const e=alphaBands(atlas,pc),B=e.B,out=[];
+  for(let i=0;i<R;i++){
+    const t=i/(R-1),lo=Math.max(0,t-0.5/(R-1)-0.5/B),hi=Math.min(1,t+0.5/(R-1)+0.5/B);let L=Infinity,Rr=-Infinity;
+    for(let b=Math.floor(lo*B);b<=Math.min(B-1,Math.ceil(hi*B)-1);b++)if(e.mn[b]<=e.mx[b]){L=Math.min(L,e.mn[b]);Rr=Math.max(Rr,e.mx[b])}
+    out.push(L>Rr?[0,0]:[Math.max(-1,L-0.03),Math.min(1,Rr+0.03)]);
+  }
+  return out;
+}
+const cardsCustom=()=>P.cShape!=='quad'||P.cSegsL>1||P.cSegsW>1||P.cCurl!==0||P.cCurlW!==0||P.cTwist!==0||P.cSag!==0||P.cPivot!==0||P.cOrient!=='outward'||P.cNormals!=='blend';
+// the general card: silhouette rows, length / width subdivision, curl, twist, sag, orientation and normals modes
+function addCardX(mb,c,base0,pc,h,w,lod,col,ctx){
+  const {center,radii,fold,cross,atlas}=ctx,jf=k=>1+P.cVar*(hashV(c.base,k)*2-1),lk=[1,0.6,0.35][lod];
+  const segsL=Math.max(1,Math.round(P.cSegsL*lk)),segsW=Math.max(1,Math.round(P.cSegsW*lk));
+  let R=segsL+1,ext=null;
+  if(P.cShape==='alpha'){R=Math.max(R,Math.round(P.cShapeN*[1,0.7,0.5][lod]/2));const tab=alphaExt(atlas,pc,R);ext=i=>tab[i]}
+  else if(P.cShape==='diamond'){R=Math.max(3,R);if(R%2===0)R++;ext=i=>{const hw=1-Math.abs(2*i/(R-1)-1);return [-hw,hw]}}
+  const curl=P.cCurl*DEG*jf(1),curlW=P.cCurlW*jf(3),twist=P.cTwist*DEG*jf(4),sagA=P.cSag*DEG*jf(2)*(1-0.7*Math.abs(c.dir.y));
+  const th=t=>curl*t+sagA*Math.pow(t,2.5);
+  let cols=segsW+1;if(fold>0){if(cols%2===0)cols++;if(cols<3)cols=3}
+  const planes=[perpAt(c.dir,c.roll)];
+  if((cross||P.cOrient==='cross')&&lod<2)planes.push(V().crossVectors(planes[0],c.dir).normalize());
+  const mid=base0.clone().addScaledVector(c.dir,h/2);
+  for(let side of planes){
+    side=side.clone();const gn=V().crossVectors(side,c.dir).normalize();
+    let flip;
+    if(P.cOrient==='up')flip=Math.abs(gn.y)>1e-3?gn.y<0:gn.dot(mid.clone().sub(center))<0;
+    else if(P.cOrient==='random')flip=hashV(c.base,6)>0.5;
+    else flip=gn.dot(mid.clone().sub(center))<0;
+    if(flip){side.negate();gn.negate()}
+    const tst=c.dir.clone().applyAxisAngle(side,0.1),sgn=tst.y<c.dir.y?1:-1;
+    const rows=[],p=base0.clone(),d=c.dir.clone();
+    for(let i=0;i<R;i++){
+      const t=i/(R-1);rows.push([p.clone(),d.clone(),t]);
+      if(i<R-1){const a=sgn*(th((i+1)/(R-1))-th(t));d.applyAxisAngle(side,a/2);
+        const seg=h/(R-1),chord=Math.abs(a)>1e-4?seg*Math.sin(a/2)/(a/2):seg;p.addScaledVector(d,chord);d.applyAxisAngle(side,a/2)}
+    }
+    const wd=rows.map((r,i)=>ext?ext(i)[1]-ext(i)[0]:2);
+    for(const back of P.backfaces?[false,true]:[false]){
+      const b0=mb.count;
+      rows.forEach(([rp,rd,t],i)=>{
+        const sd=twist?side.clone().applyAxisAngle(rd,twist*t):side,fn=V().crossVectors(sd,rd).normalize(),n0=back?fn.clone().negate():fn,v=lerp(pc.v0,pc.v1,t);
+        const [L,Rr]=ext?ext(i):[-1,1];
+        for(let j=0;j<cols;j++){
+          const x=lerp(L,Rr,j/(cols-1)),q=rp.clone().addScaledVector(sd,x*w/2);
+          if(fold>0)q.addScaledVector(fn,w*fold*Math.max(0,1-Math.abs(x)));
+          if(curlW)q.addScaledVector(fn,w*curlW*0.5*(x*x-0.33));
+          const en=q.clone().sub(center).divide(radii).normalize();
+          const nrm=P.cNormals==='flat'?n0:P.cNormals==='sphere'?en:P.cNormals==='up'?n0.clone().lerp(UP,P.roundness).normalize():n0.clone().lerp(en,P.roundness).normalize();
+          mb.vert(q,nrm,lerp(pc.u0,pc.u1,(x+1)/2),v,col);
+        }
+      });
+      for(let i=0;i<R-1;i++){const w0=wd[i]>1e-4,w1=wd[i+1]>1e-4;if(!w0&&!w1)continue;
+        for(let j=0;j<cols-1;j++){const a=b0+i*cols+j,b=a+1,cc=b0+(i+1)*cols+j+1,d2=b0+(i+1)*cols+j;
+          if(back){if(w0)mb.tri(a,cc,b);if(w1)mb.tri(a,d2,cc)}else{if(w0)mb.tri(a,b,cc);if(w1)mb.tri(a,cc,d2)}}}
+    }
+  }
+}
 function buildCards(cards,center,radii,lod,pieces,mat,name){
   const keep=[1,0.5,0.25][lod],grow=Math.pow(1/keep,0.5);
   const mb=new MeshBuilder(true);const tint=new THREE.Color(P.tint);const col=new THREE.Color();
-  const fold=P.mode==='bush'?P.bFold:P.tFold,cross=P.mode==='bush'?P.bCross:P.tCross;
+  const fold=P.mode==='bush'?P.bFold:P.tFold,cross=P.mode==='bush'?P.bCross:P.tCross,custom=cardsCustom(),atlas=curAtlas();
   for(const c of cards){
     const pc=pickPiece(pieces,c.pr);
     if(c.rnd*(P.clumpOn&&P.clumpLodBest?1-0.5*(pc.q||0):1)>keep)continue; // clump cards: the fuller pictures survive the lower LODs
@@ -1220,9 +1420,11 @@ function buildCards(cards,center,radii,lod,pieces,mat,name){
     const h=c.h*(strip?1:grow)*(pc.size??1),w=h*pc.aspect*(c.w||1)*(strip?Math.sqrt(grow):1)*(pc.width??1);
     const side0=c.side?c.side.clone():perpAt(c.dir,c.roll);
     const planes=[side0];if(cross&&!strip&&lod<2)planes.push(V().crossVectors(side0,c.dir).normalize());
-    const mid=c.base.clone().addScaledVector(c.dir,h/2);
+    const base0=custom&&!strip&&P.cPivot!==0?c.base.clone().addScaledVector(c.dir,-h*P.cPivot):c.base;
+    const mid=base0.clone().addScaledVector(c.dir,h/2);
     const dn=mid.clone().sub(center).divide(radii);const dist=clamp(dn.length(),0,1);
     col.copy(c.tint).multiply(tint).multiplyScalar(lerp(P.innerAO,1,dist)*(c.fill?0.8:1));
+    if(custom&&!strip){addCardX(mb,c,base0,pc,h,w,lod,col,{center,radii,fold,cross,atlas});continue}
     const cols=fold>0&&!strip?[[-1,pc.u0],[0,(pc.u0+pc.u1)/2],[1,pc.u1]]:[[-1,pc.u0],[1,pc.u1]],nc=cols.length;
     for(let side of planes){
       side=side.clone();
@@ -1255,33 +1457,61 @@ function buildCards(cards,center,radii,lod,pieces,mat,name){
   const m=new THREE.Mesh(mb.build(),mat);m.name=name;return m;
 }
 
+const partsOf=new WeakMap();   // mesh -> {trunk,branches,roots,leaves,rock} triangle counts (kept out of userData so exports stay clean)
 function buildBark(branches,lod,o={}){
-  const mb=new MeshBuilder(false);
+  const mb=new MeshBuilder(false),parts={trunk:0,branches:0,roots:0};
   const radialBase=Math.max(3,Math.round((o.radial||P.tRadial)*(o.radial?[1,0.75,0.6]:[1,0.6,0.4])[lod])),step=lod+1;
+  const butt=P.tButtress>0&&P.tButtressAmt>0,flut=P.tFlutes>0&&P.tFluteDepth>0,hh=Math.max(0.02,P.tButtressH),nB=Math.max(1,Math.round(P.tButtress)),nF=Math.round(P.tFlutes);
+  const secM=(a,frac)=>{let m=1;if(flut)m*=1-P.tFluteDepth*(0.5-0.5*Math.cos(nF*a));
+    if(butt&&frac<hh)m*=1+P.tButtressAmt*Math.pow(0.5+0.5*Math.cos(nB*a+0.7),2.5)*Math.pow(1-frac/hh,2);return m};
   for(const br of branches){
-    if(lod===2&&br.level===P.tLevels&&P.tLevels>=2)continue;
-    if(o.skipTwigs&&br.level===P.tLevels)continue;
-    const radial=Math.max(3,Math.round(radialBase*Math.pow(0.65,br.level)));
+    if(!br.root&&lod===2&&br.level===P.tLevels&&P.tLevels>=2)continue;
+    if(!br.root&&o.skipTwigs&&br.level===P.tLevels)continue;
+    let radial=Math.max(3,Math.round(radialBase*Math.pow(P.tRadialFall,br.level)));
+    if(br.root)radial=Math.max(4,Math.round(radialBase*0.8));
     const n=br.pts.length;const idx=[];for(let i=0;i<n;i+=step)idx.push(i);if(idx[idx.length-1]!==n-1)idx.push(n-1);
-    let N=null,len=0,prev=null;const base=mb.count;
-    for(let k=0;k<idx.length;k++){
-      const i=idx[k],p=br.pts[i],r=br.rad[i];
-      const T=br.pts[Math.min(i+1,n-1)].clone().sub(br.pts[Math.max(i-1,0)]).normalize();
+    const isTrunk=!br.root&&br.level===0,feat=isTrunk&&(P.tOval>0||flut||butt||P.tTwist!==0);
+    if(feat&&(flut||butt))radial=Math.max(radial,Math.round(Math.max(flut?nF*3:0,butt?nB*4:0)*[1,0.75,0.6][lod])); // enough vertices around for the ridges
+    let S=idx.map(i=>({p:br.pts[i],r:br.rad[i],T:br.pts[Math.min(i+1,n-1)].clone().sub(br.pts[Math.max(i-1,0)]).normalize()}));
+    let total=0;for(let k=1;k<S.length;k++)total+=S[k].p.distanceTo(S[k-1].p);
+    if(feat&&butt){ // more rings near the base so the buttresses have some shape
+      const R=[];let acc=0;
+      for(let k=0;k<S.length;k++){
+        if(k>0){const A=S[k-1],B2=S[k],seg=A.p.distanceTo(B2.p);
+          if(acc/Math.max(total,1e-6)<hh*1.2){const m=Math.min(6,Math.max(1,Math.ceil(seg/(hh*total/6))));
+            for(let q=1;q<m;q++){const u=q/m;R.push({p:A.p.clone().lerp(B2.p,u),r:lerp(A.r,B2.r,u),T:A.T.clone().lerp(B2.T,u).normalize()})}}
+          acc+=seg}
+        R.push(S[k]);
+      }
+      S=R;
+    }
+    const tri0=mb.i.length;let N=null,len=0,prev=null;const base=mb.count;
+    for(let k=0;k<S.length;k++){
+      const {p,r,T}=S[k];
       if(!N)N=anyPerp(T);else{N.addScaledVector(T,-N.dot(T)).normalize()}
       const B=V().crossVectors(T,N);
       if(prev)len+=p.distanceTo(prev);prev=p;
+      const frac=total>0?len/total:0;
       for(let j=0;j<=radial;j++){
-        const ang=j/radial*Math.PI*2;const o=N.clone().multiplyScalar(Math.cos(ang)).addScaledVector(B,Math.sin(ang));
-        mb.vert(p.clone().addScaledVector(o,r),o,j/radial*P.tBarkU,len*P.tBarkV);
+        const ang=j/radial*Math.PI*2;
+        if(!feat){const dir=N.clone().multiplyScalar(Math.cos(ang)).addScaledVector(B,Math.sin(ang));
+          mb.vert(p.clone().addScaledVector(dir,r),dir,j/radial*P.tBarkU,len*P.tBarkV);continue}
+        const tw=P.tTwist*DEG*frac,a=ang+tw,ov=1-P.tOval;
+        const q=(aa)=>{const m=secM(aa,frac);return [m*Math.cos(aa),m*Math.sin(aa)*ov]};
+        const [qx,qy]=q(a),[x1,y1]=q(a+0.01),[x0,y0]=q(a-0.01);
+        const tx=x1-x0,ty=y1-y0,l=Math.hypot(tx,ty)||1;
+        const nrm=N.clone().multiplyScalar(ty/l).addScaledVector(B,-tx/l);
+        mb.vert(p.clone().addScaledVector(N,qx*r).addScaledVector(B,qy*r),nrm,j/radial*P.tBarkU+tw/(Math.PI*2)*P.tBarkU,len*P.tBarkV);
       }
       if(k>0){
         const r0=base+(k-1)*(radial+1),r1=base+k*(radial+1);
         for(let j=0;j<radial;j++){const a=r0+j,b=a+1,c=r1+j,d=c+1;mb.tri(a,b,c);mb.tri(b,d,c)}
       }
     }
+    parts[br.root?'roots':isTrunk?'trunk':'branches']+=(mb.i.length-tri0)/3;
   }
   let g=mb.build();if(o.flat){g=g.toNonIndexed();g.computeVertexNormals()}
-  const m=new THREE.Mesh(g,o.radial?mats.trunk:mats.bark);m.name=o.radial?'Trunk':'Bark';return m;
+  const m=new THREE.Mesh(g,o.radial?mats.trunk:mats.bark);m.name=o.radial?'Trunk':'Bark';partsOf.set(m,parts);return m;
 }
 
 /* ------------------------------------------------------------- rocks */
@@ -1621,6 +1851,7 @@ function makeRockTex(){
 
 /* ------------------------------------------------- low-poly / stylized */
 const solidStyle=()=>P.style!=='cards';
+const shadeFlat=(key,auto)=>P[key]==='auto'?auto:P[key]==='flat';
 function fps(cand,k,rng){ // farthest point sampling for even canopy coverage
   if(cand.length<=k)return cand.slice();
   let first=0;for(let i=1;i<cand.length;i++)if(cand[i].y>cand[first].y)first=i;
@@ -1635,14 +1866,16 @@ function canopyColor(out,y,localT,shade,box){
   return out.copy(new THREE.Color(P.tLeafColor)).lerp(new THREE.Color(P.tLeafColor2),t*t*(3-2*t)).multiplyScalar(shade);
 }
 function addBlobs(mb,blobs,lod){
-  const flat=P.style==='lowpoly',detail=flat?[1,1,0][lod]:[2,1,1][lod];
+  const flat=shadeFlat('tFoliageShade',P.style==='lowpoly'),detail=P.tBlobSub>0?Math.max(0,P.tBlobSub-lod):flat?[1,1,0][lod]:[2,1,1][lod];
   const box=new THREE.Box3();for(const b of blobs)box.expandByPoint(b.c.clone().addScalar(b.r)).expandByPoint(b.c.clone().addScalar(-b.r));
   const col=new THREE.Color();
   // lower LODs keep the first (best spread) clumps and grow them a little to close the gaps
   const keepN=Math.max(1,Math.ceil(blobs.length*[1,0.65,0.4][lod])),grow=Math.pow(blobs.length/keepN,0.3);
   for(const b0 of blobs.slice(0,keepN)){const b={...b0,r:b0.r*grow};
     const {pos,faces}=icosphere(detail);const noise=makeNoise(b.seed),rng=new RNG(b.seed);const shade=rng.range(0.9,1.06);
-    const pts=pos.map(u=>{const k=Math.max(0.3,1+P.tBlobLump*noise(u.x*1.6+3,u.y*1.6,u.z*1.6)+(flat?rng.sym()*P.tBlobLump*0.35:0));
+    const jr=P.tFacetJit>0?new RNG(b.seed+777):null;
+    const pts=pos.map(u=>{let k=Math.max(0.3,1+P.tBlobLump*noise(u.x*1.6+3,u.y*1.6,u.z*1.6)+(flat?rng.sym()*P.tBlobLump*0.35:0));
+      if(jr)k=Math.max(0.3,k*(1+jr.sym()*P.tFacetJit));
       return V(u.x*k,u.y*k*0.82,u.z*k).multiplyScalar(b.r).add(b.c)});
     if(flat){
       for(const [a,c2,d] of faces){
@@ -1660,12 +1893,12 @@ function addBlobs(mb,blobs,lod){
   }
 }
 function addCones(mb,tiers,lod){
-  const flat=P.style==='lowpoly',segs=flat?[7,6,5][lod]:[14,10,8][lod];
+  const flat=shadeFlat('tFoliageShade',P.style==='lowpoly'),segs=flat?[7,6,5][lod]:[14,10,8][lod];
   const box=new THREE.Box3();for(const t of tiers){box.expandByPoint(t.c);box.expandByPoint(t.c.clone().add(V(0,t.h,0)))}
   const col=new THREE.Color();
   for(const t of tiers){
     const rng=new RNG(t.seed),ring=[],ph=rng.next()*6.28,shade=rng.range(0.9,1.05),ax=rng.sym(),az=rng.sym();
-    for(let i=0;i<segs;i++){const a=ph+i/segs*Math.PI*2;const rr=t.r*(1+(flat?rng.sym()*0.12:0));ring.push(V(Math.cos(a)*rr,-t.h*0.08*rng.range(0.5,1.5),Math.sin(a)*rr).add(t.c))}
+    for(let i=0;i<segs;i++){const a=ph+i/segs*Math.PI*2;const rr=t.r*(1+(flat?rng.sym()*0.12:0));ring.push(V(Math.cos(a)*rr,-t.h*(0.08+P.tConeDroop*0.4)*rng.range(0.5,1.5),Math.sin(a)*rr).add(t.c))}
     const apex=t.c.clone().add(V(ax*t.r*0.05,t.h,az*t.r*0.05)),under=t.c.clone().add(V(0,t.h*0.18,0));
     for(let i=0;i<segs;i++){
       const r0=ring[i],r1=ring[(i+1)%segs];
@@ -1706,7 +1939,7 @@ function addSolidFronds(mb,cards,lod){
 }
 // one faceted crown wrapped around all the leaves (classic low-poly tree)
 function addHullCanopy(mb,t,lod){
-  const flat=P.style==='lowpoly',rng=new RNG(P.seed+9);
+  const flat=shadeFlat('tFoliageShade',P.style==='lowpoly'),rng=new RNG(P.seed+9);
   let cand=t.cards.filter(c=>!c.fill).map(c=>c.base.clone().addScaledVector(c.dir,c.h*0.5));
   if(cand.length<4)for(const br of t.branches)cand.push(br.pts[br.pts.length-1]);
   if(cand.length<4)return;
@@ -1731,7 +1964,7 @@ function addHullCanopy(mb,t,lod){
 function buildTreeSolid(t,lod){
   const levels=P.tKind==='palm'?0:P.tLevels;
   const conesCanopy=P.tKind!=='palm'&&P.tLeaves>0&&(P.tCanopy==='cones'||(P.tCanopy==='auto'&&P.tShape==='conical'));
-  const bark=buildBark(conesCanopy?t.branches.filter(b=>b.level===0):t.branches,lod,{radial:P.style==='lowpoly'?5:7,skipTwigs:P.tLeaves>0&&levels>=2,flat:P.style==='lowpoly'});
+  const bark=buildBark([...(conesCanopy?t.branches.filter(b=>b.level===0):t.branches),...t.roots],lod,{radial:P.style==='lowpoly'?5:7,skipTwigs:P.tLeaves>0&&levels>=2,flat:shadeFlat('tTrunkShade',P.style==='lowpoly')});
   const mb=new MeshBuilder(true);const rng=new RNG(P.seed+5);
   if(P.tKind==='palm')addSolidFronds(mb,t.cards,lod);
   else if(P.tLeaves>0){
@@ -1740,7 +1973,7 @@ function buildTreeSolid(t,lod){
       const trunk=t.branches[0],top=trunk.pts[trunk.pts.length-1].y,n=Math.max(1,Math.round(P.tTiers)),y0=Math.min(P.tTrunkLen*Math.max(0.12,P.tChildStart),top*0.85);
       const tiers=[];for(let i=0;i<n;i++){const f=n>1?i/(n-1):0;const y=lerp(y0,top-(top-y0)/n*0.6,f);
         const s=sampleBranch(trunk,clamp(y/Math.max(top,1e-3),0,1));
-        tiers.push({c:V(s.p.x,y,s.p.z),r:P.tConeR*lerp(1,0.28,f)*rng.jitter(1,0.08),h:Math.max(0.2,(top-y0)/n*2.1*lerp(1,0.85,f)+0.2),seed:P.seed*17+i})}
+        tiers.push({c:V(s.p.x,y,s.p.z),r:P.tConeR*lerp(1,0.28,f)*rng.jitter(1,0.08),h:Math.max(0.2,(top-y0)/n*2.1*P.tConeOverlap*lerp(1,0.85,f)+0.2),seed:P.seed*17+i})}
       addCones(mb,tiers,lod);
     }else if(canopy==='hull'){addHullCanopy(mb,t,lod)}
     else{
@@ -1770,6 +2003,34 @@ function buildBushSolid(b,lod){
   const m=new THREE.Mesh(mb.build(),mats.solid);m.name='Foliage';return [m];
 }
 
+
+// "Smoothing / normals": rebuild the normals of a mesh from an angle threshold (smooth below it, hard edge above it)
+function smoothNormals(g,deg,hard){
+  const pos=g.attributes.position,uv=g.attributes.uv,col=g.attributes.color,ia=g.index?g.index.array:null,tn=(ia?ia.length:pos.count)/3;
+  const P3=new Float32Array(pos.array),tri=t=>ia?[ia[t*3],ia[t*3+1],ia[t*3+2]]:[t*3,t*3+1,t*3+2];
+  g.computeBoundingBox();const sz=g.boundingBox.getSize(V()),q=1e-4*Math.max(sz.length(),1e-3);
+  const fnv=[],groups=new Map(),keyOf=new Array(pos.count);
+  for(let t=0;t<tn;t++){const [a,b,c]=tri(t),A=V(P3[a*3],P3[a*3+1],P3[a*3+2]),B=V(P3[b*3],P3[b*3+1],P3[b*3+2]),C=V(P3[c*3],P3[c*3+1],P3[c*3+2]);
+    fnv.push(V().crossVectors(B.sub(A),C.sub(A)));
+    for(const i of [a,b,c]){if(!keyOf[i])keyOf[i]=Math.round(P3[i*3]/q)+','+Math.round(P3[i*3+1]/q)+','+Math.round(P3[i*3+2]/q);
+      let l=groups.get(keyOf[i]);if(!l)groups.set(keyOf[i],l=[]);if(l[l.length-1]!==t)l.push(t)}}
+  const cos=hard?2:Math.cos(deg*DEG),fu=fnv.map(v=>v.lengthSq()>0?v.clone().normalize():V(0,1,0));
+  const outP=[],outN=[],outU=[],outC=[],outI=[],map=new Map();
+  for(let t=0;t<tn;t++){
+    for(const i of tri(t)){
+      const n=V();for(const u of groups.get(keyOf[i]))if(hard?u===t:fu[u].dot(fu[t])>=cos)n.add(fnv[u]);
+      if(n.lengthSq()<1e-20)n.copy(fu[t]);else n.normalize();
+      const k=i+'|'+Math.round(n.x*100)+','+Math.round(n.y*100)+','+Math.round(n.z*100);let id=map.get(k);
+      if(id===undefined){id=outP.length/3;map.set(k,id);outP.push(P3[i*3],P3[i*3+1],P3[i*3+2]);outN.push(n.x,n.y,n.z);if(uv)outU.push(uv.getX(i),uv.getY(i));if(col)outC.push(col.getX(i),col.getY(i),col.getZ(i))}
+      outI.push(id);
+    }
+  }
+  const o=new THREE.BufferGeometry();
+  o.setAttribute('position',new THREE.Float32BufferAttribute(outP,3));o.setAttribute('normal',new THREE.Float32BufferAttribute(outN,3));
+  if(uv)o.setAttribute('uv',new THREE.Float32BufferAttribute(outU,2));if(col)o.setAttribute('color',new THREE.Float32BufferAttribute(outC,3));
+  o.setIndex(outI);o.computeBoundingBox();o.computeBoundingSphere();return o;
+}
+const trisOf=g=>(g.index?g.index.count:g.attributes.position.count)/3;
 function buildObject(lod,pieceOverride=null){
   const rng=new RNG(P.seed);const pieces=pieceList(pieceOverride);
   const g=new THREE.Group();g.name=P.name;
@@ -1779,8 +2040,11 @@ function buildObject(lod,pieceOverride=null){
   else if(P.mode==='bush'){const b=genBush(rng);meshes=[buildCards(b.cards,b.center,b.radii,lod,pieces,mats.leaf,'Leaves')]}
   else if(P.mode==='rock'){meshes=[buildRocks(lod)]}
   else if(solidStyle()){meshes=buildTreeSolid(genTree(rng),lod)}
-  else{const t=genTree(rng);meshes=[buildBark(t.branches,lod),buildCards(t.cards,t.center,t.radii,lod,pieces,mats.leaf,'Leaves')]}
-  for(const m of meshes){if(!m)continue;m.geometry.name=P.name+'_'+m.name;m.castShadow=m.receiveShadow=true;g.add(m)}
+  else{const t=genTree(rng);meshes=[buildBark([...t.branches,...t.roots],lod),buildCards(t.cards,t.center,t.radii,lod,pieces,mats.leaf,'Leaves')]}
+  for(const m of meshes){if(!m)continue;
+    if(P.nMode!=='default'&&m.material!==mats.leaf&&m.material!==mats.grass){const parts=partsOf.get(m),old=m.geometry;m.geometry=smoothNormals(old,P.nAngle,P.nMode==='hard');old.dispose();if(parts)partsOf.set(m,parts)}
+    if(!partsOf.has(m))partsOf.set(m,m.name==='Rock'?{rock:trisOf(m.geometry)}:{leaves:trisOf(m.geometry)});
+    m.geometry.name=P.name+'_'+m.name;m.castShadow=m.receiveShadow=true;g.add(m)}
   return g;
 }
 
@@ -1792,7 +2056,10 @@ renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;
 view.appendChild(renderer.domElement);
 const scene=new THREE.Scene();
-const camera=new THREE.PerspectiveCamera(45,1,0.01,500);
+const perspCam=new THREE.PerspectiveCamera(45,1,0.01,500);
+const orthoCam=new THREE.OrthographicCamera(-2,2,2,-2,-500,1000);
+orthoCam.userData.hh=2;
+let camera=perspCam,camProj='persp',camAngle='3/4';
 const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;
 const hemi=new THREE.HemisphereLight('#dfefff','#4a5a3a',1.3);scene.add(hemi);
 const sun=new THREE.DirectionalLight('#fff4e0',2.4);sun.position.set(6,10,4);sun.castShadow=true;
@@ -1832,13 +2099,46 @@ function disposeObj(o){
     if(x.isMesh){for(const m of [x.material,x.userData.origMat])if(m&&m.userData&&(m.userData.own||m.userData.preview))m.dispose()}
   });
 }
+function setCamProj(mode){
+  if(mode===camProj||(scatterMode&&mode==='ortho'))return;
+  const t=controls.target,d=Math.max(0.05,camera.position.distanceTo(t));
+  if(mode==='ortho'){
+    orthoCam.userData.hh=d*Math.tan(THREE.MathUtils.degToRad(perspCam.fov/2));
+    orthoCam.zoom=1;
+    orthoCam.position.copy(perspCam.position);orthoCam.quaternion.copy(perspCam.quaternion);
+    orthoCam.near=-500;orthoCam.far=1000;
+    camera=orthoCam;camProj='ortho';
+  }else{
+    const hh=(orthoCam.userData.hh||2)/Math.max(0.05,orthoCam.zoom);
+    const nd=hh/Math.tan(THREE.MathUtils.degToRad(perspCam.fov/2));
+    const dir=orthoCam.position.clone().sub(t);if(dir.lengthSq()<1e-6)dir.set(0,0,1);dir.normalize();
+    perspCam.position.copy(t).addScaledVector(dir,nd);perspCam.quaternion.copy(orthoCam.quaternion);
+    camera=perspCam;camProj='persp';
+  }
+  controls.object=camera;resize();controls.update();
+  if(typeof refreshCamBtns==='function')refreshCamBtns();
+}
+function setCamAngle(angle,reframe=true){
+  camAngle=angle;
+  const t=groupMode&&groupMode.items.size?groupRoot:current;
+  const box=t?new THREE.Box3().setFromObject(t):new THREE.Box3();
+  const empty=box.isEmpty();
+  const c=empty?V(0,1,0):box.getCenter(V()),sz=empty?V(2,2,2):box.getSize(V()),s=Math.max(0.5,sz.length());
+  const dist=reframe?(s*1.25+0.3):Math.max(0.2,camera.position.distanceTo(controls.target));
+  const dir=angle==='front'?V(0,0,1):angle==='side'?V(1,0,0):angle==='top'?V(0,1,0.001).normalize():V(0.9,0.45,1.3).normalize();
+  controls.target.copy(c);camera.position.copy(c).addScaledVector(dir,dist);
+  perspCam.near=s/500;perspCam.far=s*50+50;
+  orthoCam.userData.hh=Math.max(0.35,Math.max(sz.x,sz.y,sz.z)*0.68);orthoCam.zoom=1;
+  orthoCam.near=-s*20-50;orthoCam.far=s*20+50;
+  resize();controls.update();
+  if(typeof refreshCamBtns==='function')refreshCamBtns();
+}
 function frame(){
   if(scatterMode)return scFrame();
   const t=groupMode&&groupMode.items.size?groupRoot:current;if(!t)return;
   const box=new THREE.Box3().setFromObject(t);if(box.isEmpty())return;
   const c=box.getCenter(V()),s=box.getSize(V()).length();
-  controls.target.copy(c);camera.position.copy(c).add(V(0.9,0.45,1.3).normalize().multiplyScalar(s*1.25+0.3));
-  camera.near=s/500;camera.far=s*50+50;camera.updateProjectionMatrix();
+  setCamAngle(camAngle,true);
   sun.position.copy(c).add(V(6,10,4).normalize().multiplyScalar(Math.max(10,s*2)));sun.target.position.copy(c);sun.target.updateMatrixWorld();
   const e=Math.max(2,s);Object.assign(sun.shadow.camera,{left:-e,right:e,top:e,bottom:-e,far:e*6+20});sun.shadow.camera.updateProjectionMatrix();
   const gs=Math.max(10,Math.ceil(s*0.9/2)*2);if(gs!==gridSize)setEnv(envName,gs);
@@ -1927,13 +2227,20 @@ function updateStats(s){
   if(groupMode&&groupMode.items.size){let t=0;groupMode.items.forEach(it=>t+=it.tris||0);grp=`<span><span class="k">group</span> ${groupMode.items.size} assets · ${Math.round(t).toLocaleString()} tris</span>`}
   document.getElementById('stats').innerHTML=
     `<div class="l1"><span><span class="k">tris</span> ${Math.round(s.tris).toLocaleString()}</span><span><span class="k">verts</span> ${s.verts.toLocaleString()}</span><span><span class="k">mats</span> ${mset.size}</span><span><span class="k">tex</span> ${tex}</span>${grp}</div>`+
-    `<div class="l2"><span id="lodLine">…</span></div>`;
+    `<div class="l2"><span id="lodLine">…</span></div>`+budgetLine();
+  updateBudget();
+}
+function budgetLine(){
+  const t=partsTotal(current),ks=BUDGET_KEYS.filter(([k])=>t[k]);if(ks.length<2)return '';
+  return `<div class="l3" id="budgetLine">${ks.map(([k,l])=>`${l.split(' ')[0].toLowerCase()} ${fmtK(t[k])}`).join(' · ')}</div>`;
 }
 function rebuild(sync){
   pending=false;clearTimeout(lodTimer);
   if(swapLock){deferredRebuild=true;return}
   syncMaterials();
+  const tb0=performance.now();
   let next;rockPreview=true;try{next=buildObject(P.previewLod)}finally{rockPreview=false}
+  window.__lastBuildMs=performance.now()-tb0;
   const it=groupMode&&groupMode.items.get(ed.id);
   if(it){
     it.wrap.remove(it.obj);disposeObj(it.obj);it.wrap.add(next);it.obj=next;
@@ -1952,10 +2259,13 @@ function rebuild(sync){
 }
 function schedule(quiet){if(!pending){pending=true;requestAnimationFrame(rebuild)}if(quiet!==true&&typeof onEdited==='function')onEdited()}
 function resize(){
-  const w=Math.max(1,view.clientWidth),h=Math.max(1,view.clientHeight);camera.aspect=w/h;
-  // keep the subject centred in the free area above the bottom overlays (stats / pieces / dock)
-  const vb=document.getElementById('vpBottom'),inset=Math.min(h*0.4,vb?vb.offsetHeight+14:0);
-  camera.setViewOffset(w,h,0,Math.round(inset/2),w,h);camera.updateProjectionMatrix();renderer.setSize(w,h);
+  const w=Math.max(1,view.clientWidth),h=Math.max(1,view.clientHeight),asp=w/h;
+  const vb=document.getElementById('vpBottom'),inset=Math.min(h*0.4,vb?vb.offsetHeight+14:0),offY=Math.round(inset/2);
+  perspCam.aspect=asp;perspCam.setViewOffset(w,h,0,offY,w,h);perspCam.updateProjectionMatrix();
+  const hh=orthoCam.userData.hh||2;
+  orthoCam.left=-hh*asp;orthoCam.right=hh*asp;orthoCam.top=hh;orthoCam.bottom=-hh;
+  orthoCam.setViewOffset(w,h,0,offY,w,h);orthoCam.updateProjectionMatrix();
+  renderer.setSize(w,h);
 }
 new ResizeObserver(resize).observe(view);new ResizeObserver(resize).observe(document.getElementById('vpBottom'));resize();
 // while another asset is swapped in (group export, piece export) the shared materials show its maps: keep the last frame
@@ -2088,19 +2398,23 @@ async function exportEachPiece(){
 const P0=JSON.parse(JSON.stringify(P));            // pristine defaults (every key of P)
 const VIEW_KEYS=['previewLod','turntable'];        // pure view state: never saved with an asset
 const uid=()=>crypto.randomUUID?crypto.randomUUID():'id'+Math.random().toString(36).slice(2)+Date.now().toString(36);
-const UIS0={preset:'Broadleaf',rockPreset:'Boulder',clumpPreset:'Custom'};
+const UIS0={preset:'Broadleaf',rockPreset:'Boulder',bushPreset:'Shrub',grassPreset:'Meadow tuft',clumpPreset:'Custom'};
 const uiState={...UIS0};
 let ed={id:null,images:{},created:0,draft:false};              // the asset in the editor (id null = not in the library yet)
-const lib={assets:new Map(),groups:new Map(),ready:false,pending:Promise.resolve()};
+const lib={projects:new Map(),projectId:'default',assets:new Map(),groups:new Map(),ready:false,pending:Promise.resolve()};
 const runtimes=new Map();                          // assetId -> {grass,leaf,baseLeaf,bark,barkCustom,barkBuilt,rockTex}
 const rtPromises=new Map();
 let loadTok=0,saveTimer=0;
 
-/* ---- IndexedDB: one db, two stores. Falls back to memory only if unavailable. */
+/* ---- IndexedDB: one db, three stores. Falls back to memory only if unavailable. */
 const IDB={db:null,
   open(){return new Promise(res=>{try{
-    const r=indexedDB.open('foliage-forge',1);
-    r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore('assets',{keyPath:'id'});d.createObjectStore('groups',{keyPath:'id'})};
+    const r=indexedDB.open('foliage-forge',2);
+    r.onupgradeneeded=()=>{const d=r.result;
+      if(!d.objectStoreNames.contains('assets'))d.createObjectStore('assets',{keyPath:'id'});
+      if(!d.objectStoreNames.contains('groups'))d.createObjectStore('groups',{keyPath:'id'});
+      if(!d.objectStoreNames.contains('projects'))d.createObjectStore('projects',{keyPath:'id'});
+    };
     r.onsuccess=()=>{this.db=r.result;res(true)};r.onerror=()=>res(false);r.onblocked=()=>res(false);
   }catch(e){res(false)}})},
   tx(store,mode,fn){return new Promise(res=>{if(!this.db)return res(null);try{
@@ -2256,7 +2570,8 @@ const rememberLast=id=>{try{if(id)localStorage.setItem(LAST_KEY,id);else localSt
 function saveCurrent(explicit=false){
   const now=Date.now();if(!ed.id){ed.id=uid();ed.created=now;ed.draft=!explicit}
   if(explicit)ed.draft=false;
-  const rec={id:ed.id,name:P.name,mode:P.mode,style:P.style,params:snapshotParams(),images:{...ed.images},pieces:snapshotPieces(),
+  const prev=ed.id?lib.assets.get(ed.id):null;
+  const rec={id:ed.id,projectId:(prev&&prev.projectId)||lib.projectId,name:P.name,mode:P.mode,style:P.style,params:snapshotParams(),images:{...ed.images},pieces:snapshotPieces(),
     preset:{...uiState},thumb:makeThumb(),created:ed.created||now,updated:now};
   if(ed.draft)rec.draft=true;
   rememberLast(ed.id);
@@ -2352,9 +2667,36 @@ async function deleteAsset(id){
   refreshUI();renderLibrary();
 }
 
-/* ---- groups */
+/* ---- projects & groups */
+const PROJ_KEY='ff-project';
+function createProject(name='New project'){
+  const p={id:uid(),name:String(name).trim()||'New project',created:Date.now()};
+  lib.projects.set(p.id,p);persist('projects',p);selectProject(p.id);return p.id;
+}
+function renameProject(id,name){
+  const p=lib.projects.get(id);name=String(name).trim();if(!p||!name)return;
+  p.name=name;persist('projects',p);renderLibrary();
+}
+function selectProject(id){
+  if(!lib.projects.has(id))return false;
+  if(groupMode&&groupMode.group.projectId!==id)closeGroup(true);
+  lib.projectId=id;
+  try{localStorage.setItem(PROJ_KEY,id)}catch(e){}
+  renderLibrary();return true;
+}
+async function deleteProject(id){
+  if(lib.projects.size<=1)return false;
+  if(groupMode&&groupMode.group.projectId===id)closeGroup();
+  for(const g of [...lib.groups.values()])if(g.projectId===id){lib.groups.delete(g.id);unpersist('groups',g.id)}
+  for(const a of [...lib.assets.values()])if(a.projectId===id){await deleteAsset(a.id)}
+  lib.projects.delete(id);unpersist('projects',id);
+  const next=[...lib.projects.keys()][0];
+  selectProject(next);return true;
+}
+const groupOfAsset=assetId=>{for(const g of lib.groups.values())if(g.members.some(m=>m.assetId===assetId))return g;return null};
+
 function createGroup(name='New group'){
-  const g={id:uid(),name,members:[],arrange:'row'};lib.groups.set(g.id,g);persist('groups',g);renderLibrary();return g.id;
+  const g={id:uid(),projectId:lib.projectId,name,members:[],arrange:'row'};lib.groups.set(g.id,g);persist('groups',g);renderLibrary();return g.id;
 }
 function renameGroup(id,name){const g=lib.groups.get(id);name=String(name).trim();if(!g||!name)return;g.name=name;persist('groups',g);renderLibrary();if(groupMode)refreshDock()}
 async function deleteGroup(id){
@@ -2364,6 +2706,14 @@ async function deleteGroup(id){
 async function addToGroup(gid,assetId){
   const g=lib.groups.get(gid||(groupMode&&groupMode.group.id)),a=lib.assets.get(assetId);if(!g||!a)return false;
   if(g.members.some(m=>m.assetId===assetId))return false;
+  // an asset lives in at most one group: remove it from any other group first
+  for(const og of lib.groups.values()){
+    if(og.id!==g.id&&og.members.some(m=>m.assetId===assetId)){
+      og.members=og.members.filter(m=>m.assetId!==assetId);persist('groups',og);
+      if(groupMode&&groupMode.group===og)await composeGroup({relayout:true,frame:true});
+    }
+  }
+  if(a.projectId!==g.projectId){a.projectId=g.projectId;persist('assets',a)}
   g.members.push({assetId,x:0,z:0,rotY:0,placed:false});persist('groups',g);
   if(groupMode&&groupMode.group===g)await composeGroup({relayout:true,frame:true});
   renderLibrary();return true;
@@ -2542,6 +2892,8 @@ const BO=(key,label,o={})=>({t:'b',key,label,...o});
 const OP=(key,label,opts,o={})=>({t:'o',key,label,opts,...o});
 const CO=(key,label,o={})=>({t:'c',key,label,...o});
 const AC=(key,label,fn,o={})=>({t:'a',key,label,fn,...o});
+const CV=(key,label,o={})=>({t:'k',key,label,...o});
+const IN=(key,label,o={})=>({t:'i',key,label,...o});
 const SHEETS={'Broad leaves':'broad','Small leaves':'small','Needles':'needles','Palm fronds':'frond'};
 const pieceRe=()=>pieceChanged();
 const clumpRe=()=>{busy(true);setTimeout(()=>{try{applyClumps();schedule()}finally{busy(false)}},20)};
@@ -2571,6 +2923,8 @@ const actions={
     window.__texCheck={files:files.map(f=>[f.name,f.data.length]),tex:[...texReport]};}catch(err){note('Size check failed: '+err.message)}finally{busy(false)}},
 };
 function applyTreePreset(v){uiState.preset=v;Object.assign(P,TREE_DEFAULTS,PRESETS[v]);updateFolders();refreshUI();needFrame=true;schedule()}
+function applyBushPreset(v){uiState.bushPreset=v;Object.assign(P,BUSH_DEFAULTS,BUSH_PRESETS[v]);updateFolders();refreshUI();needFrame=true;schedule()}
+function applyGrassPreset(v){uiState.grassPreset=v;Object.assign(P,GRASS_DEFAULTS,GRASS_PRESETS[v]);updateFolders();refreshUI();needFrame=true;schedule()}
 function applyRockPreset(v){uiState.rockPreset=v;const tex=P.rUseTex;Object.assign(P,ROCK_DEFAULTS,ROCK_PRESETS[v]);P.rUseTex=tex;updateFolders();refreshUI();needFrame=true;schedule()}
 
 const SECTIONS=[
@@ -2652,6 +3006,10 @@ const SECTIONS=[
    BO('gUseAspect','Width from image'),SL('gWidth','Blade width',0.005,0.5,0.005),SL('gWidthScale','Width scale',0.2,3,0.05),
    SL('gLean','Lean °',0,80,1),SL('gBend','Bend °',0,120,1),SL('gSegs','Segments',1,10,1),SL('gNormalUp','Normals point up',0,1,0.01),SL('gBaseAO','Base darkening',0,1,0.01),
  ]},
+
+ {id:'gblade',title:'Blade profile',adv:true,show:()=>P.mode==='grass',controls:[
+   CV('gCrvBend','Blade curve (bend along the blade)',{ymax:1,xl:'root → tip'}),CV('gCrvWidth','Width profile',{ymax:1.5,xl:'root → tip'}),SL('gTaper','Tip taper',0,1,0.01),
+ ]},
  {id:'bush',title:'Bush',show:()=>P.mode==='bush',open:true,controls:[
    SL('bCount','Cards',1,1500,1),SL('bRxz','Width radius',0.05,4,0.01),SL('bRy','Height radius',0.05,4,0.01),SL('bLift','Center height',0,4,0.01),
    SL('bSize','Card size',0.02,3,0.01),SL('bSizeVar','Size variation',0,1,0.01),SL('bShell','Surface vs volume',0,1,0.01),SL('bOutward','Face outward',0,1,0.01),
@@ -2667,11 +3025,45 @@ const SECTIONS=[
    SL('tTrunkLen','Height',0.2,20,0.1),SL('tTrunkRad','Radius',0.01,1.5,0.01),SL('tFlare','Root flare',0,2,0.05),SL('tTrunkGnarl','Wobble',0,0.5,0.01),
    SL('tTaper','Tip radius ratio',0.02,1,0.01),SL('tSegs','Length segments',3,30,1),SL('tRadial','Radial segments',3,24,1),
  ]},
+
+ {id:'tcurves',group:'Tree',title:'Shape curves',show:isTree,open:true,controls:[
+   CV('tCrvRadius','Trunk radius along height',{ymax:2,xl:'base → top'}),
+   CV('tCrvLength','Crown silhouette (branch length by height)',{ymax:1,xl:'low → high',show:()=>!isPalm(),onChange:()=>{if(P.tShape!=='custom'){P.tShape='custom';refreshUI()}}}),
+   CV('tCrvAngle','Branch angle by position',{ymax:2,xl:'low → high',show:()=>!isPalm()}),
+ ]},
+ {id:'tsect',group:'Tree',title:'Cross-section & twist',adv:true,show:isTree,controls:[
+   SL('tOval','Oval squash',0,0.6,0.01),SL('tFlutes','Fluted ridges',0,16,1),SL('tFluteDepth','Flute depth',0,0.4,0.01,{show:()=>P.tFlutes>0}),
+   SL('tButtress','Buttress roots',0,10,1),SL('tButtressH','Buttress height',0.03,0.6,0.01,{show:()=>P.tButtress>0}),SL('tButtressAmt','Buttress strength',0,3,0.05,{show:()=>P.tButtress>0}),
+   SL('tTwist','Bark twist °',-720,720,5),SL('tRadialFall','Radial segments kept per level',0.3,1,0.01),
+ ]},
+ {id:'tpath',group:'Tree',title:'Trunk path & growth',adv:true,show:isTree,controls:[
+   SL('tBend','Trunk bend °',-80,80,1),SL('tBendDir','Bend direction °',0,360,1,{show:()=>P.tBend!==0}),SL('tBendAt','Bend lives at height',0,1,0.01,{show:()=>P.tBend!==0}),
+   SL('tWobbleAmt','S-curve amount',0,0.5,0.01),SL('tWobbleFreq','S-curve waves',0.5,6,0.1,{show:()=>P.tWobbleAmt>0}),
+   SL('tGrav0','Trunk gravitropism',-0.3,0.5,0.01),SL('tGrav1','Level 1 gravitropism',-0.3,0.3,0.01,{show:()=>!isPalm()}),SL('tGrav2','Level 2 gravitropism',-0.3,0.3,0.01,{show:()=>!isPalm()&&P.tLevels>=2}),SL('tGrav3','Level 3 gravitropism',-0.3,0.3,0.01,{show:()=>!isPalm()&&P.tLevels>=3}),
+   SL('tPhoto','Phototropism (lean to light)',0,1,0.01),SL('tPhotoAz','Light azimuth °',0,360,1,{show:()=>P.tPhoto>0}),SL('tPhotoEl','Light elevation °',0,90,1,{show:()=>P.tPhoto>0}),
+   SL('tKinks','Branch kinks',0,6,1,{show:()=>!isPalm()}),SL('tKinkAmt','Kink strength',0,1,0.01,{show:()=>!isPalm()&&P.tKinks>0}),
+ ]},
  {id:'branches',group:'Tree',title:'Branches',show:()=>isTree()&&!isPalm(),open:true,controls:[
    SL('tLevels','Levels',0,3,1),SL('tC1','Level 1 count',0,60,1),SL('tC2','Level 2 count',0,20,1),SL('tC3','Level 3 count',0,12,1),
-   OP('tShape','Crown shape',{Spherical:'spherical',Conical:'conical',Flame:'flame','Inverse cone':'inverse',Uniform:'uniform'}),
+   OP('tShape','Crown shape',{Spherical:'spherical',Conical:'conical',Flame:'flame','Inverse cone':'inverse',Uniform:'uniform','Custom (curve)':'custom'}),
    SL('tAngle','Angle °',0,120,1),SL('tAngleVar','Angle variation',0,45,1),SL('tLenRatio','Length ratio',0.1,1.2,0.01),SL('tRadRatio','Radius ratio',0.1,1,0.01),
    SL('tChildStart','Start along parent',0,0.95,0.01),SL('tGnarl','Gnarl',0,0.8,0.01),SL('tUpPull','Up pull / droop',-0.3,0.3,0.01),SL('tTwigDroop','Twig weeping',-0.2,0.8,0.01),
+ ]},
+
+ {id:'tlevels',group:'Tree',title:'Branching per level',adv:true,show:()=>isTree()&&!isPalm(),controls:[
+   OP('tPhyllo','Arrangement',{'Spiral (golden)':'spiral',Alternate:'alternate',Opposite:'opposite',Whorled:'whorled'}),SL('tWhorl','Branches per whorl',2,8,1,{show:()=>P.tPhyllo==='whorled'}),
+   SL('tEnd1','Level 1 ends at',0.2,1,0.01),SL('tStart2','Level 2 starts +',-0.3,0.4,0.01,{show:()=>P.tLevels>=2}),SL('tEnd2','Level 2 ends at',0.2,1,0.01,{show:()=>P.tLevels>=2}),
+   SL('tAngle2','Level 2 angle +°',-60,60,1,{show:()=>P.tLevels>=2}),SL('tLenRatio2','Level 2 length ×',0.3,2,0.01,{show:()=>P.tLevels>=2}),SL('tRadRatio2','Level 2 radius ×',0.3,2,0.01,{show:()=>P.tLevels>=2}),
+   SL('tStart3','Level 3 starts +',-0.3,0.4,0.01,{show:()=>P.tLevels>=3}),SL('tEnd3','Level 3 ends at',0.2,1,0.01,{show:()=>P.tLevels>=3}),
+   SL('tAngle3','Level 3 angle +°',-60,60,1,{show:()=>P.tLevels>=3}),SL('tLenRatio3','Level 3 length ×',0.3,2,0.01,{show:()=>P.tLevels>=3}),SL('tRadRatio3','Level 3 radius ×',0.3,2,0.01,{show:()=>P.tLevels>=3}),
+   SL('tBrTaperPow','Branch taper curve',0.4,3,0.05),SL('tBrTipMul','Branch tip thinness ×',0,2,0.05),SL('tTaperPow','Trunk taper curve',0.4,3,0.05),
+   SL('tWeld','Weld branch base into parent',0,1,0.01),
+ ]},
+ {id:'tseg',group:'Tree',title:'Segment density',adv:true,show:isTree,controls:[
+   SL('tSegPerM','Segments per metre (0 = use count)',0,40,0.5),SL('tSegPerMDecay','Per-level density ×',0.3,1.5,0.01,{show:()=>P.tSegPerM>0}),
+ ]},
+ {id:'troots',group:'Tree',title:'Surface roots',show:isTree,controls:[
+   SL('tRoots','Roots',0,12,1),SL('tRootLen','Length (trunk radii)',1,12,0.1,{show:()=>P.tRoots>0}),SL('tRootThick','Thickness',0.1,1,0.01,{show:()=>P.tRoots>0}),SL('tRootSpread','Spread / waviness',0,1,0.01,{show:()=>P.tRoots>0}),
  ]},
  {id:'leaves',group:'Tree',title:'Leaves',show:()=>isTree()&&!isPalm(),controls:[
    SL('tLeaves','Cards per twig',0,60,1),SL('tLeafSize','Card size',0.05,4,0.01),SL('tLeafVar','Size variation',0,1,0.01),SL('tLeafStart','Start along twig',0,1,0.01),
@@ -2682,6 +3074,18 @@ const SECTIONS=[
  {id:'palm',group:'Tree',title:'Palm fronds',show:()=>isTree()&&isPalm(),controls:[
    SL('tFronds','Fronds',1,40,1),SL('tFrondLen','Length',0.2,8,0.05),SL('tFrondRise','Rise °',-30,85,1),SL('tFrondDroop','Droop °',0,180,1),SL('tFrondSegs','Segments',2,16,1),
    SL('tLeafWidth','Frond width scale',0.2,3,0.05),
+ ]},
+
+ {id:'cardshape',group:'Foliage cards',title:'Card shape & subdivision',show:()=>imgShow()&&(P.mode==='bush'||(isTree()&&!isPalm())),open:true,controls:[
+   OP('cShape','Silhouette',{Quad:'quad',Diamond:'diamond','Fit to alpha':'alpha'}),SL('cShapeN','Silhouette vertices',6,40,1,{show:()=>P.cShape==='alpha'}),
+   SL('cSegsL','Length segments',1,8,1),SL('cSegsW','Width segments',1,6,1),
+ ]},
+ {id:'cardcurl',group:'Foliage cards',title:'Curl, twist & sag',adv:true,show:()=>imgShow()&&(P.mode==='bush'||(isTree()&&!isPalm())),controls:[
+   SL('cCurl','Curl along length °',-120,120,1),SL('cCurlW','Curl across width',-1,1,0.01),SL('cTwist','Twist °',-180,180,1),SL('cSag','Tip gravity sag °',0,90,1),SL('cVar','Random variation per card',0,1,0.01),
+ ]},
+ {id:'cardattach',group:'Foliage cards',title:'Pivot, orientation & normals',adv:true,show:()=>imgShow()&&(P.mode==='bush'||(isTree()&&!isPalm())),controls:[
+   SL('cPivot','Pivot along card',-0.5,0.8,0.01),OP('cOrient','Orientation',{Outward:'outward','Face up':'up',Random:'random','Crossed pair':'cross'}),
+   OP('cNormals','Normals',{'Blend to sphere':'blend',Flat:'flat','Sphere (canopy centre)':'sphere','Up':'up'}),
  ]},
  {id:'shading',title:'Shading',show:()=>!isRock()&&(!isSolid()||P.mode==='grass'),controls:[
    SL('roundness','Normal roundness',0,1,0.01),BO('backfaces','Explicit back faces'),SL('alphaCut','Alpha cutoff',0.05,0.95,0.01),
@@ -2725,6 +3129,16 @@ SL('rAmp','Weathering',0,0.15,0.001),SL('rFreq','Weathering scale',0.5,6,0.05),S
      SL('tBlobs','Clumps',1,60,1,{show:t}),SL('tBlobSize','Clump size',0.1,4,0.01,{show:tb}),SL('tBlobVar','Clump size variation',0,1,0.01,{show:tb}),SL('tBlobLump','Clump lumpiness',0,0.8,0.01,{show:tb}),
      SL('tTiers','Cone tiers',1,12,1,{show:t}),SL('tConeR','Cone width',0.2,5,0.05,{show:t}),
      CO('gColor','Grass base colour',{show:g}),CO('gColor2','Grass tip colour',{show:g})]})()},
+
+ {id:'lookadv',title:'Canopy geometry',adv:true,show:()=>isSolid()&&!isRock()&&P.mode!=='grass',controls:[
+   SL('tBlobSub','Clump subdivision (0 = auto)',0,3,1),SL('tFacetJit','Facet jitter',0,0.5,0.01),
+   OP('tFoliageShade','Foliage shading',{Auto:'auto',Flat:'flat',Smooth:'smooth'}),OP('tTrunkShade','Trunk shading',{Auto:'auto',Flat:'flat',Smooth:'smooth'},{show:isTree}),
+   SL('tConeOverlap','Cone tier overlap',0.5,2,0.01,{show:()=>P.mode==='tree'}),SL('tConeDroop','Cone tier droop',0,1,0.01,{show:()=>P.mode==='tree'}),
+ ]},
+ {id:'budget',title:'Geometry budget',show:()=>true,open:false,controls:[IN('budget','Triangles per part')]},
+ {id:'normals',title:'Smoothing / normals',adv:true,show:()=>P.mode!=='grass'||isSolid(),controls:[
+   OP('nMode','Normals',{'As built':'default','Auto smooth':'auto','Hard edges':'hard'}),SL('nAngle','Smooth below angle °',0,180,1,{show:()=>P.nMode==='auto'}),
+ ]},
  {id:'export',title:'Export',controls:[
    SL('lodCount','LOD count',1,3,1,{onChange:()=>{if(P.previewLod>=P.lodCount)P.previewLod=P.lodCount-1}}),
    AC('exportGLB','Export GLB',actions.exportGLB,{accent:true}),
@@ -2802,7 +3216,67 @@ function mkColor(c){
 function mkAction(c){
   return {el:h('div',{class:'row'},h('button',{class:'abtn'+(c.accent?' accent':''),type:'button',onclick:()=>c.fn()},c.label)),update(){}};
 }
-function mkControl(c){const m={s:mkSlider,b:mkBool,o:mkOptions,c:mkColor,a:mkAction}[c.t](c);m.c=c;m.update();return m}
+
+// curve editor: a small canvas with 3–6 draggable points. Curves are replaced (never edited in place) so presets and records can share arrays.
+const BUDGET_KEYS=[['trunk','Trunk'],['branches','Branches'],['roots','Roots'],['leaves','Leaves / foliage'],['rock','Rock']];
+function partsTotal(obj){const t={};if(!obj)return t;obj.traverse(o=>{if(o.isMesh){const p=partsOf.get(o);if(p)for(const k in p)t[k]=(t[k]||0)+p[k]}});return t}
+const fmtK=n=>n>=10000?(n/1000).toFixed(1)+'k':Math.round(n).toLocaleString();
+function mkCurve(c){
+  const W=464,H=224,pad=14,ymin=c.ymin??0,ymax=c.ymax??1,GAP=0.02;
+  const cv=h('canvas',{width:W,height:H,tabindex:'0',role:'application','aria-label':c.label+' curve editor. Arrow keys move the selected point, Shift for bigger steps. Left and right bracket select another point, Insert adds a point, Delete removes it.'});
+  const rd=h('div',{class:'rd','aria-live':'polite'}),reset=h('button',{class:'mini',type:'button',title:'Reset this curve to its default'},'Reset');
+  const g=cv.getContext('2d');let sel=1,drag=false,lastLive=0;
+  const get=()=>getObj(c)[c.key],put=a=>{getObj(c)[c.key]=a.map(p=>[+p[0].toFixed(3),+p[1].toFixed(3)]);if(c.onChange)c.onChange(getObj(c)[c.key])};
+  const X=x=>pad+x*(W-2*pad),Y=y=>H-pad-(y-ymin)/(ymax-ymin)*(H-2*pad);
+  function paint(){
+    g.clearRect(0,0,W,H);g.lineWidth=1;g.font='15px JetBrains Mono, monospace';
+    for(let i=0;i<=4;i++){g.strokeStyle=i%2?'#1b1e22':'#23262B';g.beginPath();g.moveTo(X(i/4),pad);g.lineTo(X(i/4),H-pad);g.stroke();const yy=pad+i/4*(H-2*pad);g.beginPath();g.moveTo(pad,yy);g.lineTo(W-pad,yy);g.stroke()}
+    const def=P0[c.key];g.strokeStyle='#3a3f47';g.setLineDash([4,4]);g.beginPath();for(let i=0;i<=60;i++){const x=i/60,y=crv(def,x);i?g.lineTo(X(x),Y(y)):g.moveTo(X(x),Y(y))}g.stroke();g.setLineDash([]);
+    const a=get();g.strokeStyle='#B6F36B';g.lineWidth=2;g.beginPath();for(let i=0;i<=80;i++){const x=i/80,y=clamp(crv(a,x),ymin,ymax);i?g.lineTo(X(x),Y(y)):g.moveTo(X(x),Y(y))}g.stroke();
+    a.forEach((p,i)=>{g.beginPath();g.arc(X(p[0]),Y(p[1]),i===sel?6:4.5,0,7);g.fillStyle=i===sel?'#B6F36B':'#E7E9EC';g.fill();if(i===sel&&document.activeElement===cv){g.strokeStyle='#E7E9EC';g.lineWidth=1.5;g.beginPath();g.arc(X(p[0]),Y(p[1]),9,0,7);g.stroke()}});
+    g.fillStyle='#6b717a';g.textBaseline='top';g.fillText(String(ymax),pad+3,pad+1);g.textBaseline='bottom';g.fillText(String(ymin),pad+3,H-pad-1);g.textAlign='right';g.fillText(c.xl||'base → tip',W-pad-3,H-pad-1);g.textAlign='left';
+    const p=a[sel];rd.textContent=p?`point ${sel+1}/${a.length}   x ${p[0].toFixed(2)}   y ${p[1].toFixed(2)}`:'';
+  }
+  const evPos=e=>{const r=cv.getBoundingClientRect(),px=(e.clientX-r.left)*W/r.width,py=(e.clientY-r.top)*H/r.height;return [px,py]};
+  const toVal=(px,py)=>[clamp((px-pad)/(W-2*pad),0,1),clamp(ymin+(H-pad-py)/(H-2*pad)*(ymax-ymin),ymin,ymax)];
+  const live=force=>{const now=performance.now();if(force||(now-lastLive>70&&(window.__lastBuildMs||0)<160)){lastLive=now;schedule()}};
+  const move=(i,x,y)=>{const a=get().map(p=>p.slice());if(i>0&&i<a.length-1)a[i][0]=clamp(x,a[i-1][0]+GAP,a[i+1][0]-GAP);a[i][1]=clamp(y,ymin,ymax);put(a)};
+  cv.addEventListener('pointerdown',e=>{
+    cv.focus();const [px,py]=evPos(e),a=get();let best=-1,bd=14*14;
+    a.forEach((p,i)=>{const d=(X(p[0])-px)**2+(Y(p[1])-py)**2;if(d<bd){bd=d;best=i}});
+    if(best<0&&a.length<6){const [x,y]=toVal(px,py);let i=1;while(i<a.length-1&&a[i][0]<x)i++;
+      if(x>a[i-1][0]+GAP&&x<a[i][0]-GAP){const b=a.map(p=>p.slice());b.splice(i,0,[x,y]);put(b);best=i}}
+    if(best>=0){sel=best;drag=true;cv.setPointerCapture(e.pointerId);paint();live(true)}
+    e.preventDefault();
+  });
+  cv.addEventListener('pointermove',e=>{if(!drag)return;const [x,y]=toVal(...evPos(e));move(sel,x,y);paint();live()});
+  const up=()=>{if(!drag)return;drag=false;live(true);if(c.onFinish)c.onFinish(get())};
+  cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+  cv.addEventListener('dblclick',e=>{const [px,py]=evPos(e),a=get();if(a.length<=3)return;
+    const i=a.findIndex((p,k)=>k>0&&k<a.length-1&&(X(p[0])-px)**2+(Y(p[1])-py)**2<200);if(i<0)return;
+    const b=a.map(p=>p.slice());b.splice(i,1);sel=Math.min(sel,b.length-1);put(b);paint();live(true)});
+  cv.addEventListener('keydown',e=>{
+    const a=get(),k=e.key,st=(e.shiftKey?0.05:0.01);let used=true;
+    const dy=(ymax-ymin)*st;
+    if(k==='ArrowLeft')move(sel,a[sel][0]-st,a[sel][1]);else if(k==='ArrowRight')move(sel,a[sel][0]+st,a[sel][1]);
+    else if(k==='ArrowUp')move(sel,a[sel][0],a[sel][1]+dy);else if(k==='ArrowDown')move(sel,a[sel][0],a[sel][1]-dy);
+    else if(k==='['||k==='PageUp')sel=Math.max(0,sel-1);else if(k===']'||k==='PageDown')sel=Math.min(a.length-1,sel+1);
+    else if(k==='Insert'||k==='+'||k==='='){if(a.length<6){const i=Math.min(sel,a.length-2),b=a.map(p=>p.slice());b.splice(i+1,0,[(a[i][0]+a[i+1][0])/2,crv(a,(a[i][0]+a[i+1][0])/2)]);sel=i+1;put(b)}}
+    else if(k==='Delete'||k==='Backspace'){if(a.length>3&&sel>0&&sel<a.length-1){const b=a.map(p=>p.slice());b.splice(sel,1);sel=Math.min(sel,Math.max(1,b.length-2));put(b)}}
+    else used=false;
+    if(used){e.preventDefault();e.stopPropagation();paint();if('ArrowLeftArrowRightArrowUpArrowDownInsert+=DeleteBackspace'.includes(k)){clearTimeout(cv._t);live(true);cv._t=setTimeout(()=>c.onFinish&&c.onFinish(get()),300)}}
+  });
+  cv.addEventListener('focus',paint);cv.addEventListener('blur',paint);
+  reset.addEventListener('click',()=>{put(P0[c.key]);sel=Math.min(sel,P0[c.key].length-1);paint();live(true);if(c.onFinish)c.onFinish(get())});
+  return {el:h('div',{class:'row crv'},h('div',{class:'ch'},h('div',{class:'lbl'},c.label),reset),cv,rd),update:paint,canvas:cv};
+}
+function mkInfo(c){const el=h('div',{class:'bud','data-info':c.key});return {el:h('div',{class:'row'},el),update:()=>updateBudget()}}
+function updateBudget(){
+  const t=partsTotal(current);let tot=0;for(const k in t)tot+=t[k];
+  const rows=BUDGET_KEYS.filter(([k])=>t[k]).map(([k,l])=>`<div><span>${l}</span><b>${Math.round(t[k]).toLocaleString()} tris</b></div>`);
+  for(const el of document.querySelectorAll('[data-info=budget]'))el.innerHTML=rows.join('')+`<div style="border-top:1px solid var(--line);padding-top:5px"><span>Total (this LOD)</span><b>${Math.round(tot).toLocaleString()} tris</b></div>`;
+}
+function mkControl(c){const m={s:mkSlider,b:mkBool,o:mkOptions,c:mkColor,a:mkAction,k:mkCurve,i:mkInfo}[c.t](c);m.c=c;m.update();return m}
 
 const secEls=[];   // {sec, el, body, built:[], ...}
 function renderSection(s){
@@ -2819,7 +3293,7 @@ function buildInspector(){
   nm.addEventListener('keydown',e=>{if(e.key==='Enter')nm.blur();e.stopPropagation()});
   nm.addEventListener('change',()=>{if(!nm.value.trim()){nm.value=P.name=NAMES[P.mode];if(ed.id){const a=lib.assets.get(ed.id);if(a){a.name=P.name;renderLibrary()}}schedule()}}); // no blank names
   const presetSel=h('select',{id:'presetSel','aria-label':'Preset'});
-  presetSel.addEventListener('change',()=>{const v=presetSel.value;if(P.mode==='tree')applyTreePreset(v);else if(P.mode==='rock')applyRockPreset(v)});
+  presetSel.addEventListener('change',()=>{const v=presetSel.value;if(P.mode==='tree')applyTreePreset(v);else if(P.mode==='bush')applyBushPreset(v);else if(P.mode==='grass')applyGrassPreset(v);else if(P.mode==='rock')applyRockPreset(v)});
   root.append(h('div',{class:'ihead'},
     h('div',{class:'nmwrap'},nm,h('div',{class:'sub'},h('span',{id:'subTxt'}),h('span',{id:'saved'})))));
   root.append(h('div',{class:'presetrow',id:'presetWrap'},h('span',{class:'lbl'},'Preset'),h('div',{class:'sel-wrap'},presetSel)));
@@ -2832,7 +3306,7 @@ function buildInspector(){
     lastGroup=sec.group||null;
     const body=h('div',{class:'sb'}),titleEl=h('span',{});
     const head=h('button',{class:'sh',type:'button','aria-expanded':sec.open?'true':'false'},titleEl,h('span',{class:'chev',html:ICON.chev}));
-    const el=h('div',{class:'sec'+(sec.open?'':' closed'),'data-sec':sec.id},head,body);
+    const el=h('div',{class:'sec'+(sec.open?'':' closed')+(sec.adv?' adv':''),'data-sec':sec.id},head,body);
     head.addEventListener('click',()=>{const c=el.classList.toggle('closed');head.setAttribute('aria-expanded',c?'false':'true')});
     holder.append(el);
     const s={sec,el,body,titleEl,gl,built:[]};secEls.push(s);renderSection(s);
@@ -2851,18 +3325,20 @@ function updateVisibility(){
   }
   for(const s of secEls)if(s.gl)s.gl.hidden=!grpVis.get(s.sec.group);
   const pcs=document.getElementById('pieces');if(pcs)pcs.style.display=(isRock()||isSolid())?'none':'flex';
-  const wrap=document.getElementById('presetWrap');if(wrap)wrap.style.display=(P.mode==='tree'||P.mode==='rock')?'flex':'none';
+  const wrap=document.getElementById('presetWrap');if(wrap)wrap.style.display='flex';
 }
 const updateFolders=updateVisibility;
 function refreshUI(){
   if(!secEls.length)return;
   for(const s of secEls)for(const m of s.built)m.update();
   const nm=document.getElementById('nameInp');if(nm&&document.activeElement!==nm)nm.value=P.name;
-  const presets=P.mode==='rock'?Object.keys(ROCK_PRESETS):Object.keys(PRESETS),sel=document.getElementById('presetSel');
-  if(sel){const key=P.mode==='rock'?'rock':'tree';if(sel.dataset.kind!==key){sel.innerHTML='';presets.forEach(p=>sel.append(h('option',{value:p},p)));sel.dataset.kind=key}
-    sel.value=P.mode==='rock'?uiState.rockPreset:uiState.preset}
+  const map={rock:ROCK_PRESETS,bush:BUSH_PRESETS,grass:GRASS_PRESETS,tree:PRESETS};
+  const valMap={rock:uiState.rockPreset,bush:uiState.bushPreset,grass:uiState.grassPreset,tree:uiState.preset};
+  const presets=Object.keys(map[P.mode]||PRESETS),sel=document.getElementById('presetSel');
+  if(sel){if(sel.dataset.kind!==P.mode){sel.innerHTML='';presets.forEach(p=>sel.append(h('option',{value:p},p)));sel.dataset.kind=P.mode}
+    sel.value=valMap[P.mode]||presets[0]}
   const sub=document.getElementById('subTxt');
-  if(sub)sub.textContent=`${NAMES[P.mode]} · ${STYLE_LABEL[P.style]}`+(P.mode==='tree'?` · ${uiState.preset}`:P.mode==='rock'?` · ${uiState.rockPreset}`:'');
+  if(sub)sub.textContent=`${NAMES[P.mode]} · ${STYLE_LABEL[P.style]} · ${valMap[P.mode]||''}`;
   updateVisibility();
   if(typeof refreshChrome==='function')refreshChrome();
 }
@@ -2889,6 +3365,13 @@ const segMode=segButtons($('segMode'),MODES,setType);
 const segStyle=segButtons($('segStyle'),STYLES,setStyle);
 const viewBtns=segButtons($('ovViews'),VIEWS,setViewMode);
 const envBtns=segButtons($('ovEnv'),[['studio','Studio'],['sky','Sky']],v=>{setEnv(v);refreshChrome()});
+const camAngleBtns=segButtons($('ovCamView'),[['3/4','3/4'],['front','Front'],['side','Side'],['top','Top']],v=>setCamAngle(v,true));
+const projBtns=segButtons($('ovProj'),[['persp','Persp'],['ortho','Ortho']],setCamProj);
+function refreshCamBtns(){
+  for(const b of camAngleBtns)b.setAttribute('aria-pressed',b.dataset.v===camAngle);
+  for(const b of projBtns)b.setAttribute('aria-pressed',b.dataset.v===camProj);
+}
+refreshCamBtns();
 const lodBtns=[0,1,2].map(i=>{const b=h('button',{type:'button',onclick:()=>setPreviewLod(i)},'LOD'+i);$('ovLod').append(b);return b});
 function setPreviewLod(i){
   if(i>=P.lodCount||P.previewLod===i)return;P.previewLod=i;refreshChrome();
@@ -2962,14 +3445,14 @@ let libQuery='',renaming=null,libRendering=false,libFilter='all';   // libFilter
 const libEl=$('lib');
 {
   const s=h('label',{class:'search'},h('span',{html:ICON.search}),h('input',{type:'search',placeholder:'Search library','aria-label':'Search library',oninput:e=>{libQuery=e.target.value.trim().toLowerCase();renderLibrary()}}));
-  libEl.append(s,h('div',{id:'groupsBox'}),h('div',{id:'assetsBox'}));
+  libEl.append(h('div',{id:'projBox'}),s,h('div',{id:'groupsBox'}),h('div',{id:'assetsBox'}));
 }
 function startRename(kind,id){renaming={kind,id};renderLibrary()}
 // renderLibrary runs on every autosave: the rename field is rebuilt with what was typed so far, and the blur that
 // removing the old field fires is ignored (libRendering) instead of committing a half-typed name
 function renameInput(kind,id,value){
   const inp=h('input',{class:'rn',type:'text',value:renaming&&renaming.value!=null?renaming.value:value,'aria-label':'Rename'});
-  let done=false;const end=ok=>{if(done)return;done=true;renaming=null;if(ok&&inp.value.trim())(kind==='asset'?renameAsset:renameGroup)(id,inp.value);else renderLibrary()};
+  let done=false;const end=ok=>{if(done)return;done=true;renaming=null;if(ok&&inp.value.trim())(kind==='asset'?renameAsset:kind==='project'?renameProject:renameGroup)(id,inp.value);else renderLibrary()};
   inp.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter')end(true);else if(e.key==='Escape')end(false)});
   inp.addEventListener('blur',()=>{if(!libRendering)end(true)});inp.addEventListener('click',e=>e.stopPropagation());
   return inp;
@@ -2991,31 +3474,76 @@ function renderLibrary(){
 function renderLibraryInner(gb,ab){
   const old=renaming&&libEl.querySelector('input.rn');
   if(old&&document.activeElement===old){renaming.value=old.value;renaming.sel=[old.selectionStart,old.selectionEnd]}
+  const pb=$('projBox');
+  if(pb){
+    pb.innerHTML='';
+    const proj=lib.projects.get(lib.projectId)||[...lib.projects.values()][0];
+    const pid=proj?proj.id:'default';
+    pb.append(h('div',{class:'sechd'},h('span',{},'Project'),h('button',{class:'iconbtn',type:'button','aria-label':'New project',title:'New project',html:ICON.plus,onclick:()=>{const id=createProject();startRename('project',id)}})));
+    const bar=h('div',{class:'projbar'});
+    if(renaming&&renaming.kind==='project'&&renaming.id===pid){
+      bar.append(renameInput('project',pid,proj?proj.name:'Default project'));
+    }else{
+      const sel=h('select',{'aria-label':'Active project',onchange:e=>selectProject(e.target.value)});
+      for(const p of lib.projects.values())sel.append(h('option',{value:p.id,selected:p.id===pid},p.name));
+      const more=h('button',{class:'iconbtn',type:'button','aria-label':'Project options',html:ICON.dots});
+      more.addEventListener('click',e=>{e.stopPropagation();openMenu(more,[
+        {label:'Rename project',fn:()=>startRename('project',pid)},
+        {sep:true},
+        {label:'Delete project',danger:true,disabled:lib.projects.size<=1,ask:proj?`Delete project "${proj.name}" and all its groups & assets?`:'',fn:()=>deleteProject(pid)}
+      ])});
+      bar.append(sel,more);
+    }
+    pb.append(bar);
+  }
   gb.innerHTML='';
   gb.append(h('div',{class:'sechd'},h('span',{},'Groups'),h('button',{class:'iconbtn',type:'button','aria-label':'New group',title:'New group',html:ICON.plus,onclick:()=>{const id=createGroup();startRename('group',id)}})));
   const gl=h('div',{class:'glist'});gb.append(gl);
-  const groups=[...lib.groups.values()].filter(g=>!libQuery||g.name.toLowerCase().includes(libQuery));
-  if(!lib.groups.size)gl.append(h('div',{class:'empty',style:'padding:10px'},'No groups yet. Use + to put assets side by side in one scene.'));
+  const projGroups=[...lib.groups.values()].filter(g=>(g.projectId||'default')===lib.projectId);
+  const groups=projGroups.filter(g=>!libQuery||g.name.toLowerCase().includes(libQuery)||g.members.some(m=>{const a=lib.assets.get(m.assetId);return a&&a.name.toLowerCase().includes(libQuery)}));
+  if(!projGroups.length)gl.append(h('div',{class:'empty',style:'padding:10px'},'No groups yet. Use + to put assets side by side, or drag assets onto a group.'));
+  const groupedIds=new Set();
+  for(const g of projGroups)for(const m of g.members)groupedIds.add(m.assetId);
   for(const g of groups){
     const open=groupMode&&groupMode.group.id===g.id;
     const more=h('button',{class:'iconbtn more',type:'button','aria-label':'Group options',html:ICON.dots});
-    more.addEventListener('click',e=>{e.stopPropagation();openMenu(more,[{label:'Open',fn:()=>openGroup(g.id)},{label:'Rename',fn:()=>startRename('group',g.id)},{sep:true},{label:'Delete group',danger:true,ask:`Delete group "${g.name}"? Its assets stay in the library.`,fn:()=>deleteGroup(g.id)}])});
+    more.addEventListener('click',e=>{e.stopPropagation();openMenu(more,[{label:'Open',fn:()=>openGroup(g.id)},{label:'Rename',fn:()=>startRename('group',g.id)},{sep:true},{label:'Delete group',danger:true,ask:`Delete group "${g.name}"? Its assets stay in the project.`,fn:()=>deleteGroup(g.id)}])});
     const row=h('div',{class:'grow-item'+(open?' sel':''),role:'button',tabindex:'0','data-group':g.id,onclick:()=>{if(!(renaming&&renaming.id===g.id))openGroup(g.id)},onkeydown:e=>{if(e.key==='Enter'&&e.target===row)openGroup(g.id)}},
       renaming&&renaming.kind==='group'&&renaming.id===g.id?renameInput('group',g.id,g.name):h('span',{class:'nm',title:g.name},g.name),
       h('span',{class:'ct'},g.members.length),more);
     row.addEventListener('dblclick',()=>startRename('group',g.id));
+    row.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('text/plain')){e.preventDefault();row.classList.add('drop-over')}});
+    row.addEventListener('dragleave',()=>row.classList.remove('drop-over'));
+    row.addEventListener('drop',e=>{e.preventDefault();row.classList.remove('drop-over');const aid=e.dataTransfer.getData('text/plain');if(aid&&lib.assets.has(aid))addToGroup(g.id,aid)});
     gl.append(row);
+    const mems=g.members.map(m=>lib.assets.get(m.assetId)).filter(a=>a&&(!libQuery||g.name.toLowerCase().includes(libQuery)||a.name.toLowerCase().includes(libQuery)));
+    if(mems.length){
+      const ml=h('div',{class:'gmem'});
+      for(const a of mems){
+        const x=h('button',{class:'x',type:'button','aria-label':'Move out of group',title:'Move to ungrouped assets',html:ICON.x,onclick:e=>{e.stopPropagation();removeFromGroup(g.id,a.id)}});
+        const mi=h('div',{class:'gmem-item'+(a.id===ed.id?' sel':''),draggable:'true','data-asset':a.id,title:a.name,
+          onclick:()=>clickAsset(a.id)},
+          a.thumb?h('img',{src:a.thumb,alt:'',draggable:'false'}):h('span',{class:'ph'}),
+          h('span',{class:'nm'},a.name),x);
+        mi.addEventListener('dragstart',e=>{e.dataTransfer.setData('text/plain',a.id);e.dataTransfer.effectAllowed='move'});
+        ml.append(mi);
+      }
+      gl.append(ml);
+    }
   }
   ab.innerHTML='';
-  // saved assets first, drafts (autosaved scratch work) after them
-  const all=[...lib.assets.values()].sort((a,b)=>(!!a.draft-!!b.draft)||b.created-a.created);
+  ab.ondragover=e=>{if(e.dataTransfer.types.includes('text/plain')){e.preventDefault();ab.classList.add('drop-over')}};
+  ab.ondragleave=()=>ab.classList.remove('drop-over');
+  ab.ondrop=e=>{e.preventDefault();ab.classList.remove('drop-over');const aid=e.dataTransfer.getData('text/plain');const og=aid&&groupOfAsset(aid);if(og)removeFromGroup(og.id,aid)};
+  // ungrouped assets in the active project (saved first, drafts after)
+  const all=[...lib.assets.values()].filter(a=>(a.projectId||'default')===lib.projectId&&!groupedIds.has(a.id)).sort((a,b)=>(!!a.draft-!!b.draft)||b.created-a.created);
   const nDrafts=all.filter(a=>a.draft).length;
   if(!nDrafts&&libFilter==='drafts')libFilter='all';
   const list=all.filter(a=>(libFilter!=='drafts'||a.draft)&&(!libQuery||(a.name+' '+a.mode+' '+STYLE_LABEL[a.style]).toLowerCase().includes(libQuery)));
   ab.append(h('div',{class:'sechd'},h('span',{},'Assets'+(all.length?' \u00b7 '+all.length:'')),h('button',{class:'iconbtn',type:'button','aria-label':'New asset',title:'New blank asset',html:ICON.plus,onclick:()=>newAsset()})));
   if(nDrafts)ab.append(h('div',{class:'chips',role:'group','aria-label':'Filter assets'},
     [['all','All \u00b7 '+all.length],['drafts','Drafts \u00b7 '+nDrafts]].map(([v,l])=>h('button',{type:'button','data-filter':v,class:libFilter===v?'on':'',onclick:()=>{libFilter=v;renderLibrary()}},l))));
-  if(!all.length)ab.append(h('div',{class:'empty'},'Nothing saved yet. Shape something, then Save to library. Unsaved edits are kept as drafts.'));
+  if(!all.length)ab.append(h('div',{class:'empty'},'No ungrouped assets. Shape something and Save to library, or drag a grouped asset here.'));
   else if(!list.length)ab.append(h('div',{class:'empty'},'No assets match your search.'));
   const grid=h('div',{class:'agrid'});ab.append(grid);
   for(const a of list){
@@ -3024,14 +3552,15 @@ function renderLibraryInner(gb,ab){
       {label:'Rename',fn:()=>startRename('asset',a.id)},
       {label:'Save to library',hidden:!a.draft,fn:()=>keepDraft(a.id)},
       {label:'Duplicate',fn:()=>duplicateAsset(a.id)},
-      {label:'Add to open group',disabled:!groupMode||!!scatterMode||groupMode.group.members.some(m=>m.assetId===a.id),fn:()=>addToGroup(groupMode.group.id,a.id)},
+      {label:'Move to open group',disabled:!groupMode||!!scatterMode||groupMode.group.members.some(m=>m.assetId===a.id),fn:()=>addToGroup(groupMode.group.id,a.id)},
       {sep:true},{label:'Delete',danger:true,ask:`Delete "${a.name}" from the library?`,fn:()=>deleteAsset(a.id)}])});
     const renamingMe=renaming&&renaming.kind==='asset'&&renaming.id===a.id;
-    const card=h('div',{class:'acard'+(a.id===ed.id?' sel':''),role:'button',tabindex:'0','data-asset':a.id,title:a.name,
+    const card=h('div',{class:'acard'+(a.id===ed.id?' sel':''),draggable:'true',role:'button',tabindex:'0','data-asset':a.id,title:a.name,
       onclick:()=>{if(!renamingMe)clickAsset(a.id)},onkeydown:e=>{if(e.key==='Enter'&&e.target===card)clickAsset(a.id)}},
       h('div',{class:'th'},a.thumb?h('img',{src:a.thumb,alt:'',draggable:'false'}):null),a.draft?h('span',{class:'badge',title:'Autosaved draft: Save to library keeps it'},'Draft'):null,
       renamingMe?renameInput('asset',a.id,a.name):h('div',{class:'nm'},a.name),
       h('div',{class:'sub'},`${NAMES[a.mode]} · ${STYLE_LABEL[a.style]}`),more);
+    card.addEventListener('dragstart',e=>{e.dataTransfer.setData('text/plain',a.id);e.dataTransfer.effectAllowed='move'});
     grid.append(card);
   }
 }
@@ -3383,6 +3912,7 @@ async function scAddLayer(S,m){
 }
 async function enterScatter(gid){
   if(scatterMode)return true;
+  if(camProj==='ortho')setCamProj('persp');
   const g=lib.groups.get(gid||(groupMode&&groupMode.group.id));if(!g)return false;
   if(!groupMode||groupMode.group!==g)await openGroup(g.id);
   if(groupMode.group!==g||scatterMode)return false;
@@ -3539,7 +4069,7 @@ function scLayout(){
   const S=scatterMode;if(!S)return null;const r=(v,d)=>+v.toFixed(d),p=V(),q=new THREE.Quaternion(),s=V(),mt=new THREE.Matrix4();
   const t=S.cfg.terrain,T=S.terr,gridN=Math.min(T.seg,128),hg=[];
   for(let j=0;j<=gridN;j++)for(let i=0;i<=gridN;i++)hg.push(r(T.h(-T.half+i/gridN*T.size,-T.half+j/gridN*T.size),3));
-  return {format:'foliage-forge-scatter',version:1,units:'m',up:'Y',generator:'Foliage Forge',group:S.group.name,
+  return {format:'foliage-forge-scatter',version:1,units:'m',up:'Y',generator:'jForge',group:S.group.name,
     terrain:{...t,heightGrid:{n:gridN+1,size:T.size,order:'row-major, rows run along +z, columns along +x, origin at the patch centre',data:hg}},
     assets:S.group.members.filter(m=>S.layers.has(m.assetId)).map(m=>{
       const ly=S.layers.get(m.assetId),a=ly.asset,pl=ly.pl,tr=[];
@@ -3646,9 +4176,16 @@ rebuild(true);
 const ready=(async()=>{
   const ok=await IDB.open();
   if(ok){
-    for(const a of await IDB.all('assets')){migrateParams(a.params);lib.assets.set(a.id,a)}
-    for(const g of await IDB.all('groups'))lib.groups.set(g.id,g);
+    for(const p of await IDB.all('projects'))lib.projects.set(p.id,p);
+    for(const a of await IDB.all('assets')){migrateParams(a.params);if(!a.projectId)a.projectId='default';lib.assets.set(a.id,a)}
+    for(const g of await IDB.all('groups')){if(!g.projectId)g.projectId='default';lib.groups.set(g.id,g)}
   }
+  if(!lib.projects.size){
+    const def={id:'default',name:'Default project',created:Date.now()};
+    lib.projects.set(def.id,def);persist('projects',def);
+  }
+  let savedProj=null;try{savedProj=localStorage.getItem(PROJ_KEY)}catch(e){}
+  lib.projectId=(savedProj&&lib.projects.has(savedProj))?savedProj:[...lib.projects.keys()][0];
   lib.ready=true;renderLibrary();
   // reload brings back what was open last (an asset or a draft)
   let last=null;try{last=localStorage.getItem(LAST_KEY)}catch(e){}
@@ -3664,11 +4201,13 @@ window.__ff={P,P0,state,applyClumps,makeClumpAtlas,applyClumpPreset,CLUMP_PRESET
   get gui(){return {controllersRecursive:()=>[],harmless:true}},
   ready,
   ui:{refreshUI,refreshChrome,refreshPieceEditor,updateFolders,buildInspector,renderLibrary,renderPieces,sections:SECTIONS,get secEls(){return secEls},setType,setStyle,showInfo,
-    memberScreenPos,pickAt:(x,y)=>window.__pickAt(x,y),get viewMode(){return viewState.mode},get env(){return envName},setEnv:n=>{setEnv(n);refreshChrome()},get ed(){return ed},uiState,get groupMode(){return groupMode},get camera(){return camera},renderer,get busy(){return $('busy').style.display}},
-  lib:{saveAsset:()=>{clearTimeout(saveTimer);saveTimer=0;return saveCurrent(true).id},loadAsset,listAssets:()=>[...lib.assets.values()].map(a=>({id:a.id,name:a.name,mode:a.mode,style:a.style,hasThumb:!!a.thumb,updated:a.updated})),
-    listGroups:()=>[...lib.groups.values()].map(g=>({id:g.id,name:g.name,arrange:g.arrange,members:g.members.map(m=>({...m}))})),
+    memberScreenPos,pickAt:(x,y)=>window.__pickAt(x,y),get viewMode(){return viewState.mode},get env(){return envName},setEnv:n=>{setEnv(n);refreshChrome()},get ed(){return ed},uiState,get groupMode(){return groupMode},get camera(){return camera},setCamProj,setCamAngle,renderer,get busy(){return $('busy').style.display}},
+  lib:{saveAsset:()=>{clearTimeout(saveTimer);saveTimer=0;return saveCurrent(true).id},loadAsset,listAssets:()=>[...lib.assets.values()].map(a=>({id:a.id,projectId:a.projectId,name:a.name,mode:a.mode,style:a.style,hasThumb:!!a.thumb,updated:a.updated})),
+    listGroups:()=>[...lib.groups.values()].map(g=>({id:g.id,projectId:g.projectId,name:g.name,arrange:g.arrange,members:g.members.map(m=>({...m}))})),
+    listProjects:()=>[...lib.projects.values()].map(p=>({id:p.id,name:p.name})),
+    get projectId(){return lib.projectId},createProject,renameProject,deleteProject,selectProject,groupOfAsset,
     newAsset,createGroup,renameGroup,deleteGroup,openGroup,addToGroup,removeFromGroup,closeGroup:()=>closeGroup(),setViewMode,setArrange,selectMember,duplicateAsset,renameAsset,deleteAsset,
-    exportGroup,exportGroupFiles,flush:()=>{flushSave();return lib.pending},get assets(){return lib.assets},get groups(){return lib.groups},get runtimes(){return runtimes},buildAssetObject,
+    exportGroup,exportGroupFiles,flush:()=>{flushSave();return lib.pending},get assets(){return lib.assets},get groups(){return lib.groups},get projects(){return lib.projects},get runtimes(){return runtimes},buildAssetObject,
     get items(){return groupMode?[...groupMode.items.entries()].map(([id,it])=>({id,tris:it.tris,x:it.wrap.position.x,z:it.wrap.position.z,rotY:it.wrap.rotation.y,size:it.size})):[]},
     get selBox(){return selBox}},
   scatter:{enter:enterScatter,exit:()=>exitScatter(),get mode(){return scatterMode},update:()=>{scUpdateLOD();scUpdateStatChip()},cam:k=>scApplyCam(k),layout:scExportLayout,flush:()=>scFlushQ(),queue:scQueue,select:scSelect,
