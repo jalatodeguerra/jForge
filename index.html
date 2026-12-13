@@ -98,7 +98,7 @@
   #view{position:absolute;inset:0}
   #view canvas{display:block;outline:none}
   .ov{position:absolute;display:flex;align-items:center;gap:8px;z-index:5}
-  .ov.tl{top:14px;left:14px}.ov.tr{top:14px;right:14px;flex-direction:column;align-items:flex-end;gap:6px}
+  .ov.tl{top:14px;left:14px;flex-wrap:wrap;max-width:calc(100% - 200px)}.ov.tr{top:14px;right:14px;flex-direction:column;align-items:flex-end;gap:6px}
   .glass{background:var(--glass);border:1px solid var(--raised);border-radius:8px}
   .glass.seg{padding:3px}
   .vsep{width:1px;height:18px;background:var(--raised);margin:0 2px}
@@ -2119,6 +2119,7 @@ function setCamProj(mode){
   if(typeof refreshCamBtns==='function')refreshCamBtns();
 }
 function setCamAngle(angle,reframe=true){
+  if(scatterMode)return;
   camAngle=angle;
   const t=groupMode&&groupMode.items.size?groupRoot:current;
   const box=t?new THREE.Box3().setFromObject(t):new THREE.Box3();
@@ -2128,7 +2129,7 @@ function setCamAngle(angle,reframe=true){
   const dir=angle==='front'?V(0,0,1):angle==='side'?V(1,0,0):angle==='top'?V(0,1,0.001).normalize():V(0.9,0.45,1.3).normalize();
   controls.target.copy(c);camera.position.copy(c).addScaledVector(dir,dist);
   perspCam.near=s/500;perspCam.far=s*50+50;
-  orthoCam.userData.hh=Math.max(0.35,Math.max(sz.x,sz.y,sz.z)*0.68);orthoCam.zoom=1;
+  if(reframe){orthoCam.userData.hh=Math.max(0.35,Math.max(sz.x,sz.y,sz.z)*0.68);orthoCam.zoom=1}
   orthoCam.near=-s*20-50;orthoCam.far=s*20+50;
   resize();controls.update();
   if(typeof refreshCamBtns==='function')refreshCamBtns();
@@ -2349,7 +2350,7 @@ document.getElementById('fileCard').onchange=async e=>{await handleFile(e.target
 document.getElementById('fileRock').onchange=async e=>{const f=e.target.files[0];if(f){try{const img=await loadImageFile(f),url=await readDataURL(f);setRockImage(img);ed.images.rock=url;onEdited()}catch(err){note(err.message||String(err))}}e.target.value=''};
 document.getElementById('fileBark').onchange=async e=>{await handleFile(e.target.files[0],true);e.target.value=''};
 const drop=document.getElementById('drop');
-addEventListener('dragover',e=>{e.preventDefault();drop.style.display='flex'});
+addEventListener('dragover',e=>{e.preventDefault();if(e.dataTransfer&&e.dataTransfer.types&&e.dataTransfer.types.includes('Files'))drop.style.display='flex'});
 addEventListener('dragleave',e=>{if(e.target===document.documentElement||!e.relatedTarget)drop.style.display='none'});
 addEventListener('drop',async e=>{e.preventDefault();drop.style.display='none';await handleFile([...e.dataTransfer.files].find(isImageFile))});
 
@@ -2679,19 +2680,26 @@ function renameProject(id,name){
 }
 function selectProject(id){
   if(!lib.projects.has(id))return false;
+  flushSave();
+  const changed=id!==lib.projectId;
   if(groupMode&&groupMode.group.projectId!==id)closeGroup(true);
   lib.projectId=id;
   try{localStorage.setItem(PROJ_KEY,id)}catch(e){}
+  if(changed){
+    const cur=ed.id?lib.assets.get(ed.id):null;
+    if(!cur||(cur.projectId||'default')!==id)newAsset();
+  }
   renderLibrary();return true;
 }
 async function deleteProject(id){
-  if(lib.projects.size<=1)return false;
+  if(!lib.projects.has(id)||lib.projects.size<=1)return false;
   if(groupMode&&groupMode.group.projectId===id)closeGroup();
   for(const g of [...lib.groups.values()])if(g.projectId===id){lib.groups.delete(g.id);unpersist('groups',g.id)}
   for(const a of [...lib.assets.values()])if(a.projectId===id){await deleteAsset(a.id)}
   lib.projects.delete(id);unpersist('projects',id);
-  const next=[...lib.projects.keys()][0];
-  selectProject(next);return true;
+  if(lib.projectId===id){const next=[...lib.projects.keys()][0];selectProject(next)}
+  else renderLibrary();
+  return true;
 }
 const groupOfAsset=assetId=>{for(const g of lib.groups.values())if(g.members.some(m=>m.assetId===assetId))return g;return null};
 
@@ -3232,7 +3240,7 @@ function mkCurve(c){
     g.clearRect(0,0,W,H);g.lineWidth=1;g.font='15px JetBrains Mono, monospace';
     for(let i=0;i<=4;i++){g.strokeStyle=i%2?'#1b1e22':'#23262B';g.beginPath();g.moveTo(X(i/4),pad);g.lineTo(X(i/4),H-pad);g.stroke();const yy=pad+i/4*(H-2*pad);g.beginPath();g.moveTo(pad,yy);g.lineTo(W-pad,yy);g.stroke()}
     const def=P0[c.key];g.strokeStyle='#3a3f47';g.setLineDash([4,4]);g.beginPath();for(let i=0;i<=60;i++){const x=i/60,y=crv(def,x);i?g.lineTo(X(x),Y(y)):g.moveTo(X(x),Y(y))}g.stroke();g.setLineDash([]);
-    const a=get();g.strokeStyle='#B6F36B';g.lineWidth=2;g.beginPath();for(let i=0;i<=80;i++){const x=i/80,y=clamp(crv(a,x),ymin,ymax);i?g.lineTo(X(x),Y(y)):g.moveTo(X(x),Y(y))}g.stroke();
+    const a=get();if(sel>=a.length)sel=a.length-1;g.strokeStyle='#B6F36B';g.lineWidth=2;g.beginPath();for(let i=0;i<=80;i++){const x=i/80,y=clamp(crv(a,x),ymin,ymax);i?g.lineTo(X(x),Y(y)):g.moveTo(X(x),Y(y))}g.stroke();
     a.forEach((p,i)=>{g.beginPath();g.arc(X(p[0]),Y(p[1]),i===sel?6:4.5,0,7);g.fillStyle=i===sel?'#B6F36B':'#E7E9EC';g.fill();if(i===sel&&document.activeElement===cv){g.strokeStyle='#E7E9EC';g.lineWidth=1.5;g.beginPath();g.arc(X(p[0]),Y(p[1]),9,0,7);g.stroke()}});
     g.fillStyle='#6b717a';g.textBaseline='top';g.fillText(String(ymax),pad+3,pad+1);g.textBaseline='bottom';g.fillText(String(ymin),pad+3,H-pad-1);g.textAlign='right';g.fillText(c.xl||'base → tip',W-pad-3,H-pad-1);g.textAlign='left';
     const p=a[sel];rd.textContent=p?`point ${sel+1}/${a.length}   x ${p[0].toFixed(2)}   y ${p[1].toFixed(2)}`:'';
@@ -3257,6 +3265,7 @@ function mkCurve(c){
     const b=a.map(p=>p.slice());b.splice(i,1);sel=Math.min(sel,b.length-1);put(b);paint();live(true)});
   cv.addEventListener('keydown',e=>{
     const a=get(),k=e.key,st=(e.shiftKey?0.05:0.01);let used=true;
+    if(sel>=a.length)sel=a.length-1;
     const dy=(ymax-ymin)*st;
     if(k==='ArrowLeft')move(sel,a[sel][0]-st,a[sel][1]);else if(k==='ArrowRight')move(sel,a[sel][0]+st,a[sel][1]);
     else if(k==='ArrowUp')move(sel,a[sel][0],a[sel][1]+dy);else if(k==='ArrowDown')move(sel,a[sel][0],a[sel][1]-dy);
@@ -3336,7 +3345,7 @@ function refreshUI(){
   const valMap={rock:uiState.rockPreset,bush:uiState.bushPreset,grass:uiState.grassPreset,tree:uiState.preset};
   const presets=Object.keys(map[P.mode]||PRESETS),sel=document.getElementById('presetSel');
   if(sel){if(sel.dataset.kind!==P.mode){sel.innerHTML='';presets.forEach(p=>sel.append(h('option',{value:p},p)));sel.dataset.kind=P.mode}
-    sel.value=valMap[P.mode]||presets[0]}
+    sel.value=presets.includes(valMap[P.mode])?valMap[P.mode]:presets[0]}
   const sub=document.getElementById('subTxt');
   if(sub)sub.textContent=`${NAMES[P.mode]} · ${STYLE_LABEL[P.style]} · ${valMap[P.mode]||''}`;
   updateVisibility();
@@ -3368,8 +3377,8 @@ const envBtns=segButtons($('ovEnv'),[['studio','Studio'],['sky','Sky']],v=>{setE
 const camAngleBtns=segButtons($('ovCamView'),[['3/4','3/4'],['front','Front'],['side','Side'],['top','Top']],v=>setCamAngle(v,true));
 const projBtns=segButtons($('ovProj'),[['persp','Persp'],['ortho','Ortho']],setCamProj);
 function refreshCamBtns(){
-  for(const b of camAngleBtns)b.setAttribute('aria-pressed',b.dataset.v===camAngle);
-  for(const b of projBtns)b.setAttribute('aria-pressed',b.dataset.v===camProj);
+  for(const b of camAngleBtns){const on=b.dataset.v===camAngle;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)}
+  for(const b of projBtns){const on=b.dataset.v===camProj;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)}
 }
 refreshCamBtns();
 const lodBtns=[0,1,2].map(i=>{const b=h('button',{type:'button',onclick:()=>setPreviewLod(i)},'LOD'+i);$('ovLod').append(b);return b});
@@ -3512,15 +3521,15 @@ function renderLibraryInner(gb,ab){
       renaming&&renaming.kind==='group'&&renaming.id===g.id?renameInput('group',g.id,g.name):h('span',{class:'nm',title:g.name},g.name),
       h('span',{class:'ct'},g.members.length),more);
     row.addEventListener('dblclick',()=>startRename('group',g.id));
-    row.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('text/plain')){e.preventDefault();row.classList.add('drop-over')}});
-    row.addEventListener('dragleave',()=>row.classList.remove('drop-over'));
-    row.addEventListener('drop',e=>{e.preventDefault();row.classList.remove('drop-over');const aid=e.dataTransfer.getData('text/plain');if(aid&&lib.assets.has(aid))addToGroup(g.id,aid)});
+    row.addEventListener('dragover',e=>{if(!scatterMode&&e.dataTransfer&&e.dataTransfer.types.includes('text/plain')){e.preventDefault();row.classList.add('drop-over')}});
+    row.addEventListener('dragleave',e=>{if(!row.contains(e.relatedTarget))row.classList.remove('drop-over')});
+    row.addEventListener('drop',e=>{e.preventDefault();row.classList.remove('drop-over');if(scatterMode)return;const aid=e.dataTransfer.getData('text/plain');if(aid&&lib.assets.has(aid))addToGroup(g.id,aid)});
     gl.append(row);
     const mems=g.members.map(m=>lib.assets.get(m.assetId)).filter(a=>a&&(!libQuery||g.name.toLowerCase().includes(libQuery)||a.name.toLowerCase().includes(libQuery)));
     if(mems.length){
       const ml=h('div',{class:'gmem'});
       for(const a of mems){
-        const x=h('button',{class:'x',type:'button','aria-label':'Move out of group',title:'Move to ungrouped assets',html:ICON.x,onclick:e=>{e.stopPropagation();removeFromGroup(g.id,a.id)}});
+        const x=h('button',{class:'x',type:'button','aria-label':'Move out of group',title:'Move to ungrouped assets',html:ICON.x,onclick:e=>{e.stopPropagation();if(scatterMode)return;removeFromGroup(g.id,a.id)}});
         const mi=h('div',{class:'gmem-item'+(a.id===ed.id?' sel':''),draggable:'true','data-asset':a.id,title:a.name,
           onclick:()=>clickAsset(a.id)},
           a.thumb?h('img',{src:a.thumb,alt:'',draggable:'false'}):h('span',{class:'ph'}),
@@ -3532,9 +3541,9 @@ function renderLibraryInner(gb,ab){
     }
   }
   ab.innerHTML='';
-  ab.ondragover=e=>{if(e.dataTransfer.types.includes('text/plain')){e.preventDefault();ab.classList.add('drop-over')}};
-  ab.ondragleave=()=>ab.classList.remove('drop-over');
-  ab.ondrop=e=>{e.preventDefault();ab.classList.remove('drop-over');const aid=e.dataTransfer.getData('text/plain');const og=aid&&groupOfAsset(aid);if(og)removeFromGroup(og.id,aid)};
+  ab.ondragover=e=>{if(!scatterMode&&e.dataTransfer&&e.dataTransfer.types.includes('text/plain')){e.preventDefault();ab.classList.add('drop-over')}};
+  ab.ondragleave=e=>{if(!ab.contains(e.relatedTarget))ab.classList.remove('drop-over')};
+  ab.ondrop=e=>{e.preventDefault();ab.classList.remove('drop-over');if(scatterMode)return;const aid=e.dataTransfer.getData('text/plain');const og=aid&&groupOfAsset(aid);if(og)removeFromGroup(og.id,aid)};
   // ungrouped assets in the active project (saved first, drafts after)
   const all=[...lib.assets.values()].filter(a=>(a.projectId||'default')===lib.projectId&&!groupedIds.has(a.id)).sort((a,b)=>(!!a.draft-!!b.draft)||b.created-a.created);
   const nDrafts=all.filter(a=>a.draft).length;
@@ -3613,8 +3622,9 @@ function updateDockTris(){
 }
 function fillPicker(){
   const pk=$('picker');pk.innerHTML='';
-  const avail=[...lib.assets.values()].filter(a=>!groupMode.group.members.some(m=>m.assetId===a.id));
-  if(!avail.length){pk.append(h('div',{class:'confirm'},lib.assets.size?'Every asset is already in this group.':'The library is empty. Save an asset first.'));return}
+  const projAssets=[...lib.assets.values()].filter(a=>(a.projectId||'default')===lib.projectId);
+  const avail=projAssets.filter(a=>!groupMode.group.members.some(m=>m.assetId===a.id));
+  if(!avail.length){pk.append(h('div',{class:'confirm'},projAssets.length?'Every asset is already in this group.':'The library is empty. Save an asset first.'));return}
   for(const a of avail)pk.append(h('button',{type:'button',role:'menuitem',onclick:()=>{pk.hidden=true;addToGroup(groupMode.group.id,a.id)}},
     h('span',{style:'display:flex;align-items:center;gap:8px;min-width:0'},a.thumb?h('img',{src:a.thumb,alt:'',style:'width:28px;height:28px;border-radius:4px;object-fit:cover;background:#1A1D21'}):null,h('span',{style:'overflow:hidden;text-overflow:ellipsis'},a.name)),
     h('span',{class:'mono',style:'color:var(--muted);font-size:11px'},NAMES[a.mode])));
@@ -3912,15 +3922,16 @@ async function scAddLayer(S,m){
 }
 async function enterScatter(gid){
   if(scatterMode)return true;
-  if(camProj==='ortho')setCamProj('persp');
   const g=lib.groups.get(gid||(groupMode&&groupMode.group.id));if(!g)return false;
+  const prevProj=camProj;
+  if(camProj==='ortho')setCamProj('persp');
   if(!groupMode||groupMode.group!==g)await openGroup(g.id);
   if(groupMode.group!==g||scatterMode)return false;
   flushSave();
   const tok=++scBusyTok;busy(true);
   try{
     const cfg=scEnsure(g);
-    const S={group:g,cfg,layers:new Map(),sel:null,keys:new Set(),stat:{inst:0,total:0,tris:0,lod:[0,0,0],fps:0,calls:0,gtris:0},groundMat:null,prev:{env:envName,grid:gridSize,fov:camera.fov},shadowC:V(1e9,0,0),lastStat:0,t:performance.now()};
+    const S={group:g,cfg,layers:new Map(),sel:null,keys:new Set(),stat:{inst:0,total:0,tris:0,lod:[0,0,0],fps:0,calls:0,gtris:0},groundMat:null,prev:{env:envName,grid:gridSize,fov:camera.fov,proj:prevProj},shadowC:V(1e9,0,0),lastStat:0,t:performance.now()};
     S.groundMat=new THREE.MeshStandardMaterial({map:scGroundTexture(),vertexColors:true,roughness:1,metalness:0});
     scTerrainMesh(S);
     for(const m of g.members)await scAddLayer(S,m);
@@ -3952,6 +3963,7 @@ function exitScatter(){
   groupRoot.visible=true;ground.visible=true;
   controls.enableZoom=controls.enablePan=true;controls.minDistance=0;controls.maxDistance=Infinity;controls.minPolarAngle=0;controls.maxPolarAngle=Math.PI;
   camera.fov=S.prev.fov;camera.updateProjectionMatrix();
+  if(S.prev.proj==='ortho')setCamProj(S.prev.proj);
   sun.shadow.mapSize.set(2048,2048);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null}
   setEnv(S.prev.env,S.prev.grid);if(grid)grid.visible=true;
   if(current){const st=stats(current);updateStats(st);clearTimeout(lodTimer);lodTimer=setTimeout(()=>lodStats(st.tris),350)}
@@ -4196,7 +4208,7 @@ lib.pending=lib.pending.then(()=>ready);   // a save made before the database is
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){flushSave();if(scSaveT)scSave(true)}});
 addEventListener('pagehide',()=>{flushSave();if(scSaveT)scSave(true)});
 
-window.__ff={P,P0,state,applyClumps,makeClumpAtlas,applyClumpPreset,CLUMP_PRESETS,CLUMP_LAYOUTS,migrateParams,setBase,get stripView(){return stripView},set stripView(v){stripView=v},buildObject,exporter,splitImage,setSheet,schedule,rebuild,exportFiles,patchGLB,cropAtlas,makeZip,PRESETS,ROCK_PRESETS,TREE_DEFAULTS,ROCK_DEFAULTS,
+window.__ff={P,P0,state,applyClumps,makeClumpAtlas,applyClumpPreset,CLUMP_PRESETS,CLUMP_LAYOUTS,migrateParams,setBase,get stripView(){return stripView},set stripView(v){stripView=v},buildObject,exporter,splitImage,setSheet,schedule,rebuild,exportFiles,patchGLB,cropAtlas,makeZip,PRESETS,BUSH_PRESETS,GRASS_PRESETS,ROCK_PRESETS,TREE_DEFAULTS,BUSH_DEFAULTS,GRASS_DEFAULTS,ROCK_DEFAULTS,
   forceFrame:()=>{needFrame=true},reframe:()=>frame(),exportEachPiece,stats,scene,get current(){return current},exportGLB,get actions(){return actions},
   get gui(){return {controllersRecursive:()=>[],harmless:true}},
   ready,
