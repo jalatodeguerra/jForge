@@ -241,7 +241,7 @@
       <div id="vpBottom">
         <div class="row1"><div class="chip" id="stats"></div><div class="chip" id="seedChip"></div></div>
         <div id="pieces">
-          <div class="hdr"><button class="iconbtn chev" id="pcToggle" aria-label="Collapse pieces strip"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 4.5 L6 8 L9.5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><b id="pcTitle">Pieces</b><span class="hint" id="pcHint">Click a piece to edit it. Shift+click uses only that piece. Drop an image anywhere to load it.</span></div>
+          <div class="hdr"><button class="iconbtn chev" id="pcToggle" aria-label="Collapse pieces strip"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 4.5 L6 8 L9.5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><b id="pcTitle">Pieces</b><div class="seg sm" id="pcView" role="group" aria-label="Pieces strip shows" style="display:none"></div><span class="hint" id="pcHint">Click a piece to edit it. Shift+click uses only that piece. Drop an image anywhere to load it.</span></div>
           <div class="strip" id="pcStrip"></div>
         </div>
         <div id="dock"></div>
@@ -675,8 +675,11 @@ const P={
   pieceMode:'mix',split:true,tolerance:0.14,softness:0.08,merge:16,minSize:3,forceKey:false,
   // export / preview
   previewLod:0,lodCount:3,texMax:2048,texPOT:true,texLodScale:true,texOpaqueFmt:'jpeg',texJpegQ:0.85,texAlphaBinary:false,turntable:false,
-  // leaf clumps
-  clumpOn:false,clumpLeaves:9,clumpVars:4,clumpSpread:60,clumpLeafSize:0.45,clumpTwigLen:0.7,clumpTwig:true,clumpTwigColor:'#4a3520',clumpDepth:0.35,clumpRes:512,clumpSeed:1,
+  // clump cards (one card = several pieces of the sheet composed together)
+  clumpOn:false,clumpSeed:1,clumpLayout:'auto',clumpLeaves:9,clumpCountVar:0,clumpVars:4,clumpLeafSize:0.45,clumpSizeJit:0.25,clumpSizeFall:0.25,
+  clumpSpread:60,clumpRotJit:12,clumpFlip:0.5,clumpBend:0,clumpDroop:0,clumpLean:1,clumpBaseW:0.15,clumpRadius:0.5,clumpBlob:1,clumpOutward:0.8,clumpRings:2,
+  clumpHue:0,clumpSat:0,clumpVal:0,clumpTint:0,clumpDepth:0.35,clumpAO:0,clumpPick:'weight',clumpMix:0,
+  clumpTwig:true,clumpTwigColor:'#4a3520',clumpTwigLen:0.7,clumpStemW:1,clumpRes:512,clumpPad:8,clumpLodBest:true,
 };
 const PRESETS={
   'Broadleaf':{},
@@ -708,7 +711,7 @@ const ROCK_DEFAULTS=Object.fromEntries(Object.entries(P).filter(([k])=>/^r[A-Z]/
 const TREE_DEFAULTS=Object.fromEntries(Object.entries(P).filter(([k])=>/^t[A-Z]/.test(k)));
 /* ------------------------------------------------------------- state */
 const state={atlas:{grass:makeGrassAtlas(),leaf:makeLeafAtlas(P.tLeafSheet)},bark:null,barkCustom:false,barkBuilt:null};
-state.base={leaf:state.atlas.leaf}; // the loaded / built-in leaf sheet; state.atlas.leaf may be clumps built from it
+state.base={grass:state.atlas.grass,leaf:state.atlas.leaf}; // the loaded / built-in sheets; state.atlas.* may be clump cards composed from them
 const atlasKey=()=>P.mode==='grass'?'grass':'leaf';
 const curAtlas=()=>state.atlas[atlasKey()];
 
@@ -735,73 +738,260 @@ function syncMaterials(){
   if(changed&&typeof renderPieces==='function')renderPieces();
 }
 
-/* ------------------------------------------------- leaf clump builder */
-// Mixes several pieces of the leaf sheet into bigger "clump" pictures (a twig with fanned
-// leaves), so every card shows many leaves. The clumps become the sheet the cards use.
-function makeClumpAtlas(src){
-  const rng=new RNG(P.clumpSeed*977+13),on=src.pieces.filter(p=>p.on),pcs=on.length?on:[src.pieces[0]];
-  const nV=Math.max(1,Math.round(P.clumpVars)),nL=Math.max(1,Math.round(P.clumpLeaves)),H=+P.clumpRes,tw=P.clumpTwigLen;
-  const sd=src.data,SW=src.W,SH=src.H,gap=8,clumps=[];
-  const sample=(x,y)=>{ // bilinear, premultiplied taps (straight-alpha source with bled colours)
-    const x0=Math.floor(x),y0=Math.floor(y),fx=x-x0,fy=y-y0;let r=0,g=0,b=0,a=0;
-    for(let j=0;j<2;j++)for(let i=0;i<2;i++){const xx=clamp(x0+i,0,SW-1),yy=clamp(y0+j,0,SH-1),w=(i?fx:1-fx)*(j?fy:1-fy),o=(yy*SW+xx)*4,al=sd[o+3]/255*w;
-      r+=sd[o]*al;g+=sd[o+1]*al;b+=sd[o+2]*al;a+=al}
-    return [r,g,b,a];
-  };
-  for(let v=0;v<nV;v++){
-    const tipX=rng.sym()*0.08*tw,leaves=[];
+/* ------------------------------------------------- clump card composer */
+// Composes several pieces of a sprite sheet into bigger "clump" pictures (one card = a twig of leaves, a grass tuft,
+// a bunch of flowers, a dense bush blob, a fern frond, a rosette). The clumps become the sheet the cards use.
+// Everything is deterministic from P.clumpSeed. Old (leaf-twig only) parameters keep their meaning: the Twig layout
+// with the default new options reproduces the original clumps pixel for pixel.
+const CLUMP_LAYOUTS={twig:'Twig',tuft:'Tuft / spray',cluster:'Cluster',frond:'Frond',rosette:'Rosette'};
+const clumpLayoutOf=()=>{const l=P.clumpLayout;if(l&&l!=='auto'&&CLUMP_LAYOUTS[l])return l;return P.mode==='grass'?'tuft':P.mode==='bush'?'cluster':'twig'};
+const CLUMP_PRESETS={
+  'Leafy twig':{clumpLayout:'twig',clumpLeaves:9,clumpCountVar:0.2,clumpVars:4,clumpLeafSize:0.45,clumpSpread:60,clumpBend:0.25,clumpTwig:true,clumpTwigLen:0.7,clumpSizeFall:0.25,clumpHue:6,clumpVal:0.08,clumpTint:0.1,clumpDepth:0.35,clumpAO:0},
+  'Grass tuft':{clumpLayout:'tuft',clumpLeaves:11,clumpCountVar:0.25,clumpVars:5,clumpLeafSize:0.8,clumpSizeJit:0.3,clumpSizeFall:0.4,clumpSpread:34,clumpLean:1.3,clumpRotJit:5,clumpDroop:0.25,clumpFlip:0.5,clumpBaseW:0.12,clumpHue:5,clumpVal:0.12,clumpTint:0.12,clumpDepth:0.3,clumpAO:0.5,clumpPick:'weight',
+    _grass:{gCount:16,gRadius:0.3,gHMin:0.35,gHMax:0.6,gUseAspect:true,gLean:8,gBend:20,gWidthScale:1}},
+  'Wildflower bunch':{clumpLayout:'tuft',clumpLeaves:7,clumpCountVar:0.3,clumpVars:5,clumpLeafSize:0.6,clumpSizeJit:0.3,clumpSizeFall:0.3,clumpSpread:48,clumpLean:1.6,clumpRotJit:8,clumpDroop:0.35,clumpBaseW:0.2,clumpHue:14,clumpSat:0.2,clumpVal:0.15,clumpTint:0.2,clumpDepth:0.25,clumpAO:0.35,clumpPick:'weight',
+    _grass:{gCount:14,gRadius:0.35,gHMin:0.3,gHMax:0.55,gUseAspect:true,gLean:8,gBend:20}},
+  'Dense bush':{clumpLayout:'cluster',clumpLeaves:60,clumpCountVar:0.2,clumpVars:4,clumpLeafSize:0.42,clumpSizeJit:0.3,clumpSizeFall:0.3,clumpRadius:0.36,clumpBlob:1.15,clumpOutward:0.8,clumpRotJit:18,clumpHue:6,clumpVal:0.12,clumpTint:0.1,clumpDepth:0.5,clumpAO:0.45,clumpPick:'weight'},
+  'Fern frond':{clumpLayout:'frond',clumpLeaves:17,clumpCountVar:0.15,clumpVars:4,clumpLeafSize:0.3,clumpSizeJit:0.12,clumpSizeFall:0.65,clumpSpread:58,clumpBend:0.4,clumpDroop:0.3,clumpRotJit:5,clumpTwig:true,clumpTwigLen:1.2,clumpStemW:1.1,clumpTwigColor:'#35502a',clumpDepth:0.15,clumpHue:3,clumpVal:0.06,clumpTint:0.1,clumpAO:0.15,clumpPick:'weight'},
+  'Rosette':{clumpLayout:'rosette',clumpLeaves:14,clumpCountVar:0.1,clumpVars:3,clumpLeafSize:0.5,clumpSizeJit:0.12,clumpSizeFall:0.35,clumpSpread:180,clumpRings:2,clumpRadius:0.3,clumpRotJit:6,clumpFlip:0.5,clumpHue:4,clumpVal:0.1,clumpTint:0.1,clumpDepth:0.3,clumpAO:0.4,clumpPick:'weight'},
+};
+const CLUMP_KEYS=Object.keys(P).filter(k=>/^clump[A-Z]/.test(k));
+function applyClumpPreset(name){
+  const pr=CLUMP_PRESETS[name];if(!pr)return;
+  const keep={clumpOn:P.clumpOn,clumpSeed:P.clumpSeed,clumpRes:P.clumpRes,clumpPad:P.clumpPad,clumpMix:P.clumpMix};
+  for(const k of CLUMP_KEYS)P[k]=P0[k];Object.assign(P,keep);
+  for(const [k,v] of Object.entries(pr))if(k[0]!=='_')P[k]=v;
+  if(pr._grass&&P.mode==='grass')Object.assign(P,pr._grass);
+}
+// 3x3 colour matrices for per-piece hue / saturation / brightness jitter (applied to the sRGB bytes)
+function colMat(hue,sat,val){
+  if(!hue&&sat===1&&val===1)return null;
+  const c=Math.cos(hue*DEG),s=Math.sin(hue*DEG);
+  const H=[0.213+c*0.787-s*0.213,0.715-c*0.715-s*0.715,0.072-c*0.072+s*0.928,
+           0.213-c*0.213+s*0.143,0.715+c*0.285+s*0.140,0.072-c*0.072-s*0.283,
+           0.213-c*0.213-s*0.787,0.715-c*0.715+s*0.715,0.072+c*0.928+s*0.072];
+  const lr=0.213,lg=0.715,lb=0.072,S=[lr*(1-sat)+sat,lg*(1-sat),lb*(1-sat),lr*(1-sat),lg*(1-sat)+sat,lb*(1-sat),lr*(1-sat),lg*(1-sat),lb*(1-sat)+sat];
+  const M=new Array(9);
+  for(let i=0;i<3;i++)for(let j=0;j<3;j++){let t=0;for(let k=0;k<3;k++)t+=S[i*3+k]*H[k*3+j];M[i*3+j]=t*val}
+  return M;
+}
+const mulMat=(A,B)=>{if(!A)return B;if(!B)return A;const M=new Array(9);for(let i=0;i<3;i++)for(let j=0;j<3;j++){let t=0;for(let k=0;k<3;k++)t+=A[i*3+k]*B[k*3+j];M[i*3+j]=t}return M};
+
+// One clump = list of elements {pc,L,w,ax,ay,ang,depth,flip,cm} (piece base at the anchor, growing along ang from +y)
+// plus an optional stem polyline. Returns the layout; the picture is rendered afterwards.
+function layoutClump(v,ctx){
+  const {rng,rng2,pcs,lay}=ctx,nL0=Math.max(1,Math.round(P.clumpLeaves));
+  const nL=Math.max(1,Math.round(nL0*(1+rng2.sym()*P.clumpCountVar)));
+  const tw=P.clumpTwigLen,els=[];let stem=null;
+  const cT=P.clumpTint,cMat=colMat(rng2.sym()*cT*40,1+rng2.sym()*cT*0.4,1+rng2.sym()*cT*0.5);
+  const rotJ=P.clumpRotJit,sJit=P.clumpSizeJit,fall=P.clumpSizeFall,flipP=P.clumpFlip,drp=P.clumpDroop;
+  const onePc=P.clumpPick==='single'?pcs[v%pcs.length]:null;
+  let ei=0;
+  const choose=r=>{const k=ei++;return onePc||(P.clumpPick==='cycle'?pcs[(k+v)%pcs.length]:pickPiece(pcs,r))};
+  const jitterCol=()=>{const h=rng2.sym()*P.clumpHue,s=1+rng2.sym()*P.clumpSat,b=1+rng2.sym()*P.clumpVal;return mulMat(cMat,colMat(h,s,b))};
+  const add=(pc,L,ax,ay,ang,depth,flip)=>{els.push({pc,L,w:L*pc.aspect*(pc.width??1),ax,ay,ang,depth,flip,cm:jitterCol()})};
+  let tipX=0,bow=0;
+  const stemPt=t=>[tipX*t+bow*4*t*(1-t),tw*t];
+  const stemAng=t=>Math.atan2(bow*4*(1-2*t),tw);   // extra tilt from the curve (0 when straight)
+  if(lay==='twig'||lay==='frond'){
+    tipX=rng.sym()*(lay==='twig'?0.08:0.05)*tw;bow=P.clumpBend*tw*0.35; // negative bend curves the other way
+    const N=(lay==='twig'&&!P.clumpBend)?1:16; // a straight twig stays one segment (identical to the original clumps)
+    stem=[];for(let i=0;i<=N;i++){const t=i/N,p=stemPt(t);stem.push([p[0],p[1],t])}
+  }
+  if(lay==='twig'){
     for(let i=0;i<nL;i++){
       const last=i===nL-1&&nL>1,t=nL===1?1:last?1:lerp(0.12,0.95,(i+rng.next())/(nL-1));
       const side=last?0:(i%2?1:-1)*(rng.next()<0.15?-1:1);
-      const ang=(side*lerp(P.clumpSpread,P.clumpSpread*0.3,t)+rng.sym()*12)*DEG;
-      const pc=pickPiece(pcs,rng.next()),L=P.clumpLeafSize*rng.jitter(1,0.25)*lerp(1,0.75,t)*(pc.size??1),w=L*pc.aspect*(pc.width??1);
-      const anchor=[tipX*t,tw*t],dir=[Math.sin(ang),Math.cos(ang)],perp=[Math.cos(ang),-Math.sin(ang)];
-      leaves.push({pc,L,w,anchor,dir,perp,depth:rng.next(),flip:rng.next()<0.5});
+      let ang=(side*lerp(P.clumpSpread,P.clumpSpread*0.3,t)+rng.sym()*rotJ)*DEG;
+      const pc=choose(rng.next()),L=P.clumpLeafSize*rng.jitter(1,sJit)*lerp(1,1-fall,t)*(pc.size??1);
+      const a=stemPt(t);ang+=stemAng(t)+(ang>=0?1:-1)*drp*t*60*DEG;
+      add(pc,L,a[0],a[1],ang,rng.next(),rng.next()<flipP);
     }
-    let xm=0.03,ym=Math.max(tw,0.05);
-    for(const l of leaves)for(const [lx,ly] of [[-l.w/2,0],[l.w/2,0],[-l.w/2,l.L],[l.w/2,l.L]]){
-      const x=l.anchor[0]+l.perp[0]*lx+l.dir[0]*ly,y=l.anchor[1]+l.perp[1]*lx+l.dir[1]*ly;xm=Math.max(xm,Math.abs(x));ym=Math.max(ym,y)}
-    const s=H/ym,W=Math.max(8,Math.ceil(2*xm*s)),acc=new Float32Array(W*H*4); // premultiplied accumulation
+  }else if(lay==='tuft'){
+    const spread=P.clumpSpread*DEG,bw=P.clumpBaseW*P.clumpLeafSize;
+    for(let i=0;i<nL;i++){
+      const s=nL===1?rng.sym()*0.3:lerp(-1,1,(i+0.1+rng.next()*0.8)/nL),as=Math.abs(s),sg=s<0?-1:1;
+      const ang=sg*Math.pow(as,P.clumpLean)*spread+rng.sym()*rotJ*DEG+sg*drp*as*50*DEG;
+      const pc=choose(rng.next()),L=P.clumpLeafSize*rng.jitter(1,sJit)*lerp(1,1-fall,as)*(pc.size??1);
+      add(pc,L,s*bw,0,ang,rng.next(),rng.next()<flipP);
+    }
+  }else if(lay==='cluster'){
+    const R=P.clumpRadius,ob=P.clumpOutward,cy=R*1.0;
+    for(let i=0;i<nL;i++){
+      const r=Math.sqrt(rng.next()),a=rng.next()*Math.PI*2,bx=Math.cos(a)*r*R*P.clumpBlob,by=cy+Math.sin(a)*r*R;
+      let ox=bx,oy=by-cy;const ol=Math.hypot(ox,oy)||1;ox/=ol;oy/=ol;
+      const ra=rng.next()*Math.PI*2;let dx=Math.sin(ra)*(1-ob)+ox*ob,dy=Math.cos(ra)*(1-ob)+oy*ob;
+      const ang=Math.atan2(dx,dy)+rng.sym()*rotJ*DEG+drp*r*0.5*(dx>=0?1:-1)*DEG*60;
+      const pc=choose(rng.next()),L=P.clumpLeafSize*rng.jitter(1,sJit)*lerp(1,1-fall,r)*(pc.size??1);
+      add(pc,L,bx-Math.sin(ang)*L*0.35,by-Math.cos(ang)*L*0.35,ang,clamp(r*0.7+rng.next()*0.3,0,1),rng.next()<flipP);
+    }
+  }else if(lay==='frond'){
+    const pairs=Math.max(0,Math.floor((nL-1)/2)),sp=P.clumpSpread*DEG;
+    for(let k=0;k<pairs;k++){
+      const t=lerp(0.1,0.93,(k+rng.next()*0.3)/Math.max(1,pairs)),sz=lerp(1,1-fall,t),tg=stemAng(t),a=stemPt(t);
+      for(const sd of [-1,1]){
+        const ang=tg+sd*(sp*lerp(1,0.7,t)+drp*t*35*DEG)+rng.sym()*rotJ*DEG;
+        const pc=choose(rng.next()),L=P.clumpLeafSize*rng.jitter(1,sJit)*sz*(pc.size??1);
+        add(pc,L,a[0],a[1],ang,rng.next()*0.5+(sd>0?0.5:0),rng.next()<flipP);
+      }
+    }
+    const pc=choose(rng.next()),a=stemPt(1),L=P.clumpLeafSize*rng.jitter(1,sJit)*(1-fall)*(pc.size??1);
+    add(pc,L,a[0],a[1],stemAng(1)+rng.sym()*rotJ*DEG,rng.next(),rng.next()<flipP);
+  }else{ // rosette
+    const rings=Math.max(1,Math.round(P.clumpRings)),arc=P.clumpSpread*DEG,full=arc>=Math.PI-0.02,R0=P.clumpRadius*0.3;
+    let left=nL;
+    for(let j=0;j<rings;j++){
+      const nj=j===rings-1?left:Math.max(1,Math.round(nL/rings*(1+(rings-1-j)*0.15)));left-=nj;if(nj<=0)continue;
+      const rs=rings===1?1:lerp(1,1-fall,j/(rings-1));
+      for(let k=0;k<nj;k++){
+        const fr=(k+0.5+rng.sym()*0.2)/nj;
+        const ang=(full?Math.PI*2*fr+(j%2)*Math.PI/nj:lerp(-arc,arc,fr))+rng.sym()*rotJ*DEG;
+        const pc=choose(rng.next()),L=P.clumpLeafSize*rng.jitter(1,sJit)*rs*(pc.size??1);
+        add(pc,L,Math.sin(ang)*R0*rs,Math.cos(ang)*R0*rs,ang,clamp(1-j/rings*0.7+rng.next()*0.3,0,1)*0.999,rng.next()<flipP);
+      }
+    }
+  }
+  return {els,stem,tw,lay};
+}
+const cornersOf=l=>{const dx=Math.sin(l.ang),dy=Math.cos(l.ang),px=Math.cos(l.ang),py=-Math.sin(l.ang);
+  l.dir=[dx,dy];l.perp=[px,py];
+  return [[-l.w/2,0],[l.w/2,0],[-l.w/2,l.L],[l.w/2,l.L]].map(([lx,ly])=>[l.ax+px*lx+dx*ly,l.ay+py*lx+dy*ly])};
+
+const _S=[0,0,0,0]; // scratch for sample()
+function makeClumpAtlas(src){
+  const T0=performance.now(),rng=new RNG(P.clumpSeed*977+13),rng2=new RNG(P.clumpSeed*31337+7),on=src.pieces.filter(p=>p.on),pcs=on.length?on:[src.pieces[0]];
+  const lay=clumpLayoutOf(),nV=Math.max(1,Math.round(P.clumpVars)),gap=Math.max(0,Math.round(P.clumpPad));
+  const sd=src.data,SW=src.W,SH=src.H,ctx={rng,rng2,pcs,lay};
+  const sample=(x,y)=>{ // bilinear, premultiplied taps (straight-alpha source with bled colours); 4 taps unrolled, same summation order as a j/i loop
+    const x0=Math.floor(x),y0=Math.floor(y),fx=x-x0,fy=y-y0,mx=SW-1,my=SH-1;
+    const xa=x0<0?0:x0>mx?mx:x0,xb=x0+1<0?0:x0+1>mx?mx:x0+1,ya=y0<0?0:y0>my?my:y0,yb=y0+1<0?0:y0+1>my?my:y0+1;
+    const o0=(ya*SW+xa)*4,o1=(ya*SW+xb)*4,o2=(yb*SW+xa)*4,o3=(yb*SW+xb)*4;
+    const a0=sd[o0+3]/255*((1-fx)*(1-fy)),a1=sd[o1+3]/255*(fx*(1-fy)),a2=sd[o2+3]/255*((1-fx)*fy),a3=sd[o3+3]/255*(fx*fy);
+    let r=0,g=0,b=0,a=0;
+    r+=sd[o0]*a0;g+=sd[o0+1]*a0;b+=sd[o0+2]*a0;a+=a0;
+    r+=sd[o1]*a1;g+=sd[o1+1]*a1;b+=sd[o1+2]*a1;a+=a1;
+    r+=sd[o2]*a2;g+=sd[o2+1]*a2;b+=sd[o2+2]*a2;a+=a2;
+    r+=sd[o3]*a3;g+=sd[o3+1]*a3;b+=sd[o3+2]*a3;a+=a3;
+    _S[0]=r;_S[1]=g;_S[2]=b;_S[3]=a;
+  };
+  // 1. layouts + extents (unit space, base at the origin)
+  const specs=[];
+  for(let v=0;v<nV;v++){
+    const L=layoutClump(v,ctx),tw=L.tw;
+    let xm=0.03,ymax=(lay==='twig'||lay==='frond')?Math.max(tw,0.05):-1e9,ymin=1e9;
+    for(const l of L.els)for(const [x,y] of cornersOf(l)){xm=Math.max(xm,Math.abs(x));ymax=Math.max(ymax,y);ymin=Math.min(ymin,y)}
+    if(lay==='twig'&&P.clumpDroop<=0)ymin=0;else if(lay!=='cluster'&&lay!=='rosette')ymin=Math.min(0,ymin);
+    if(ymax-ymin<0.05)ymax=ymin+0.05;
+    L.xm=xm;L.ymax=ymax;L.ymin=ymin;L.aspect=2*xm/(ymax-ymin);specs.push(L);
+  }
+  // 2. resolution: stay inside a 16M texel budget for big counts at high resolutions
+  let H=+P.clumpRes;const asp=specs.reduce((t,s)=>t+s.aspect,0),budget=4096*4096;
+  if(asp*H*H>budget)H=Math.max(128,Math.floor(Math.sqrt(budget/asp)));
+  const capped=H<+P.clumpRes?H:0;
+  // 3. render each clump (premultiplied float accumulation -> bytes)
+  const T1=performance.now(),clumps=[];
+  for(const L of specs){
+    const {xm,ymax,ymin}=L,s=H/(ymax-ymin),W=Math.max(8,Math.ceil(2*xm*s)),acc=new Float32Array(W*H*4);
     const over=(o,r,g,b,a)=>{const k=1-a;acc[o]=r+acc[o]*k;acc[o+1]=g+acc[o+1]*k;acc[o+2]=b+acc[o+2]*k;acc[o+3]=a+acc[o+3]*k};
-    const toPx=(x,y)=>[(x+xm)*s,(ym-y)*s];
-    if(P.clumpTwig&&tw>0){ // thin twig under the leaves
-      const [ax,ay]=toPx(0,0),[bx,by]=toPx(tipX,tw),rad=Math.max(1.2,H*0.008),dx=bx-ax,dy=by-ay,ll=dx*dx+dy*dy||1;
-      const hx=parseInt(String(P.clumpTwigColor).replace('#',''),16)||0,cr=hx>>16&255,cg=hx>>8&255,cb=hx&255; // sRGB bytes like the sheet
-      for(let y=Math.max(0,Math.floor(Math.min(ay,by)-rad-1));y<Math.min(H,Math.ceil(Math.max(ay,by)+rad+1));y++)
-        for(let x=Math.max(0,Math.floor(Math.min(ax,bx)-rad-1));x<Math.min(W,Math.ceil(Math.max(ax,bx)+rad+1));x++){
-          const t=clamp(((x+0.5-ax)*dx+(y+0.5-ay)*dy)/ll,0,1),ex=ax+dx*t-x-0.5,ey=ay+dy*t-y-0.5,rr=rad*lerp(1,0.45,t);
-          const a=clamp(rr+0.5-Math.sqrt(ex*ex+ey*ey),0,1);if(a>0)over((y*W+x)*4,cr*a,cg*a,cb*a,a)}
+    const toPx=(x,y)=>[(x+xm)*s,(ymax-y)*s];
+    if(P.clumpTwig&&L.stem&&L.tw>0){ // stem / twig under the leaves (tapered capsule per segment)
+      const rad0=Math.max(1.2,H*0.008)*P.clumpStemW,hx=parseInt(String(P.clumpTwigColor).replace('#',''),16)||0,cr=hx>>16&255,cg=hx>>8&255,cb=hx&255; // sRGB bytes like the sheet
+      for(let q=0;q<L.stem.length-1;q++){
+        const A=L.stem[q],B=L.stem[q+1],[ax,ay]=toPx(A[0],A[1]),[bx,by]=toPx(B[0],B[1]),dx=bx-ax,dy=by-ay,ll=dx*dx+dy*dy||1,rad=rad0;
+        const t0=A[2],t1=B[2];
+        for(let y=Math.max(0,Math.floor(Math.min(ay,by)-rad-1));y<Math.min(H,Math.ceil(Math.max(ay,by)+rad+1));y++)
+          for(let x=Math.max(0,Math.floor(Math.min(ax,bx)-rad-1));x<Math.min(W,Math.ceil(Math.max(ax,bx)+rad+1));x++){
+            const t=clamp(((x+0.5-ax)*dx+(y+0.5-ay)*dy)/ll,0,1),ex=ax+dx*t-x-0.5,ey=ay+dy*t-y-0.5,tt=lerp(t0,t1,t),rr=rad*lerp(1,0.45,tt);
+            const a=clamp(rr+0.5-Math.sqrt(ex*ex+ey*ey),0,1);if(a>0)over((y*W+x)*4,cr*a,cg*a,cb*a,a)}
+      }
     }
-    leaves.sort((a,b)=>a.depth-b.depth); // back leaves first, and darker
-    for(const l of leaves){
-      const pc=l.pc,pw=pc.x1-pc.x0,ph=pc.y1-pc.y0,shade=1-P.clumpDepth*(1-l.depth);
+    const els=L.els.slice().sort((a,b)=>a.depth-b.depth); // back first, and darker
+    const ao=P.clumpAO,radial=lay==='cluster'||lay==='rosette',cy0=lay==='cluster'?P.clumpRadius:0,Rmax=Math.max(1e-3,Math.max(xm,(ymax-ymin)/2));
+    for(const l of els){
+      const pc=l.pc,pw=pc.x1-pc.x0,ph=pc.y1-pc.y0,shade=1-P.clumpDepth*(1-l.depth),cm=l.cm;
       let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
-      for(const [lx,ly] of [[-l.w/2,0],[l.w/2,0],[-l.w/2,l.L],[l.w/2,l.L]]){const [px,py]=toPx(l.anchor[0]+l.perp[0]*lx+l.dir[0]*ly,l.anchor[1]+l.perp[1]*lx+l.dir[1]*ly);x0=Math.min(x0,px);x1=Math.max(x1,px);y0=Math.min(y0,py);y1=Math.max(y1,py)}
+      for(const [qx,qy] of cornersOf(l)){const [px,py]=toPx(qx,qy);x0=Math.min(x0,px);x1=Math.max(x1,px);y0=Math.min(y0,py);y1=Math.max(y1,py)}
+      const dx=l.dir[0],dy=l.dir[1],px_=l.perp[0],py_=l.perp[1];
       for(let y=Math.max(0,Math.floor(y0));y<Math.min(H,Math.ceil(y1));y++)for(let x=Math.max(0,Math.floor(x0));x<Math.min(W,Math.ceil(x1));x++){
-        const ux=(x+0.5)/s-xm-l.anchor[0],uy=ym-(y+0.5)/s-l.anchor[1];
-        let u=(ux*l.perp[0]+uy*l.perp[1])/l.w+0.5;const vv=(ux*l.dir[0]+uy*l.dir[1])/l.L;
+        const ux=(x+0.5)/s-xm-l.ax,uy=ymax-(y+0.5)/s-l.ay;
+        let u=(ux*px_+uy*py_)/l.w+0.5;const vv=(ux*dx+uy*dy)/l.L;
         if(u<0||u>1||vv<0||vv>1)continue;if(l.flip)u=1-u;
-        const [r,g,b,a]=sample(pc.x0+u*pw-0.5,pc.y1-vv*ph-0.5);if(a<=0.002)continue;
-        over((y*W+x)*4,r*shade,g*shade,b*shade,a)}
+        sample(pc.x0+u*pw-0.5,pc.y1-vv*ph-0.5);let r=_S[0],g=_S[1],b=_S[2];const a=_S[3];if(a<=0.002)continue;
+        let k=shade;
+        if(ao>0){ // darker near the base (or the centre of round layouts)
+          const gx=(x+0.5)/s-xm,gy=ymax-(y+0.5)/s;
+          const d=radial?clamp(Math.hypot(gx,gy-cy0)/Rmax,0,1):clamp((gy-ymin)/(ymax-ymin)*1.8,0,1);
+          k*=1-ao*(1-d*d*(3-2*d))*0.75}
+        if(cm){const r2=cm[0]*r+cm[1]*g+cm[2]*b,g2=cm[3]*r+cm[4]*g+cm[5]*b,b2=cm[6]*r+cm[7]*g+cm[8]*b;r=Math.min(r2,255*a);g=Math.min(g2,255*a);b=Math.min(b2,255*a)}
+        over((y*W+x)*4,r*k,g*k,b*k,a)}
     }
-    clumps.push({W,acc});
+    const px8=new Uint8ClampedArray(W*H*4);let cov=0;
+    for(let i=0;i<W*H;i++){const a=acc[i*4+3];if(a>1e-4){px8[i*4]=acc[i*4]/a;px8[i*4+1]=acc[i*4+1]/a;px8[i*4+2]=acc[i*4+2]/a;px8[i*4+3]=a*255;if(a>0.5)cov++}}
+    clumps.push({W,px:px8,cov:cov/(W*H)});
   }
-  const AW=clumps.reduce((t,c)=>t+c.W+gap,gap),AH=H+gap*2,out=new Uint8ClampedArray(AW*AH*4),pieces=[];let cx=gap;
-  for(const c of clumps){
-    for(let y=0;y<H;y++)for(let x=0;x<c.W;x++){const i=(y*c.W+x)*4,a=c.acc[i+3],o=((y+gap)*AW+cx+x)*4;
-      if(a>1e-4){out[o]=c.acc[i]/a;out[o+1]=c.acc[i+1]/a;out[o+2]=c.acc[i+2]/a;out[o+3]=a*255}}
-    pieces.push(rectPiece(cx,gap,cx+c.W,gap+H,AW,AH));cx+=c.W+gap;
+  const T2=performance.now();
+  // 4. optional plain single pieces next to the clumps ("mix with single pieces")
+  const mix=clamp(P.clumpMix/100,0,0.95),singles=[],avgExt=specs.reduce((t,s)=>t+s.ymax-s.ymin,0)/specs.length; // a single piece card is about as big as one piece inside a clump card
+  if(mix>0){
+    const t0=pcs.reduce((t,p)=>t+Math.max(0,p.weight??1),0),eq=t0<=0,tot=eq?pcs.length:t0;
+    for(const p of pcs){const pw=p.x1-p.x0,ph=p.y1-p.y0,sc=Math.min(1,H/Math.max(pw,ph)),w=Math.max(2,Math.round(pw*sc)),h=Math.max(2,Math.round(ph*sc));
+      singles.push({p,w,h,wt:(eq?1:Math.max(0,p.weight??1))/tot})}
   }
-  bleed(out,AW,AH);
-  const a=makeAtlas(`${src.name} → ${nV} clump${nV>1?'s':''}`,AW,AH,out,pieces);a.clumpOf=src;return a;
+  // 5. pack: one row of clumps (shelves only when it would be absurdly wide), then shelves of singles
+  const rects=[];const place=(items,maxW)=>{let x=gap,y=gap,rowH=0,right=gap;
+    for(const it of items){if(x>gap&&x+it.w+gap>maxW){x=gap;y+=rowH+gap;rowH=0}it.x=x;it.y=y;x+=it.w+gap;rowH=Math.max(rowH,it.h);right=Math.max(right,x)}
+    return {w:right,h:y+rowH+gap}};
+  const cItems=clumps.map(c=>({c,w:c.W,h:H}));
+  const totW=cItems.reduce((t,i)=>t+i.w+gap,gap),maxW=totW>(P.clumpLodBest?8192:16384)?Math.max(Math.max(...cItems.map(i=>i.w))+2*gap,Math.ceil(Math.sqrt(totW*H)*1.1)):1e9;
+  const pc1=place(cItems,maxW);
+  let AW=pc1.w,AH=pc1.h;
+  if(singles.length){const y0=AH,rowW=Math.max(AW,Math.min(4096,Math.ceil(Math.sqrt(singles.reduce((t,s)=>t+s.w*s.h,0))*1.6)+2*gap)),ps=place(singles,rowW);
+    for(const s of singles)s.y+=y0-gap;AW=Math.max(AW,ps.w);AH=y0+ps.h-gap}
+  const out=new Uint8ClampedArray(AW*AH*4),pieces=[];
+  for(const it of cItems){const c=it.c;
+    for(let y=0;y<H;y++)out.set(c.px.subarray(y*c.W*4,(y+1)*c.W*4),((y+it.y)*AW+it.x)*4);
+    pieces.push(rectPiece(it.x,it.y,it.x+c.W,it.y+H,AW,AH));}
+  const maxCov=Math.max(1e-6,...clumps.map(c=>c.cov));
+  pieces.forEach((p,i)=>{p.q=clumps[i].cov/maxCov;p.clump=true});
+  if(singles.length){
+    const sw=singles.reduce((t,s)=>t+s.wt,0)||1,csum=pieces.length;
+    for(const s of singles){
+      const p=s.p,pw=p.x1-p.x0,ph=p.y1-p.y0;
+      for(let y=0;y<s.h;y++)for(let x=0;x<s.w;x++){
+        sample(p.x0+(x+0.5)/s.w*pw-0.5,p.y0+(y+0.5)/s.h*ph-0.5);const a=_S[3];if(a<=0.002)continue;const o=((s.y+y)*AW+s.x+x)*4;
+        out[o]=_S[0]/a;out[o+1]=_S[1]/a;out[o+2]=_S[2]/a;out[o+3]=Math.min(1,a)*255}
+      const np=rectPiece(s.x,s.y,s.x+s.w,s.y+s.h,AW,AH);
+      Object.assign(np,{size:clamp(P.clumpLeafSize*(p.size??1)/avgExt,0.1,4),width:p.width,lean:p.lean,place:p.place,count:p.count,weight:mix/(1-mix)*csum*s.wt/sw,single:true,q:0});
+      pieces.push(np);
+    }
+  }
+  const T3=performance.now();bleed(out,AW,AH);const T4=performance.now();
+  const a=makeAtlas(`${src.name} → ${nV} clump${nV>1?'s':''}${singles.length?' + '+singles.length+' singles':''}`,AW,AH,out,pieces);a.clumpOf=src;a.capped=capped;a.sig=clumpSig(src);a.ms={layout:Math.round(T1-T0),render:Math.round(T2-T1),pack:Math.round(T3-T2),bleed:Math.round(T4-T3),total:Math.round(performance.now()-T0)};return a;
+}
+// everything the composed picture depends on (used to skip identical rebuilds)
+function clumpSig(src){
+  const o={l:clumpLayoutOf()};for(const k of CLUMP_KEYS)o[k]=P[k];
+  o.p=src.pieces.map(p=>[p.on,p.weight,p.size,p.width].join(','));
+  return JSON.stringify(o);
 }
 function applyClumps(){
-  const b=state.base.leaf,cur=state.atlas.leaf;
-  if(cur&&cur!==b&&cur.clumpOf&&cur.tex)cur.tex.dispose();
-  state.atlas.leaf=P.clumpOn?makeClumpAtlas(b):b;
+  if(P.mode==='rock')return;
+  const act=atlasKey();
+  for(const k of ['grass','leaf']){
+    const b=state.base[k],cur=state.atlas[k],want=P.clumpOn&&k===act;
+    if(want&&cur!==b&&cur.clumpOf===b&&cur.sig===clumpSig(b))continue;
+    if(!want&&cur===b)continue;
+    if(cur&&cur!==b&&cur.clumpOf&&cur.tex)cur.tex.dispose();
+    state.atlas[k]=want?makeClumpAtlas(b):b;
+  }
   if(typeof renderPieces==='function')renderPieces();
 }
-function setLeafBase(a){const old=state.base.leaf;if(old&&old!==a&&old.tex)old.tex.dispose();state.base.leaf=a;applyClumps()}
+function setBase(key,a){const old=state.base[key];if(old&&old!==a&&old.tex)old.tex.dispose();state.base[key]=a;
+  const cur=state.atlas[key];if(cur&&cur!==old&&cur.clumpOf&&cur.tex)cur.tex.dispose();state.atlas[key]=a;applyClumps()}
+const setLeafBase=a=>setBase('leaf',a);
+const clumped=(k=atlasKey())=>state.atlas[k]!==state.base[k];
+let stripView='clumps'; // 'clumps' | 'source': which sheet the pieces strip shows / edits while clumps are on
+const stripAtlas=()=>{const k=atlasKey();return clumped(k)&&stripView==='source'?state.base[k]:state.atlas[k]};
 
 /* ------------------------------------------------------- generators */
 function pieceList(override){
@@ -835,7 +1025,7 @@ function genGrass(rng,pieces){
     const out=r>1e-4?V(pos.x,0,pos.z).normalize():V(1,0,0);
     const yaw=rng.sym()*1.2;const f=out.clone().applyAxisAngle(UP,yaw);
     blades.push({pos,f,pc,h:rng.range(P.gHMin,P.gHMax),lean:rng.range(0.2,1)*P.gLean*DEG*(r/Math.max(P.gRadius,1e-4)*0.7+0.3),
-      bend:rng.range(0.5,1.2)*P.gBend*DEG,w:rng.jitter(1,0.25),tint:cardTint(rng),pr,rnd:i<fixed.length?0:rng.next()});
+      bend:rng.range(0.5,1.2)*P.gBend*DEG,w:rng.jitter(1,0.25),tint:cardTint(rng),pr,rnd:i<fixed.length?0:rng.next()*(P.clumpOn&&P.clumpLodBest?1-0.5*(pc.q||0):1)});
   }
   return blades;
 }
@@ -993,8 +1183,8 @@ function buildCards(cards,center,radii,lod,pieces,mat,name){
   const mb=new MeshBuilder(true);const tint=new THREE.Color(P.tint);const col=new THREE.Color();
   const fold=P.mode==='bush'?P.bFold:P.tFold,cross=P.mode==='bush'?P.bCross:P.tCross;
   for(const c of cards){
-    if(c.rnd>keep)continue;
     const pc=pickPiece(pieces,c.pr);
+    if(c.rnd*(P.clumpOn&&P.clumpLodBest?1-0.5*(pc.q||0):1)>keep)continue; // clump cards: the fuller pictures survive the lower LODs
     const strip=!!c.bend,segs=strip?Math.max(1,(c.segs|0)>>lod):1;
     const h=c.h*(strip?1:grow)*(pc.size??1),w=h*pc.aspect*(c.w||1)*(strip?Math.sqrt(grow):1)*(pc.width??1);
     const side0=c.side?c.side.clone():perpAt(c.dir,c.roll);
@@ -1660,8 +1850,11 @@ renderer.setAnimationLoop(()=>{if(swapLock)return;controls.autoRotate=P.turntabl
 
 /* ------------------------------------------------------ pieces panel */
 function renderPieces(){
-  const a=curAtlas(),strip=document.getElementById('pcStrip');strip.innerHTML='';
-  document.getElementById('pcTitle').textContent=`Pieces (${a.pieces.length}) · ${atlasKey()==='grass'?'grass sheet':'leaf sheet'}`;
+  const k=atlasKey(),isC=clumped(k);if(!isC)stripView='clumps';
+  const a=stripAtlas(),strip=document.getElementById('pcStrip');strip.innerHTML='';
+  document.getElementById('pcTitle').textContent=`${isC&&stripView==='clumps'?'Clumps':'Pieces'} (${a.pieces.length}) · ${isC&&stripView==='clumps'?'composed from the '+(k==='grass'?'grass':'leaf')+' sheet':(k==='grass'?'grass sheet':'leaf sheet')}`;
+  const tgl=document.getElementById('pcView');tgl.style.display=isC?'':'none';
+  if(isC)[...tgl.children].forEach(b=>b.classList.toggle('on',b.dataset.v===stripView));
   a.pieces.forEach((p,i)=>{
     const d=document.createElement('div');d.className='pc'+(p.on?'':' off')+(i===a.sel?' sel':'');
     const cv=document.createElement('canvas');const w=p.x1-p.x0,h=p.y1-p.y0,s=Math.min(1,200/Math.max(w,h));
@@ -1669,19 +1862,23 @@ function renderPieces(){
     d.appendChild(cv);const lb=document.createElement('span');lb.className='n';lb.textContent='#'+(i+1);d.appendChild(lb);
     const tg=document.createElement('button');tg.className='tg'+(p.on?' on':'');tg.title='Use this piece';tg.setAttribute('aria-label','Use piece '+(i+1));tg.setAttribute('aria-pressed',p.on?'true':'false');
     tg.innerHTML=p.on?'<svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 5.2 L4.2 7.4 L8 2.8" fill="none" stroke="#0E0F11" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>':'';
-    tg.onclick=e=>{e.stopPropagation();p.on=!p.on;renderPieces();schedule()};d.appendChild(tg);
-    const tag=[];if(p.count>0)tag.push('×'+p.count);else if((p.weight??1)!==1)tag.push('w'+(+p.weight).toFixed(1));if((p.size??1)!==1)tag.push('s'+(+p.size).toFixed(1));
+    tg.onclick=e=>{e.stopPropagation();p.on=!p.on;pieceChanged()};d.appendChild(tg);
+    const tag=[];if(p.single)tag.push('single');if(p.count>0)tag.push('×'+p.count);else if((p.weight??1)!==1)tag.push('w'+(+p.weight).toFixed(1));if((p.size??1)!==1)tag.push('s'+(+p.size).toFixed(1));
     if(tag.length){const t2=document.createElement('span');t2.className='tag';t2.textContent=tag.join(' ');d.appendChild(t2)}
     d.title='Click: edit this piece. Shift+click: use only this piece.';
     d.onclick=e=>{
       a.sel=i;if(e.shiftKey)a.pieces.forEach((q,j)=>q.on=j===i);
-      renderPieces();schedule();
+      if(e.shiftKey)pieceChanged();else{renderPieces();schedule()}
     };
     strip.appendChild(d);
   });
   try{refreshPieceEditor()}catch(e){}
 }
 
+function pieceChanged(){if(clumped()&&stripView==='source')clumpRe();else{renderPieces();schedule()}} // source-piece edits re-compose the clumps
+(()=>{const t=document.getElementById('pcView');
+  for(const [v,l,tip] of [['source','Source','The pieces of the loaded sheet (edits here re-compose the clumps)'],['clumps','Clumps','The generated clump pictures the cards use']]){
+    const b=document.createElement('button');b.type='button';b.dataset.v=v;b.textContent=l;b.title=tip;b.onclick=()=>{stripView=v;renderPieces()};t.appendChild(b)}})();
 /* ---------------------------------------------------------- loading */
 // counted, so nested busy sections (group export -> per-asset swap) keep the shield up until the outermost one ends;
 // the shield blocks clicks (asset switches, edits) while async work reads P / state
@@ -1703,12 +1900,12 @@ async function setSheet(img,name,key=atlasKey()){
   try{
     const r=splitImage(img,P);
     const na=makeAtlas(name,r.W,r.H,r.data,r.pieces,img);
-    if(key==='leaf')setLeafBase(na);else{const old=state.atlas[key];if(old&&old.tex)old.tex.dispose();state.atlas[key]=na}
+    setBase(key,na);
     if(key==='grass'&&r.pieces.length>1){P.gUseAspect=true;refreshUI()}
     needFrame=true;renderPieces();schedule();
   }finally{busy(false)}
 }
-async function resplit(){const a=atlasKey()==='leaf'?state.base.leaf:curAtlas();if(a.source){try{await setSheet(a.source,a.name)}catch(err){note(err.message)}}}
+async function resplit(){const a=state.base[atlasKey()];if(a.source){try{await setSheet(a.source,a.name)}catch(err){note(err.message)}}}
 async function setBark(img){
   const t=new THREE.Texture(img);finishTex(t,true);if(state.bark)state.bark.dispose();state.bark=t;state.barkCustom=true;schedule();
 }
@@ -1760,7 +1957,7 @@ async function exportGLB(){
 }
 // one asset per piece: each export gets a texture cropped to just that piece
 async function exportEachPiece(){
-  busy(true);const key=atlasKey(),full=state.atlas[key];const all=[];
+  busy(true);const key=atlasKey(),orig=state.atlas[key],full=stripAtlas();const all=[]; // the sheet shown in the strip (source pieces or clumps)
   try{
     for(let i=0;i<full.pieces.length;i++){
       if(!full.pieces[i].on)continue;
@@ -1769,7 +1966,7 @@ async function exportEachPiece(){
       crop.tex.dispose();
     }
   }catch(err){note('Export failed: '+err.message)}
-  finally{state.atlas[key]=full;syncMaterials();busy(false)}
+  finally{state.atlas[key]=orig;syncMaterials();busy(false)}
   if(all.length)deliver(all,safeName(P.name)+'_pieces.zip');
 }
 /* ====================================================================
@@ -1778,7 +1975,8 @@ async function exportEachPiece(){
 const P0=JSON.parse(JSON.stringify(P));            // pristine defaults (every key of P)
 const VIEW_KEYS=['previewLod','turntable'];        // pure view state: never saved with an asset
 const uid=()=>crypto.randomUUID?crypto.randomUUID():'id'+Math.random().toString(36).slice(2)+Date.now().toString(36);
-const uiState={preset:'Broadleaf',rockPreset:'Boulder'};
+const UIS0={preset:'Broadleaf',rockPreset:'Boulder',clumpPreset:'Custom'};
+const uiState={...UIS0};
 let ed={id:null,images:{},created:0};              // the asset in the editor (id null = not in the library yet)
 const lib={assets:new Map(),groups:new Map(),ready:false,pending:Promise.resolve()};
 const runtimes=new Map();                          // assetId -> {grass,leaf,baseLeaf,bark,barkCustom,barkBuilt,rockTex}
@@ -1804,17 +2002,22 @@ const persist=(store,rec)=>{lib.pending=lib.pending.then(()=>IDB.put(store,rec))
 const unpersist=(store,id)=>{lib.pending=lib.pending.then(()=>IDB.del(store,id));return lib.pending};
 
 /* ---- snapshots */
+// records saved before the clump composer have only the original leaf-twig clump options: keep them on the Twig layout
+// and the old LOD behaviour so they rebuild exactly as they were
+function migrateParams(p){if(p&&p.clumpOn&&p.clumpLayout===undefined){p.clumpLayout='twig';p.clumpLodBest=false}return p}
 const snapPiece=p=>({on:p.on,weight:p.weight,count:p.count,size:p.size,width:p.width,lean:p.lean,place:p.place});
 function snapshotParams(){const o={};for(const k in P)if(!VIEW_KEYS.includes(k))o[k]=P[k];return o}
 function snapshotPieces(){
-  const L=state.atlas.leaf,B=state.base.leaf;
-  return {grass:state.atlas.grass.pieces.map(snapPiece),leafBase:B.pieces.map(snapPiece),leaf:L===B?null:L.pieces.map(snapPiece),sel:{grass:state.atlas.grass.sel,leaf:L.sel}};
+  const L=state.atlas.leaf,B=state.base.leaf,G=state.atlas.grass,GB=state.base.grass;
+  // grass: pieces = the source sheet (as before), grassClump = composed clumps (new); leafBase / leaf likewise
+  return {grass:GB.pieces.map(snapPiece),grassClump:G===GB?null:G.pieces.map(snapPiece),leafBase:B.pieces.map(snapPiece),leaf:L===B?null:L.pieces.map(snapPiece),
+    sel:{grass:G.sel,grassBase:GB.sel,leaf:L.sel,leafBase:B.sel}};
 }
 function applyPieceSettings(a,arr){if(!arr||!a)return;arr.forEach((s,i)=>{if(a.pieces[i])Object.assign(a.pieces[i],s)})}
 
 /* ---- runtime resources (atlases / textures) per asset */
-const rtFromState=()=>({grass:state.atlas.grass,leaf:state.atlas.leaf,baseLeaf:state.base.leaf,bark:state.bark,barkCustom:state.barkCustom,barkBuilt:state.barkBuilt,rockTex:state.rockTex});
-function applyRT(rt){state.atlas.grass=rt.grass;state.atlas.leaf=rt.leaf;state.base.leaf=rt.baseLeaf;state.bark=rt.bark||null;state.barkCustom=!!rt.barkCustom;state.barkBuilt=rt.barkBuilt||null;state.rockTex=rt.rockTex}
+const rtFromState=()=>({grass:state.atlas.grass,leaf:state.atlas.leaf,baseGrass:state.base.grass,baseLeaf:state.base.leaf,bark:state.bark,barkCustom:state.barkCustom,barkBuilt:state.barkBuilt,rockTex:state.rockTex});
+function applyRT(rt){state.atlas.grass=rt.grass;state.atlas.leaf=rt.leaf;state.base.grass=rt.baseGrass||rt.grass;state.base.leaf=rt.baseLeaf;state.bark=rt.bark||null;state.barkCustom=!!rt.barkCustom;state.barkBuilt=rt.barkBuilt||null;state.rockTex=rt.rockTex}
 const captureRT=id=>{if(id){runtimes.delete(id);runtimes.set(id,rtFromState())}};   // re-insert: Map order = least recently used first
 // Runtimes hold GPU textures (sheets, clumps, bark, rock). Keep the editor's, the open group's and a few recent ones;
 // the rest are rebuilt from the saved record on demand.
@@ -1830,27 +2033,31 @@ function ensureRuntime(a){
   if(rtPromises.has(a.id))return rtPromises.get(a.id);
   const p=(async()=>{
     const prm={...P0,...a.params},im=a.images||{},pc=a.pieces||{};
-    const rt={grass:null,leaf:null,baseLeaf:null,bark:null,barkCustom:false,barkBuilt:null,rockTex:undefined};
+    const rt={grass:null,leaf:null,baseGrass:null,baseLeaf:null,bark:null,barkCustom:false,barkBuilt:null,rockTex:undefined};
     const mk=(img,name)=>{const r=splitImage(img,prm);return makeAtlas(name,r.W,r.H,r.data,r.pieces,img)};
-    rt.grass=im.grass?mk(await loadDataImage(im.grass),'saved image'):makeGrassAtlas();
+    rt.baseGrass=im.grass?mk(await loadDataImage(im.grass),'saved image'):makeGrassAtlas();
     rt.baseLeaf=im.leaf?mk(await loadDataImage(im.leaf),'saved image'):makeLeafAtlas(prm.tLeafSheet);
     if(im.bark){const t=new THREE.Texture(await loadDataImage(im.bark));finishTex(t,true);rt.bark=t;rt.barkCustom=true}
     if(im.rock){rt.rockTex=finishTex(new THREE.Texture(await loadDataImage(im.rock)),true)}
-    applyPieceSettings(rt.grass,pc.grass);applyPieceSettings(rt.baseLeaf,pc.leafBase);
-    if(pc.sel){rt.grass.sel=clamp(pc.sel.grass|0,0,rt.grass.pieces.length-1)}
-    rt.leaf=rt.baseLeaf;
-    if(prm.clumpOn){ // clumps are built from the global P: borrow it for a moment
+    applyPieceSettings(rt.baseGrass,pc.grass);applyPieceSettings(rt.baseLeaf,pc.leafBase);
+    rt.grass=rt.baseGrass;rt.leaf=rt.baseLeaf;
+    if(prm.clumpOn&&prm.mode!=='rock'){ // clumps are built from the global P: borrow it for a moment
       const sp={...P};Object.assign(P,prm);
-      try{rt.leaf=makeClumpAtlas(rt.baseLeaf);applyPieceSettings(rt.leaf,pc.leaf)}finally{Object.assign(P,sp)}
+      try{
+        if(prm.mode==='grass'){rt.grass=makeClumpAtlas(rt.baseGrass);applyPieceSettings(rt.grass,pc.grassClump)}
+        else{rt.leaf=makeClumpAtlas(rt.baseLeaf);applyPieceSettings(rt.leaf,pc.leaf)}
+      }finally{Object.assign(P,sp)}
     }
-    if(pc.sel)rt.leaf.sel=clamp(pc.sel.leaf|0,0,rt.leaf.pieces.length-1);
+    if(pc.sel){const sl=(a,v)=>{if(v!=null)a.sel=clamp(v|0,0,a.pieces.length-1)};
+      sl(rt.baseGrass,pc.sel.grassBase??(rt.grass===rt.baseGrass?pc.sel.grass:0));sl(rt.baseLeaf,pc.sel.leafBase);
+      if(rt.grass!==rt.baseGrass)sl(rt.grass,pc.sel.grass);if(rt.leaf!==rt.baseLeaf)sl(rt.leaf,pc.sel.leaf);else if(pc.sel.leafBase==null)sl(rt.leaf,pc.sel.leaf)}
     runtimes.set(a.id,rt);return rt;
   })().finally(()=>rtPromises.delete(a.id));
   rtPromises.set(a.id,p);return p;
 }
 function disposeRT(rt){
   if(!rt)return;const seen=new Set();
-  for(const t of [rt.grass&&rt.grass.tex,rt.leaf&&rt.leaf.tex,rt.baseLeaf&&rt.baseLeaf.tex,rt.bark,rt.rockTex])if(t&&!seen.has(t)){seen.add(t);t.dispose()}
+  for(const t of [rt.grass&&rt.grass.tex,rt.leaf&&rt.leaf.tex,rt.baseGrass&&rt.baseGrass.tex,rt.baseLeaf&&rt.baseLeaf.tex,rt.bark,rt.rockTex])if(t&&!seen.has(t)){seen.add(t);t.dispose()}
 }
 function dropRuntime(id){const rt=runtimes.get(id);runtimes.delete(id);if(id!==ed.id)disposeRT(rt)}
 
@@ -1961,7 +2168,7 @@ async function loadAsset(id,o={}){
     if(P.previewLod>=P.lodCount)P.previewLod=P.lodCount-1;
     applyRT(rt);
     ed={id:a.id,images:{...(a.images||{})},created:a.created};
-    Object.assign(uiState,{preset:'Broadleaf',rockPreset:'Boulder'},a.preset||{});
+    Object.assign(uiState,UIS0,a.preset||{});
     if(!o.keepView)needFrame=true;
     refreshUI();renderPieces();
     rebuild(true);
@@ -1981,9 +2188,9 @@ function newAsset(){
   loading=true;
   try{
     const keep={previewLod:P.previewLod,turntable:P.turntable};Object.assign(P,P0,keep);
-    const base=makeLeafAtlas(P.tLeafSheet);
-    applyRT({grass:makeGrassAtlas(),leaf:base,baseLeaf:base,bark:null,barkCustom:false,barkBuilt:null,rockTex:undefined});
-    ed={id:null,images:{},created:0};Object.assign(uiState,{preset:'Broadleaf',rockPreset:'Boulder'});
+    const base=makeLeafAtlas(P.tLeafSheet),gb=makeGrassAtlas();
+    applyRT({grass:gb,baseGrass:gb,leaf:base,baseLeaf:base,bark:null,barkCustom:false,barkBuilt:null,rockTex:undefined});
+    ed={id:null,images:{},created:0};Object.assign(uiState,UIS0);
     needFrame=true;refreshUI();renderPieces();rebuild(true);
   }finally{loading=false}
   if(orphan)disposeRT(orphan);
@@ -2201,22 +2408,25 @@ const OP=(key,label,opts,o={})=>({t:'o',key,label,opts,...o});
 const CO=(key,label,o={})=>({t:'c',key,label,...o});
 const AC=(key,label,fn,o={})=>({t:'a',key,label,fn,...o});
 const SHEETS={'Broad leaves':'broad','Small leaves':'small','Needles':'needles','Palm fronds':'frond'};
-const pieceRe=()=>{renderPieces();schedule()};
+const pieceRe=()=>pieceChanged();
 const clumpRe=()=>{busy(true);setTimeout(()=>{try{applyClumps();schedule()}finally{busy(false)}},20)};
+const clumpShow=()=>imgShow()&&P.clumpOn;
+const clumpCustom=()=>{uiState.clumpPreset='Custom';clumpRe()}; // hand-editing a clump option leaves the preset
+function clumpToggle(on){if(on){stripView='clumps';if(P.mode==='grass')P.gUseAspect=true}refreshUI();clumpRe()}
 const imgShow=()=>!isRock()&&!isSolid();
 const rockShow=()=>isRock();
 const realRock=()=>rockStyle()==='real';
-const curPiece=()=>{const a=curAtlas();return a.pieces[clamp(a.sel,0,a.pieces.length-1)]};
+const curPiece=()=>{const a=stripAtlas();return a.pieces[clamp(a.sel,0,a.pieces.length-1)]};
 const actions={
   loadCard:()=>document.getElementById('fileCard').click(),
   loadBark:()=>document.getElementById('fileBark').click(),
-  resetCard:()=>{const k=atlasKey();delete ed.images[k];if(k==='leaf')setLeafBase(makeLeafAtlas(P.tLeafSheet));else{state.atlas[k].tex.dispose();state.atlas[k]=makeGrassAtlas()}renderPieces();schedule()},
+  resetCard:()=>{const k=atlasKey();delete ed.images[k];setBase(k,k==='leaf'?makeLeafAtlas(P.tLeafSheet):makeGrassAtlas());renderPieces();schedule()},
   resetBark:()=>{delete ed.images.bark;state.barkCustom=false;state.barkBuilt=null;schedule()},
   randomize:()=>{P.seed=Math.floor(Math.random()*99999);refreshUI();schedule()},
   reframe:()=>frame(),
   exportGLB:()=>exportGLB(),
   exportEach:()=>exportPiecesSafe(),
-  allOn:()=>{curAtlas().pieces.forEach(p=>p.on=true);renderPieces();schedule()},
+  allOn:()=>{stripAtlas().pieces.forEach(p=>p.on=true);pieceChanged()},
   loadRock:()=>{P.rUseTex=true;refreshUI();document.getElementById('fileRock').click()},
   resetRock:()=>{delete ed.images.rock;if(state.rockTex)state.rockTex.dispose();state.rockTex=makeRockTex();schedule()},
   shuffle:()=>{P.clumpSeed++;clumpRe()},
@@ -2244,20 +2454,53 @@ const SECTIONS=[
    AC('loadBark','Load bark image…',actions.loadBark,{show:isTree}),
    AC('resetBark','Reset bark',actions.resetBark,{show:isTree}),
  ]},
- {id:'clump',title:'Leaf clumps (fuller cards)',show:()=>imgShow()&&P.mode!=='grass',controls:[
-   BO('clumpOn','Mix pieces into clumps',{onChange:clumpRe}),
-   SL('clumpLeaves','Leaves per clump',1,40,1,{onFinish:clumpRe}),
-   SL('clumpVars','Clump variations',1,8,1,{onFinish:clumpRe}),
-   SL('clumpLeafSize','Leaf size',0.1,1.2,0.01,{onFinish:clumpRe}),
-   SL('clumpSpread','Fan angle °',0,110,1,{onFinish:clumpRe}),
-   SL('clumpTwigLen','Twig length',0,1.5,0.01,{onFinish:clumpRe}),
-   BO('clumpTwig','Draw twig',{onChange:clumpRe}),
-   CO('clumpTwigColor','Twig colour',{onFinish:clumpRe}),
-   SL('clumpDepth','Back leaf shading',0,0.8,0.01,{onFinish:clumpRe}),
-   OP('clumpRes','Clump resolution',{'256':256,'512':512,'1024':1024},{onChange:clumpRe}),
-   AC('shuffle','Reshuffle clumps',actions.shuffle),
+ {id:'clump',group:'Clump cards',title:'Compose clump cards',show:imgShow,open:true,controls:[
+   BO('clumpOn','Mix pieces into clump cards',{onChange:clumpToggle}),
+   OP('clumpPreset','Preset',Object.fromEntries([['Custom','Custom'],...Object.keys(CLUMP_PRESETS).map(k=>[k,k])]),{obj:()=>uiState,show:clumpShow,onChange:v=>{if(v!=='Custom'){applyClumpPreset(v);if(P.mode==='grass')P.gUseAspect=true;refreshUI();clumpRe()}}}),
+   OP('clumpLayout','Layout',{Auto:'auto','Twig (fan along a stem)':'twig','Tuft / spray (rise from a base)':'tuft','Cluster (dense blob)':'cluster','Frond (pairs on a stem)':'frond','Rosette (ring)':'rosette'},{show:clumpShow,onChange:clumpCustom}),
+   SL('clumpVars','Clump variations',1,16,1,{show:clumpShow,onFinish:clumpCustom}),
+   SL('clumpLeaves','Pieces per clump',1,80,1,{show:clumpShow,onFinish:clumpCustom}),
+   SL('clumpCountVar','Count variation',0,1,0.01,{show:clumpShow,onFinish:clumpCustom}),
+   OP('clumpRes','Clump resolution',{'256':256,'512':512,'1024':1024,'2048':2048},{show:clumpShow,onChange:clumpRe}),
+   SL('clumpPad','Padding (px)',0,32,1,{show:clumpShow,onFinish:clumpRe}),
+   AC('shuffle','Reshuffle clumps',actions.shuffle,{show:clumpShow}),
  ]},
- {id:'piece',title:()=>{const a=curAtlas();return `Selected piece #${clamp(a.sel,0,a.pieces.length-1)+1}`},show:imgShow,dynamic:true,build:()=>{
+ {id:'clumpshape',group:'Clump cards',title:'Clump size & shape',show:clumpShow,controls:[
+   SL('clumpLeafSize','Piece size',0.1,1.5,0.01,{onFinish:clumpCustom}),
+   SL('clumpSizeJit','Size jitter',0,0.8,0.01,{onFinish:clumpCustom}),
+   SL('clumpSizeFall','Size falloff (stem / edge)',0,0.9,0.01,{onFinish:clumpCustom}),
+   SL('clumpSpread','Fan / spread angle °',0,180,1,{show:()=>clumpLayoutOf()!=='cluster',onFinish:clumpCustom}),
+   SL('clumpRotJit','Rotation jitter °',0,60,1,{onFinish:clumpCustom}),
+   SL('clumpFlip','Flip chance',0,1,0.01,{onFinish:clumpCustom}),
+   SL('clumpBend','Stem curve',-1,1,0.01,{show:()=>['twig','frond'].includes(clumpLayoutOf()),onFinish:clumpCustom}),
+   SL('clumpDroop','Gravity droop',0,1,0.01,{show:()=>clumpLayoutOf()!=='rosette',onFinish:clumpCustom}),
+   SL('clumpLean','Outward lean curve',0.3,3,0.01,{show:()=>clumpLayoutOf()==='tuft',onFinish:clumpCustom}),
+   SL('clumpBaseW','Base spread',0,1,0.01,{show:()=>clumpLayoutOf()==='tuft',onFinish:clumpCustom}),
+   SL('clumpRadius','Blob / ring radius',0.05,1.5,0.01,{show:()=>['cluster','rosette'].includes(clumpLayoutOf()),onFinish:clumpCustom}),
+   SL('clumpBlob','Blob width',0.4,2.5,0.01,{show:()=>clumpLayoutOf()==='cluster',onFinish:clumpCustom}),
+   SL('clumpOutward','Face outward',0,1,0.01,{show:()=>clumpLayoutOf()==='cluster',onFinish:clumpCustom}),
+   SL('clumpRings','Rings',1,4,1,{show:()=>clumpLayoutOf()==='rosette',onFinish:clumpCustom}),
+ ]},
+ {id:'clumpcolor',group:'Clump cards',title:'Clump colour',show:clumpShow,controls:[
+   SL('clumpHue','Hue shift per piece °',0,90,1,{onFinish:clumpCustom}),
+   SL('clumpSat','Saturation jitter',0,0.8,0.01,{onFinish:clumpCustom}),
+   SL('clumpVal','Brightness jitter',0,0.6,0.01,{onFinish:clumpCustom}),
+   SL('clumpTint','Tint jitter per clump',0,1,0.01,{onFinish:clumpCustom}),
+   SL('clumpDepth','Back-to-front shading',0,0.8,0.01,{onFinish:clumpCustom}),
+   SL('clumpAO','Base / centre darkening',0,1,0.01,{onFinish:clumpCustom}),
+ ]},
+ {id:'clumppick',group:'Clump cards',title:'Piece choice & mixing',show:clumpShow,controls:[
+   OP('clumpPick','Piece choice',{'By weight':'weight','One type per clump':'single','Cycle in order':'cycle'},{onChange:clumpCustom}),
+   SL('clumpMix','Mix with single pieces %',0,90,1,{onFinish:clumpCustom}),
+   BO('clumpLodBest','Keep fuller clumps at lower LODs',{}),
+ ]},
+ {id:'clumpstem',group:'Clump cards',title:'Stem / twig',show:()=>clumpShow()&&['twig','frond'].includes(clumpLayoutOf()),controls:[
+   BO('clumpTwig','Draw stem',{onChange:clumpCustom}),
+   CO('clumpTwigColor','Stem colour',{onFinish:clumpCustom}),
+   SL('clumpTwigLen','Stem length',0,1.5,0.01,{onFinish:clumpCustom}),
+   SL('clumpStemW','Stem thickness',0.2,4,0.01,{onFinish:clumpCustom}),
+ ]},
+ {id:'piece',title:()=>{const a=stripAtlas();return `Selected ${clumped()&&stripView==='clumps'?'clump':'piece'} #${clamp(a.sel,0,a.pieces.length-1)+1}`},show:imgShow,dynamic:true,build:()=>{
    const p=curPiece();if(!p)return [];const o=()=>curPiece(),grass=()=>P.mode==='grass';
    return [
      BO('on','Use it',{obj:o,onChange:pieceRe}),
@@ -2269,7 +2512,7 @@ const SECTIONS=[
      OP('place','Placement',{Anywhere:'any','Centre':'center','Edge':'edge'},{obj:o,show:grass}),
      AC('resetPiece','Reset piece',()=>{Object.assign(curPiece(),{weight:1,count:0,size:1,width:1,lean:1,place:'any'});pieceRe()}),
    ]}},
- {id:'grass',title:'Grass clump',show:()=>P.mode==='grass',open:true,controls:[
+ {id:'grass',title:'Grass patch (blades)',show:()=>P.mode==='grass',open:true,controls:[
    SL('gCount','Blades',1,400,1),SL('gRadius','Clump radius',0,1.5,0.01),SL('gHMin','Height min',0.02,3,0.01),SL('gHMax','Height max',0.02,3,0.01),
    BO('gUseAspect','Width from image'),SL('gWidth','Blade width',0.005,0.5,0.005),SL('gWidthScale','Width scale',0.2,3,0.05),
    SL('gLean','Lean °',0,80,1),SL('gBend','Bend °',0,120,1),SL('gSegs','Segments',1,10,1),SL('gNormalUp','Normals point up',0,1,0.01),SL('gBaseAO','Base darkening',0,1,0.01),
@@ -2471,7 +2714,7 @@ function refreshUI(){
   if(typeof refreshChrome==='function')refreshChrome();
 }
 function setType(v){
-  P.mode=v;P.name=NAMES[v];updateFolders();renderPieces();needFrame=true;refreshUI();schedule();
+  P.mode=v;P.name=NAMES[v];applyClumps();updateFolders();renderPieces();needFrame=true;refreshUI();schedule();
 }
 function setStyle(v){
   P.style=v;P.rUseTex=P.style==='cards';refreshUI();updateFolders();needFrame=true;schedule();
@@ -2732,7 +2975,7 @@ rebuild(true);
 const ready=(async()=>{
   const ok=await IDB.open();
   if(ok){
-    for(const a of await IDB.all('assets'))lib.assets.set(a.id,a);
+    for(const a of await IDB.all('assets')){migrateParams(a.params);lib.assets.set(a.id,a)}
     for(const g of await IDB.all('groups'))lib.groups.set(g.id,g);
   }
   lib.ready=true;renderLibrary();
@@ -2742,7 +2985,7 @@ lib.pending=lib.pending.then(()=>ready);   // a save made before the database is
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushSave()});
 addEventListener('pagehide',()=>flushSave());
 
-window.__ff={P,state,buildObject,exporter,splitImage,setSheet,schedule,rebuild,exportFiles,patchGLB,cropAtlas,makeZip,PRESETS,ROCK_PRESETS,TREE_DEFAULTS,ROCK_DEFAULTS,
+window.__ff={P,P0,state,applyClumps,makeClumpAtlas,applyClumpPreset,CLUMP_PRESETS,CLUMP_LAYOUTS,migrateParams,setBase,get stripView(){return stripView},set stripView(v){stripView=v},buildObject,exporter,splitImage,setSheet,schedule,rebuild,exportFiles,patchGLB,cropAtlas,makeZip,PRESETS,ROCK_PRESETS,TREE_DEFAULTS,ROCK_DEFAULTS,
   forceFrame:()=>{needFrame=true},reframe:()=>frame(),exportEachPiece,stats,scene,get current(){return current},exportGLB,get actions(){return actions},
   get gui(){return {controllersRecursive:()=>[],harmless:true}},
   ready,
