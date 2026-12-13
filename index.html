@@ -4,40 +4,253 @@
 <meta charset="utf-8">
 <title>Foliage Forge</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
-  html,body{margin:0;height:100%;overflow:hidden;background:#1b1f24;font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#d6dde4}
+  :root{--bg:#0E0F11;--panel:#16181B;--line:#23262B;--line2:#2F333A;--raised:#2A2E34;--hover:#1C1F23;--text:#E7E9EC;--muted:#9AA0A8;--accent:#B6F36B;--on-accent:#0E0F11;--danger:#ff8a7a;
+    --ui:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--glass:rgba(14,15,17,.84)}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:var(--ui);font-size:13px;line-height:1.35}
+  button,input,select{font:inherit;color:inherit}
+  button{cursor:pointer}
+  button:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  .mono{font-family:var(--mono)}
+  svg{display:block;flex:none}
+  #app{display:grid;grid-template-rows:52px minmax(0,1fr);height:100%}
+  #top{display:flex;align-items:center;gap:16px;padding:0 16px;border-bottom:1px solid var(--line);background:var(--bg);position:relative;z-index:30}
+  .logo{display:flex;align-items:center;gap:8px;font-weight:600;font-size:14px;white-space:nowrap}
+  .grow{flex:1}
+  .seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:3px;gap:2px}
+  .seg button{border:0;background:transparent;color:var(--muted);padding:5px 11px;border-radius:6px;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .seg button:hover{color:var(--text)}
+  .seg button.on{background:var(--raised);color:var(--text)}
+  .seg button:disabled{opacity:.35;cursor:default}
+  .seg.sm button{padding:3px 8px;font-size:12px}
+  .btn{background:transparent;border:1px solid var(--line2);color:var(--text);padding:8px 14px;border-radius:8px;white-space:nowrap}
+  .btn:hover{background:var(--hover)}
+  .btn.sm{padding:5px 10px;font-size:12px}
+  .btn.accent{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+  .btn.accent:hover{background:#c6f786}
+  .btn.ghost{border-color:transparent;color:var(--muted)}
+  .btn:disabled{opacity:.4;cursor:default}
+  .split{display:flex;position:relative}
+  .split .btn:first-child{border-radius:8px 0 0 8px}
+  .split .caret{border-radius:0 8px 8px 0;padding:8px 8px;border-left:1px solid rgba(14,15,17,.3)}
+  .menu{position:absolute;z-index:50;min-width:180px;background:var(--panel);border:1px solid var(--line2);border-radius:8px;padding:4px;box-shadow:0 8px 24px rgba(0,0,0,.45)}
+  .menu[hidden]{display:none}
+  .menu button{display:flex;width:100%;align-items:center;justify-content:space-between;gap:10px;background:none;border:0;text-align:left;padding:7px 10px;border-radius:6px;white-space:nowrap}
+  .menu button:hover:not(:disabled){background:var(--raised)}
+  .menu button:disabled{color:#5c626a;cursor:default}
+  .menu button.danger{color:var(--danger)}
+  .menu .confirm{padding:8px 10px;display:flex;flex-direction:column;gap:8px;font-size:12px;color:var(--muted)}
+  .menu .confirm div{display:flex;gap:6px}
+  .menu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
+  main{display:grid;grid-template-columns:264px minmax(0,1fr) 320px;min-height:0}
+  aside{min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#2F333A transparent}
+  #lib{border-right:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:16px}
+  #insp{border-left:1px solid var(--line);padding:16px 16px 40px}
+  .search{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:0 10px;height:36px;flex:none}
+  .search input{background:transparent;border:0;outline:none;width:100%;min-width:0}
+  .search:focus-within{border-color:var(--line2)}
+  .sechd{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:11px;letter-spacing:.06em;text-transform:uppercase;padding:0 4px 4px}
+  .iconbtn{background:none;border:0;color:var(--muted);width:24px;height:24px;border-radius:6px;display:grid;place-items:center;padding:0}
+  .iconbtn:hover{background:var(--raised);color:var(--text)}
+  .glist{display:flex;flex-direction:column;gap:2px}
+  .grow-item{position:relative;display:flex;justify-content:space-between;align-items:center;gap:8px;background:transparent;border:0;color:#C9CDD2;padding:8px 10px;border-radius:7px;text-align:left;width:100%}
+  .grow-item:hover,.grow-item.sel{background:var(--hover);color:var(--text)}
+  .grow-item.sel{box-shadow:inset 2px 0 0 var(--accent)}
+  .grow-item .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+  .grow-item .ct{color:var(--muted);font-family:var(--mono);font-size:12px}
+  .grow-item .more{opacity:0}
+  .grow-item:hover .more,.grow-item .more:focus-visible{opacity:1}
+  .agrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .acard{position:relative;display:flex;flex-direction:column;gap:6px;padding:6px;border-radius:8px;text-align:left;background:transparent;border:1px solid var(--line);color:var(--text);min-width:0}
+  .acard:hover{background:var(--hover)}
+  .acard.sel{background:var(--hover);border-color:var(--accent)}
+  .acard .th{height:84px;background:#1A1D21;border-radius:6px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+  .acard .th img{width:100%;height:100%;object-fit:contain;display:block}
+  .acard .nm{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 2px}
+  .acard .sub{font-size:11px;color:var(--muted);padding:0 2px;margin-top:-4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .acard .more{position:absolute;top:10px;right:10px;background:rgba(14,15,17,.85);opacity:0}
+  .acard:hover .more,.acard .more:focus-visible,.acard .more.open{opacity:1}
+  .acard input.rn,.grow-item input.rn{width:100%;background:var(--bg);border:1px solid var(--accent);border-radius:5px;padding:2px 5px;outline:none;font-size:12px}
+  .empty{color:var(--muted);font-size:12px;padding:14px 10px;border:1px dashed var(--line2);border-radius:8px;text-align:center;line-height:1.5}
+  /* viewport */
+  #vp{position:relative;background:#191C20;overflow:hidden;min-width:0;min-height:0}
   #view{position:absolute;inset:0}
-  #info{position:absolute;left:10px;top:10px;font-size:12px;background:#000a;padding:8px 10px;border-radius:6px;line-height:1.5;max-width:340px}
-  #info b{color:#fff}
-  #pieces{position:absolute;left:10px;bottom:10px;right:260px;max-height:170px;background:#000b;border-radius:6px;padding:8px;font-size:12px;display:flex;flex-direction:column;gap:6px}
-  #pieces .hdr{display:flex;gap:10px;align-items:center}
-  #pieces .strip{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}
-  .pc{flex:0 0 auto;width:72px;height:110px;border:2px solid #444;border-radius:4px;background:repeating-conic-gradient(#333 0% 25%,#2a2a2a 0% 50%) 50%/12px 12px;position:relative;cursor:pointer}
+  #view canvas{display:block;outline:none}
+  .ov{position:absolute;display:flex;align-items:center;gap:8px;z-index:5}
+  .ov.tl{top:14px;left:14px}.ov.tr{top:14px;right:14px}
+  .glass{background:var(--glass);border:1px solid var(--raised);border-radius:8px}
+  .glass.seg{padding:3px}
+  .vsep{width:1px;height:18px;background:var(--raised);margin:0 2px}
+  .chip{background:var(--glass);border:1px solid var(--raised);border-radius:8px;padding:8px 12px;font-size:12px;color:#C9CDD2}
+  .chip .k{color:var(--muted)}
+  #vpBottom{position:absolute;left:14px;right:14px;bottom:14px;display:flex;flex-direction:column;gap:8px;pointer-events:none;z-index:6}
+  #vpBottom>*{pointer-events:auto}
+  #vpBottom .row1{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;pointer-events:none}
+  #vpBottom .row1>*{pointer-events:auto}
+  #stats{display:flex;flex-direction:column;gap:3px;font-family:var(--mono)}
+  #stats .l1{display:flex;gap:16px;flex-wrap:wrap}
+  #stats .l2{color:var(--muted);font-size:11px}
+  #seedChip{display:flex;align-items:center;gap:8px;padding:5px 5px 5px 12px}
+  #seedChip .k{color:var(--muted)}
+  #seedVal{font-family:var(--mono);min-width:44px;padding:3px 4px;border-radius:5px;cursor:text}
+  #seedVal:hover{background:var(--raised)}
+  #seedChip input{width:64px;background:var(--bg);border:1px solid var(--accent);border-radius:5px;padding:3px 4px;font-family:var(--mono);outline:none}
+  #seedChip button{background:var(--raised);border:0;border-radius:6px;padding:6px 10px}
+  #seedChip button:hover{background:#343942}
+  #pieces{background:var(--glass);border:1px solid var(--raised);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:8px}
+  #pieces .hdr{display:flex;gap:10px;align-items:center;min-height:22px}
+  #pieces .hdr b{font-weight:500}
+  #pieces .hdr .hint{color:var(--muted);font-size:11px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #pieces .strip{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin;scrollbar-color:#2F333A transparent}
+  #pieces.collapsed .strip{display:none}
+  #pieces.collapsed .hdr .chev{transform:rotate(-90deg)}
+  .pc{flex:0 0 auto;width:60px;height:92px;border:1px solid var(--line2);border-radius:6px;background:repeating-conic-gradient(#25282d 0% 25%,#1d2024 0% 50%) 50%/12px 12px;position:relative;cursor:pointer;overflow:hidden}
   .pc canvas{width:100%;height:100%;object-fit:contain;display:block}
-  .pc.off{opacity:.3}
-  .pc.sel{border-color:#ffd24a}
-  .pc span{position:absolute;left:3px;top:1px;font-size:10px;color:#fff;text-shadow:0 0 3px #000}
-  #drop{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:#2a6b3a99;font-size:28px;color:#fff;pointer-events:none}
-  #busy{position:absolute;right:270px;top:10px;background:#000a;padding:6px 10px;border-radius:6px;font-size:12px;display:none}
-  .lil-gui.root{max-height:100vh;overflow-y:auto}
+  .pc.off{opacity:.35}
+  .pc.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+  .pc .n{position:absolute;left:3px;top:1px;font-size:10px;color:#fff;text-shadow:0 0 3px #000;font-family:var(--mono)}
+  .pc .tg{position:absolute;right:2px;top:2px;width:14px;height:14px;border-radius:4px;border:1px solid #6b7280;background:rgba(14,15,17,.7);display:grid;place-items:center;padding:0}
+  .pc .tg.on{background:var(--accent);border-color:var(--accent)}
+  .pc .tag{position:absolute;left:3px;bottom:1px;font-size:10px;font-family:var(--mono);color:#fff;text-shadow:0 0 3px #000}
+  #info{position:absolute;left:14px;top:58px;max-width:360px;z-index:7;display:none;background:var(--glass);border:1px solid var(--raised);border-radius:8px;padding:10px 32px 10px 12px;font-size:12px;line-height:1.55;color:#C9CDD2}
+  #info b{color:var(--text);font-weight:500}
+  #info .err{color:var(--danger)}
+  #info .x{position:absolute;right:4px;top:4px}
+  #busy{position:absolute;left:50%;top:14px;transform:translateX(-50%);z-index:8;display:none;align-items:center;gap:8px;background:var(--glass);border:1px solid var(--raised);border-radius:999px;padding:6px 12px;font-size:12px}
+  #busy .spin{width:12px;height:12px;border-radius:50%;border:2px solid var(--raised);border-top-color:var(--accent);animation:spin .8s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  #drop{position:absolute;inset:10px;z-index:9;display:none;align-items:center;justify-content:center;background:rgba(182,243,107,.08);border:2px dashed var(--accent);border-radius:12px;font-size:15px;color:var(--accent);pointer-events:none;text-align:center;padding:20px}
+  #shield{position:fixed;inset:0;z-index:100;display:none;cursor:progress}
+  /* dock */
+  #dock{display:none;align-items:center;gap:8px;background:var(--glass);border:1px solid var(--raised);border-radius:12px;padding:8px}
+  #vp.group #dock{display:flex}
+  #dock .back{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:0 10px 0 6px;min-width:90px;border-right:1px solid var(--raised);margin-right:2px}
+  #dock .back button{background:none;border:0;color:var(--muted);padding:0;display:flex;gap:4px;align-items:center;font-size:12px}
+  #dock .back button:hover{color:var(--text)}
+  #dock .back input{background:transparent;border:1px solid transparent;border-radius:5px;padding:1px 4px;margin-left:-5px;font-weight:600;width:130px;outline:none}
+  #dock .back input:hover{border-color:var(--line2)}
+  #dock .back input:focus{border-color:var(--accent);background:var(--bg)}
+  #dock .mem{display:flex;gap:8px;overflow-x:auto;flex:1;min-width:0;padding:1px;scrollbar-width:thin;scrollbar-color:#2F333A transparent;overscroll-behavior-x:contain}
+  #dock .mem.fl{-webkit-mask-image:linear-gradient(to right,transparent 0,#000 32px);mask-image:linear-gradient(to right,transparent 0,#000 32px)}
+  #dock .mem.fr{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 40px),transparent 100%);mask-image:linear-gradient(to right,#000 calc(100% - 40px),transparent 100%)}
+  #dock .mem.fl.fr{-webkit-mask-image:linear-gradient(to right,transparent 0,#000 32px,#000 calc(100% - 40px),transparent 100%);mask-image:linear-gradient(to right,transparent 0,#000 32px,#000 calc(100% - 40px),transparent 100%)}
+  .mc{position:relative;height:52px;min-width:96px;padding:0 12px;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:1px;border-radius:10px;background:transparent;border:1px solid var(--line);flex:none;text-align:left;max-width:160px}
+  .mc:hover{background:var(--hover)}
+  .mc.sel{background:var(--hover);border-color:var(--accent)}
+  .mc .nm{font-size:12px;font-weight:500;max-width:116px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mc .tr{font-size:11px;color:var(--muted);font-family:var(--mono)}
+  .mc .x{position:absolute;top:2px;right:2px;opacity:0;width:18px;height:18px;background:var(--raised);border:0;border-radius:5px;display:grid;place-items:center;padding:0;color:var(--muted)}
+  .mc:hover .x,.mc .x:focus-visible{opacity:1}
+  .mc .x:hover{color:var(--text)}
+  .addm{height:52px;padding:0 14px;border:1px dashed #3A3F46;background:transparent;color:var(--muted);border-radius:10px;white-space:nowrap;flex:none}
+  .addm:hover{color:var(--text);background:var(--hover)}
+  #dock .arr{display:flex;flex-direction:column;gap:3px;padding-left:10px;border-left:1px solid var(--raised);flex:none}
+  #dock .arr span{color:var(--muted);font-size:11px}
+  #picker{position:absolute;bottom:calc(100% + 8px);right:90px;width:280px;max-height:300px;overflow:auto}
+  /* inspector */
+  .ihead{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding-bottom:12px}
+  .ihead .nmwrap{min-width:0;flex:1}
+  .ihead input.nm{width:100%;background:transparent;border:1px solid transparent;border-radius:6px;padding:2px 6px;margin:-2px -6px;font-size:15px;font-weight:600;outline:none}
+  .ihead input.nm:hover{border-color:var(--line2)}
+  .ihead input.nm:focus{border-color:var(--accent);background:var(--bg)}
+  .ihead .sub{color:var(--muted);font-size:12px;margin-top:3px;display:flex;gap:8px;align-items:center;min-height:16px;white-space:nowrap}
+  .ihead .sub #subTxt{overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .ihead .sub #saved{flex:none;margin-left:auto}
+  #saved{color:var(--accent);font-size:11px;font-family:var(--mono);opacity:0;transition:opacity .25s}
+  #saved.on{opacity:1}
+  .sel-wrap{position:relative;display:block}
+  select{appearance:none;-webkit-appearance:none;background:var(--panel);border:1px solid var(--line2);border-radius:7px;padding:6px 26px 6px 10px;width:100%;color:var(--text);cursor:pointer;text-overflow:ellipsis}
+  select:hover{background:var(--hover)}
+  select option{background:var(--panel)}
+  .sel-wrap::after{content:"";position:absolute;right:10px;top:50%;width:5px;height:5px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:translateY(-70%) rotate(45deg);pointer-events:none}
+  .presetrow{display:flex;align-items:center;gap:12px;padding-bottom:12px}
+  .presetrow .lbl{flex:none}
+  .presetrow .sel-wrap{flex:1;min-width:0}
+  .grp{color:var(--muted);font-size:11px;letter-spacing:.06em;text-transform:uppercase;padding:14px 2px 4px;border-top:1px solid var(--line)}
+  .sec{border-top:1px solid var(--line)}
+  .grp+.sec{border-top:0}
+  .sec>.sh{width:100%;display:flex;justify-content:space-between;align-items:center;background:none;border:0;color:var(--text);padding:11px 2px;font-weight:500;text-align:left}
+  .sec>.sh .chev{color:var(--muted);transition:transform .15s}
+  .sec.closed>.sh .chev{transform:rotate(-90deg)}
+  .sec.closed>.sb{display:none}
+  .sb{display:flex;flex-direction:column;gap:14px;padding:2px 2px 16px}
+  .row{display:flex;flex-direction:column;gap:7px}
+  .row.inl{flex-direction:row;align-items:center;justify-content:space-between;gap:10px}
+  .row[hidden],.sec[hidden],.grp[hidden]{display:none}
+  .lbl{display:flex;justify-content:space-between;align-items:baseline;color:var(--muted);font-size:12px;gap:8px}
+  .lbl .val{color:var(--text);font-family:var(--mono);font-size:12px;cursor:text;padding:0 4px;margin:0 -4px;border-radius:4px;border:0;background:none}
+  .lbl .val:hover{background:var(--raised)}
+  .lbl input.num{width:70px;text-align:right;background:var(--bg);border:1px solid var(--accent);border-radius:4px;padding:0 4px;font-family:var(--mono);font-size:12px;outline:none}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:16px;margin:0;background:transparent;cursor:pointer}
+  input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(to right,var(--accent) var(--p,0%),#2A2E34 var(--p,0%))}
+  input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:#2A2E34}
+  input[type=range]::-moz-range-progress{height:4px;border-radius:2px;background:var(--accent)}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;border-radius:50%;background:var(--text);border:0;margin-top:-4px}
+  input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:var(--text);border:0}
+  input[type=range]:hover::-webkit-slider-thumb{background:var(--accent)}
+  .tog{width:34px;height:20px;border-radius:999px;background:var(--raised);border:0;position:relative;padding:0;flex:none;transition:background .15s}
+  .tog::after{content:"";position:absolute;left:3px;top:3px;width:14px;height:14px;border-radius:50%;background:var(--muted);transition:transform .15s,background .15s}
+  .tog[aria-checked=true]{background:var(--accent)}
+  .tog[aria-checked=true]::after{transform:translateX(14px);background:var(--on-accent)}
+  .row.inl .lbl{flex:1}
+  .sw{display:flex;align-items:center;gap:8px;flex:none}
+  .sw label{position:relative;width:28px;height:20px;border-radius:5px;border:1px solid var(--line2);overflow:hidden;cursor:pointer;display:block}
+  .sw input{position:absolute;inset:-6px;width:44px;height:36px;padding:0;border:0;cursor:pointer;opacity:0}
+  .sw .hex{font-family:var(--mono);font-size:12px;color:var(--text);text-transform:uppercase}
+  .abtn{width:100%;background:var(--panel);border:1px solid var(--line2);border-radius:7px;padding:7px 10px;text-align:center}
+  .abtn:hover{background:var(--raised)}
+  .abtn.accent{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+  .seg.full{width:100%}
+  .seg.full button{flex:1;padding:5px 4px;font-size:12px}
+  .toast-wrap{display:contents}
 </style>
 <script type="importmap">
 {"imports":{
   "three":"https://unpkg.com/three@0.170.0/build/three.module.js",
-  "three/addons/":"https://unpkg.com/three@0.170.0/examples/jsm/",
-  "lil-gui":"https://unpkg.com/lil-gui@0.19.2/dist/lil-gui.esm.min.js"
+  "three/addons/":"https://unpkg.com/three@0.170.0/examples/jsm/"
 }}
 </script>
 </head>
 <body>
-<div id="view"></div>
-<div id="info"></div>
-<div id="pieces">
-  <div class="hdr"><b id="pcTitle">Pieces</b><span id="pcHint">Click a piece to edit it (Selected piece panel). ☑ turns it on or off. Shift+click uses only that piece. Drop an image anywhere to load it.</span></div>
-  <div class="strip" id="pcStrip"></div>
+<div id="app">
+  <header id="top">
+    <div class="logo"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2 L17 9 L13 16 H7 L3 9 Z" fill="none" stroke="#B6F36B" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 16 V19" stroke="#B6F36B" stroke-width="1.6"/></svg>Foliage Forge</div>
+    <div class="seg" id="segMode" role="group" aria-label="Type" style="margin-left:16px"></div>
+    <div class="seg" id="segStyle" role="group" aria-label="Style"></div>
+    <div class="grow"></div>
+    <button class="btn" id="btnSave">Save to library</button>
+    <div class="split">
+      <button class="btn accent" id="btnExport">Export GLB</button>
+      <button class="btn accent caret" id="btnCaret" aria-label="More export options" aria-haspopup="menu"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 L6 8 L9.5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <div class="menu" id="menuExport" style="top:calc(100% + 6px);right:0" hidden></div>
+    </div>
+  </header>
+  <main>
+    <aside id="lib" aria-label="Library"></aside>
+    <section id="vp" aria-label="Viewport">
+      <div id="view"></div>
+      <div class="ov tl"><div class="seg glass" id="ovViews" role="group" aria-label="View mode"></div><div class="seg glass" id="ovEnv" role="group" aria-label="Background"></div></div>
+      <div class="ov tr"><div class="seg glass mono" id="ovLod" role="group" aria-label="Preview LOD" style="font-family:var(--mono)"></div></div>
+      <div id="busy"><span class="spin"></span>Working…</div>
+      <div id="info"></div>
+      <div id="drop">Drop image: it becomes the foliage sheet for this mode</div>
+      <div id="vpBottom">
+        <div class="row1"><div class="chip" id="stats"></div><div class="chip" id="seedChip"></div></div>
+        <div id="pieces">
+          <div class="hdr"><button class="iconbtn chev" id="pcToggle" aria-label="Collapse pieces strip"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 4.5 L6 8 L9.5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><b id="pcTitle">Pieces</b><span class="hint" id="pcHint">Click a piece to edit it. Shift+click uses only that piece. Drop an image anywhere to load it.</span></div>
+          <div class="strip" id="pcStrip"></div>
+        </div>
+        <div id="dock"></div>
+      </div>
+    </section>
+    <aside id="insp" aria-label="Inspector"></aside>
+  </main>
 </div>
-<div id="drop">Drop image: it becomes the foliage sheet for this mode</div>
-<div id="busy">Working…</div>
+<div id="shield"></div>
 <input type="file" id="fileCard" accept="image/*" hidden>
 <input type="file" id="fileBark" accept="image/*" hidden>
 <input type="file" id="fileRock" accept="image/*" hidden>
@@ -46,7 +259,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import GUI from 'lil-gui';
 
 /* ------------------------------------------------------------------ utils */
 function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
@@ -1277,58 +1489,174 @@ function buildObject(lod,pieceOverride=null){
 /* ------------------------------------------------------------ scene */
 const view=document.getElementById('view');
 const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;
 view.appendChild(renderer.domElement);
-const scene=new THREE.Scene();scene.background=new THREE.Color('#9fb6c9');scene.fog=new THREE.Fog('#9fb6c9',30,80);
-const camera=new THREE.PerspectiveCamera(45,innerWidth/innerHeight,0.01,500);
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(45,1,0.01,500);
 const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;
-scene.add(new THREE.HemisphereLight('#dfefff','#4a5a3a',1.3));
+const hemi=new THREE.HemisphereLight('#dfefff','#4a5a3a',1.3);scene.add(hemi);
 const sun=new THREE.DirectionalLight('#fff4e0',2.4);sun.position.set(6,10,4);sun.castShadow=true;
 sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-8,right:8,top:12,bottom:-4,near:0.5,far:40});sun.shadow.bias=-0.0005;sun.shadow.normalBias=0.02;
 scene.add(sun);
 const ground=new THREE.Mesh(new THREE.CircleGeometry(40,64),new THREE.MeshStandardMaterial({color:'#5d6b49',roughness:1}));
 ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
-const grid=new THREE.GridHelper(10,10,'#3d4a33','#4d5a40');grid.position.y=0.002;scene.add(grid);
+let grid=null;
+// "Studio" is the neutral dark default; "Sky" is the original sky + green ground.
+const ENVS={
+  studio:{bg:'#191C20',fog:[34,90],ground:'#20242A',grid:['#303640','#272b32'],hemi:['#e6ecf3','#3a4048',1.25]},
+  sky:{bg:'#9fb6c9',fog:[30,80],ground:'#5d6b49',grid:['#3d4a33','#4d5a40'],hemi:['#dfefff','#4a5a3a',1.3]},
+};
+let envName='studio',gridSize=10;
+function setEnv(n,size=gridSize){
+  envName=n;gridSize=size;const e=ENVS[n];
+  scene.background=new THREE.Color(e.bg);scene.fog=new THREE.Fog(e.bg,e.fog[0],e.fog[1]);
+  ground.material.color.set(e.ground);hemi.color.set(e.hemi[0]);hemi.groundColor.set(e.hemi[1]);hemi.intensity=e.hemi[2];
+  if(grid){scene.remove(grid);grid.geometry.dispose();grid.material.dispose()}
+  grid=new THREE.GridHelper(size,Math.round(size),e.grid[0],e.grid[1]);grid.position.y=0.002;scene.add(grid);
+  document.getElementById('vp').style.background=e.bg;
+}
+setEnv('studio');
 
-let current=null;
+let current=null;                    // the object of the asset being edited (live P / mats)
+let groupMode=null;                  // {group, items:Map(assetId -> {wrap,obj,tris,size,c})}
+const groupRoot=new THREE.Group();groupRoot.name='group';
+const selBox=new THREE.Box3Helper(new THREE.Box3(),'#B6F36B');selBox.visible=false;scene.add(selBox);
+let swapLock=false,deferredRebuild=false;
 function stats(obj){let tris=0,verts=0;obj.traverse(o=>{if(o.isMesh){tris+=(o.geometry.index?o.geometry.index.count:o.geometry.attributes.position.count)/3;verts+=o.geometry.attributes.position.count}});return {tris,verts}}
+function disposeObj(o){
+  if(!o)return;
+  o.traverse(x=>{
+    if(x.geometry)x.geometry.dispose();
+    if(x.isMesh){for(const m of [x.material,x.userData.origMat])if(m&&m.userData&&(m.userData.own||m.userData.preview))m.dispose()}
+  });
+}
 function frame(){
-  const box=new THREE.Box3().setFromObject(current);if(box.isEmpty())return;
+  const t=groupMode&&groupMode.items.size?groupRoot:current;if(!t)return;
+  const box=new THREE.Box3().setFromObject(t);if(box.isEmpty())return;
   const c=box.getCenter(V()),s=box.getSize(V()).length();
   controls.target.copy(c);camera.position.copy(c).add(V(0.9,0.45,1.3).normalize().multiplyScalar(s*1.25+0.3));
   camera.near=s/500;camera.far=s*50+50;camera.updateProjectionMatrix();
   sun.position.copy(c).add(V(6,10,4).normalize().multiplyScalar(Math.max(10,s*2)));sun.target.position.copy(c);sun.target.updateMatrixWorld();
   const e=Math.max(2,s);Object.assign(sun.shadow.camera,{left:-e,right:e,top:e,bottom:-e,far:e*6+20});sun.shadow.camera.updateProjectionMatrix();
+  const gs=Math.max(10,Math.ceil(s*0.9/2)*2);if(gs!==gridSize)setEnv(envName,gs);
 }
-let pending=false,needFrame=true,lodTimer=0;
+
+/* ------------------------------------------------ preview view modes */
+// Shaded / Wireframe / Overdraw / UV checker are display-only. Meshes keep their real
+// material in userData.origMat and exports always build fresh objects, so previews never leak.
+const viewState={mode:'shaded'};
+const VIEW_MODES=['shaded','wireframe','overdraw','uv'];
+let checkerTex=null;
+function getChecker(){
+  if(checkerTex)return checkerTex;
+  const S=512,n=8,c=document.createElement('canvas');c.width=c.height=S;const x=c.getContext('2d');
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){const k=(i+j)&1;x.fillStyle=k?'#d9dde2':'#6c7480';x.fillRect(i*S/n,j*S/n,S/n,S/n)}
+  x.strokeStyle='#B6F36B';x.lineWidth=3;x.strokeRect(1.5,1.5,S/n*2-3,S/n*2-3); // marks the u=0,v=0 corner
+  checkerTex=new THREE.CanvasTexture(c);checkerTex.colorSpace=THREE.SRGBColorSpace;checkerTex.wrapS=checkerTex.wrapT=THREE.RepeatWrapping;checkerTex.anisotropy=8;
+  return checkerTex;
+}
+const wireLineMat=new THREE.LineBasicMaterial({color:'#B6F36B',transparent:true,opacity:0.75,depthTest:true});
+function makePreviewMat(o,mode){
+  let m;
+  if(mode==='wireframe'){m=o.clone();m.color.multiplyScalar(0.38);m.polygonOffset=true;m.polygonOffsetFactor=1;m.polygonOffsetUnits=1}
+  else if(mode==='overdraw'){
+    m=new THREE.MeshBasicMaterial({color:new THREE.Color('#ff8a3d').multiplyScalar(0.075),map:o.map||null,alphaTest:o.alphaTest||0,transparent:true,opacity:1,blending:THREE.AdditiveBlending,
+      depthWrite:false,depthTest:false,side:THREE.DoubleSide,fog:false,toneMapped:false});
+    // the sheet only provides the cutout (alpha): paint every card in the same flat colour so overlaps add up
+    m.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\n diffuseColor.rgb = diffuse;')};
+    m.customProgramCacheKey=()=>'ff-overdraw';
+  }else{ // uv checker
+    m=o.clone();m.vertexColors=false;m.color.set('#ffffff');
+    if(o.map&&o.alphaTest>0){ // atlas cards: keep the sheet's alpha for the cutout, paint the checker over the colour
+      m.onBeforeCompile=sh=>{sh.uniforms.uChecker={value:getChecker()};
+        sh.fragmentShader='uniform sampler2D uChecker;\n'+sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n diffuseColor.rgb = texture2D(uChecker, vMapUv*6.0).rgb;')};
+      m.customProgramCacheKey=()=>'ff-uvchecker';
+    }else{m.map=getChecker()}
+  }
+  m.userData.preview=true;return m;
+}
+function restoreView(root){
+  if(!root)return;
+  const lines=[],meshes=[];
+  root.traverse(o=>{if(o.userData.previewLine)lines.push(o);else if(o.isMesh&&o.userData.origMat)meshes.push(o)});
+  for(const l of lines){if(l.parent)l.parent.remove(l);l.geometry.dispose()}
+  for(const m of meshes){if(m.material.userData.preview)m.material.dispose();m.material=m.userData.origMat;delete m.userData.origMat}
+}
+function applyViewMode(root){
+  if(!root)return;restoreView(root);
+  const mode=viewState.mode;if(mode==='shaded')return;
+  const meshes=[];root.traverse(o=>{if(o.isMesh)meshes.push(o)});
+  const cache=new Map();
+  for(const m of meshes){
+    const o=m.material;m.userData.origMat=o;
+    let pm=cache.get(o);if(!pm){pm=makePreviewMat(o,mode);cache.set(o,pm)}
+    m.material=pm;
+    if(mode==='wireframe'){
+      const w=new THREE.LineSegments(new THREE.WireframeGeometry(m.geometry),wireLineMat);
+      w.userData.previewLine=true;w.raycast=()=>{};w.frustumCulled=false;m.add(w);
+    }
+  }
+}
+function setViewMode(mode){
+  if(!VIEW_MODES.includes(mode))return;viewState.mode=mode;
+  applyViewMode(groupMode&&groupMode.items.size?groupRoot:current);
+  if(typeof refreshViewUI==='function')refreshViewUI();
+}
+
+/* ------------------------------------------------------------ rebuild */
+let pending=false,needFrame=true,lodTimer=0,loading=false;
 // The other LODs are only built for the triangle readout, so do that once the sliders settle.
 function lodStats(previewTris){
+  if(swapLock){lodTimer=setTimeout(()=>lodStats(previewTris),350);return null} // P / state belong to another asset right now
   const lods=[];
   for(let l=0;l<P.lodCount;l++){if(l===P.previewLod)lods.push(previewTris);else{const o=buildObject(l);lods.push(stats(o).tris);o.traverse(x=>x.geometry&&x.geometry.dispose())}}
-  const el=document.getElementById('lodLine');if(el)el.textContent=lods.map((t,i)=>'LOD'+i+' '+t.toLocaleString()).join(' · ');
+  const el=document.getElementById('lodLine');if(el)el.textContent=lods.map((t,i)=>'LOD'+i+' '+Math.round(t).toLocaleString()).join(' · ');
   if(window.__stats)window.__stats.lods=lods;return lods;
+}
+function updateStats(s){
+  const a=curAtlas(),cards=P.mode!=='rock'&&P.style==='cards';
+  const mset=new Set();current.traverse(o=>{if(o.isMesh)mset.add(o.userData.origMat||o.material)});
+  let tex='none';
+  if(cards)tex=`${a.W}×${a.H}`;else if(P.mode==='rock'&&P.rUseTex)tex='512²';
+  let grp='';
+  if(groupMode&&groupMode.items.size){let t=0;groupMode.items.forEach(it=>t+=it.tris||0);grp=`<span><span class="k">group</span> ${groupMode.items.size} assets · ${Math.round(t).toLocaleString()} tris</span>`}
+  document.getElementById('stats').innerHTML=
+    `<div class="l1"><span><span class="k">tris</span> ${Math.round(s.tris).toLocaleString()}</span><span><span class="k">verts</span> ${s.verts.toLocaleString()}</span><span><span class="k">mats</span> ${mset.size}</span><span><span class="k">tex</span> ${tex}</span>${grp}</div>`+
+    `<div class="l2"><span id="lodLine">…</span></div>`;
 }
 function rebuild(sync){
   pending=false;clearTimeout(lodTimer);
+  if(swapLock){deferredRebuild=true;return}
   syncMaterials();
-  if(current){scene.remove(current);current.traverse(o=>o.geometry&&o.geometry.dispose())}
-  current=buildObject(P.previewLod);scene.add(current);
+  const next=buildObject(P.previewLod);
+  const it=groupMode&&groupMode.items.get(ed.id);
+  if(it){
+    it.wrap.remove(it.obj);disposeObj(it.obj);it.wrap.add(next);it.obj=next;
+    if(current&&current.parent===scene){scene.remove(current)}
+  }else{
+    if(current){scene.remove(current);disposeObj(current)}
+    scene.add(next);
+  }
+  current=next;applyViewMode(next);
   if(needFrame){frame();needFrame=false}
-  const s=stats(current);
-  const a=curAtlas();
-  document.getElementById('info').innerHTML=
-    `<b>${P.mode.toUpperCase()}</b> · seed ${P.seed} · previewing LOD${P.previewLod}<br>`+
-    `Triangles: <b>${s.tris.toLocaleString()}</b> · Verts: ${s.verts.toLocaleString()}<br>`+
-    `LOD tris: <span id="lodLine">…</span><br>`+
-    (P.mode==='rock'||P.style!=='cards'?'':`Sheet: ${a.name} · ${a.pieces.length} piece(s), ${P.pieceMode==='single'?'using piece #'+(curAtlas().sel+1):'mixing '+a.pieces.filter(p=>p.on).length}`);
-  window.__stats={tris:s.tris,lods:null,pieces:a.pieces.length};
+  const s=stats(next);
+  if(it){it.tris=s.tris;updateMemberBox(it);if(typeof updateDockTris==='function')updateDockTris()}
+  updateStats(s);
+  window.__stats={tris:s.tris,lods:null,pieces:curAtlas().pieces.length};
   if(sync===true)lodStats(s.tris);else lodTimer=setTimeout(()=>lodStats(s.tris),350);
 }
-function schedule(){if(!pending){pending=true;requestAnimationFrame(rebuild)}}
-addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
-renderer.setAnimationLoop(()=>{controls.autoRotate=P.turntable;controls.update();renderer.render(scene,camera)});
+function schedule(quiet){if(!pending){pending=true;requestAnimationFrame(rebuild)}if(quiet!==true&&typeof onEdited==='function')onEdited()}
+function resize(){
+  const w=Math.max(1,view.clientWidth),h=Math.max(1,view.clientHeight);camera.aspect=w/h;
+  // keep the subject centred in the free area above the bottom overlays (stats / pieces / dock)
+  const vb=document.getElementById('vpBottom'),inset=Math.min(h*0.4,vb?vb.offsetHeight+14:0);
+  camera.setViewOffset(w,h,0,Math.round(inset/2),w,h);camera.updateProjectionMatrix();renderer.setSize(w,h);
+}
+new ResizeObserver(resize).observe(view);new ResizeObserver(resize).observe(document.getElementById('vpBottom'));resize();
+// while another asset is swapped in (group export, piece export) the shared materials show its maps: keep the last frame
+renderer.setAnimationLoop(()=>{if(swapLock)return;controls.autoRotate=P.turntable;controls.update();renderer.render(scene,camera)});
 
 /* ------------------------------------------------------ pieces panel */
 function renderPieces(){
@@ -1338,12 +1666,12 @@ function renderPieces(){
     const d=document.createElement('div');d.className='pc'+(p.on?'':' off')+(i===a.sel?' sel':'');
     const cv=document.createElement('canvas');const w=p.x1-p.x0,h=p.y1-p.y0,s=Math.min(1,200/Math.max(w,h));
     cv.width=Math.max(1,w*s);cv.height=Math.max(1,h*s);cv.getContext('2d').drawImage(a.canvas,p.x0,p.y0,w,h,0,0,cv.width,cv.height);
-    d.appendChild(cv);const lb=document.createElement('span');lb.textContent='#'+(i+1);d.appendChild(lb);
-    const tg=document.createElement('b');tg.textContent=p.on?'☑':'☐';tg.title='Use this piece';
-    tg.style.cssText='position:absolute;right:3px;top:0;font-size:15px;color:#fff;text-shadow:0 0 3px #000;cursor:pointer';
+    d.appendChild(cv);const lb=document.createElement('span');lb.className='n';lb.textContent='#'+(i+1);d.appendChild(lb);
+    const tg=document.createElement('button');tg.className='tg'+(p.on?' on':'');tg.title='Use this piece';tg.setAttribute('aria-label','Use piece '+(i+1));tg.setAttribute('aria-pressed',p.on?'true':'false');
+    tg.innerHTML=p.on?'<svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 5.2 L4.2 7.4 L8 2.8" fill="none" stroke="#0E0F11" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>':'';
     tg.onclick=e=>{e.stopPropagation();p.on=!p.on;renderPieces();schedule()};d.appendChild(tg);
     const tag=[];if(p.count>0)tag.push('×'+p.count);else if((p.weight??1)!==1)tag.push('w'+(+p.weight).toFixed(1));if((p.size??1)!==1)tag.push('s'+(+p.size).toFixed(1));
-    if(tag.length){const t2=document.createElement('span');t2.textContent=tag.join(' ');t2.style.cssText='top:auto;bottom:1px';d.appendChild(t2)}
+    if(tag.length){const t2=document.createElement('span');t2.className='tag';t2.textContent=tag.join(' ');d.appendChild(t2)}
     d.title='Click: edit this piece. Shift+click: use only this piece.';
     d.onclick=e=>{
       a.sel=i;if(e.shiftKey)a.pieces.forEach((q,j)=>q.on=j===i);
@@ -1355,8 +1683,18 @@ function renderPieces(){
 }
 
 /* ---------------------------------------------------------- loading */
-const busy=v=>document.getElementById('busy').style.display=v?'block':'none';
-function note(msg){const el=document.getElementById('info');el.innerHTML=`<b style="color:#ffb3a0">${msg}</b><br>`+el.innerHTML}
+// counted, so nested busy sections (group export -> per-asset swap) keep the shield up until the outermost one ends;
+// the shield blocks clicks (asset switches, edits) while async work reads P / state
+let busyN=0;
+function busy(v){busyN=Math.max(0,busyN+(v?1:-1));const on=busyN>0;
+  document.getElementById('busy').style.display=on?'flex':'none';document.getElementById('shield').style.display=on?'block':'none'}
+let infoTimer=0;
+function showInfo(html,ms=0){
+  const el=document.getElementById('info');el.innerHTML=html+'<button class="iconbtn x" aria-label="Dismiss" id="infoX"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 2 L8 8 M8 2 L2 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>';
+  el.style.display='block';document.getElementById('infoX').onclick=()=>{el.style.display='none'};
+  clearTimeout(infoTimer);if(ms)infoTimer=setTimeout(()=>{el.style.display='none'},ms);
+}
+function note(msg){showInfo(`<b class="err">${String(msg).replace(/</g,'&lt;')}</b>`,9000)}
 function loadImageFile(file){return new Promise((res,rej)=>{const img=new Image();const url=URL.createObjectURL(file);
   img.onload=()=>{URL.revokeObjectURL(url);res(img)};img.onerror=()=>{URL.revokeObjectURL(url);rej(new Error('Could not read '+file.name+' as an image'))};img.src=url})}
 const isImageFile=f=>f.type.startsWith('image/')||/\.(png|jpe?g|webp|avif|gif|bmp|tga)$/i.test(f.name);
@@ -1366,7 +1704,7 @@ async function setSheet(img,name,key=atlasKey()){
     const r=splitImage(img,P);
     const na=makeAtlas(name,r.W,r.H,r.data,r.pieces,img);
     if(key==='leaf')setLeafBase(na);else{const old=state.atlas[key];if(old&&old.tex)old.tex.dispose();state.atlas[key]=na}
-    if(key==='grass'&&r.pieces.length>1){P.gUseAspect=true;gui.controllersRecursive().forEach(c=>c.updateDisplay())}
+    if(key==='grass'&&r.pieces.length>1){P.gUseAspect=true;refreshUI()}
     needFrame=true;renderPieces();schedule();
   }finally{busy(false)}
 }
@@ -1374,18 +1712,27 @@ async function resplit(){const a=atlasKey()==='leaf'?state.base.leaf:curAtlas();
 async function setBark(img){
   const t=new THREE.Texture(img);finishTex(t,true);if(state.bark)state.bark.dispose();state.bark=t;state.barkCustom=true;schedule();
 }
+function setRockImage(img){P.rUseTex=true;if(state.rockTex)state.rockTex.dispose();state.rockTex=finishTex(new THREE.Texture(img),true);refreshUI();schedule()}
+const readDataURL=f=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(r.error);r.readAsDataURL(f)});
 async function handleFile(f,bark=false){
   if(!f)return;
-  try{const img=await loadImageFile(f);if(bark)await setBark(img);else if(P.mode==='rock'){P.rUseTex=true;if(state.rockTex)state.rockTex.dispose();state.rockTex=finishTex(new THREE.Texture(img),true);schedule()}else await setSheet(img,f.name)}
-  catch(err){note(err.message||String(err))}
+  try{
+    // decode + read first, then apply: nothing can switch the asset between applying and recording the image
+    const img=await loadImageFile(f),url=await readDataURL(f);
+    if(bark){await setBark(img);ed.images.bark=url}
+    else if(P.mode==='rock'){setRockImage(img);ed.images.rock=url}
+    else{const k=atlasKey();await setSheet(img,f.name);ed.images[k]=url}
+    if(typeof onEdited==='function')onEdited();
+  }catch(err){note(err.message||String(err))}
 }
 document.getElementById('fileCard').onchange=async e=>{await handleFile(e.target.files[0]);e.target.value=''};
-document.getElementById('fileRock').onchange=async e=>{const f=e.target.files[0];if(f){try{const img=await loadImageFile(f);P.rUseTex=true;if(state.rockTex)state.rockTex.dispose();state.rockTex=finishTex(new THREE.Texture(img),true);schedule()}catch(err){note(err.message)}}e.target.value=''};
+document.getElementById('fileRock').onchange=async e=>{const f=e.target.files[0];if(f){try{const img=await loadImageFile(f),url=await readDataURL(f);setRockImage(img);ed.images.rock=url;onEdited()}catch(err){note(err.message||String(err))}}e.target.value=''};
 document.getElementById('fileBark').onchange=async e=>{await handleFile(e.target.files[0],true);e.target.value=''};
 const drop=document.getElementById('drop');
 addEventListener('dragover',e=>{e.preventDefault();drop.style.display='flex'});
 addEventListener('dragleave',e=>{if(e.target===document.documentElement||!e.relatedTarget)drop.style.display='none'});
 addEventListener('drop',async e=>{e.preventDefault();drop.style.display='none';await handleFile([...e.dataTransfer.files].find(isImageFile))});
+
 
 /* ----------------------------------------------------------- export */
 const exporter=new GLTFExporter();
@@ -1425,233 +1772,989 @@ async function exportEachPiece(){
   finally{state.atlas[key]=full;syncMaterials();busy(false)}
   if(all.length)deliver(all,safeName(P.name)+'_pieces.zip');
 }
-window.__ff={P,state,buildObject,exporter,splitImage,setSheet,schedule,rebuild,exportFiles,patchGLB,cropAtlas,makeZip,PRESETS,ROCK_PRESETS,TREE_DEFAULTS,ROCK_DEFAULTS,forceFrame:()=>{needFrame=true},reframe:()=>frame(),exportEachPiece,stats,scene,get current(){return current},exportGLB,get actions(){return actions},get gui(){return gui}};
+/* ====================================================================
+   LIBRARY CORE: asset records, runtime resources, IndexedDB, thumbnails
+   ==================================================================== */
+const P0=JSON.parse(JSON.stringify(P));            // pristine defaults (every key of P)
+const VIEW_KEYS=['previewLod','turntable'];        // pure view state: never saved with an asset
+const uid=()=>crypto.randomUUID?crypto.randomUUID():'id'+Math.random().toString(36).slice(2)+Date.now().toString(36);
+const uiState={preset:'Broadleaf',rockPreset:'Boulder'};
+let ed={id:null,images:{},created:0};              // the asset in the editor (id null = not in the library yet)
+const lib={assets:new Map(),groups:new Map(),ready:false,pending:Promise.resolve()};
+const runtimes=new Map();                          // assetId -> {grass,leaf,baseLeaf,bark,barkCustom,barkBuilt,rockTex}
+const rtPromises=new Map();
+let loadTok=0,saveTimer=0;
 
-/* --------------------------------------------------------------- GUI */
-const gui=new GUI({title:'Foliage Forge',width:250});
+/* ---- IndexedDB: one db, two stores. Falls back to memory only if unavailable. */
+const IDB={db:null,
+  open(){return new Promise(res=>{try{
+    const r=indexedDB.open('foliage-forge',1);
+    r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore('assets',{keyPath:'id'});d.createObjectStore('groups',{keyPath:'id'})};
+    r.onsuccess=()=>{this.db=r.result;res(true)};r.onerror=()=>res(false);r.onblocked=()=>res(false);
+  }catch(e){res(false)}})},
+  tx(store,mode,fn){return new Promise(res=>{if(!this.db)return res(null);try{
+    const t=this.db.transaction(store,mode),rq=fn(t.objectStore(store));
+    t.oncomplete=()=>res(rq&&rq.result!==undefined?rq.result:true);t.onerror=t.onabort=()=>res(null);
+  }catch(e){console.warn('IndexedDB',e);res(null)}})},
+  all(store){return this.tx(store,'readonly',s=>s.getAll()).then(r=>Array.isArray(r)?r:[])},
+  put(store,o){return this.tx(store,'readwrite',s=>s.put(o))},
+  del(store,id){return this.tx(store,'readwrite',s=>s.delete(id))},
+};
+const persist=(store,rec)=>{lib.pending=lib.pending.then(()=>IDB.put(store,rec));return lib.pending};
+const unpersist=(store,id)=>{lib.pending=lib.pending.then(()=>IDB.del(store,id));return lib.pending};
+
+/* ---- snapshots */
+const snapPiece=p=>({on:p.on,weight:p.weight,count:p.count,size:p.size,width:p.width,lean:p.lean,place:p.place});
+function snapshotParams(){const o={};for(const k in P)if(!VIEW_KEYS.includes(k))o[k]=P[k];return o}
+function snapshotPieces(){
+  const L=state.atlas.leaf,B=state.base.leaf;
+  return {grass:state.atlas.grass.pieces.map(snapPiece),leafBase:B.pieces.map(snapPiece),leaf:L===B?null:L.pieces.map(snapPiece),sel:{grass:state.atlas.grass.sel,leaf:L.sel}};
+}
+function applyPieceSettings(a,arr){if(!arr||!a)return;arr.forEach((s,i)=>{if(a.pieces[i])Object.assign(a.pieces[i],s)})}
+
+/* ---- runtime resources (atlases / textures) per asset */
+const rtFromState=()=>({grass:state.atlas.grass,leaf:state.atlas.leaf,baseLeaf:state.base.leaf,bark:state.bark,barkCustom:state.barkCustom,barkBuilt:state.barkBuilt,rockTex:state.rockTex});
+function applyRT(rt){state.atlas.grass=rt.grass;state.atlas.leaf=rt.leaf;state.base.leaf=rt.baseLeaf;state.bark=rt.bark||null;state.barkCustom=!!rt.barkCustom;state.barkBuilt=rt.barkBuilt||null;state.rockTex=rt.rockTex}
+const captureRT=id=>{if(id){runtimes.delete(id);runtimes.set(id,rtFromState())}};   // re-insert: Map order = least recently used first
+// Runtimes hold GPU textures (sheets, clumps, bark, rock). Keep the editor's, the open group's and a few recent ones;
+// the rest are rebuilt from the saved record on demand.
+const RT_KEEP=8;
+function trimRuntimes(){
+  if(runtimes.size<=RT_KEEP||swapLock)return;
+  const keep=new Set([ed.id]);if(groupMode)for(const m of groupMode.group.members)keep.add(m.assetId);
+  for(const id of [...runtimes.keys()]){if(runtimes.size<=RT_KEEP)break;if(keep.has(id))continue;disposeRT(runtimes.get(id));runtimes.delete(id)}
+}
+const loadDataImage=url=>new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error('Could not decode a saved image'));i.src=url});
+function ensureRuntime(a){
+  const have=runtimes.get(a.id);if(have){runtimes.delete(a.id);runtimes.set(a.id,have);return Promise.resolve(have)}
+  if(rtPromises.has(a.id))return rtPromises.get(a.id);
+  const p=(async()=>{
+    const prm={...P0,...a.params},im=a.images||{},pc=a.pieces||{};
+    const rt={grass:null,leaf:null,baseLeaf:null,bark:null,barkCustom:false,barkBuilt:null,rockTex:undefined};
+    const mk=(img,name)=>{const r=splitImage(img,prm);return makeAtlas(name,r.W,r.H,r.data,r.pieces,img)};
+    rt.grass=im.grass?mk(await loadDataImage(im.grass),'saved image'):makeGrassAtlas();
+    rt.baseLeaf=im.leaf?mk(await loadDataImage(im.leaf),'saved image'):makeLeafAtlas(prm.tLeafSheet);
+    if(im.bark){const t=new THREE.Texture(await loadDataImage(im.bark));finishTex(t,true);rt.bark=t;rt.barkCustom=true}
+    if(im.rock){rt.rockTex=finishTex(new THREE.Texture(await loadDataImage(im.rock)),true)}
+    applyPieceSettings(rt.grass,pc.grass);applyPieceSettings(rt.baseLeaf,pc.leafBase);
+    if(pc.sel){rt.grass.sel=clamp(pc.sel.grass|0,0,rt.grass.pieces.length-1)}
+    rt.leaf=rt.baseLeaf;
+    if(prm.clumpOn){ // clumps are built from the global P: borrow it for a moment
+      const sp={...P};Object.assign(P,prm);
+      try{rt.leaf=makeClumpAtlas(rt.baseLeaf);applyPieceSettings(rt.leaf,pc.leaf)}finally{Object.assign(P,sp)}
+    }
+    if(pc.sel)rt.leaf.sel=clamp(pc.sel.leaf|0,0,rt.leaf.pieces.length-1);
+    runtimes.set(a.id,rt);return rt;
+  })().finally(()=>rtPromises.delete(a.id));
+  rtPromises.set(a.id,p);return p;
+}
+function disposeRT(rt){
+  if(!rt)return;const seen=new Set();
+  for(const t of [rt.grass&&rt.grass.tex,rt.leaf&&rt.leaf.tex,rt.baseLeaf&&rt.baseLeaf.tex,rt.bark,rt.rockTex])if(t&&!seen.has(t)){seen.add(t);t.dispose()}
+}
+function dropRuntime(id){const rt=runtimes.get(id);runtimes.delete(id);if(id!==ed.id)disposeRT(rt)}
+
+/* Build an asset that is NOT the one in the editor: swap P + state in, build, clone the materials
+   (so later syncMaterials calls can't alter them), swap everything back. */
+function buildAssetObject(asset,lod){
+  const rt=runtimes.get(asset.id);if(!rt)return null;
+  const sp={...P},ss=rtFromState();let obj;
+  try{
+    Object.assign(P,P0,asset.params);P.previewLod=sp.previewLod;P.turntable=sp.turntable;
+    applyRT(rt);syncMaterials();
+    obj=buildObject(Math.min(lod,Math.max(0,P.lodCount-1)));
+    const cache=new Map();
+    obj.traverse(o=>{if(o.isMesh){let c=cache.get(o.material);if(!c){c=o.material.clone();c.userData.own=true;cache.set(o.material,c)}o.material=c}});
+    obj.userData.assetId=asset.id;
+    Object.assign(rt,rtFromState()); // syncMaterials may have rebuilt the bark / leaf sheet
+  }finally{Object.assign(P,sp);applyRT(ss);syncMaterials()}
+  return obj;
+}
+// async variant used for exports: everything the generator reads is the asset's until fn finishes
+async function withAsset(asset,fn){
+  if(asset.id===ed.id)return fn();
+  const rt=await ensureRuntime(asset);
+  const sp={...P},ss=rtFromState();swapLock=true;busy(true);
+  try{Object.assign(P,P0,asset.params);P.previewLod=sp.previewLod;P.turntable=sp.turntable;applyRT(rt);return await fn()}
+  finally{Object.assign(rt,rtFromState());Object.assign(P,sp);applyRT(ss);syncMaterials();swapLock=false;busy(false);
+    if(deferredRebuild){deferredRebuild=false;schedule(true)}}
+}
+
+// exportEachPiece puts a cropped one-piece atlas into state while it encodes: flush pending edits first and hold
+// autosave (it would snapshot the crop as the asset's pieces) and rebuilds until the real atlas is back.
+async function exportPiecesSafe(){
+  if(swapLock)return;flushSave();swapLock=true;
+  try{await exportEachPiece()}
+  finally{swapLock=false;if(deferredRebuild){deferredRebuild=false;schedule(true)}}
+}
+
+/* ---- thumbnails: a small offscreen renderer with an auto-framed camera */
+let thumbCtx=null;
+function getThumb(){
+  if(thumbCtx)return thumbCtx;
+  const r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});r.setPixelRatio(1);r.setSize(256,256);r.toneMapping=THREE.ACESFilmicToneMapping;
+  const sc=new THREE.Scene();sc.background=new THREE.Color('#1A1D21');
+  sc.add(new THREE.HemisphereLight('#e6ecf3','#3a4048',1.25));
+  const d=new THREE.DirectionalLight('#fff4e0',2.4);sc.add(d,d.target);
+  const cam=new THREE.PerspectiveCamera(38,1,0.01,500);
+  const gm=new THREE.Mesh(new THREE.CircleGeometry(1,48),new THREE.MeshStandardMaterial({color:'#252a31',roughness:1}));gm.rotation.x=-Math.PI/2;sc.add(gm);
+  return thumbCtx={r,sc,cam,d,gm};
+}
+function renderThumb(obj){
+  const T=getThumb(),box=new THREE.Box3().setFromObject(obj);if(box.isEmpty())return null;
+  T.sc.add(obj);
+  const c=box.getCenter(V()),sz=box.getSize(V()),rad=Math.max(0.15,sz.length()/2);
+  T.gm.position.set(c.x,0,c.z);T.gm.scale.setScalar(Math.max(sz.x,sz.z)*0.8+0.1);
+  const dir=V(0.8,0.38,1.1).normalize(),dist=rad/Math.sin(THREE.MathUtils.degToRad(T.cam.fov/2))*1.04;
+  T.cam.position.copy(c).addScaledVector(dir,dist);T.cam.near=dist/100;T.cam.far=dist*10;T.cam.lookAt(c);T.cam.updateProjectionMatrix();
+  T.d.position.copy(c).add(V(6,10,4).normalize().multiplyScalar(rad*4));T.d.target.position.copy(c);
+  T.r.render(T.sc,T.cam);const url=T.r.domElement.toDataURL('image/png');T.sc.remove(obj);return url;
+}
+function makeThumb(){ // renders whatever is in P / state right now
+  syncMaterials();
+  let o=buildObject(0);
+  if(stats(o).tris>60000&&P.lodCount>1){disposeObj(o);o=buildObject(1)}
+  const url=renderThumb(o);disposeObj(o);return url;
+}
+
+/* ---- save / load / duplicate / delete assets */
+let savedTimer=0;
+function setSaveState(s){ // 'none' | 'dirty' | 'saved'
+  const el=document.getElementById('saved');if(!el)return;
+  el.className=s==='none'?'':'on';
+  el.textContent=s==='dirty'?'Saving…':s==='saved'?'Saved':'';
+  el.style.color=s==='dirty'?'var(--muted)':'var(--accent)';
+}
+function saveCurrent(){
+  const now=Date.now();if(!ed.id){ed.id=uid();ed.created=now}
+  const rec={id:ed.id,name:P.name,mode:P.mode,style:P.style,params:snapshotParams(),images:{...ed.images},pieces:snapshotPieces(),
+    preset:{...uiState},thumb:makeThumb(),created:ed.created||now,updated:now};
+  captureRT(ed.id);
+  lib.assets.set(rec.id,rec);persist('assets',rec);
+  if(typeof renderLibrary==='function')renderLibrary();
+  if(groupMode&&typeof refreshDock==='function')refreshDock();
+  setSaveState('saved');return rec;
+}
+function onEdited(){
+  if(loading||swapLock||!ed.id)return;
+  setSaveState('dirty');clearTimeout(saveTimer);
+  const tick=()=>{if(swapLock){saveTimer=setTimeout(tick,300);return}saveTimer=0;saveCurrent()};
+  saveTimer=setTimeout(tick,800);
+}
+// while another asset (or a cropped atlas) is swapped in, P / state are not the editor's: leave the timer armed
+function flushSave(){if(saveTimer&&!swapLock){clearTimeout(saveTimer);saveTimer=0;return saveCurrent()}return null}
+
+async function loadAsset(id,o={}){
+  const a=lib.assets.get(id);if(!a)return false;
+  const tok=++loadTok;
+  flushSave();if(ed.id)captureRT(ed.id);
+  let rt;
+  try{rt=await ensureRuntime(a)}catch(err){if(tok===loadTok)note(err.message||String(err));return false}
+  if(tok!==loadTok||!lib.assets.has(id)||swapLock)return false;   // superseded, or deleted while we waited
+  flushSave();                                                      // edits made while the runtime was being built
+  const orphan=ed.id?null:rtFromState();                           // an unsaved asset's textures are owned by nobody else
+  if(ed.id)captureRT(ed.id);
+  loading=true;
+  try{
+    const keep={previewLod:P.previewLod,turntable:P.turntable};
+    Object.assign(P,P0,a.params,keep);
+    if(P.previewLod>=P.lodCount)P.previewLod=P.lodCount-1;
+    applyRT(rt);
+    ed={id:a.id,images:{...(a.images||{})},created:a.created};
+    Object.assign(uiState,{preset:'Broadleaf',rockPreset:'Boulder'},a.preset||{});
+    if(!o.keepView)needFrame=true;
+    refreshUI();renderPieces();
+    rebuild(true);
+  }finally{loading=false}
+  if(orphan&&!groupMode)disposeRT(orphan);
+  trimRuntimes();
+  setSaveState('saved');
+  if(typeof renderLibrary==='function')renderLibrary();
+  if(groupMode&&typeof refreshDock==='function')refreshDock();
+  return true;
+}
+function newAsset(){
+  if(groupMode)closeGroup(true);
+  loadTok++;                                         // a load still in flight must not replace the new asset
+  flushSave();if(ed.id)captureRT(ed.id);
+  const orphan=ed.id?null:rtFromState();
+  loading=true;
+  try{
+    const keep={previewLod:P.previewLod,turntable:P.turntable};Object.assign(P,P0,keep);
+    const base=makeLeafAtlas(P.tLeafSheet);
+    applyRT({grass:makeGrassAtlas(),leaf:base,baseLeaf:base,bark:null,barkCustom:false,barkBuilt:null,rockTex:undefined});
+    ed={id:null,images:{},created:0};Object.assign(uiState,{preset:'Broadleaf',rockPreset:'Boulder'});
+    needFrame=true;refreshUI();renderPieces();rebuild(true);
+  }finally{loading=false}
+  if(orphan)disposeRT(orphan);
+  setSaveState('none');document.getElementById('vp').classList.remove('group');renderLibrary();
+}
+function duplicateAsset(id){
+  if(id===ed.id)flushSave();
+  const a=lib.assets.get(id);if(!a)return null;
+  const now=Date.now(),c=JSON.parse(JSON.stringify(a));c.id=uid();c.name=a.name+' copy';c.params.name=c.name;c.created=c.updated=now;
+  lib.assets.set(c.id,c);persist('assets',c);renderLibrary();return c.id;
+}
+function renameAsset(id,name){
+  name=String(name).trim();const a=lib.assets.get(id);if(!a||!name)return;
+  a.name=name;a.params.name=name;a.updated=Date.now();persist('assets',a);
+  if(id===ed.id){P.name=name;refreshUI();schedule()}
+  renderLibrary();if(groupMode)refreshDock();
+}
+async function deleteAsset(id){
+  const a=lib.assets.get(id);if(!a)return;
+  if(saveTimer&&id===ed.id){clearTimeout(saveTimer);saveTimer=0}
+  lib.assets.delete(id);unpersist('assets',id);
+  for(const g of lib.groups.values()){const n=g.members.length;g.members=g.members.filter(m=>m.assetId!==id);if(g.members.length!==n)persist('groups',g)}
+  const wasEd=ed.id===id;
+  dropRuntime(id);
+  if(wasEd){ed={id:null,images:ed.images,created:0};setSaveState('none')}
+  if(groupMode){await composeGroup({})}
+  refreshUI();renderLibrary();
+}
+
+/* ---- groups */
+function createGroup(name='New group'){
+  const g={id:uid(),name,members:[],arrange:'row'};lib.groups.set(g.id,g);persist('groups',g);renderLibrary();return g.id;
+}
+function renameGroup(id,name){const g=lib.groups.get(id);name=String(name).trim();if(!g||!name)return;g.name=name;persist('groups',g);renderLibrary();if(groupMode)refreshDock()}
+async function deleteGroup(id){
+  if(groupMode&&groupMode.group.id===id)closeGroup();
+  lib.groups.delete(id);unpersist('groups',id);renderLibrary();
+}
+async function addToGroup(gid,assetId){
+  const g=lib.groups.get(gid||(groupMode&&groupMode.group.id)),a=lib.assets.get(assetId);if(!g||!a)return false;
+  if(g.members.some(m=>m.assetId===assetId))return false;
+  g.members.push({assetId,x:0,z:0,rotY:0,placed:false});persist('groups',g);
+  if(groupMode&&groupMode.group===g)await composeGroup({relayout:true,frame:true});
+  renderLibrary();return true;
+}
+async function removeFromGroup(gid,assetId){
+  const g=lib.groups.get(gid);if(!g)return;
+  g.members=g.members.filter(m=>m.assetId!==assetId);persist('groups',g);
+  if(groupMode&&groupMode.group===g)await composeGroup({relayout:true,frame:true});
+  renderLibrary();
+}
+
+function measureItem(it){
+  it.wrap.position.set(0,0,0);it.wrap.rotation.set(0,0,0);it.wrap.updateMatrixWorld(true);
+  const b=new THREE.Box3().setFromObject(it.obj);
+  if(b.isEmpty()){it.size={x:0.5,z:0.5};it.c={x:0,z:0};return}
+  const s=b.getSize(V()),c=b.getCenter(V());it.size={x:Math.max(0.05,s.x),z:Math.max(0.05,s.z)};it.c={x:c.x,z:c.z};
+}
+function layoutGroup(gm,mode){
+  const g=gm.group,items=g.members.map(m=>({m,it:gm.items.get(m.assetId)})).filter(e=>e.it);
+  const n=items.length;if(!n)return;
+  items.forEach(e=>measureItem(e.it));
+  const avg=items.reduce((t,e)=>t+Math.max(e.it.size.x,e.it.size.z),0)/n,gap=Math.max(0.35,avg*0.14);
+  const slots=[];
+  if(mode==='grid'){
+    const cols=Math.ceil(Math.sqrt(n)),rows=Math.ceil(n/cols),cell=Math.max(...items.map(e=>Math.max(e.it.size.x,e.it.size.z)))+gap;
+    items.forEach((e,i)=>slots.push({x:((i%cols)-(cols-1)/2)*cell,z:(Math.floor(i/cols)-(rows-1)/2)*cell,rot:0}));
+  }else if(mode==='scatter'){
+    const rng=new RNG(Array.from(g.id).reduce((t,ch)=>(t*31+ch.charCodeAt(0))|0,7)+n*101+(g.scatterSeed||0));
+    const rad=items.map(e=>Math.hypot(e.it.size.x,e.it.size.z)*0.4);
+    let R=Math.sqrt(rad.reduce((t,r)=>t+r*r,0))*2.1+0.6;
+    const order=items.map((e,i)=>i).sort((a,b)=>rad[b]-rad[a]),placed=[];
+    for(const i of order){
+      let ok=null;
+      for(let tries=0;tries<400&&!ok;tries++){
+        if(tries&&tries%60===0)R*=1.12;
+        const a=rng.next()*Math.PI*2,r=Math.sqrt(rng.next())*R,x=Math.cos(a)*r,z=Math.sin(a)*r;
+        if(placed.every(p=>Math.hypot(p.x-x,p.z-z)>=p.r+rad[i]+0.2))ok={x,z};
+      }
+      if(!ok)ok={x:R*1.2,z:0};
+      placed.push({...ok,r:rad[i]});slots[i]={x:ok.x,z:ok.z,rot:rng.next()*Math.PI*2};
+    }
+  }else{
+    const total=items.reduce((t,e)=>t+e.it.size.x,0)+gap*(n-1);let cur=-total/2;
+    items.forEach(e=>{slots.push({x:cur+e.it.size.x/2,z:0,rot:0});cur+=e.it.size.x+gap});
+  }
+  items.forEach((e,i)=>{
+    const s=slots[i],cs=Math.cos(s.rot),sn=Math.sin(s.rot);
+    const ox=e.it.c.x*cs+e.it.c.z*sn,oz=-e.it.c.x*sn+e.it.c.z*cs;   // where the bbox centre lands after rotating
+    e.m.x=s.x-ox;e.m.z=s.z-oz;e.m.rotY=s.rot;e.m.placed=true;
+  });
+}
+function placeItems(gm){
+  for(const m of gm.group.members){const it=gm.items.get(m.assetId);if(!it)continue;it.wrap.position.set(m.x||0,0,m.z||0);it.wrap.rotation.set(0,m.rotY||0,0)}
+  groupRoot.updateMatrixWorld(true);
+}
+function updateMemberBox(it){
+  if(!groupMode||!it||it.member.assetId!==ed.id)return;
+  it.wrap.updateMatrixWorld(true);selBox.box.setFromObject(it.wrap);selBox.box.expandByScalar(0.04);selBox.visible=true;selBox.updateMatrixWorld(true);
+}
+async function composeGroup({frame:fr=false,relayout=false}={}){
+  const gm=groupMode;if(!gm)return;const g=gm.group;
+  const members=g.members.filter(m=>lib.assets.has(m.assetId));
+  if(members.length!==g.members.length){g.members=members;persist('groups',g)}
+  if(members.length&&!members.some(m=>m.assetId===ed.id))
+    for(const m of members){if(await loadAsset(m.assetId,{keepView:true})||groupMode!==gm)break}   // skip members that fail to load
+  for(const m of members){const a=lib.assets.get(m.assetId);if(a&&m.assetId!==ed.id)try{await ensureRuntime(a)}catch(err){note(err.message||String(err))}}
+  if(groupMode!==gm)return;                       // closed while we were waiting
+  const live=members.filter(m=>lib.assets.has(m.assetId)&&(m.assetId===ed.id||runtimes.has(m.assetId)));
+  if(ed.id)captureRT(ed.id);
+  // ---- synchronous section: no rendering can happen in between
+  const hadItems=gm.items.size>0;
+  for(const it of gm.items.values()){groupRoot.remove(it.wrap);disposeObj(it.obj)}
+  gm.items.clear();
+  if(live.length){
+    if(current&&current.parent===scene){scene.remove(current);disposeObj(current)}
+    if(!groupRoot.parent)scene.add(groupRoot);
+  }else{scene.remove(groupRoot);selBox.visible=false}
+  for(const m of live){
+    const wrap=new THREE.Group();wrap.userData.assetId=m.assetId;let obj;
+    if(m.assetId===ed.id){syncMaterials();obj=buildObject(P.previewLod);current=obj}
+    else obj=buildAssetObject(lib.assets.get(m.assetId),P.previewLod);
+    if(!obj)continue;
+    wrap.add(obj);groupRoot.add(wrap);gm.items.set(m.assetId,{wrap,obj,member:m,tris:stats(obj).tris});
+  }
+  if(live.length){
+    if(relayout||live.some(m=>!m.placed)){layoutGroup(gm,g.arrange);persist('groups',g)}
+    else gm.items.forEach(measureItem);
+    placeItems(gm);applyViewMode(groupRoot);
+    gm.items.forEach(updateMemberBox);
+    if(fr)frame();
+  }else{if(hadItems)current=null;rebuild(true)}
+  if(typeof refreshDock==='function')refreshDock();
+  if(current){const st=stats(current);updateStats(st);clearTimeout(lodTimer);lodTimer=setTimeout(()=>lodStats(st.tris),350)}
+  refreshUI();trimRuntimes();
+}
+async function openGroup(gid){
+  const g=lib.groups.get(gid);if(!g)return false;
+  flushSave();
+  if(groupMode&&groupMode.group===g)return true;
+  if(groupMode)closeGroup(true);
+  loadTok++;                                       // a card click still loading must not land after the group is composed
+  groupMode={group:g,items:new Map()};
+  document.getElementById('vp').classList.add('group');
+  if(typeof renderLibrary==='function')renderLibrary();
+  await composeGroup({frame:true});
+  return true;
+}
+function closeGroup(silent){
+  if(!groupMode)return;
+  flushSave();loadTok++;
+  for(const it of groupMode.items.values()){groupRoot.remove(it.wrap);disposeObj(it.obj)}
+  scene.remove(groupRoot);selBox.visible=false;
+  groupMode=null;current=null;document.getElementById('vp').classList.remove('group');
+  const pk=document.getElementById('picker');if(pk)pk.hidden=true;
+  if(!silent){needFrame=true;rebuild(true);refreshUI();renderLibrary();trimRuntimes()}
+}
+async function selectMember(id){
+  if(!groupMode||id===ed.id||!groupMode.items.has(id))return;
+  const prev=ed.id,prevItem=groupMode.items.get(prev);
+  const gm=groupMode;
+  if(!await loadAsset(id,{keepView:true})||groupMode!==gm)return;   // loads into the editor; rebuild() swaps the live object in
+  if(prevItem&&gm.items.get(prev)===prevItem&&lib.assets.has(prev)){                 // the old active member becomes frozen (cloned materials)
+    const old=prevItem.obj,nu=buildAssetObject(lib.assets.get(prev),P.previewLod);
+    prevItem.wrap.remove(old);disposeObj(old);prevItem.wrap.add(nu);prevItem.obj=nu;applyViewMode(nu);
+    prevItem.tris=stats(nu).tris;
+  }
+  groupMode.items.forEach(updateMemberBox);
+  refreshDock();
+}
+function setArrange(mode){
+  if(!groupMode)return;const g=groupMode.group;
+  if(mode===g.arrange&&mode==='scatter')g.scatterSeed=(g.scatterSeed||0)+1;
+  g.arrange=mode;layoutGroup(groupMode,mode);placeItems(groupMode);persist('groups',g);
+  groupMode.items.forEach(updateMemberBox);frame();refreshDock();
+}
+async function exportGroupFiles(){
+  if(!groupMode)return [];
+  flushSave();const all=[];let i=0;
+  for(const m of groupMode.group.members){
+    const a=lib.assets.get(m.assetId);if(!a)continue;i++;
+    const files=await withAsset(a,()=>exportFiles());
+    files.forEach(f=>all.push({name:String(i).padStart(2,'0')+'_'+f.name,data:f.data}));
+  }
+  return all;
+}
+async function exportGroup(download=true){
+  if(!groupMode)return null;busy(true);
+  try{const files=await exportGroupFiles();if(download&&files.length)deliver(files,safeName(groupMode.group.name)+'_group.zip');return files}
+  catch(err){note('Export failed: '+err.message);return null}finally{busy(false)}
+}
+
+/* ====================================================================
+   INSPECTOR: declarative schema -> DOM
+   control: {t:'s'|'b'|'o'|'c'|'a', key, label, min,max,step, opts, fn, obj, show, onChange, onFinish}
+   onChange runs on every input (live), onFinish once on release / commit.
+   ==================================================================== */
+const h=(tag,attrs={},...kids)=>{const e=document.createElement(tag);
+  for(const [k,v] of Object.entries(attrs||{})){if(v==null||v===false)continue;
+    if(k==='class')e.className=v;else if(k==='html')e.innerHTML=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else e.setAttribute(k,v===true?'':v)}
+  for(const c of kids.flat())if(c!=null&&c!==false)e.append(c.nodeType?c:document.createTextNode(c));
+  return e};
+const ICON={
+  chev:'<svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 4.5 L6 8 L9.5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  plus:'<svg width="14" height="14" viewBox="0 0 14 14"><path d="M7 2.5 V11.5 M2.5 7 H11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  dots:'<svg width="14" height="14" viewBox="0 0 14 14"><circle cx="3" cy="7" r="1.2" fill="currentColor"/><circle cx="7" cy="7" r="1.2" fill="currentColor"/><circle cx="11" cy="7" r="1.2" fill="currentColor"/></svg>',
+  x:'<svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 2 L8 8 M8 2 L2 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+  search:'<svg width="14" height="14" viewBox="0 0 14 14"><circle cx="6" cy="6" r="4.5" fill="none" stroke="#9AA0A8" stroke-width="1.4"/><path d="M9.5 9.5 L13 13" stroke="#9AA0A8" stroke-width="1.4"/></svg>',
+  back:'<svg width="12" height="12" viewBox="0 0 12 12"><path d="M7.5 2.5 L4 6 L7.5 9.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+};
+const isRock=()=>P.mode==='rock',isSolid=()=>P.style!=='cards',isTree=()=>P.mode==='tree',isPalm=()=>P.tKind==='palm';
+const SL=(key,label,min,max,step,o={})=>({t:'s',key,label,min,max,step,...o});
+const BO=(key,label,o={})=>({t:'b',key,label,...o});
+const OP=(key,label,opts,o={})=>({t:'o',key,label,opts,...o});
+const CO=(key,label,o={})=>({t:'c',key,label,...o});
+const AC=(key,label,fn,o={})=>({t:'a',key,label,fn,...o});
+const SHEETS={'Broad leaves':'broad','Small leaves':'small','Needles':'needles','Palm fronds':'frond'};
+const pieceRe=()=>{renderPieces();schedule()};
+const clumpRe=()=>{busy(true);setTimeout(()=>{try{applyClumps();schedule()}finally{busy(false)}},20)};
+const imgShow=()=>!isRock()&&!isSolid();
+const rockShow=()=>isRock();
+const realRock=()=>rockStyle()==='real';
+const curPiece=()=>{const a=curAtlas();return a.pieces[clamp(a.sel,0,a.pieces.length-1)]};
 const actions={
   loadCard:()=>document.getElementById('fileCard').click(),
   loadBark:()=>document.getElementById('fileBark').click(),
-  resetCard:()=>{const k=atlasKey();if(k==='leaf')setLeafBase(makeLeafAtlas(P.tLeafSheet));else{state.atlas[k].tex.dispose();state.atlas[k]=makeGrassAtlas()}renderPieces();schedule()},
-  resetBark:()=>{state.barkCustom=false;state.barkBuilt=null;schedule()},
-  randomize:()=>{P.seed=Math.floor(Math.random()*99999);gui.controllersRecursive().forEach(c=>c.updateDisplay());schedule()},
+  resetCard:()=>{const k=atlasKey();delete ed.images[k];if(k==='leaf')setLeafBase(makeLeafAtlas(P.tLeafSheet));else{state.atlas[k].tex.dispose();state.atlas[k]=makeGrassAtlas()}renderPieces();schedule()},
+  resetBark:()=>{delete ed.images.bark;state.barkCustom=false;state.barkBuilt=null;schedule()},
+  randomize:()=>{P.seed=Math.floor(Math.random()*99999);refreshUI();schedule()},
   reframe:()=>frame(),
-  exportGLB:exportGLB,
-  exportEach:exportEachPiece,
+  exportGLB:()=>exportGLB(),
+  exportEach:()=>exportPiecesSafe(),
   allOn:()=>{curAtlas().pieces.forEach(p=>p.on=true);renderPieces();schedule()},
-  preset:'Broadleaf',
+  loadRock:()=>{P.rUseTex=true;refreshUI();document.getElementById('fileRock').click()},
+  resetRock:()=>{delete ed.images.rock;if(state.rockTex)state.rockTex.dispose();state.rockTex=makeRockTex();schedule()},
+  shuffle:()=>{P.clumpSeed++;clumpRe()},
+  check:async()=>{busy(true);try{texReport.length=0;const files=await exportFiles();let tot=0;
+    const rows=files.map(f=>{tot+=f.data.length;return `${f.name}: <b>${(f.data.length/1024).toFixed(0)} KB</b>`});
+    showInfo(`<b>Export check</b><br>${rows.join('<br>')}<br>Total ${(tot/1024).toFixed(0)} KB<br><span style="opacity:.8">${[...new Set(texReport)].join('<br>')}</span>`);
+    window.__texCheck={files:files.map(f=>[f.name,f.data.length]),tex:[...texReport]};}catch(err){note('Size check failed: '+err.message)}finally{busy(false)}},
 };
-gui.add(P,'mode',{'Grass clump':'grass','Bush':'bush','Tree':'tree','Rock':'rock'}).name('Type').onChange(()=>{P.name={grass:'Grass',bush:'Bush',tree:'Tree',rock:'Rock'}[P.mode];nameCtl.updateDisplay();updateFolders();renderPieces();needFrame=true});
-gui.add(P,'style',{'Realistic (image cards)':'cards','Low poly':'lowpoly','Stylized':'stylized'}).name('Style').onChange(()=>{P.rUseTex=P.style==='cards';gui.controllersRecursive().forEach(c=>c.updateDisplay());updateFolders();needFrame=true});
-gui.add(P,'seed',0,99999,1).name('Seed');
-gui.add(actions,'randomize').name('🎲 New variation');
+function applyTreePreset(v){uiState.preset=v;Object.assign(P,TREE_DEFAULTS,PRESETS[v]);updateFolders();refreshUI();needFrame=true;schedule()}
+function applyRockPreset(v){uiState.rockPreset=v;const tex=P.rUseTex;Object.assign(P,ROCK_DEFAULTS,ROCK_PRESETS[v]);P.rUseTex=tex;updateFolders();refreshUI();needFrame=true;schedule()}
 
-const fImg=gui.addFolder('Image / sprite sheet');
-fImg.add(actions,'loadCard').name('Load foliage image…');
-fImg.add(P,'split').name('Split into pieces').onFinishChange(resplit);
-fImg.add(P,'pieceMode',{'Mix pieces as variations':'mix','Use one piece':'single'}).name('Pieces').onChange(renderPieces);
-fImg.add(actions,'allOn').name('Enable all pieces');
-fImg.add(P,'tolerance',0,0.6,0.01).name('BG key tolerance').onFinishChange(resplit);
-fImg.add(P,'softness',0,0.3,0.01).name('BG key softness').onFinishChange(resplit);
-fImg.add(P,'forceKey').name('Key BG even if alpha').onFinishChange(resplit);
-fImg.add(P,'merge',0,120,1).name('Merge gap (px)').onFinishChange(resplit);
-fImg.add(P,'minSize',0,50,0.5).name('Min piece size %').onFinishChange(resplit);
-fImg.add(P,'tLeafSheet',{'Broad leaves':'broad','Small leaves':'small','Needles':'needles','Palm fronds':'frond'}).name('Built-in leaf sheet').onChange(v=>{setLeafBase(makeLeafAtlas(v))});
-fImg.add(actions,'resetCard').name('Reset to built-in sheet');
-const fClump=fImg.addFolder('Leaf clumps (fuller cards)');
-{const re=()=>{busy(true);setTimeout(()=>{try{applyClumps();schedule()}finally{busy(false)}},20)};
-fClump.add(P,'clumpOn').name('Mix pieces into clumps').onChange(re);
-fClump.add(P,'clumpLeaves',1,40,1).name('Leaves per clump').onFinishChange(re);
-fClump.add(P,'clumpVars',1,8,1).name('Clump variations').onFinishChange(re);
-fClump.add(P,'clumpLeafSize',0.1,1.2,0.01).name('Leaf size').onFinishChange(re);
-fClump.add(P,'clumpSpread',0,110,1).name('Fan angle °').onFinishChange(re);
-fClump.add(P,'clumpTwigLen',0,1.5,0.01).name('Twig length').onFinishChange(re);
-fClump.add(P,'clumpTwig').name('Draw twig').onChange(re);
-fClump.addColor(P,'clumpTwigColor').name('Twig colour').onFinishChange(re);
-fClump.add(P,'clumpDepth',0,0.8,0.01).name('Back leaf shading').onFinishChange(re);
-fClump.add(P,'clumpRes',{'256':256,'512':512,'1024':1024}).name('Clump resolution').onChange(re);
-fClump.add({shuffle:()=>{P.clumpSeed++;re()}},'shuffle').name('🎲 Reshuffle clumps');}
-const fPiece=fImg.addFolder('Selected piece');
-function refreshPieceEditor(){
-  [...fPiece.controllers].forEach(c=>c.destroy());
-  const a=curAtlas(),p=a.pieces[clamp(a.sel,0,a.pieces.length-1)];if(!p)return;
-  fPiece.title(`Selected piece #${clamp(a.sel,0,a.pieces.length-1)+1}`);
-  const re=()=>{renderPieces();schedule()};
-  fPiece.add(p,'on').name('Use it').onChange(re);
-  fPiece.add(p,'weight',0,10,0.05).name('How often').onFinishChange(re);
-  if(P.mode==='grass')fPiece.add(p,'count',0,30,1).name('Exact count (extra)').onFinishChange(re);
-  fPiece.add(p,'size',0.1,4,0.01).name('Size').onFinishChange(re);
-  fPiece.add(p,'width',0.1,4,0.01).name('Width').onFinishChange(re);
-  if(P.mode==='grass'){fPiece.add(p,'lean',0,2,0.01).name('Lean / bend').onFinishChange(re);fPiece.add(p,'place',{Anywhere:'any','Centre':'center','Edge':'edge'}).name('Placement')}
-  fPiece.add({reset:()=>{Object.assign(p,{weight:1,count:0,size:1,width:1,lean:1,place:'any'});refreshPieceEditor();re()}},'reset').name('Reset piece');
+const SECTIONS=[
+ {id:'img',title:'Image / sprite sheet',show:imgShow,controls:[
+   AC('loadCard','Load foliage image…',actions.loadCard),
+   BO('split','Split into pieces',{onFinish:resplit}),
+   OP('pieceMode','Pieces',{'Mix pieces as variations':'mix','Use one piece':'single'},{onChange:renderPieces}),
+   AC('allOn','Enable all pieces',actions.allOn),
+   SL('tolerance','BG key tolerance',0,0.6,0.01,{onFinish:resplit}),
+   SL('softness','BG key softness',0,0.3,0.01,{onFinish:resplit}),
+   BO('forceKey','Key BG even if alpha',{onFinish:resplit}),
+   SL('merge','Merge gap (px)',0,120,1,{onFinish:resplit}),
+   SL('minSize','Min piece size %',0,50,0.5,{onFinish:resplit}),
+   OP('tLeafSheet','Built-in leaf sheet',SHEETS,{onChange:v=>{delete ed.images.leaf;setLeafBase(makeLeafAtlas(v))}}),
+   AC('resetCard','Reset to built-in sheet',actions.resetCard),
+   AC('loadBark','Load bark image…',actions.loadBark,{show:isTree}),
+   AC('resetBark','Reset bark',actions.resetBark,{show:isTree}),
+ ]},
+ {id:'clump',title:'Leaf clumps (fuller cards)',show:()=>imgShow()&&P.mode!=='grass',controls:[
+   BO('clumpOn','Mix pieces into clumps',{onChange:clumpRe}),
+   SL('clumpLeaves','Leaves per clump',1,40,1,{onFinish:clumpRe}),
+   SL('clumpVars','Clump variations',1,8,1,{onFinish:clumpRe}),
+   SL('clumpLeafSize','Leaf size',0.1,1.2,0.01,{onFinish:clumpRe}),
+   SL('clumpSpread','Fan angle °',0,110,1,{onFinish:clumpRe}),
+   SL('clumpTwigLen','Twig length',0,1.5,0.01,{onFinish:clumpRe}),
+   BO('clumpTwig','Draw twig',{onChange:clumpRe}),
+   CO('clumpTwigColor','Twig colour',{onFinish:clumpRe}),
+   SL('clumpDepth','Back leaf shading',0,0.8,0.01,{onFinish:clumpRe}),
+   OP('clumpRes','Clump resolution',{'256':256,'512':512,'1024':1024},{onChange:clumpRe}),
+   AC('shuffle','Reshuffle clumps',actions.shuffle),
+ ]},
+ {id:'piece',title:()=>{const a=curAtlas();return `Selected piece #${clamp(a.sel,0,a.pieces.length-1)+1}`},show:imgShow,dynamic:true,build:()=>{
+   const p=curPiece();if(!p)return [];const o=()=>curPiece(),grass=()=>P.mode==='grass';
+   return [
+     BO('on','Use it',{obj:o,onChange:pieceRe}),
+     SL('weight','How often',0,10,0.05,{obj:o,onFinish:pieceRe}),
+     SL('count','Exact count (extra)',0,30,1,{obj:o,show:grass,onFinish:pieceRe}),
+     SL('size','Size',0.1,4,0.01,{obj:o,onFinish:pieceRe}),
+     SL('width','Width',0.1,4,0.01,{obj:o,onFinish:pieceRe}),
+     SL('lean','Lean / bend',0,2,0.01,{obj:o,show:grass,onFinish:pieceRe}),
+     OP('place','Placement',{Anywhere:'any','Centre':'center','Edge':'edge'},{obj:o,show:grass}),
+     AC('resetPiece','Reset piece',()=>{Object.assign(curPiece(),{weight:1,count:0,size:1,width:1,lean:1,place:'any'});pieceRe()}),
+   ]}},
+ {id:'grass',title:'Grass clump',show:()=>P.mode==='grass',open:true,controls:[
+   SL('gCount','Blades',1,400,1),SL('gRadius','Clump radius',0,1.5,0.01),SL('gHMin','Height min',0.02,3,0.01),SL('gHMax','Height max',0.02,3,0.01),
+   BO('gUseAspect','Width from image'),SL('gWidth','Blade width',0.005,0.5,0.005),SL('gWidthScale','Width scale',0.2,3,0.05),
+   SL('gLean','Lean °',0,80,1),SL('gBend','Bend °',0,120,1),SL('gSegs','Segments',1,10,1),SL('gNormalUp','Normals point up',0,1,0.01),SL('gBaseAO','Base darkening',0,1,0.01),
+ ]},
+ {id:'bush',title:'Bush',show:()=>P.mode==='bush',open:true,controls:[
+   SL('bCount','Cards',1,1500,1),SL('bRxz','Width radius',0.05,4,0.01),SL('bRy','Height radius',0.05,4,0.01),SL('bLift','Center height',0,4,0.01),
+   SL('bSize','Card size',0.02,3,0.01),SL('bSizeVar','Size variation',0,1,0.01),SL('bShell','Surface vs volume',0,1,0.01),SL('bOutward','Face outward',0,1,0.01),
+   SL('bDensity','Density (more, smaller)',0.3,5,0.05),SL('bFold','Card fold',0,0.6,0.01),BO('bCross','Crossed cards'),
+ ]},
+ {id:'tree',group:'Tree',title:'Kind',show:isTree,controls:[
+   OP('tKind','Kind',{'Branching':'branching','Palm':'palm'}),
+ ]},
+ {id:'trunk',group:'Tree',title:'Trunk',show:isTree,controls:[
+   SL('tTrunks','Trunks',1,8,1),SL('tTrunkSpread','Lean / spread °',0,60,1),
+   OP('tBarkStyle','Bark style',{Brown:'brown',Dark:'dark',Birch:'birch',Pine:'pine',Palm:'palm'},{onChange:()=>{delete ed.images.bark;state.barkCustom=false;state.barkBuilt=null}}),
+   CO('tBarkTint','Bark tint'),SL('tBarkU','Bark tiling around',0.5,6,0.1),SL('tBarkV','Bark tiling along',0.05,3,0.05),
+   SL('tTrunkLen','Height',0.2,20,0.1),SL('tTrunkRad','Radius',0.01,1.5,0.01),SL('tFlare','Root flare',0,2,0.05),SL('tTrunkGnarl','Wobble',0,0.5,0.01),
+   SL('tTaper','Tip radius ratio',0.02,1,0.01),SL('tSegs','Length segments',3,30,1),SL('tRadial','Radial segments',3,24,1),
+ ]},
+ {id:'branches',group:'Tree',title:'Branches',show:()=>isTree()&&!isPalm(),open:true,controls:[
+   SL('tLevels','Levels',0,3,1),SL('tC1','Level 1 count',0,60,1),SL('tC2','Level 2 count',0,20,1),SL('tC3','Level 3 count',0,12,1),
+   OP('tShape','Crown shape',{Spherical:'spherical',Conical:'conical',Flame:'flame','Inverse cone':'inverse',Uniform:'uniform'}),
+   SL('tAngle','Angle °',0,120,1),SL('tAngleVar','Angle variation',0,45,1),SL('tLenRatio','Length ratio',0.1,1.2,0.01),SL('tRadRatio','Radius ratio',0.1,1,0.01),
+   SL('tChildStart','Start along parent',0,0.95,0.01),SL('tGnarl','Gnarl',0,0.8,0.01),SL('tUpPull','Up pull / droop',-0.3,0.3,0.01),SL('tTwigDroop','Twig weeping',-0.2,0.8,0.01),
+ ]},
+ {id:'leaves',group:'Tree',title:'Leaves',show:()=>isTree()&&!isPalm(),controls:[
+   SL('tLeaves','Cards per twig',0,60,1),SL('tLeafSize','Card size',0.05,4,0.01),SL('tLeafVar','Size variation',0,1,0.01),SL('tLeafStart','Start along twig',0,1,0.01),
+   SL('tLeafAngle','Angle from twig °',0,110,1),BO('tLeavesOnParent','Also on parent branches'),SL('tLeafHang','Hang down',0,1,0.01),
+   SL('tLeafDensity','Density (more, smaller)',0.3,5,0.05),SL('tFold','Card fold',0,0.6,0.01),BO('tCross','Crossed cards'),SL('tFill','Inner filler cards',0,80,1),
+   SL('tLeafWidth','Card width scale',0.2,3,0.05),
+ ]},
+ {id:'palm',group:'Tree',title:'Palm fronds',show:()=>isTree()&&isPalm(),controls:[
+   SL('tFronds','Fronds',1,40,1),SL('tFrondLen','Length',0.2,8,0.05),SL('tFrondRise','Rise °',-30,85,1),SL('tFrondDroop','Droop °',0,180,1),SL('tFrondSegs','Segments',2,16,1),
+   SL('tLeafWidth','Frond width scale',0.2,3,0.05),
+ ]},
+ {id:'shading',title:'Shading',show:()=>!isRock()&&(!isSolid()||P.mode==='grass'),controls:[
+   SL('roundness','Normal roundness',0,1,0.01),BO('backfaces','Explicit back faces'),SL('alphaCut','Alpha cutoff',0.05,0.95,0.01),
+   SL('colorVar','Color variation',0,1,0.01),SL('innerAO','Inner darkening',0,1,0.01),CO('tint','Tint'),
+ ]},
+ {id:'rshape',group:'Rock',title:'Shape',show:rockShow,open:true,controls:[
+   SL('rPoints','Facets',6,200,1),SL('rJitter','Facet irregularity',0,1,0.01),SL('rStack','Stacked layers',1,8,1),SL('rBox','Blockiness',0,1,0.01),
+   SL('rSize','Size (m)',0.05,10,0.01),SL('rSX','Width',0.1,4,0.01),SL('rSY','Height',0.1,4,0.01),SL('rSZ','Depth',0.1,4,0.01),
+   SL('rAmp','Lumpiness',0,0.8,0.01),SL('rFreq','Lump scale',0.2,5,0.05),
+   SL('rOct','Noise octaves',1,6,1,{show:realRock}),SL('rRidged','Sharpness',0,1,0.01,{show:realRock}),
+   SL('rCuts','Flat facets',0,30,1),SL('rCutDepth','Facet depth',0,0.9,0.01),SL('rCutHard','Facet hardness',0,1,0.01),
+   SL('rFine','Fine detail',0,0.1,0.001,{show:realRock}),SL('rFineFreq','Fine detail scale',1,20,0.5,{show:realRock}),
+   SL('rBottom','Flat base level',0.1,1,0.01),SL('rFlatten','Flat base amount',0,1,0.01),SL('rSink','Sink into ground',0,0.5,0.01),
+   SL('rDetail','Surface detail',0,5,1,{show:realRock}),
+ ]},
+ {id:'rpile',group:'Rock',title:'Pile',show:rockShow,controls:[SL('rCount','Rocks',1,60,1),SL('rPileR','Spread radius',0,6,0.05),SL('rPileVar','Size variation',0,1,0.01)]},
+ {id:'rcolor',group:'Rock',title:'Color',show:rockShow,controls:[
+   CO('rColor','Rock color'),CO('rTopColor','Top colour (stylized)',{show:()=>P.style==='stylized'}),SL('rColorVar','Color variation',0,1,0.01),SL('rFaceVar','Per-facet shade',0,0.5,0.01),
+   BO('rUseTex','Use texture'),SL('rCavity','Crevice darkening',0,2,0.01),SL('rMoss','Moss amount',0,1,0.01),SL('rMossHeight','Moss spread',0,1,0.01),CO('rMossColor','Moss color'),
+   AC('loadRock','Load rock texture…',actions.loadRock),AC('resetRock','Reset rock texture',actions.resetRock),SL('rTexScale','Texture tiling',0.1,8,0.05),
+ ]},
+ {id:'look',title:'Low poly / stylized look',show:()=>isSolid()&&!isRock(),open:true,controls:(()=>{
+   const tb=()=>P.mode==='tree'||P.mode==='bush',t=()=>P.mode==='tree',g=()=>P.mode==='grass';
+   return [CO('tLeafColor','Leaf colour (shadow)',{show:tb}),CO('tLeafColor2','Leaf colour (light)',{show:tb}),CO('tTrunkColor','Trunk colour',{show:t}),
+     OP('tCanopy','Canopy form',{Auto:'auto','Round clumps':'blobs','Single crown':'hull','Cone tiers':'cones'},{show:t}),
+     SL('tBlobs','Clumps',1,60,1,{show:t}),SL('tBlobSize','Clump size',0.1,4,0.01,{show:tb}),SL('tBlobVar','Clump size variation',0,1,0.01,{show:tb}),SL('tBlobLump','Clump lumpiness',0,0.8,0.01,{show:tb}),
+     SL('tTiers','Cone tiers',1,12,1,{show:t}),SL('tConeR','Cone width',0.2,5,0.05,{show:t}),
+     CO('gColor','Grass base colour',{show:g}),CO('gColor2','Grass tip colour',{show:g})]})()},
+ {id:'export',title:'Export',controls:[
+   SL('lodCount','LOD count',1,3,1,{onChange:()=>{if(P.previewLod>=P.lodCount)P.previewLod=P.lodCount-1}}),
+   AC('exportGLB','Export GLB',actions.exportGLB,{accent:true}),
+   AC('exportEach','Export one per piece',actions.exportEach,{show:imgShow}),
+   BO('turntable','Turntable'),
+   AC('reframe','Frame camera',actions.reframe),
+ ]},
+ {id:'tex',title:'Texture optimizer',controls:[
+   OP('texMax','Max resolution',{'256':256,'512':512,'1024':1024,'2048':2048,'4096':4096}),
+   BO('texPOT','Power-of-two sizes'),BO('texLodScale','Half size per LOD'),
+   OP('texOpaqueFmt','Bark / rock format',{'JPEG (smaller)':'jpeg','PNG (lossless)':'png'}),
+   SL('texJpegQ','JPEG quality',0.4,1,0.01),BO('texAlphaBinary','Hard alpha edges'),
+   AC('check','Check export size',actions.check),
+ ]},
+];
+
+const decimalsOf=s=>{const t=String(s);return t.includes('.')?t.split('.')[1].length:0};
+const getObj=c=>c.obj?c.obj():P;
+function commit(c,v){getObj(c)[c.key]=v;if(c.onChange)c.onChange(v);schedule();updateVisibility()}
+function finish(c,v){if(c.onFinish)c.onFinish(v)}
+
+function mkSlider(c){
+  const dec=decimalsOf(c.step),fmt=v=>(+v).toFixed(dec);
+  const val=h('button',{class:'val',type:'button',title:'Click to type a value'});
+  const rng=h('input',{type:'range',min:c.min,max:c.max,step:c.step,'aria-label':c.label});
+  const lbl=h('div',{class:'lbl'},h('span',{},c.label),val);
+  const cur=()=>+getObj(c)[c.key];
+  const paint=()=>{const v=cur();rng.value=v;val.textContent=fmt(v);rng.style.setProperty('--p',((clamp(v,c.min,c.max)-c.min)/(c.max-c.min)*100)+'%')};
+  const fix=x=>+(+x).toFixed(dec);
+  rng.addEventListener('input',()=>{commit(c,fix(rng.value));paint()});
+  rng.addEventListener('change',()=>finish(c,fix(rng.value)));
+  val.addEventListener('click',()=>{
+    const inp=h('input',{class:'num',type:'text',inputmode:'decimal',value:fmt(cur()),'aria-label':c.label+' value'});
+    val.replaceWith(inp);inp.focus();inp.select();let done=false;
+    const end=ok=>{if(done)return;done=true;
+      if(ok){const n=parseFloat(inp.value);if(isFinite(n)){const v=fix(clamp(Math.round(n/c.step)*c.step,c.min,c.max));commit(c,v);finish(c,v)}}
+      inp.replaceWith(val);paint()};
+    inp.addEventListener('keydown',e=>{if(e.key==='Enter')end(true);else if(e.key==='Escape')end(false);e.stopPropagation()});
+    inp.addEventListener('blur',()=>end(true));
+  });
+  return {el:h('div',{class:'row'},lbl,rng),update:paint};
 }
-const barkCtl=fImg.add(actions,'loadBark').name('Load bark image…');
-const barkReset=fImg.add(actions,'resetBark').name('Reset bark');
-
-const fG=gui.addFolder('Grass clump');
-fG.add(P,'gCount',1,400,1).name('Blades');
-fG.add(P,'gRadius',0,1.5,0.01).name('Clump radius');
-fG.add(P,'gHMin',0.02,3,0.01).name('Height min');
-fG.add(P,'gHMax',0.02,3,0.01).name('Height max');
-fG.add(P,'gUseAspect').name('Width from image');
-fG.add(P,'gWidth',0.005,0.5,0.005).name('Blade width');
-fG.add(P,'gWidthScale',0.2,3,0.05).name('Width scale');
-fG.add(P,'gLean',0,80,1).name('Lean °');
-fG.add(P,'gBend',0,120,1).name('Bend °');
-fG.add(P,'gSegs',1,10,1).name('Segments');
-fG.add(P,'gNormalUp',0,1,0.01).name('Normals point up');
-fG.add(P,'gBaseAO',0,1,0.01).name('Base darkening');
-
-const fB=gui.addFolder('Bush');
-fB.add(P,'bCount',1,1500,1).name('Cards');
-fB.add(P,'bRxz',0.05,4,0.01).name('Width radius');
-fB.add(P,'bRy',0.05,4,0.01).name('Height radius');
-fB.add(P,'bLift',0,4,0.01).name('Center height');
-fB.add(P,'bSize',0.02,3,0.01).name('Card size');
-fB.add(P,'bSizeVar',0,1,0.01).name('Size variation');
-fB.add(P,'bShell',0,1,0.01).name('Surface vs volume');
-fB.add(P,'bOutward',0,1,0.01).name('Face outward');
-fB.add(P,'bDensity',0.3,5,0.05).name('Density (more, smaller)');
-fB.add(P,'bFold',0,0.6,0.01).name('Card fold');
-fB.add(P,'bCross').name('Crossed cards');
-
-const fT=gui.addFolder('Tree');
-fT.add(actions,'preset',Object.keys(PRESETS)).name('Preset').onChange(v=>{Object.assign(P,TREE_DEFAULTS,PRESETS[v]);updateFolders();gui.controllersRecursive().forEach(c=>c.updateDisplay());needFrame=true;schedule()});
-fT.add(P,'tKind',{'Branching':'branching','Palm':'palm'}).name('Kind').onChange(()=>updateFolders());
-const fTr=fT.addFolder('Trunk');
-fTr.add(P,'tTrunks',1,8,1).name('Trunks');
-fTr.add(P,'tTrunkSpread',0,60,1).name('Lean / spread °');
-fTr.add(P,'tBarkStyle',{Brown:'brown',Dark:'dark',Birch:'birch',Pine:'pine',Palm:'palm'}).name('Bark style').onChange(()=>{state.barkCustom=false;state.barkBuilt=null});
-fTr.addColor(P,'tBarkTint').name('Bark tint');
-fTr.add(P,'tBarkU',0.5,6,0.1).name('Bark tiling around');
-fTr.add(P,'tBarkV',0.05,3,0.05).name('Bark tiling along');
-fTr.add(P,'tTrunkLen',0.2,20,0.1).name('Height');
-fTr.add(P,'tTrunkRad',0.01,1.5,0.01).name('Radius');
-fTr.add(P,'tFlare',0,2,0.05).name('Root flare');
-fTr.add(P,'tTrunkGnarl',0,0.5,0.01).name('Wobble');
-fTr.add(P,'tTaper',0.02,1,0.01).name('Tip radius ratio');
-fTr.add(P,'tSegs',3,30,1).name('Length segments');
-fTr.add(P,'tRadial',3,24,1).name('Radial segments');
-const fBr=fT.addFolder('Branches');
-fBr.add(P,'tLevels',0,3,1).name('Levels');
-fBr.add(P,'tC1',0,60,1).name('Level 1 count');
-fBr.add(P,'tC2',0,20,1).name('Level 2 count');
-fBr.add(P,'tC3',0,12,1).name('Level 3 count');
-fBr.add(P,'tShape',{Spherical:'spherical',Conical:'conical',Flame:'flame','Inverse cone':'inverse',Uniform:'uniform'}).name('Crown shape');
-fBr.add(P,'tAngle',0,120,1).name('Angle °');
-fBr.add(P,'tAngleVar',0,45,1).name('Angle variation');
-fBr.add(P,'tLenRatio',0.1,1.2,0.01).name('Length ratio');
-fBr.add(P,'tRadRatio',0.1,1,0.01).name('Radius ratio');
-fBr.add(P,'tChildStart',0,0.95,0.01).name('Start along parent');
-fBr.add(P,'tGnarl',0,0.8,0.01).name('Gnarl');
-fBr.add(P,'tUpPull',-0.3,0.3,0.01).name('Up pull / droop');
-fBr.add(P,'tTwigDroop',-0.2,0.8,0.01).name('Twig weeping');
-const fL=fT.addFolder('Leaves');
-fL.add(P,'tLeaves',0,60,1).name('Cards per twig');
-fL.add(P,'tLeafSize',0.05,4,0.01).name('Card size');
-fL.add(P,'tLeafVar',0,1,0.01).name('Size variation');
-fL.add(P,'tLeafStart',0,1,0.01).name('Start along twig');
-fL.add(P,'tLeafAngle',0,110,1).name('Angle from twig °');
-fL.add(P,'tLeavesOnParent').name('Also on parent branches');
-fL.add(P,'tLeafHang',0,1,0.01).name('Hang down');
-fL.add(P,'tLeafDensity',0.3,5,0.05).name('Density (more, smaller)');
-fL.add(P,'tFold',0,0.6,0.01).name('Card fold');
-fL.add(P,'tCross').name('Crossed cards');
-fL.add(P,'tFill',0,80,1).name('Inner filler cards');
-fL.add(P,'tLeafWidth',0.2,3,0.05).name('Card width scale');
-const fPalm=fT.addFolder('Palm fronds');
-fPalm.add(P,'tFronds',1,40,1).name('Fronds');
-fPalm.add(P,'tFrondLen',0.2,8,0.05).name('Length');
-fPalm.add(P,'tFrondRise',-30,85,1).name('Rise °');
-fPalm.add(P,'tFrondDroop',0,180,1).name('Droop °');
-fPalm.add(P,'tFrondSegs',2,16,1).name('Segments');
-fPalm.add(P,'tLeafWidth',0.2,3,0.05).name('Frond width scale');
-
-const fS=gui.addFolder('Shading');
-fS.add(P,'roundness',0,1,0.01).name('Normal roundness');
-fS.add(P,'backfaces').name('Explicit back faces');
-fS.add(P,'alphaCut',0.05,0.95,0.01).name('Alpha cutoff');
-fS.add(P,'colorVar',0,1,0.01).name('Color variation');
-fS.add(P,'innerAO',0,1,0.01).name('Inner darkening');
-fS.addColor(P,'tint').name('Tint');
-
-const fR=gui.addFolder('Rock');
-actions.rockPreset='Boulder';
-actions.loadRock=()=>{P.rUseTex=true;gui.controllersRecursive().forEach(c=>c.updateDisplay());document.getElementById('fileRock').click()};
-actions.resetRock=()=>{if(state.rockTex)state.rockTex.dispose();state.rockTex=makeRockTex();schedule()};
-fR.add(actions,'rockPreset',Object.keys(ROCK_PRESETS)).name('Preset').onChange(v=>{const tex=P.rUseTex;Object.assign(P,ROCK_DEFAULTS,ROCK_PRESETS[v]);P.rUseTex=tex;updateFolders();gui.controllersRecursive().forEach(c=>c.updateDisplay());needFrame=true;schedule()});
-const fRs=fR.addFolder('Shape');
-const lowCtls=[fRs.add(P,'rPoints',6,200,1).name('Facets'),fRs.add(P,'rJitter',0,1,0.01).name('Facet irregularity'),fRs.add(P,'rStack',1,8,1).name('Stacked layers'),fRs.add(P,'rBox',0,1,0.01).name('Blockiness')];
-fRs.add(P,'rSize',0.05,10,0.01).name('Size (m)');
-fRs.add(P,'rSX',0.1,4,0.01).name('Width');
-fRs.add(P,'rSY',0.1,4,0.01).name('Height');
-fRs.add(P,'rSZ',0.1,4,0.01).name('Depth');
-fRs.add(P,'rAmp',0,0.8,0.01).name('Lumpiness');
-fRs.add(P,'rFreq',0.2,5,0.05).name('Lump scale');
-const smoothCtls=[fRs.add(P,'rOct',1,6,1).name('Noise octaves'),fRs.add(P,'rRidged',0,1,0.01).name('Sharpness')];
-fRs.add(P,'rCuts',0,30,1).name('Flat facets');
-fRs.add(P,'rCutDepth',0,0.9,0.01).name('Facet depth');
-fRs.add(P,'rCutHard',0,1,0.01).name('Facet hardness');
-smoothCtls.push(fRs.add(P,'rFine',0,0.1,0.001).name('Fine detail'),fRs.add(P,'rFineFreq',1,20,0.5).name('Fine detail scale'));
-fRs.add(P,'rBottom',0.1,1,0.01).name('Flat base level');
-fRs.add(P,'rFlatten',0,1,0.01).name('Flat base amount');
-fRs.add(P,'rSink',0,0.5,0.01).name('Sink into ground');
-smoothCtls.push(fRs.add(P,'rDetail',0,5,1).name('Surface detail'));
-const fRp=fR.addFolder('Pile');
-fRp.add(P,'rCount',1,60,1).name('Rocks');
-fRp.add(P,'rPileR',0,6,0.05).name('Spread radius');
-fRp.add(P,'rPileVar',0,1,0.01).name('Size variation');
-const fRc=fR.addFolder('Color');
-fRc.addColor(P,'rColor').name('Rock color');
-const rTopCtl=fRc.addColor(P,'rTopColor').name('Top colour (stylized)');
-fRc.add(P,'rColorVar',0,1,0.01).name('Color variation');
-fRc.add(P,'rFaceVar',0,0.5,0.01).name('Per-facet shade');
-fRc.add(P,'rUseTex').name('Use texture');
-fRc.add(P,'rCavity',0,2,0.01).name('Crevice darkening');
-fRc.add(P,'rMoss',0,1,0.01).name('Moss amount');
-fRc.add(P,'rMossHeight',0,1,0.01).name('Moss spread');
-fRc.addColor(P,'rMossColor').name('Moss color');
-fRc.add(actions,'loadRock').name('Load rock texture…');
-fRc.add(actions,'resetRock').name('Reset rock texture');
-fRc.add(P,'rTexScale',0.1,8,0.05).name('Texture tiling');
-
-const fSty=gui.addFolder('Low poly / stylized look');
-const styTree=[fSty.addColor(P,'tLeafColor').name('Leaf colour (shadow)'),fSty.addColor(P,'tLeafColor2').name('Leaf colour (light)'),fSty.addColor(P,'tTrunkColor').name('Trunk colour'),
-  fSty.add(P,'tCanopy',{Auto:'auto','Round clumps':'blobs','Single crown':'hull','Cone tiers':'cones'}).name('Canopy form'),
-  fSty.add(P,'tBlobs',1,60,1).name('Clumps'),fSty.add(P,'tBlobSize',0.1,4,0.01).name('Clump size'),fSty.add(P,'tBlobVar',0,1,0.01).name('Clump size variation'),fSty.add(P,'tBlobLump',0,0.8,0.01).name('Clump lumpiness'),
-  fSty.add(P,'tTiers',1,12,1).name('Cone tiers'),fSty.add(P,'tConeR',0.2,5,0.05).name('Cone width')];
-const styGrass=[fSty.addColor(P,'gColor').name('Grass base colour'),fSty.addColor(P,'gColor2').name('Grass tip colour')];
-const fE=gui.addFolder('Export');
-const nameCtl=fE.add(P,'name').name('Asset name');
-fE.add(P,'lodCount',1,3,1).name('LOD count');
-fE.add(P,'previewLod',0,2,1).name('Preview LOD');
-fE.add(actions,'exportGLB').name('⬇ Export GLB');
-const fTex=fE.addFolder('Texture optimizer');
-fTex.add(P,'texMax',{'256':256,'512':512,'1024':1024,'2048':2048,'4096':4096}).name('Max resolution');
-fTex.add(P,'texPOT').name('Power-of-two sizes');
-fTex.add(P,'texLodScale').name('Half size per LOD');
-fTex.add(P,'texOpaqueFmt',{'JPEG (smaller)':'jpeg','PNG (lossless)':'png'}).name('Bark / rock format');
-fTex.add(P,'texJpegQ',0.4,1,0.01).name('JPEG quality');
-fTex.add(P,'texAlphaBinary').name('Hard alpha edges');
-fTex.add({check:async()=>{busy(true);try{texReport.length=0;const files=await exportFiles();let tot=0;
-  const rows=files.map((f,i)=>{tot+=f.data.length;return `${f.name}: <b>${(f.data.length/1024).toFixed(0)} KB</b>`});
-  document.getElementById('info').innerHTML+=`<br><b>Export check</b><br>${rows.join('<br>')}<br>Total ${(tot/1024).toFixed(0)} KB<br><span style="opacity:.8">${[...new Set(texReport)].join('<br>')}</span>`;
-  window.__texCheck={files:files.map(f=>[f.name,f.data.length]),tex:[...texReport]};}catch(err){note('Size check failed: '+err.message)}finally{busy(false)}}},'check').name('Check export size');
-const eachCtl=fE.add(actions,'exportEach').name('⬇ Export one per piece');
-fE.add(P,'turntable').name('Turntable');
-fE.add(actions,'reframe').name('Frame camera');
-
-function updateFolders(){
-  const rock=P.mode==='rock',solid=P.style!=='cards';fR.show(rock);
-  fSty.show(solid&&!rock);styTree.forEach((c,i)=>c.show(P.mode==='tree'||(P.mode==='bush'&&(i<2||i===5||i===6||i===7))));fS.show(!rock&&(!solid||P.mode==='grass'));styGrass.forEach(c=>c.show(P.mode==='grass'));rTopCtl.show(P.style==='stylized');if(typeof lowCtls!=='undefined'){const real=rockStyle()==='real';smoothCtls.forEach(c=>c.show(real))}fImg.show(!rock&&!solid);fClump.show(P.mode!=='grass');eachCtl.show(!rock&&!solid);document.getElementById('pieces').style.display=rock||solid?'none':'flex';
-  fG.show(P.mode==='grass');fB.show(P.mode==='bush');fT.show(P.mode==='tree');
-  barkCtl.show(P.mode==='tree');
-  const palm=P.tKind==='palm';fPalm.show(palm);fBr.show(!palm);fL.show(!palm);barkReset.show(P.mode==='tree');
+function mkBool(c){
+  const t=h('button',{class:'tog',type:'button',role:'switch','aria-label':c.label});
+  const paint=()=>t.setAttribute('aria-checked',getObj(c)[c.key]?'true':'false');
+  t.addEventListener('click',()=>{const v=!getObj(c)[c.key];commit(c,v);finish(c,v);paint()});
+  return {el:h('div',{class:'row inl'},h('div',{class:'lbl'},c.label),t),update:paint};
 }
-gui.onChange(()=>schedule());
-updateFolders();renderPieces();
-fT.folders.forEach(f=>f.close());fBr.open();
-rebuild();
+function mkOptions(c){
+  const ents=Object.entries(c.opts),vals=ents.map(e=>e[1]);
+  const idx=()=>Math.max(0,vals.findIndex(v=>v===getObj(c)[c.key]));
+  const pick=i=>{commit(c,vals[i]);finish(c,vals[i]);paint()};
+  const seg=ents.length<=4&&ents.reduce((t,e)=>t+e[0].length,0)<=30;
+  let paint,box;
+  if(seg){
+    const btns=ents.map(([l],i)=>h('button',{type:'button',title:l,onclick:()=>pick(i)},l));
+    box=h('div',{class:'seg full',role:'group','aria-label':c.label},btns);
+    paint=()=>btns.forEach((b,i)=>b.classList.toggle('on',i===idx()));
+  }else{
+    const sel=h('select',{'aria-label':c.label,onchange:()=>pick(+sel.value)},ents.map(([l],i)=>h('option',{value:i},l)));
+    box=h('div',{class:'sel-wrap'},sel);paint=()=>{sel.value=idx()};
+  }
+  return {el:h('div',{class:'row'},h('div',{class:'lbl'},c.label),box),update:paint};
+}
+function mkColor(c){
+  const inp=h('input',{type:'color','aria-label':c.label}),hex=h('span',{class:'hex'});
+  const paint=()=>{const v=getObj(c)[c.key];inp.value=v;sw.style.background=v;hex.textContent=String(v).replace('#','')};
+  const sw=h('label',{},inp);
+  inp.addEventListener('input',()=>{commit(c,inp.value);paint()});
+  inp.addEventListener('change',()=>finish(c,inp.value));
+  return {el:h('div',{class:'row inl'},h('div',{class:'lbl'},c.label),h('div',{class:'sw'},hex,sw)),update:paint};
+}
+function mkAction(c){
+  return {el:h('div',{class:'row'},h('button',{class:'abtn'+(c.accent?' accent':''),type:'button',onclick:()=>c.fn()},c.label)),update(){}};
+}
+function mkControl(c){const m={s:mkSlider,b:mkBool,o:mkOptions,c:mkColor,a:mkAction}[c.t](c);m.c=c;m.update();return m}
+
+const secEls=[];   // {sec, el, body, built:[], ...}
+function renderSection(s){
+  s.body.innerHTML='';
+  const list=s.sec.dynamic?s.sec.build():s.sec.controls;
+  s.built=list.map(c=>{const m=mkControl(c);s.body.append(m.el);return m});
+  if(s.titleEl)s.titleEl.textContent=typeof s.sec.title==='function'?s.sec.title():s.sec.title;
+}
+function buildInspector(){
+  const root=document.getElementById('insp');root.innerHTML='';
+  // header: editable name, subtitle, preset
+  const nm=h('input',{class:'nm',id:'nameInp',type:'text','aria-label':'Asset name',spellcheck:'false'});
+  nm.addEventListener('input',()=>{P.name=nm.value;if(ed.id){const a=lib.assets.get(ed.id);if(a){a.name=P.name;renderLibrary()}}schedule()});
+  nm.addEventListener('keydown',e=>{if(e.key==='Enter')nm.blur();e.stopPropagation()});
+  nm.addEventListener('change',()=>{if(!nm.value.trim()){nm.value=P.name=NAMES[P.mode];if(ed.id){const a=lib.assets.get(ed.id);if(a){a.name=P.name;renderLibrary()}}schedule()}}); // no blank names
+  const presetSel=h('select',{id:'presetSel','aria-label':'Preset'});
+  presetSel.addEventListener('change',()=>{const v=presetSel.value;if(P.mode==='tree')applyTreePreset(v);else if(P.mode==='rock')applyRockPreset(v)});
+  root.append(h('div',{class:'ihead'},
+    h('div',{class:'nmwrap'},nm,h('div',{class:'sub'},h('span',{id:'subTxt'}),h('span',{id:'saved'})))));
+  root.append(h('div',{class:'presetrow',id:'presetWrap'},h('span',{class:'lbl'},'Preset'),h('div',{class:'sel-wrap'},presetSel)));
+  const holder=h('div',{id:'secs'});root.append(holder);
+  secEls.length=0;let lastGroup=null;
+  for(const sec of SECTIONS){
+    let gl=null;
+    if(sec.group&&sec.group!==lastGroup){gl=h('div',{class:'grp'},sec.group);holder.append(gl)}
+    lastGroup=sec.group||null;
+    const body=h('div',{class:'sb'}),titleEl=h('span',{});
+    const head=h('button',{class:'sh',type:'button','aria-expanded':sec.open?'true':'false'},titleEl,h('span',{class:'chev',html:ICON.chev}));
+    const el=h('div',{class:'sec'+(sec.open?'':' closed'),'data-sec':sec.id},head,body);
+    head.addEventListener('click',()=>{const c=el.classList.toggle('closed');head.setAttribute('aria-expanded',c?'false':'true')});
+    holder.append(el);
+    const s={sec,el,body,titleEl,gl,built:[]};secEls.push(s);renderSection(s);
+  }
+}
+function refreshPieceEditor(){const s=secEls.find(x=>x.sec.id==='piece');if(s){renderSection(s);updateVisibility()}}
+const NAMES={grass:'Grass',bush:'Bush',tree:'Tree',rock:'Rock'};
+const STYLE_LABEL={cards:'Realistic',lowpoly:'Low poly',stylized:'Stylized'};
+function updateVisibility(){
+  const grpVis=new Map();
+  for(const s of secEls){
+    const vis=!s.sec.show||!!s.sec.show();
+    s.el.hidden=!vis;
+    if(s.sec.group)grpVis.set(s.sec.group,(grpVis.get(s.sec.group)||vis));
+    if(vis)for(const m of s.built)m.el.hidden=!!(m.c.show&&!m.c.show());
+  }
+  for(const s of secEls)if(s.gl)s.gl.hidden=!grpVis.get(s.sec.group);
+  const pcs=document.getElementById('pieces');if(pcs)pcs.style.display=(isRock()||isSolid())?'none':'flex';
+  const wrap=document.getElementById('presetWrap');if(wrap)wrap.style.display=(P.mode==='tree'||P.mode==='rock')?'flex':'none';
+}
+const updateFolders=updateVisibility;
+function refreshUI(){
+  if(!secEls.length)return;
+  for(const s of secEls)for(const m of s.built)m.update();
+  const nm=document.getElementById('nameInp');if(nm&&document.activeElement!==nm)nm.value=P.name;
+  const presets=P.mode==='rock'?Object.keys(ROCK_PRESETS):Object.keys(PRESETS),sel=document.getElementById('presetSel');
+  if(sel){const key=P.mode==='rock'?'rock':'tree';if(sel.dataset.kind!==key){sel.innerHTML='';presets.forEach(p=>sel.append(h('option',{value:p},p)));sel.dataset.kind=key}
+    sel.value=P.mode==='rock'?uiState.rockPreset:uiState.preset}
+  const sub=document.getElementById('subTxt');
+  if(sub)sub.textContent=`${NAMES[P.mode]} · ${STYLE_LABEL[P.style]}`+(P.mode==='tree'?` · ${uiState.preset}`:P.mode==='rock'?` · ${uiState.rockPreset}`:'');
+  updateVisibility();
+  if(typeof refreshChrome==='function')refreshChrome();
+}
+function setType(v){
+  P.mode=v;P.name=NAMES[v];updateFolders();renderPieces();needFrame=true;refreshUI();schedule();
+}
+function setStyle(v){
+  P.style=v;P.rUseTex=P.style==='cards';refreshUI();updateFolders();needFrame=true;schedule();
+}
+
+/* ====================================================================
+   CHROME: top bar, viewport overlays, library panel, group dock, shortcuts
+   ==================================================================== */
+const $=id=>document.getElementById(id);
+const fmtTris=n=>n>=1000?(n/1000).toFixed(1)+'k':String(Math.round(n));
+const MODES=[['grass','Grass'],['bush','Bush'],['tree','Tree'],['rock','Rock']];
+const STYLES=[['cards','Realistic'],['lowpoly','Low poly'],['stylized','Stylized']];
+const VIEWS=[['shaded','Shaded'],['wireframe','Wireframe'],['overdraw','Overdraw'],['uv','UV checker']];
+function segButtons(host,items,onPick){
+  host.innerHTML='';
+  return items.map(([v,l])=>{const b=h('button',{type:'button','data-v':v,onclick:()=>onPick(v)},l);host.append(b);return b});
+}
+const segMode=segButtons($('segMode'),MODES,setType);
+const segStyle=segButtons($('segStyle'),STYLES,setStyle);
+const viewBtns=segButtons($('ovViews'),VIEWS,setViewMode);
+const envBtns=segButtons($('ovEnv'),[['studio','Studio'],['sky','Sky']],v=>{setEnv(v);refreshChrome()});
+const lodBtns=[0,1,2].map(i=>{const b=h('button',{type:'button',onclick:()=>setPreviewLod(i)},'LOD'+i);$('ovLod').append(b);return b});
+function setPreviewLod(i){
+  if(i>=P.lodCount||P.previewLod===i)return;P.previewLod=i;refreshChrome();
+  if(groupMode)composeGroup({});else schedule(true);
+}
+// seed chip
+{
+  const sc=$('seedChip');
+  const k=h('span',{class:'k'},'Seed'),val=h('span',{id:'seedVal',tabindex:'0',role:'button',title:'Click to type a seed'});
+  const rnd=h('button',{type:'button',id:'btnRandom',onclick:()=>actions.randomize()},'Randomize');
+  sc.append(k,val,rnd);
+  const edit=()=>{
+    const inp=h('input',{type:'text',inputmode:'numeric',value:P.seed,'aria-label':'Seed'});val.replaceWith(inp);inp.focus();inp.select();let done=false;
+    const end=ok=>{if(done)return;done=true;if(ok){const n=parseInt(inp.value,10);if(isFinite(n)){P.seed=clamp(n,0,99999);schedule()}}inp.replaceWith(val);refreshChrome()};
+    inp.addEventListener('keydown',e=>{if(e.key==='Enter')end(true);else if(e.key==='Escape')end(false);e.stopPropagation()});
+    inp.addEventListener('blur',()=>end(true));
+  };
+  val.addEventListener('click',edit);val.addEventListener('keydown',e=>{if(e.key==='Enter')edit()});
+}
+$('pcToggle').onclick=()=>{const c=$('pieces').classList.toggle('collapsed');$('pcToggle').setAttribute('aria-label',c?'Expand pieces strip':'Collapse pieces strip')};
+$('pcHint').parentElement.addEventListener('dblclick',()=>$('pcToggle').click());
+
+function refreshChrome(){
+  segMode.forEach(b=>b.classList.toggle('on',b.dataset.v===P.mode));
+  segStyle.forEach(b=>b.classList.toggle('on',b.dataset.v===P.style));
+  viewBtns.forEach(b=>b.classList.toggle('on',b.dataset.v===viewState.mode));
+  envBtns.forEach(b=>b.classList.toggle('on',b.dataset.v===envName));
+  lodBtns.forEach((b,i)=>{b.disabled=i>=P.lodCount;b.classList.toggle('on',i===P.previewLod)});
+  const sv=$('seedVal');if(sv)sv.textContent=P.seed;
+  if(ed.id&&!saveTimer)setSaveState('saved');else if(!ed.id)setSaveState('none');
+  const sub=$('subTxt');
+  const each=$('menuExport').querySelector('[data-k=each]');if(each)each.disabled=!imgShow();
+  const eg=$('menuExport').querySelector('[data-k=group]');if(eg)eg.hidden=!groupMode;
+  const egs=$('menuExport').querySelector('[data-k=groupsep]');if(egs)egs.hidden=!groupMode;
+}
+const refreshViewUI=refreshChrome;
+
+/* ---- top bar actions + menus */
+$('btnSave').onclick=()=>{if(!flushSave())saveCurrent();showInfo('<b>Saved to library</b>',2200)};
+$('btnExport').onclick=()=>exportGLB();
+{
+  const m=$('menuExport');
+  const item=(k,label,fn)=>h('button',{type:'button','data-k':k,role:'menuitem',onclick:()=>{m.hidden=true;fn()}},label);
+  m.append(item('each','Export one per piece',()=>exportPiecesSafe()),item('check','Check export size',()=>actions.check()),
+    h('hr',{'data-k':'groupsep'}),item('group','Export group',()=>exportGroup()));
+  $('btnCaret').onclick=e=>{e.stopPropagation();refreshChrome();m.hidden=!m.hidden};
+}
+addEventListener('pointerdown',e=>{
+  const m=$('menuExport');if(!m.hidden&&!m.contains(e.target)&&e.target!==$('btnCaret')&&!$('btnCaret').contains(e.target))m.hidden=true;
+  const cx=$('ctx');if(cx&&!cx.hidden&&!cx.contains(e.target))cx.hidden=true;
+  const pk=$('picker');if(pk&&!pk.hidden&&!pk.contains(e.target)&&!e.target.closest('.addm'))pk.hidden=true;
+},true);
+
+/* ---- context menu (shared by asset cards and group rows) */
+const ctx=h('div',{class:'menu',id:'ctx',hidden:true,role:'menu'});document.body.append(ctx);
+function openMenu(anchor,items){
+  ctx.innerHTML='';
+  const render=its=>{ctx.innerHTML='';its.forEach(it=>{
+    if(it.sep){ctx.append(h('hr'));return}
+    if(it.confirm){ctx.append(h('div',{class:'confirm'},h('span',{},it.confirm),h('div',{},h('button',{class:'btn sm',type:'button',style:'color:var(--danger);border-color:var(--danger)',onclick:()=>{ctx.hidden=true;it.yes()}},'Delete'),h('button',{class:'btn sm',type:'button',onclick:()=>{ctx.hidden=true}},'Cancel'))));return}
+    ctx.append(h('button',{type:'button',role:'menuitem',class:it.danger?'danger':'',disabled:it.disabled,onclick:e=>{e.stopPropagation();if(it.ask)render([{confirm:it.ask,yes:it.fn}]);else{ctx.hidden=true;it.fn()}}},it.label))})};
+  render(items);ctx.hidden=false;
+  const r=anchor.getBoundingClientRect(),mw=ctx.offsetWidth,mh=ctx.offsetHeight;
+  ctx.style.left=Math.max(8,Math.min(innerWidth-mw-8,r.left))+'px';ctx.style.top=Math.min(innerHeight-mh-8,r.bottom+4)+'px';
+  anchor.classList.add('open');setTimeout(()=>anchor.classList.remove('open'),0);
+}
+
+/* ---- library panel */
+let libQuery='',renaming=null,libRendering=false;
+const libEl=$('lib');
+{
+  const s=h('label',{class:'search'},h('span',{html:ICON.search}),h('input',{type:'search',placeholder:'Search library','aria-label':'Search library',oninput:e=>{libQuery=e.target.value.trim().toLowerCase();renderLibrary()}}));
+  libEl.append(s,h('div',{id:'groupsBox'}),h('div',{id:'assetsBox'}));
+}
+function startRename(kind,id){renaming={kind,id};renderLibrary()}
+// renderLibrary runs on every autosave: the rename field is rebuilt with what was typed so far, and the blur that
+// removing the old field fires is ignored (libRendering) instead of committing a half-typed name
+function renameInput(kind,id,value){
+  const inp=h('input',{class:'rn',type:'text',value:renaming&&renaming.value!=null?renaming.value:value,'aria-label':'Rename'});
+  let done=false;const end=ok=>{if(done)return;done=true;renaming=null;if(ok&&inp.value.trim())(kind==='asset'?renameAsset:renameGroup)(id,inp.value);else renderLibrary()};
+  inp.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter')end(true);else if(e.key==='Escape')end(false)});
+  inp.addEventListener('blur',()=>{if(!libRendering)end(true)});inp.addEventListener('click',e=>e.stopPropagation());
+  return inp;
+}
+async function clickAsset(id){
+  if(groupMode){
+    if(groupMode.items.has(id))return selectMember(id);
+    closeGroup();
+  }
+  return loadAsset(id);
+}
+function renderLibrary(){
+  const gb=$('groupsBox'),ab=$('assetsBox');if(!gb)return;
+  libRendering=true;try{renderLibraryInner(gb,ab)}finally{libRendering=false}
+  const ri=renaming&&libEl.querySelector('input.rn');
+  if(ri&&document.activeElement!==ri){ri.focus();if(renaming.sel)ri.setSelectionRange(renaming.sel[0],renaming.sel[1]);else ri.select()}
+}
+function renderLibraryInner(gb,ab){
+  const old=renaming&&libEl.querySelector('input.rn');
+  if(old&&document.activeElement===old){renaming.value=old.value;renaming.sel=[old.selectionStart,old.selectionEnd]}
+  gb.innerHTML='';
+  gb.append(h('div',{class:'sechd'},h('span',{},'Groups'),h('button',{class:'iconbtn',type:'button','aria-label':'New group',title:'New group',html:ICON.plus,onclick:()=>{const id=createGroup();startRename('group',id)}})));
+  const gl=h('div',{class:'glist'});gb.append(gl);
+  const groups=[...lib.groups.values()].filter(g=>!libQuery||g.name.toLowerCase().includes(libQuery));
+  if(!lib.groups.size)gl.append(h('div',{class:'empty',style:'padding:10px'},'No groups yet. Use + to put assets side by side in one scene.'));
+  for(const g of groups){
+    const open=groupMode&&groupMode.group.id===g.id;
+    const more=h('button',{class:'iconbtn more',type:'button','aria-label':'Group options',html:ICON.dots});
+    more.addEventListener('click',e=>{e.stopPropagation();openMenu(more,[{label:'Open',fn:()=>openGroup(g.id)},{label:'Rename',fn:()=>startRename('group',g.id)},{sep:true},{label:'Delete group',danger:true,ask:`Delete group "${g.name}"? Its assets stay in the library.`,fn:()=>deleteGroup(g.id)}])});
+    const row=h('div',{class:'grow-item'+(open?' sel':''),role:'button',tabindex:'0','data-group':g.id,onclick:()=>{if(!(renaming&&renaming.id===g.id))openGroup(g.id)},onkeydown:e=>{if(e.key==='Enter'&&e.target===row)openGroup(g.id)}},
+      renaming&&renaming.kind==='group'&&renaming.id===g.id?renameInput('group',g.id,g.name):h('span',{class:'nm',title:g.name},g.name),
+      h('span',{class:'ct'},g.members.length),more);
+    row.addEventListener('dblclick',()=>startRename('group',g.id));
+    gl.append(row);
+  }
+  ab.innerHTML='';
+  const all=[...lib.assets.values()].sort((a,b)=>b.created-a.created);
+  const list=all.filter(a=>!libQuery||(a.name+' '+a.mode+' '+STYLE_LABEL[a.style]).toLowerCase().includes(libQuery));
+  ab.append(h('div',{class:'sechd'},h('span',{},'Assets'+(all.length?' \u00b7 '+all.length:'')),h('button',{class:'iconbtn',type:'button','aria-label':'New asset',title:'New blank asset',html:ICON.plus,onclick:()=>newAsset()})));
+  if(!all.length)ab.append(h('div',{class:'empty'},'Nothing saved yet. Shape something, then Save to library.'));
+  else if(!list.length)ab.append(h('div',{class:'empty'},'No assets match your search.'));
+  const grid=h('div',{class:'agrid'});ab.append(grid);
+  for(const a of list){
+    const more=h('button',{class:'iconbtn more',type:'button','aria-label':'Asset options',html:ICON.dots});
+    more.addEventListener('click',e=>{e.stopPropagation();openMenu(more,[
+      {label:'Rename',fn:()=>startRename('asset',a.id)},
+      {label:'Duplicate',fn:()=>duplicateAsset(a.id)},
+      {label:'Add to open group',disabled:!groupMode||groupMode.group.members.some(m=>m.assetId===a.id),fn:()=>addToGroup(groupMode.group.id,a.id)},
+      {sep:true},{label:'Delete',danger:true,ask:`Delete "${a.name}" from the library?`,fn:()=>deleteAsset(a.id)}])});
+    const renamingMe=renaming&&renaming.kind==='asset'&&renaming.id===a.id;
+    const card=h('div',{class:'acard'+(a.id===ed.id?' sel':''),role:'button',tabindex:'0','data-asset':a.id,title:a.name,
+      onclick:()=>{if(!renamingMe)clickAsset(a.id)},onkeydown:e=>{if(e.key==='Enter'&&e.target===card)clickAsset(a.id)}},
+      h('div',{class:'th'},a.thumb?h('img',{src:a.thumb,alt:'',draggable:'false'}):null),
+      renamingMe?renameInput('asset',a.id,a.name):h('div',{class:'nm'},a.name),
+      h('div',{class:'sub'},`${NAMES[a.mode]} · ${STYLE_LABEL[a.style]}`),more);
+    grid.append(card);
+  }
+}
+
+/* ---- group dock */
+let dockBack=null;
+const memFade=m=>{const o=m.scrollWidth-m.clientWidth;m.classList.toggle('fl',o>1&&m.scrollLeft>1);m.classList.toggle('fr',o>1&&m.scrollLeft<o-1)};
+const memRO=new ResizeObserver(es=>es.forEach(e=>memFade(e.target)));
+function refreshDock(){
+  const dock=$('dock');if(!groupMode){dock.innerHTML='';dockBack=null;return}
+  const g=groupMode.group,pickerOpen=$('picker')&&!$('picker').hidden,oldMem=dock.querySelector('.mem'),sl=oldMem?oldMem.scrollLeft:0;
+  // the name field is kept (not rebuilt) so an autosave re-render can't eat or half-commit what is being typed
+  if(!dockBack||dockBack.dataset.gid!==g.id){
+    const nm=h('input',{type:'text',value:g.name,'aria-label':'Group name',spellcheck:'false'});
+    nm.addEventListener('change',()=>{if(nm.value.trim())renameGroup(g.id,nm.value);else nm.value=g.name});nm.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter')nm.blur();else if(e.key==='Escape'){nm.value=g.name;nm.blur()}});
+    dockBack=h('div',{class:'back','data-gid':g.id},h('button',{type:'button',id:'btnClose',onclick:()=>closeGroup()},h('span',{html:ICON.back}),'Close group'),nm);
+  }else{const nm=dockBack.querySelector('input');if(document.activeElement!==nm)nm.value=g.name}
+  for(const c of [...dock.children])if(c!==dockBack)c.remove();
+  if(dockBack.parentNode!==dock)dock.prepend(dockBack);
+  const mem=h('div',{class:'mem'});dock.append(mem);
+  mem.addEventListener('scroll',()=>memFade(mem),{passive:true});
+  mem.addEventListener('wheel',e=>{if(Math.abs(e.deltaY)>Math.abs(e.deltaX)&&mem.scrollWidth>mem.clientWidth){mem.scrollLeft+=e.deltaY;e.preventDefault()}},{passive:false});
+  let any=false;
+  for(const m of g.members){
+    const a=lib.assets.get(m.assetId);if(!a)continue;any=true;const it=groupMode.items.get(m.assetId);
+    const x=h('button',{class:'x',type:'button','aria-label':'Remove '+a.name,title:'Remove from group',html:ICON.x});
+    x.addEventListener('click',e=>{e.stopPropagation();removeFromGroup(g.id,m.assetId)});
+    const card=h('div',{class:'mc'+(m.assetId===ed.id?' sel':''),role:'button',tabindex:'0','data-id':m.assetId,onclick:()=>selectMember(m.assetId),onkeydown:e=>{if(e.key==='Enter'&&e.target===card)selectMember(m.assetId)}},
+      h('span',{class:'nm',title:a.name},a.name),h('span',{class:'tr'},(it?fmtTris(it.tris):'…')+' tris'),x);
+    mem.append(card);
+  }
+  if(!any)mem.append(h('div',{style:'color:var(--muted);align-self:center;padding:0 6px'},'Empty group'));
+  const add=h('button',{class:'addm',type:'button',onclick:()=>togglePicker()},'+ Add from library');
+  const arr=h('div',{class:'arr'},h('span',{},'Arrange'),h('div',{class:'seg sm',role:'group','aria-label':'Arrange'},
+    [['row','Row'],['grid','Grid'],['scatter','Scatter']].map(([v,l])=>h('button',{type:'button','data-v':v,class:g.arrange===v?'on':'',onclick:()=>setArrange(v)},l))));
+  const picker=h('div',{class:'menu',id:'picker',hidden:!pickerOpen,role:'menu'});
+  dock.append(add,arr,picker);dock.style.position='relative';
+  if(pickerOpen)fillPicker();
+  mem.scrollLeft=sl;
+  const act=mem.querySelector('.mc.sel');
+  if(act){const l=act.offsetLeft-mem.offsetLeft,r=l+act.offsetWidth,pad=44; // keep the active chip clear of the edge fades
+    if(l<mem.scrollLeft+pad)mem.scrollLeft=l-pad;else if(r>mem.scrollLeft+mem.clientWidth-pad)mem.scrollLeft=r-mem.clientWidth+pad}
+  memRO.disconnect();memRO.observe(mem);memFade(mem);
+  refreshChrome();
+}
+function updateDockTris(){
+  if(!groupMode)return;
+  document.querySelectorAll('#dock .mc').forEach(el=>{const it=groupMode.items.get(el.dataset.id);const t=el.querySelector('.tr');if(it&&t)t.textContent=fmtTris(it.tris)+' tris'});
+}
+function fillPicker(){
+  const pk=$('picker');pk.innerHTML='';
+  const avail=[...lib.assets.values()].filter(a=>!groupMode.group.members.some(m=>m.assetId===a.id));
+  if(!avail.length){pk.append(h('div',{class:'confirm'},lib.assets.size?'Every asset is already in this group.':'The library is empty. Save an asset first.'));return}
+  for(const a of avail)pk.append(h('button',{type:'button',role:'menuitem',onclick:()=>{pk.hidden=true;addToGroup(groupMode.group.id,a.id)}},
+    h('span',{style:'display:flex;align-items:center;gap:8px;min-width:0'},a.thumb?h('img',{src:a.thumb,alt:'',style:'width:28px;height:28px;border-radius:4px;object-fit:cover;background:#1A1D21'}):null,h('span',{style:'overflow:hidden;text-overflow:ellipsis'},a.name)),
+    h('span',{class:'mono',style:'color:var(--muted);font-size:11px'},NAMES[a.mode])));
+}
+function togglePicker(){const pk=$('picker');if(!pk)return;pk.hidden=!pk.hidden;if(!pk.hidden)fillPicker()}
+
+/* ---- click a member in the scene to make it the active asset */
+{
+  const dom=renderer.domElement,ray=new THREE.Raycaster();let down=null;
+  dom.addEventListener('pointerdown',e=>{down=e.button===0?{x:e.clientX,y:e.clientY,t:performance.now()}:null});
+  dom.addEventListener('pointerup',e=>{
+    if(!down||!groupMode)return;const d=down;down=null;
+    if(Math.hypot(e.clientX-d.x,e.clientY-d.y)>4||performance.now()-d.t>600)return;
+    const id=pickMemberAt(e.clientX,e.clientY);if(id)selectMember(id);
+  });
+  function pickMemberAt(cx,cy){
+    const r=dom.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2((cx-r.left)/r.width*2-1,-((cy-r.top)/r.height)*2+1),camera);
+    const meshes=[];groupRoot.traverse(o=>{if(o.isMesh)meshes.push(o)});
+    const hit=ray.intersectObjects(meshes,false)[0];if(!hit)return null;
+    let o=hit.object;while(o&&!o.userData.assetId)o=o.parent;return o?o.userData.assetId:null;
+  }
+  window.__pickAt=pickMemberAt;
+}
+// project a member's centre to client pixels (used by tests and nothing else)
+function memberScreenPos(id){
+  const it=groupMode&&groupMode.items.get(id);if(!it)return null;
+  const b=new THREE.Box3().setFromObject(it.wrap),c=b.getCenter(V()).project(camera),r=renderer.domElement.getBoundingClientRect();
+  return {x:r.left+(c.x+1)/2*r.width,y:r.top+(1-c.y)/2*r.height};
+}
+
+/* ---- keyboard (ignored while typing) */
+addEventListener('keydown',e=>{if(busyN>0||swapLock){e.preventDefault();e.stopImmediatePropagation()}},true);
+addEventListener('keydown',e=>{
+  const t=e.target;if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||t.isContentEditable))return;
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  const k=e.key.toLowerCase();
+  if(k==='f')frame();
+  else if(k==='w'){setViewMode(VIEW_MODES[(VIEW_MODES.indexOf(viewState.mode)+1)%VIEW_MODES.length])}
+  else if(k==='1'||k==='2'||k==='3')setPreviewLod(+k-1);
+  else if(k==='r')actions.randomize();
+  else return;
+  e.preventDefault();
+});
+
+/* ---- boot */
+buildInspector();refreshUI();renderPieces();renderLibrary();
+rebuild(true);
+const ready=(async()=>{
+  const ok=await IDB.open();
+  if(ok){
+    for(const a of await IDB.all('assets'))lib.assets.set(a.id,a);
+    for(const g of await IDB.all('groups'))lib.groups.set(g.id,g);
+  }
+  lib.ready=true;renderLibrary();
+})();
+lib.pending=lib.pending.then(()=>ready);   // a save made before the database is open waits for it instead of being dropped
+// the last edits are on an 800 ms timer: write them when the tab is hidden or closed
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushSave()});
+addEventListener('pagehide',()=>flushSave());
+
+window.__ff={P,state,buildObject,exporter,splitImage,setSheet,schedule,rebuild,exportFiles,patchGLB,cropAtlas,makeZip,PRESETS,ROCK_PRESETS,TREE_DEFAULTS,ROCK_DEFAULTS,
+  forceFrame:()=>{needFrame=true},reframe:()=>frame(),exportEachPiece,stats,scene,get current(){return current},exportGLB,get actions(){return actions},
+  get gui(){return {controllersRecursive:()=>[],harmless:true}},
+  ready,
+  ui:{refreshUI,refreshChrome,refreshPieceEditor,updateFolders,buildInspector,renderLibrary,renderPieces,sections:SECTIONS,get secEls(){return secEls},setType,setStyle,showInfo,
+    memberScreenPos,pickAt:(x,y)=>window.__pickAt(x,y),get viewMode(){return viewState.mode},get env(){return envName},setEnv:n=>{setEnv(n);refreshChrome()},get ed(){return ed},uiState,get groupMode(){return groupMode},get camera(){return camera},renderer,get busy(){return $('busy').style.display}},
+  lib:{saveAsset:()=>{flushSave();return saveCurrent().id},loadAsset,listAssets:()=>[...lib.assets.values()].map(a=>({id:a.id,name:a.name,mode:a.mode,style:a.style,hasThumb:!!a.thumb,updated:a.updated})),
+    listGroups:()=>[...lib.groups.values()].map(g=>({id:g.id,name:g.name,arrange:g.arrange,members:g.members.map(m=>({...m}))})),
+    newAsset,createGroup,renameGroup,deleteGroup,openGroup,addToGroup,removeFromGroup,closeGroup:()=>closeGroup(),setViewMode,setArrange,selectMember,duplicateAsset,renameAsset,deleteAsset,
+    exportGroup,exportGroupFiles,flush:()=>{flushSave();return lib.pending},get assets(){return lib.assets},get groups(){return lib.groups},get runtimes(){return runtimes},buildAssetObject,
+    get items(){return groupMode?[...groupMode.items.entries()].map(([id,it])=>({id,tris:it.tris,x:it.wrap.position.x,z:it.wrap.position.z,rotY:it.wrap.rotation.y,size:it.size})):[]},
+    get selBox(){return selBox}}};
+
 </script>
 </body>
 </html>
