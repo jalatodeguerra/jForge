@@ -692,10 +692,11 @@ const P={
   tKind:'branching',tLeafDensity:1.6,tFold:0.2,tCross:false,tFill:14,tTrunks:1,tTrunkSpread:0,tTwigDroop:0,tLeafHang:0,tLeafWidth:1,tFronds:14,tFrondLen:2.5,tFrondDroop:80,tFrondRise:35,tFrondSegs:6,
   tBarkStyle:'brown',tBarkTint:'#ffffff',tLeafSheet:'broad',
   // rocks
-  rTopColor:'#cfc6a6',rBox:0.15,rPoints:36,rJitter:0.25,rStack:1,rFaceVar:0.1,rUseTex:false,
-  rSize:1.2,rSX:1,rSY:0.75,rSZ:0.9,rDetail:3,rAmp:0.18,rFreq:1.2,rOct:4,rRidged:0.4,rCuts:5,rCutDepth:0.4,rCutHard:0.9,rFine:0.02,rFineFreq:6,
-  rBottom:0.55,rFlatten:0.8,rSink:0.08,rCount:1,rPileR:1,rPileVar:0.6,
-  rColor:'#9a948a',rColorVar:0.25,rCavity:0.6,rMoss:0,rMossColor:'#4f6b2a',rMossHeight:0.55,rTexScale:1,
+  rKind:'faceted',rSize:1.2,rSX:1,rSY:0.75,rSZ:0.9,rPlanes:16,rJitter:0.3,rDepth:0.14,rChips:3,rChipDepth:0.3,rBottom:0.6,rSink:0.05,rStack:1,rColR:0.09,
+  rBevel:0.07,rBevelSeg:2,rBevelSegLow:1,rLodCuts:0.6,rRes:76,rTris:0,rLod1:0.3,rLod2:0.1,rAmp:0.035,rFreq:2.2,rWarp:0.05,rCracks:0.025,rCrackScale:1.7,rStrata:0,rStrataThick:0.11,rStrataTilt:7,rFine:0.006,
+  rCount:1,rPileR:1,rPileVar:0.6,
+  rColor:'#8f8a82',rTopColor:'#d6c9a0',rShadowColor:'#5b5d74',rTop:0.35,rEdge:0.4,rColorVar:0.25,rFaceVar:0.08,rCavity:0.6,rDirt:0.4,rSpeckle:0.3,rBands:0,
+  rMoss:0,rMossColor:'#5f7d33',rMossHeight:0.45,rUseTex:false,rTexScale:1,
   // shared shading
   roundness:0.7,backfaces:true,alphaCut:0.45,colorVar:0.25,innerAO:0.45,tint:'#ffffff',
   // pieces
@@ -726,13 +727,16 @@ const PRESETS={
 
 const ROCK_PRESETS={
   'Boulder':{},
-  'Round stone':{rPoints:60,rCuts:0,rAmp:0.06,rJitter:0.15,rSY:0.65},
-  'Mossy boulder':{rMoss:0.9,rMossHeight:0.4,rSize:1.6,rPoints:44,rCuts:4},
-  'Slab':{rBox:0.4,rSY:0.32,rSX:1.6,rSZ:1.1,rPoints:28,rCuts:6,rCutDepth:0.3,rAmp:0.12},
-  'Cliff chunk':{rSize:3,rSX:1.5,rSY:1.4,rSZ:1,rStack:4,rBox:0.7,rPoints:30,rCuts:5,rCutDepth:0.35,rAmp:0.15,rBottom:0.9},
-  'Spire':{rSize:1.6,rSY:2.4,rSX:0.8,rSZ:0.65,rStack:3,rBox:0.5,rPoints:24,rCuts:4,rBottom:0.9},
-  'Pebble pile':{rCount:14,rSize:0.35,rPileR:0.9,rPoints:16,rCuts:2,rAmp:0.1,rSink:0.15},
-  'Rock cluster':{rCount:5,rSize:0.9,rPileR:1.2,rPileVar:0.8,rPoints:30},
+  'Round stone':{rPlanes:26,rJitter:0.2,rDepth:0.08,rChips:0,rBevel:0.16,rSY:0.62,rCracks:0,rAmp:0.02},
+  'Mossy boulder':{rMoss:0.9,rMossHeight:0.5,rSize:1.6,rPlanes:18,rColor:'#7f7d76'},
+  'Granite':{rPlanes:20,rChips:5,rColor:'#8b877f',rSpeckle:0.45,rCracks:0.03,rBevel:0.05},
+  'Slab':{rSY:0.32,rSX:1.6,rSZ:1.1,rPlanes:13,rChips:4,rBottom:0.75,rCracks:0.03},
+  'Layered cliff':{rSize:2.4,rSX:1.2,rSY:1.1,rSZ:0.85,rStack:3,rPlanes:18,rStrata:0.6,rBands:0.25,rColor:'#a08870',rTopColor:'#cdbb8f',rCracks:0.015,rAmp:0.02},
+  'Cliff chunk':{rSize:3,rSX:1.5,rSY:1.4,rSZ:1,rStack:4,rPlanes:16,rBottom:0.9},
+  'Spire':{rSize:1.6,rSY:2.4,rSX:0.8,rSZ:0.65,rPlanes:14,rChips:2,rBottom:0.9},
+  'Basalt columns':{rKind:'columns',rSize:1.6,rSX:1,rSY:0.9,rSZ:1,rColR:0.1,rDepth:0.3,rJitter:0.4,rColor:'#4f4e4c',rTopColor:'#8c8a7a',rBevel:0.08,rCracks:0,rAmp:0.02,rMoss:0.5,rMossColor:'#9c9a70'},
+  'Pebble pile':{rCount:14,rSize:0.35,rPileR:0.9,rPlanes:12,rChips:1,rBevel:0.12,rSink:0.12},
+  'Rock cluster':{rCount:5,rSize:0.9,rPileR:1.2,rPileVar:0.8},
 };
 const ROCK_DEFAULTS=Object.fromEntries(Object.entries(P).filter(([k])=>/^r[A-Z]/.test(k)));
 const TREE_DEFAULTS=Object.fromEntries(Object.entries(P).filter(([k])=>/^t[A-Z]/.test(k)));
@@ -1376,151 +1380,228 @@ function convexHull(pts){
   }
   return faces.map(f=>[f.a,f.b,f.c]);
 }
-function genRockLow(seed,sizeMul,lod){
-  const noise=makeNoise(seed),rng=new RNG(seed*7+13);
-  const keep=[1,0.6,0.38][lod];
-  const S=V(P.rSX,P.rSY,P.rSZ).multiplyScalar(P.rSize*sizeMul/2);
-  const layers=Math.max(1,Math.round(P.rStack));
-  const allPts=[],allFaces=[],layerList=[];
-  for(let L=0;L<layers;L++){
-    // each layer is its own convex block; stacked blocks read as rock strata
-    const LS=layers>1?V(S.x*rng.range(0.85,1.05)*lerp(1,0.8,L/layers),S.y/layers*1.08*rng.range(0.95,1.05),S.z*rng.range(0.85,1.05)*lerp(1,0.8,L/layers)):S.clone();
-    const off=layers>1?V(rng.sym()*S.x*0.15,-S.y+S.y*2*(L+0.5)/layers,rng.sym()*S.z*0.15):V();
-    const yaw=layers>1?rng.sym()*0.5:0;
-    const cuts=[];
-    for(let i=0;i<P.rCuts;i++){
-      const n=V(rng.sym(),layers>1?rng.range(-0.12,0.12):rng.range(-0.2,0.9),rng.sym()).normalize();
-      const ext=Math.sqrt((n.x*LS.x)**2+(n.y*LS.y)**2+(n.z*LS.z)**2);
-      cuts.push({n,d:ext*(1-P.rCutDepth*rng.range(0.25,1))});
-    }
-    const bottom=-LS.y*P.rBottom;
-    const N=Math.max(6,Math.round(P.rPoints));const pts=[];
-    for(let i=0;i<N;i++){
-      // jittered fibonacci sphere keeps facets even-sized
-      const t=(i+0.5)/N,y=1-2*t,r=Math.sqrt(1-y*y),phi=i*2.39996+rng.sym()*0.6;
-      const u=V(Math.cos(phi)*r,y,Math.sin(phi)*r).add(randUnit(rng).multiplyScalar(P.rJitter)).normalize();
-      const pr=rng.next();
-      const bx=u.clone().divideScalar(Math.max(Math.abs(u.x),Math.abs(u.y),Math.abs(u.z)));
-      const p=u.clone().lerp(bx,P.rBox).multiplyScalar(1+P.rAmp*noise(u.x*P.rFreq+3.1,u.y*P.rFreq,u.z*P.rFreq)).multiply(LS);
-      for(const c of cuts){const dd=p.dot(c.n)-c.d;if(dd>0)p.addScaledVector(c.n,-dd*P.rCutHard)}
-      if(p.y<bottom)p.y=bottom+(p.y-bottom)*(1-P.rFlatten);
-      if(layers>1)p.y=clamp(p.y,-LS.y*0.85,LS.y*0.85); // flat ledges between layers
-      if(pr<=keep||i<6)pts.push(p);
-    }
-    if(layers>1){
-      // stacked layers are irregular prisms: two jittered polygon rings plus a bevel ring
-      pts.length=0;const k=Math.max(5,Math.round(P.rPoints/4*(lod?keep+0.3:1))),ph=rng.next()*6.28;
-      const ring=(y,sc,jit)=>{for(let i=0;i<k;i++){const a=ph+i/k*Math.PI*2+rng.sym()*0.25;const rr=sc*(1+rng.sym()*jit);
-        const bx=V(Math.cos(a),0,Math.sin(a));bx.lerp(bx.clone().divideScalar(Math.max(Math.abs(bx.x),Math.abs(bx.z))),P.rBox);
-        pts.push(V(bx.x*LS.x*rr,y,bx.z*LS.z*rr))}};
-      ring(-LS.y*0.95,rng.range(0.85,0.95),P.rJitter*0.4);ring(LS.y*0.95,rng.range(0.8,0.92),P.rJitter*0.4);
-      ring(rng.sym()*LS.y*0.3,1,P.rJitter*0.6);
-      for(const p of pts)for(const c of cuts){const dd=p.dot(c.n)-c.d;if(dd>0)p.addScaledVector(c.n,-dd*P.rCutHard)}
-    }
-    for(const p of pts){p.applyAxisAngle(UP,yaw).add(off)}
-    const faces=convexHull(pts);
-    const o=allPts.length;allPts.push(...pts);for(const f of faces)allFaces.push([f[0]+o,f[1]+o,f[2]+o]);layerList.push({pts,faces});
-  }
-  let minY=Infinity,maxY=-Infinity;for(const f of allFaces)for(const i of f){minY=Math.min(minY,allPts[i].y);maxY=Math.max(maxY,allPts[i].y)}
-  const lift=-minY-P.rSink*(maxY-minY);for(const p of allPts)p.y+=lift;
-  return {pts:allPts,faces:allFaces,noise,layers:layerList};
-}
-// Every rock style starts from the same convex-hull block (so presets and the stacked
-// layers work everywhere). Low poly keeps the flat facets; stylized subdivides and rounds
-// the edges; realistic subdivides, adds surface noise and keeps sharp creases.
+// ---- rocks: every style is built from plane cuts. Low poly keeps the flat cut faces (optionally chamfered);
+// stylized adds a two-step bevel with smooth bevel shading; realistic turns the same cuts into a signed
+// distance field, adds cracks / strata / weathering and meshes it with surface nets.
 const rockStyle=()=>P.style==='cards'?'real':P.style;
-const ROCK_TRI_BUDGET=200000;
-function rockLevels(layers,n,lod){ // icosphere detail of the re-meshed surface
-  const L0=rockStyle()==='real'?Math.round(P.rDetail)+1:3;let L=L0;
-  while(L>1&&layers>1&&4**L*layers>4**L0*1.5)L--; // stacked rocks: similar budget to a single block
-  while(L>1&&20*4**L*layers*n>ROCK_TRI_BUDGET)L--;
-  return Math.max(0,L-lod);
+const sstep=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
+const hash3=(x,y,z)=>{let h=Math.imul(x|0,374761393)^Math.imul(y|0,668265263)^Math.imul(z|0,2147483647);h=Math.imul(h^h>>>13,1274126177);return((h^h>>>16)>>>0)/4294967296};
+function worley3(x,y,z,seed){ // cellular noise: F2-F1 is ~0 along cell borders (cracks)
+  const ix=Math.floor(x),iy=Math.floor(y),iz=Math.floor(z);let f1=9,f2=9;
+  for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)for(let c=-1;c<=1;c++){const cx=ix+a,cy=iy+b,cz=iz+c;
+    const d=Math.hypot(cx+hash3(cx,cy,cz+seed)-x,cy+hash3(cx+seed,cy,cz+17)-y,cz+hash3(cx,cy+seed,cz+31)-z);
+    if(d<f1){f2=f1;f1=d}else if(d<f2)f2=d}
+  return f2-f1;
 }
-function rockUV(n){ // planar projection per hull facet: v runs up the side, seams sit on facet edges
+const ellSupport=(n,S)=>Math.sqrt((n.x*S.x)**2+(n.y*S.y)**2+(n.z*S.z)**2);
+// convex polytope (list of polygons) from half-spaces n·x<=d, by clipping a big cube plane by plane
+function polytope(planes){
+  let B=0;for(const p of planes)B=Math.max(B,Math.abs(p.d));B=B*4+1;const eps=1e-7*B;
+  const cube=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]].map(([x,y,z])=>{const n=V(x,y,z),a=Math.abs(y)>0.5?V(1,0,0):V(0,1,0),b=V().crossVectors(n,a);
+    return {pi:-1,n,poly:[[1,1],[-1,1],[-1,-1],[1,-1]].map(([s,t])=>n.clone().add(a.clone().multiplyScalar(s)).add(b.clone().multiplyScalar(t)).multiplyScalar(B))}});
+  cube.forEach(f=>{const c=V().crossVectors(f.poly[1].clone().sub(f.poly[0]),f.poly[2].clone().sub(f.poly[0]));if(c.dot(f.n)<0)f.poly.reverse()});
+  let faces=cube;
+  planes.forEach((p,pi)=>{const out=[],cap=[];
+    for(const f of faces){const poly=f.poly,res=[];
+      for(let i=0;i<poly.length;i++){const a=poly[i],b=poly[(i+1)%poly.length],da=p.n.dot(a)-p.d,db=p.n.dot(b)-p.d;
+        if(da<=eps){res.push(a);if(da>=-eps)cap.push(a)}
+        if((da<-eps&&db>eps)||(da>eps&&db<-eps)){const x=a.clone().lerp(b,da/(da-db));res.push(x);cap.push(x)}}
+      const clean=res.filter((v,i)=>v.distanceToSquared(res[(i+1)%res.length])>eps*eps);
+      if(clean.length>=3)out.push({pi:f.pi,n:f.n,poly:clean})}
+    const u=[];for(const v of cap)if(!u.some(w=>w.distanceToSquared(v)<eps*eps*100))u.push(v);
+    if(u.length>=3){const c=u.reduce((s,v)=>s.add(v),V()).divideScalar(u.length),t=Math.abs(p.n.y)<0.9?V().crossVectors(p.n,UP).normalize():V(1,0,0),b=V().crossVectors(p.n,t);
+      const ang=v=>{const d=v.clone().sub(c);return Math.atan2(d.dot(b),d.dot(t))};u.sort((x,y)=>ang(x)-ang(y));
+      const cc=V().crossVectors(u[1].clone().sub(u[0]),u[2].clone().sub(u[0]));if(cc.dot(p.n)<0)u.reverse();
+      out.push({pi,n:p.n,poly:u})}
+    faces=out});
+  return faces;
+}
+// adds a chamfer plane along every edge sharper than minDot; bevel = how many chamfer passes made the plane
+function chamferPlanes(planes,width,minDot=0.55){
+  if(width<=0)return planes;
+  const faces=polytope(planes).filter(f=>f.pi>=0),out=planes.slice(),tol=1e-10*(1+width*width)*1e4;
+  for(let i=0;i<faces.length;i++)for(let j=i+1;j<faces.length;j++){const A=faces[i],B=faces[j];if(A.n.dot(B.n)>minDot)continue;
+    let sh=null;for(const a of A.poly){for(const b of B.poly)if(a.distanceToSquared(b)<tol){sh=a;break}if(sh)break}
+    if(!sh)continue;let cnt=0;for(const a of A.poly)for(const b of B.poly)if(a.distanceToSquared(b)<tol)cnt++;if(cnt<2)continue;
+    const n=A.n.clone().add(B.n).normalize();out.push({n,d:n.dot(sh)-width,bevel:Math.max(planes[A.pi].bevel||0,planes[B.pi].bevel||0)+1})}
+  return out;
+}
+function rockPlaneSet(rng,S){
+  const pl=[],count=Math.max(4,Math.round(P.rPlanes));
+  for(let i=0;i<count;i++){const t=(i+0.5)/count,y=1-2*t,r=Math.sqrt(1-y*y),ph=i*2.39996+rng.sym()*0.8;
+    const n=V(Math.cos(ph)*r,y,Math.sin(ph)*r).add(randUnit(rng).multiplyScalar(P.rJitter*0.9)).normalize();
+    if(n.y<-0.55)continue;pl.push({n,d:ellSupport(n,S)*rng.range(1-P.rDepth,1)})}
+  for(let i=0;i<Math.round(P.rChips);i++){const n=V(rng.sym()>0?1:-1,rng.range(-0.1,1),rng.sym()>0?1:-1).add(randUnit(rng).multiplyScalar(0.6)).normalize();
+    pl.push({n,d:ellSupport(n,S)*rng.range(1-P.rChipDepth,1-P.rChipDepth*0.5)})}
+  pl.push({n:V(0,-1,0),d:S.y*P.rBottom,keep:true});
+  for(const [x,y,z] of [[1,0,0],[-1,0,0],[0,1,0],[0,0,1],[0,0,-1]]){const n=V(x,y,z);pl.push({n,d:ellSupport(n,S)*1.02,keep:true})} // keeps sparse sets closed
+  return pl;
+}
+// a rock = chunks (convex pieces): one faceted block, a stack of slabs or a group of columns
+function rockChunks(rng,sizeMul){
+  const S=V(P.rSX,P.rSY,P.rSZ).multiplyScalar(P.rSize*sizeMul/2),out=[],layers=Math.max(1,Math.round(P.rStack));
+  if(P.rKind==='columns'){
+    const maxCols=rockStyle()==='real'?60:160; // realistic columns are a smooth union: keep the part count bounded
+    const R=Math.max(0.01,P.rColR*P.rSize*sizeMul,Math.sqrt(Math.PI*S.x*S.z/(2.66*maxCols))),rad=Math.max(S.x,S.z),ap=R*0.866;
+    const rM=Math.ceil(S.z/(1.52*R))+1,qM=Math.ceil(S.x/(1.75*R)+rM/2)+1;
+    for(let q=-qM;q<=qM;q++)for(let r=-rM;r<=rM;r++){const x=R*1.75*(q+r/2),z=R*1.52*r;
+      const dd=Math.hypot(x/S.x*rad,z/S.z*rad)/rad;if(dd>1)continue;
+      const h=Math.max(R,S.y*2*lerp(1,0.35,dd)*rng.range(1-P.rDepth,1)),pl=[],rot=rng.sym()*P.rJitter*0.3;
+      for(let k=0;k<6;k++){const a=rot+k*Math.PI/3;pl.push({n:V(Math.cos(a),0,Math.sin(a)),d:ap*rng.range(0.9,0.97)})}
+      pl.push({n:V(rng.sym()*P.rJitter*0.4,1,rng.sym()*P.rJitter*0.4).normalize(),d:h/2},{n:V(0,-1,0),d:h/2});
+      out.push({planes:pl,off:V(x,h/2,z),yaw:0,size:R,lim:ap})}
+    return {chunks:out,S,s:Math.max(S.x,S.y,S.z)};
+  }
+  if(layers===1){out.push({planes:rockPlaneSet(rng,S),off:V(),yaw:0,size:Math.min(S.x,S.y,S.z),lim:Math.min(S.x,S.y,S.z)});return {chunks:out,S,s:Math.max(S.x,S.y,S.z)}}
+  // stacked slabs: each a flat irregular prism, narrower towards the top
+  let y=-S.y;const k=Math.max(5,Math.round(P.rPlanes/2));
+  for(let L=0;L<layers;L++){const h=S.y*2/layers*rng.range(0.85,1.15),f=lerp(1,0.75,L/Math.max(1,layers-1));
+    const LS=V(S.x*f*rng.range(0.9,1.08),h/2,S.z*f*rng.range(0.9,1.08)),pl=[];
+    for(let i=0;i<k;i++){const a=i/k*Math.PI*2+rng.sym()*0.35,n=V(Math.cos(a),rng.range(-0.15,0.22)*(0.5+P.rJitter),Math.sin(a)).normalize();
+      pl.push({n,d:Math.hypot(n.x*LS.x,n.z*LS.z)*rng.range(1-P.rDepth,1)})}
+    pl.push({n:V(rng.sym()*0.09,1,rng.sym()*0.09).normalize(),d:LS.y},{n:V(0,-1,0),d:LS.y});
+    out.push({planes:pl,off:V(rng.sym()*S.x*0.12,y+LS.y,rng.sym()*S.z*0.12),yaw:rng.sym()*0.6,size:LS.y*2,lim:Math.min(LS.x,LS.y,LS.z)});y+=h*0.96}
+  return {chunks:out,S,s:Math.max(S.x,S.y,S.z)};
+}
+function rockUV(n){ // planar projection per facet: v runs up the side
   const t=Math.abs(n.y)<0.95?V().crossVectors(UP,n).normalize():V(1,0,0);return [t,V().crossVectors(n,t)];
 }
+// smooth intersection of half-spaces (log-sum-exp): k = edge rounding radius
+function sdPlaneSet(planes,k){
+  const m=planes.length,a=new Float64Array(m*4),t=new Float64Array(m);
+  planes.forEach((p,i)=>{a[i*4]=p.n.x;a[i*4+1]=p.n.y;a[i*4+2]=p.n.z;a[i*4+3]=p.d});
+  return (x,y,z)=>{let mx=-1e9;for(let i=0;i<m;i++){const v=a[i*4]*x+a[i*4+1]*y+a[i*4+2]*z-a[i*4+3];t[i]=v;if(v>mx)mx=v}
+    let s=0;for(let i=0;i<m;i++)s+=Math.exp((t[i]-mx)/k);return mx+k*Math.log(s)};
+}
+const sminR=(a,b,k)=>{const h=clamp(0.5+0.5*(b-a)/k,0,1);return lerp(b,a,h)-k*h*(1-h)};
+function surfaceNets(f,bmin,bmax,cell){
+  const nx=Math.ceil((bmax.x-bmin.x)/cell)+1,ny=Math.ceil((bmax.y-bmin.y)/cell)+1,nz=Math.ceil((bmax.z-bmin.z)/cell)+1;
+  const val=new Float32Array(nx*ny*nz),I=(x,y,z)=>(z*ny+y)*nx+x;
+  for(let z=0;z<nz;z++)for(let y=0;y<ny;y++)for(let x=0;x<nx;x++)val[I(x,y,z)]=f(bmin.x+x*cell,bmin.y+y*cell,bmin.z+z*cell);
+  const cid=new Int32Array(nx*ny*nz).fill(-1),pos=[],c=new Float32Array(8);
+  const E=[[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];
+  for(let z=0;z<nz-1;z++)for(let y=0;y<ny-1;y++)for(let x=0;x<nx-1;x++){let inside=0;
+    for(let k=0;k<8;k++){c[k]=val[I(x+(k&1),y+(k>>1&1),z+(k>>2&1))];if(c[k]<0)inside++}
+    if(inside===0||inside===8)continue;let sx=0,sy=0,sz=0,n=0;
+    for(const [a,b] of E){if((c[a]<0)===(c[b]<0))continue;const t=c[a]/(c[a]-c[b]);
+      sx+=lerp(a&1,b&1,t);sy+=lerp(a>>1&1,b>>1&1,t);sz+=lerp(a>>2&1,b>>2&1,t);n++}
+    cid[I(x,y,z)]=pos.length/3;pos.push(bmin.x+(x+sx/n)*cell,bmin.y+(y+sy/n)*cell,bmin.z+(z+sz/n)*cell)}
+  const idx=[];
+  const quad=(a,b,cc,d,flip)=>{if(a<0||b<0||cc<0||d<0)return;if(flip)idx.push(a,b,cc,a,cc,d);else idx.push(a,cc,b,a,d,cc)};
+  for(let z=0;z<nz-1;z++)for(let y=0;y<ny-1;y++)for(let x=0;x<nx-1;x++){const v0=val[I(x,y,z)]<0;
+    if(y>0&&z>0&&v0!==(val[I(x+1,y,z)]<0))quad(cid[I(x,y-1,z-1)],cid[I(x,y,z-1)],cid[I(x,y,z)],cid[I(x,y-1,z)],v0);
+    if(x>0&&z>0&&v0!==(val[I(x,y+1,z)]<0))quad(cid[I(x-1,y,z-1)],cid[I(x-1,y,z)],cid[I(x,y,z)],cid[I(x,y,z-1)],v0);
+    if(x>0&&y>0&&v0!==(val[I(x,y,z+1)]<0))quad(cid[I(x-1,y-1,z)],cid[I(x,y-1,z)],cid[I(x,y,z)],cid[I(x-1,y,z)],v0)}
+  return {pos,idx};
+}
+const sdfGrad=(f,x,y,z,h)=>V(f(x+h,y,z)-f(x-h,y,z),f(x,y+h,z)-f(x,y-h,z),f(x,y,z+h)-f(x,y,z-h)).normalize();
+// realistic rock SDF: smooth-cut chunks + domain warp + strata + ridged weathering + cracks + grain
+function rockSDF(chunks,s,seed){
+  const parts=chunks.map(ch=>{const sd=sdPlaneSet(ch.planes,Math.max(0.004,P.rBevel*0.25)*s),cy=Math.cos(ch.yaw),sy=Math.sin(ch.yaw),o=ch.off;
+    let r=0;for(const f of polytope(ch.planes))for(const v of f.poly)r=Math.max(r,v.length());
+    return {r,o,f:(x,y,z)=>{x-=o.x;y-=o.y;z-=o.z;return sd(x*cy-z*sy,y,x*sy+z*cy)}}});
+  const nz=makeNoise(seed),nz2=makeNoise(seed+9),tilt=P.rStrataTilt*DEG,up=V(Math.sin(tilt),Math.cos(tilt),0.4*Math.sin(tilt)).normalize();
+  const band=0.15*s,kU=0.012*s,wa=P.rWarp*s,fr=P.rFreq/s,cf=P.rCrackScale/s,th=Math.max(0.01,P.rStrataThick)*s;
+  const ridged=(x,y,z)=>{let a=1,f=1,sum=0,nn=0;for(let o=0;o<5;o++){const v=1-Math.abs(nz(x*f,y*f,z*f)*1.6);sum+=a*v*v;nn+=a;a*=0.5;f*=2.07}return sum/nn-0.5};
+  const base=(x,y,z)=>{let d=1e9;for(const p of parts){const e=Math.hypot(x-p.o.x,y-p.o.y,z-p.o.z)-p.r;if(e>d+kU&&e>band)continue;d=parts.length>1?sminR(d,p.f(x,y,z),kU):p.f(x,y,z)}return d};
+  return (x,y,z)=>{const w=wa*nz2(x/s*1.2,y/s*1.2,z/s*1.2),qx=x+w,qy=y+w*0.6,qz=z-w;let d=base(qx,qy,qz);
+    if(d>band||d<-band*1.4)return d;
+    if(P.rStrata>0){const h=(qx*up.x+qy*up.y+qz*up.z)/th,L=Math.floor(h),t=h-L;
+      d+=P.rStrata*s*(0.08*hash3(L,seed,3)+0.02*nz(x/s*6,L*3.1,z/s*6)+0.03*(1-sstep(0,0.18,Math.min(t,1-t))))}
+    if(P.rAmp>0)d-=P.rAmp*s*ridged(qx*fr,qy*fr,qz*fr);
+    if(P.rCracks>0){const e=worley3(qx*cf,qy*cf*0.85,qz*cf,seed);if(e<0.05)d+=P.rCracks*s*(1-sstep(0,0.035,e))*sstep(0.1,0.35,nz2(x/s*1.1+4,y/s*1.1,z/s*1.1))}
+    if(P.rFine>0)d-=P.rFine*s*nz(x/s*18,y/s*18,z/s*18);
+    return d};
+}
+// coarse LOD: drop the cut planes with the smallest faces (bottom and bounding planes stay)
+function simplifyPlanes(planes,keep){
+  const area=new Map();for(const f of polytope(planes)){if(f.pi<0)continue;let a=0;for(let i=1;i<f.poly.length-1;i++)a+=V().crossVectors(f.poly[i].clone().sub(f.poly[0]),f.poly[i+1].clone().sub(f.poly[0])).length();area.set(f.pi,a)}
+  const cand=planes.map((p,i)=>i).filter(i=>!planes[i].keep&&area.has(i)).sort((a,b)=>area.get(b)-area.get(a));
+  if(cand.length<6)return planes;const drop=new Set(cand.slice(Math.max(4,Math.round(cand.length*keep))));
+  return planes.filter((p,i)=>!drop.has(i));
+}
+const ROCK_TRI_BUDGET=250000;
+const ROCK_BEVEL=[[0.55,1],[0.9,0.35],[0.97,0.13],[0.99,0.05]]; // per bevel segment: min neighbour-face dot to chamfer, width factor
+let rockDraft=false,rockPreview=false; // draft: coarser realistic mesh while a slider is dragged (preview only)
 function buildRocks(lod){
   const st=rockStyle(),mb=new MeshBuilder(true),rng=new RNG(P.seed);
-  const n=Math.max(1,Math.round(P.rCount));
-  const base=new THREE.Color(P.rColor),moss=new THREE.Color(P.rMossColor),top=new THREE.Color(P.rTopColor),col=new THREE.Color(),ts=P.rTexScale;
+  const n=Math.max(1,Math.round(P.rCount)),ts=P.rTexScale,white=new THREE.Color(1,1,1);
+  const base=new THREE.Color(P.rColor),moss=new THREE.Color(P.rMossColor),top=new THREE.Color(P.rTopColor),shadow=new THREE.Color(P.rShadowColor);
+  const light=top.clone().lerp(white,0.45),dirt=new THREE.Color('#4e4232'),alt=base.clone().offsetHSL(0.01,0.02,0.06);
   for(let r=0;r<n;r++){
     const sizeMul=n>1?lerp(1,0.35,rng.next()*P.rPileVar):1;
-    const ang=rng.next()*Math.PI*2,rad=n>1?Math.sqrt(rng.next())*P.rPileR:0;
-    const off=V(Math.cos(ang)*rad,0,Math.sin(ang)*rad);
+    const ang=rng.next()*Math.PI*2,rad=n>1?Math.sqrt(rng.next())*P.rPileR:0,off=V(Math.cos(ang)*rad,0,Math.sin(ang)*rad);
     const rot=new THREE.Quaternion().setFromEuler(new THREE.Euler(n>1?rng.sym()*0.3:0,rng.next()*Math.PI*2,n>1?rng.sym()*0.3:0));
-    const seed=P.seed*31+r*101+1;
-    const rk=genRockLow(seed,sizeMul,st==='lowpoly'?lod:0),noise=rk.noise;
-    if(st==='lowpoly'){
-      const pts=rk.pts,faces=rk.faces;
-      for(const p of pts)p.applyQuaternion(rot).add(off);
-      let hMax=0;for(const p of pts)hMax=Math.max(hMax,p.y);
-      const frng=new RNG(P.seed*13+r);
-      for(const [a,b,c] of faces){
-        const fn=V().crossVectors(pts[b].clone().sub(pts[a]),pts[c].clone().sub(pts[a]));
-        if(fn.lengthSq()<1e-14)continue;fn.normalize();
-        const cen=pts[a].clone().add(pts[b]).add(pts[c]).multiplyScalar(1/3);
-        const shade=1+P.rFaceVar*frng.sym()+P.rColorVar*0.5*noise(cen.x*2.3+7,cen.y*2.3,cen.z*2.3);
-        const ground=lerp(0.7,1,clamp(cen.y/(0.3*hMax+1e-4),0,1));
-        const under=lerp(1-P.rCavity*0.4,1,clamp(fn.y+1,0,1));
-        col.copy(base).multiplyScalar(clamp(shade*ground*under,0,1));
-        if(P.rMoss>0){const m=(fn.y+0.3*noise(cen.x*3,cen.y*3+11,cen.z*3))>(1-P.rMossHeight)?P.rMoss:0;col.lerp(moss.clone().multiplyScalar(clamp(shade,0,1.1)),m)}
-        const [tu,tv]=rockUV(fn);
-        for(const i of [a,b,c]){const p=pts[i];mb.vert(p,fn,p.dot(tu)*ts+r*0.37,p.dot(tv)*ts+r*0.61,col)}
-        const k=mb.count;mb.tri(k-3,k-2,k-1);
-      }
-      continue;
+    const seed=P.seed*31+r*101+1,crng=new RNG(seed),noise=makeNoise(seed),{chunks,s}=rockChunks(crng,sizeMul);
+    const verts=[],tris=[]; // local-space vertices {p,n,c,u,v}
+    if(st!=='real'){
+      // ---- plane-cut polygons
+      const passes=Math.max(0,Math.round(st==='stylized'?P.rBevelSeg:P.rBevelSegLow)-lod);
+      const polys=[];
+      for(const ch of chunks){let pl=lod>=2&&P.rLodCuts<1?simplifyPlanes(ch.planes,P.rLodCuts):ch.planes;let w=Math.min(P.rBevel*ch.size*(st==='stylized'?1:0.8),0.35*ch.lim);if(w<1e-3*ch.lim)w=0;
+        for(let k=0;k<passes&&w>0;k++)pl=chamferPlanes(pl,w*ROCK_BEVEL[k][1],k?ROCK_BEVEL[k][0]:P.rKind==='columns'?0.45:0.55);
+        for(const f of polytope(pl)){const pr=f.pi>=0?pl[f.pi]:{};
+          polys.push({n:f.n.clone().applyAxisAngle(UP,ch.yaw),bevel:pr.bevel||0,pi:f.pi,ch,poly:f.poly.map(v=>v.clone().applyAxisAngle(UP,ch.yaw).add(ch.off))})}}
+      let y0=Infinity,y1=-Infinity;for(const q of polys)for(const v of q.poly){y0=Math.min(y0,v.y);y1=Math.max(y1,v.y)}
+      const H=Math.max(1e-4,y1-y0),cos=Math.cos(35*DEG),key=v=>Math.round(v.x*1e4)+','+Math.round(v.y*1e4)+','+Math.round(v.z*1e4),at=new Map();
+      if(st==='stylized')for(const q of polys)for(const v of q.poly){const k=key(v);if(!at.has(k))at.set(k,[]);at.get(k).push(q.n)}
+      const mossAt=(p,nn)=>P.rMoss>0?sstep(0,0.12,nn.y+0.3*noise(p.x/s*3,p.y/s*3+11,p.z/s*3)-(1-P.rMossHeight))*P.rMoss:0;
+      for(const q of polys){const fn=q.n,[tu,tv]=rockUV(fn),fh=hash3(q.pi*7+3,chunks.indexOf(q.ch),r);
+        const cen=q.poly.reduce((a,v)=>a.add(v),V()).divideScalar(q.poly.length);
+        let fc=null;
+        if(st==='lowpoly'){const ht=(cen.y-y0)/H;
+          fc=base.clone().multiplyScalar(clamp((1+P.rFaceVar*(fh*2-1))*(1+P.rColorVar*0.5*noise(cen.x/s*2.3+7,cen.y/s*2.3,cen.z/s*2.3))*lerp(1-0.35*clamp(P.rCavity,0,1.5),1,sstep(0,0.3,ht))*(fn.y<-0.2?1-0.3*clamp(P.rCavity,0,1.5):1),0,1.3));
+          fc.lerp(top,sstep(0.35,0.9,fn.y)*P.rTop);if(q.bevel)fc.lerp(light,P.rEdge*0.6);fc.lerp(moss.clone().multiplyScalar(1+P.rFaceVar*(fh-0.5)),mossAt(cen,fn))}
+        const ids=q.poly.map(p=>{let nn=fn;
+          if(st==='stylized'){const sum=V();for(const m of at.get(key(p)))if(m.dot(fn)>=cos)sum.add(m);nn=sum.normalize()}
+          let c=fc;if(!c){const ht=(p.y-y0)/H;
+            c=shadow.clone().lerp(base,lerp(1,sstep(0,0.42,ht),clamp(P.rCavity,0,1))).multiplyScalar(clamp((1+0.12*P.rFaceVar*(fh*2-1))*(1+P.rColorVar*0.4*noise(p.x/s*2.3+7,p.y/s*2.3,p.z/s*2.3)),0,1.3));
+            c.lerp(top,sstep(0.35,0.75,nn.y)*P.rTop);if(q.bevel)c.lerp(light,P.rEdge*(q.bevel>1?0.7:0.45));c.lerp(moss,mossAt(p,nn))}
+          verts.push({p,n:nn,c,u:p.dot(tu)*ts+r*0.37,v:p.dot(tv)*ts+r*0.61});return verts.length-1});
+        for(let k=1;k<ids.length-1;k++)tris.push(ids[0],ids[k],ids[k+1])}
+    }else{
+      // ---- SDF sculpt
+      const f=rockSDF(chunks,s,seed);
+      const bmin=V(Infinity,Infinity,Infinity),bmax=V(-Infinity,-Infinity,-Infinity);
+      for(const ch of chunks)for(const fc of polytope(ch.planes))for(const v of fc.poly){const w=v.clone().applyAxisAngle(UP,ch.yaw).add(ch.off);bmin.min(w);bmax.max(w)}
+      const pad=0.12*s+P.rWarp*s;bmin.addScalar(-pad);bmax.addScalar(pad);
+      // resolution: either a triangle target (from the cut surface area, ~2.7 tris per cell² of surface) or cells across
+      const ext=bmax.clone().sub(bmin),lodK=Math.sqrt(1/Math.max(0.01,[1,P.rLod1,P.rLod2][lod])),draftK=rockDraft&&rockPreview?2:1;let cell;
+      if(P.rTris>0){let area=0;for(const ch of chunks)for(const fc of polytope(ch.planes)){if(fc.pi<0)continue;for(let i=1;i<fc.poly.length-1;i++)area+=V().crossVectors(fc.poly[i].clone().sub(fc.poly[0]),fc.poly[i+1].clone().sub(fc.poly[0])).length()/2}
+        cell=Math.sqrt(2.7*area/(P.rTris/n))}
+      else cell=Math.max(ext.x,ext.y,ext.z)/(Math.max(10,P.rRes)*Math.max(0.35,1/Math.cbrt(n))*(P.rKind==='columns'?0.75:1));
+      cell*=lodK*draftK;cell=Math.max(cell,Math.max(ext.x,ext.y,ext.z)/240);
+      while((ext.x/cell)*(ext.z/cell)*4*n>ROCK_TRI_BUDGET*(lod?0.4:1))cell*=1.15; // ~2 tris per surface cell
+      const {pos,idx}=surfaceNets(f,bmin,bmax,cell),h=cell*0.5;
+      let y0=Infinity,y1=-Infinity;for(let i=1;i<pos.length;i+=3){y0=Math.min(y0,pos[i]);y1=Math.max(y1,pos[i])}const H=Math.max(1e-4,y1-y0);
+      const ao=(p,nn)=>{let o=0,wt=1;for(let i=1;i<=5;i++){const hh=0.035*s*i;o+=wt*(hh-f(p.x+nn.x*hh,p.y+nn.y*hh,p.z+nn.z*hh))/hh;wt*=0.6}return clamp(1-o*0.55,0,1)};
+      const curv=p=>{const hh=0.03*s,c0=f(p.x,p.y,p.z);return (f(p.x+hh,p.y,p.z)+f(p.x-hh,p.y,p.z)+f(p.x,p.y+hh,p.z)+f(p.x,p.y-hh,p.z)+f(p.x,p.y,p.z+hh)+f(p.x,p.y,p.z-hh)-6*c0)/hh*s};
+      const nzc=makeNoise(seed+21),cols=[],nors=[],ps=[];
+      for(let i=0;i<pos.length;i+=3){let x=pos[i],y=pos[i+1],z=pos[i+2];
+        {const g=sdfGrad(f,x,y,z,h),d=clamp(f(x,y,z),-h,h);x-=g.x*d;y-=g.y*d;z-=g.z*d}
+        const p=V(x,y,z),nn=sdfGrad(f,x,y,z,h),a=ao(p,nn),cu=curv(p),q=p.clone().divideScalar(s),ht=(y-y0)/H;
+        const c=base.clone().lerp(alt,sstep(-0.3,0.3,nzc(q.x*1.5,q.y*1.5,q.z*1.5))*clamp(P.rColorVar*2,0,1));
+        let k=1+P.rColorVar*0.3*nzc(q.x*4,q.y*4,q.z*4);
+        if(P.rBands>0)k*=1+P.rBands*(hash3(Math.floor(q.y/Math.max(0.02,P.rStrataThick)+0.5*q.x),2,9)-0.5);
+        k*=1+P.rSpeckle*(hash3(Math.round(q.x*90),Math.round(q.y*90),Math.round(q.z*90))-0.5);
+        k*=1+clamp(cu*0.04,0,0.35)*P.rEdge*2;k*=lerp(1-clamp(0.65*P.rCavity,0,0.9),1,a);c.multiplyScalar(clamp(k,0,1.4));
+        c.lerp(dirt,P.rDirt*(1-sstep(0,0.22,ht)));c.lerp(top,P.rTop*0.5*sstep(0.6,0.95,nn.y));
+        if(P.rMoss>0){const l=nzc(q.x*7,q.y*7,q.z*7)+0.5*nzc(q.x*19,q.y*19,q.z*19);
+          c.lerp(moss.clone().multiplyScalar(lerp(0.8,1.15,hash3(Math.round(q.x*9),Math.round(q.z*9),1))),P.rMoss*sstep(1-P.rMossHeight-0.25,1-P.rMossHeight+0.25,nn.y)*sstep(-0.1,0.2,l))}
+        ps.push(p);nors.push(nn);cols.push(c)}
+      // box-projected UVs: one copy of a vertex per projection axis
+      const vid=new Map();
+      for(let t=0;t<idx.length;t+=3){const a=ps[idx[t]],b=ps[idx[t+1]],c=ps[idx[t+2]],fn=V().crossVectors(b.clone().sub(a),c.clone().sub(a));
+        const ax=Math.abs(fn.x)>Math.abs(fn.y)&&Math.abs(fn.x)>Math.abs(fn.z)?0:Math.abs(fn.y)>Math.abs(fn.z)?1:2;
+        for(let k=0;k<3;k++){const i=idx[t+k],kk=i*3+ax;let id=vid.get(kk);
+          if(id===undefined){const p=ps[i],uv=ax===0?[p.z,p.y]:ax===1?[p.x,p.z]:[p.x,p.y];verts.push({p,n:nors[i],c:cols[i],u:uv[0]*ts+r*0.37,v:uv[1]*ts+r*0.61});id=verts.length-1;vid.set(kk,id)}
+          tris.push(id)}}
     }
-    // refine the hull
-    const L=rockLevels(rk.layers.length,n,lod);
-    const mesh={pts:[],faces:[],parent:[]},hullN=[];
-    for(const ly of rk.layers){projectToHull(ly.pts,ly.faces,L,mesh,hullN.length);for(const v of faceNormalsRaw(ly.pts,ly.faces))hullN.push(v.lengthSq()>0?v.normalize():V(0,1,0))}
-    const {pts,faces,parent}=mesh;
-    const nb=neighbours(pts.length,faces),s=P.rSize*sizeMul;
-    if(st==='stylized'){if(L>0)taubin(pts,nb,rk.layers.length>1?Math.max(1,L-1):L+1)} // thin stacked slabs need gentler rounding
-    else{
-      if(L>0)taubin(pts,nb,1);
-      const vn0=vertexNormals(pts.length,faces,faceNormalsRaw(pts,faces));
-      for(let it=0;it<4;it++){const nx=vn0.map((v,i)=>{const a=v.clone();for(const j of nb[i])a.add(vn0[j]);return a.lengthSq()>0?a.normalize():a});nx.forEach((v,i)=>vn0[i]=v)} // smooth push direction: no folds on thin facets
-      const fbm=(x,y,z,fr,oct)=>{let a=1,f=fr,sum=0,nn=0;for(let o=0;o<oct;o++){const v=noise(x*f+3.1,y*f,z*f);sum+=a*lerp(v,0.5-Math.abs(v)*2,P.rRidged);nn+=a;a*=0.5;f*=2.03}return sum/nn};
-      const fade=clamp((L-1)/3,0.25,1); // coarse LODs get less noise so the silhouette stays put
-      let y0=Infinity,y1=-Infinity;for(const f of faces)for(const i of f){y0=Math.min(y0,pts[i].y);y1=Math.max(y1,pts[i].y)}
-      pts.forEach((p,i)=>{if(!nb[i].length)return;const q=p.clone().divideScalar(Math.max(s,1e-3));
-        const keepBase=clamp((p.y-y0)/(0.12*(y1-y0)+1e-4),0,1); // leave the flat base flat
-        const d=P.rAmp*0.12*fbm(q.x,q.y,q.z,P.rFreq*1.5,P.rOct)+P.rFine*0.8*fade*fbm(q.x+9,q.y,q.z,P.rFineFreq*2,2);
-        p.addScaledVector(vn0[i],d*s*keepBase)});
-    }
-    groundMesh(pts,faces);
-    const fnu=faceNormalsRaw(pts,faces),vn=vertexNormals(pts.length,faces,fnu);
-    const cn=creaseNormals(pts.length,faces,fnu,st==='stylized'?70:42);
-    let hMax=0,el=0,ec=0;for(const f of faces){for(const i of f)hMax=Math.max(hMax,pts[i].y);el+=pts[f[0]].distanceTo(pts[f[1]]);ec++}
-    el=el/Math.max(1,ec);
-    const shade=rng.range(0.92,1.06);
-    const vcol=pts.map((p,i)=>{
-      if(!nb[i].length)return null;
-      const a=V();for(const j of nb[i])a.add(pts[j]);a.multiplyScalar(1/nb[i].length).sub(p);
-      const curv=vn[i].dot(a)/Math.max(el,1e-4); // >0 in crevices, <0 on edges
-      const ao=1-clamp(curv*P.rCavity*1.6,0,0.6),edge=1+clamp(-curv*P.rCavity*0.8,0,0.25);
-      const ground=lerp(0.62,1,clamp(p.y/(0.25*hMax+1e-4),0,1));
-      const vary=1+P.rColorVar*0.8*noise(p.x*2.3+7,p.y*2.3,p.z*2.3);
-      const c=base.clone().multiplyScalar(clamp(vary*ao*edge*ground*shade,0,1.2));
-      if(st==='stylized'){const tm=clamp((vn[i].y-0.3)/0.4,0,1);c.lerp(top.clone().multiplyScalar(clamp(vary*shade,0,1.1)),tm*tm*(3-2*tm))}
-      if(P.rMoss>0){const m=clamp((vn[i].y+0.35*noise(p.x*3,p.y*3+11,p.z*3)-(1-P.rMossHeight))*4,0,1)*P.rMoss;c.lerp(moss.clone().multiplyScalar(ao),m)}
-      return c;
-    });
-    const idx=new Map(),uvb=hullN.map(rockUV),uvq=new Map();
-    faces.forEach((f,fi)=>{
-      // project the texture along the hull facet; where smoothing bent the surface far from it, use the face's own direction
-      let uk=parent[fi],basis=uvb[uk];const fn=fnu[fi].clone().normalize();
-      if(fn.dot(hullN[uk])<0.75){const q=V(Math.round(fn.x*2),Math.round(fn.y*2),Math.round(fn.z*2));uk='q'+q.x+q.y+q.z;
-        if(!uvq.has(uk))uvq.set(uk,rockUV(q.lengthSq()?q.normalize():fn));basis=uvq.get(uk)}
-      const tri=f.map((v,k)=>{
-        const nrm=cn[fi][k],key=v*4096+'|'+uk+'|'+Math.round(nrm.x*50)+','+Math.round(nrm.y*50)+','+Math.round(nrm.z*50);
-        let id=idx.get(key);
-        if(id===undefined){const p=pts[v],[tu,tv]=basis;
-          id=mb.vert(p.clone().applyQuaternion(rot).add(off),nrm.clone().applyQuaternion(rot),p.dot(tu)*ts+r*0.37,p.dot(tv)*ts+r*0.61,vcol[v]);idx.set(key,id)}
-        return id});
-      mb.tri(tri[0],tri[1],tri[2]);
-    });
+    // place: rotate, ground, offset
+    let minY=Infinity,maxY=-Infinity;const wp=verts.map(v=>{const p=v.p.clone().applyQuaternion(rot);minY=Math.min(minY,p.y);maxY=Math.max(maxY,p.y);return p});
+    const lift=-minY-P.rSink*(maxY-minY),base0=mb.count;
+    verts.forEach((v,i)=>mb.vert(wp[i].add(off).setY(wp[i].y+lift),v.n.clone().applyQuaternion(rot),v.u,v.v,v.c));
+    for(let t=0;t<tris.length;t+=3)mb.tri(base0+tris[t],base0+tris[t+1],base0+tris[t+2]);
   }
   const m=new THREE.Mesh(mb.build(),mats.rock);m.name='Rock';return m;
 }
@@ -1852,7 +1933,7 @@ function rebuild(sync){
   pending=false;clearTimeout(lodTimer);
   if(swapLock){deferredRebuild=true;return}
   syncMaterials();
-  const next=buildObject(P.previewLod);
+  let next;rockPreview=true;try{next=buildObject(P.previewLod)}finally{rockPreview=false}
   const it=groupMode&&groupMode.items.get(ed.id);
   if(it){
     it.wrap.remove(it.obj);disposeObj(it.obj);it.wrap.add(next);it.obj=next;
@@ -2036,7 +2117,11 @@ const unpersist=(store,id)=>{lib.pending=lib.pending.then(()=>IDB.del(store,id))
 /* ---- snapshots */
 // records saved before the clump composer have only the original leaf-twig clump options: keep them on the Twig layout
 // and the old LOD behaviour so they rebuild exactly as they were
-function migrateParams(p){if(p&&p.clumpOn&&p.clumpLayout===undefined){p.clumpLayout='twig';p.clumpLodBest=false}return p}
+function migrateParams(p){if(p&&p.clumpOn&&p.clumpLayout===undefined){p.clumpLayout='twig';p.clumpLodBest=false}
+  if(p&&(p.rPoints!==undefined||p.rCuts!==undefined)){ // rocks saved before the plane-cut generator: drop old keys, reset values whose meaning changed
+    for(const k of ['rPoints','rBox','rCuts','rCutDepth','rCutHard','rFlatten','rOct','rRidged','rFineFreq'])delete p[k];
+    Object.assign(p,{rAmp:P0.rAmp,rFine:P0.rFine,rFreq:P0.rFreq,rSink:Math.min(p.rSink??P0.rSink,0.2)})}
+  return p}
 const snapPiece=p=>({on:p.on,weight:p.weight,count:p.count,size:p.size,width:p.width,lean:p.lean,place:p.place});
 function snapshotParams(){const o={};for(const k in P)if(!VIEW_KEYS.includes(k))o[k]=P[k];return o}
 function snapshotPieces(){
@@ -2151,7 +2236,7 @@ function renderThumb(obj){
 }
 function makeThumb(){ // renders whatever is in P / state right now
   syncMaterials();
-  let o=buildObject(0);
+  let o;const was=[rockDraft,rockPreview];rockDraft=rockPreview=isRock()&&realRock();try{o=buildObject(0)}finally{[rockDraft,rockPreview]=was}
   if(stats(o).tris>60000&&P.lodCount>1){disposeObj(o);o=buildObject(1)}
   const url=renderThumb(o);disposeObj(o);return url;
 }
@@ -2603,20 +2688,35 @@ const SECTIONS=[
    SL('colorVar','Color variation',0,1,0.01),SL('innerAO','Inner darkening',0,1,0.01),CO('tint','Tint'),
  ]},
  {id:'rshape',group:'Rock',title:'Shape',show:rockShow,open:true,controls:[
-   SL('rPoints','Facets',6,200,1),SL('rJitter','Facet irregularity',0,1,0.01),SL('rStack','Stacked layers',1,8,1),SL('rBox','Blockiness',0,1,0.01),
+   OP('rKind','Form',{'Faceted block':'faceted','Columns (basalt)':'columns'}),
    SL('rSize','Size (m)',0.05,10,0.01),SL('rSX','Width',0.1,4,0.01),SL('rSY','Height',0.1,4,0.01),SL('rSZ','Depth',0.1,4,0.01),
-   SL('rAmp','Lumpiness',0,0.8,0.01),SL('rFreq','Lump scale',0.2,5,0.05),
-   SL('rOct','Noise octaves',1,6,1,{show:realRock}),SL('rRidged','Sharpness',0,1,0.01,{show:realRock}),
-   SL('rCuts','Flat facets',0,30,1),SL('rCutDepth','Facet depth',0,0.9,0.01),SL('rCutHard','Facet hardness',0,1,0.01),
-   SL('rFine','Fine detail',0,0.1,0.001,{show:realRock}),SL('rFineFreq','Fine detail scale',1,20,0.5,{show:realRock}),
-   SL('rBottom','Flat base level',0.1,1,0.01),SL('rFlatten','Flat base amount',0,1,0.01),SL('rSink','Sink into ground',0,0.5,0.01),
-   SL('rDetail','Surface detail',0,5,1,{show:realRock}),
+   SL('rJitter','Irregularity',0,1,0.01),SL('rDepth','Cut depth variation',0,0.5,0.01),
+   SL('rChips','Corner chips',0,12,1,{show:()=>P.rKind!=='columns'}),SL('rChipDepth','Chip depth',0,0.6,0.01,{show:()=>P.rKind!=='columns'}),
+   SL('rStack','Stacked layers',1,8,1,{show:()=>P.rKind!=='columns'}),SL('rColR','Column radius',0.02,0.4,0.005,{show:()=>P.rKind==='columns'}),
+   SL('rBevel','Edge bevel',0,0.3,0.005),
+   SL('rBottom','Flat base level',0.1,1,0.01,{show:()=>P.rKind!=='columns'}),SL('rSink','Sink into ground',0,0.5,0.01),
+ ]},
+ {id:'rsurf',group:'Rock',title:'Surface (realistic)',show:()=>rockShow()&&realRock(),open:true,controls:[
+SL('rAmp','Weathering',0,0.15,0.001),SL('rFreq','Weathering scale',0.5,6,0.05),SL('rWarp','Warp',0,0.2,0.005),
+   SL('rCracks','Cracks',0,0.08,0.001),SL('rCrackScale','Crack spacing',0.5,5,0.05),
+   SL('rStrata','Strata',0,1,0.01),SL('rStrataThick','Strata thickness',0.03,0.4,0.005),SL('rStrataTilt','Strata tilt (°)',0,45,0.5),
+   SL('rFine','Fine grain',0,0.03,0.0005),
+ ]},
+ {id:'rtopo',group:'Rock',title:'Topology',show:rockShow,open:true,controls:[
+   SL('rPlanes','Cut planes (facets)',4,40,1),
+   SL('rBevelSegLow','Bevel segments',0,4,1,{show:()=>rockStyle()==='lowpoly'}),SL('rBevelSeg','Bevel segments',0,4,1,{show:()=>rockStyle()==='stylized'}),
+   SL('rLodCuts','LOD2 cuts kept',0.2,1,0.05,{show:()=>!realRock()}),
+   SL('rTris','Triangle target (0 = use resolution)',0,200000,500,{show:realRock}),SL('rRes','Resolution (cells across)',16,220,1,{show:()=>realRock()&&!(P.rTris>0)}),
+   SL('rLod1','LOD1 triangles (fraction)',0.02,1,0.01,{show:realRock}),SL('rLod2','LOD2 triangles (fraction)',0.01,1,0.01,{show:realRock}),
  ]},
  {id:'rpile',group:'Rock',title:'Pile',show:rockShow,controls:[SL('rCount','Rocks',1,60,1),SL('rPileR','Spread radius',0,6,0.05),SL('rPileVar','Size variation',0,1,0.01)]},
  {id:'rcolor',group:'Rock',title:'Color',show:rockShow,controls:[
-   CO('rColor','Rock color'),CO('rTopColor','Top colour (stylized)',{show:()=>P.style==='stylized'}),SL('rColorVar','Color variation',0,1,0.01),SL('rFaceVar','Per-facet shade',0,0.5,0.01),
-   BO('rUseTex','Use texture'),SL('rCavity','Crevice darkening',0,2,0.01),SL('rMoss','Moss amount',0,1,0.01),SL('rMossHeight','Moss spread',0,1,0.01),CO('rMossColor','Moss color'),
-   AC('loadRock','Load rock texture…',actions.loadRock),AC('resetRock','Reset rock texture',actions.resetRock),SL('rTexScale','Texture tiling',0.1,8,0.05),
+   CO('rColor','Rock color'),CO('rTopColor','Top colour'),SL('rTop','Top colour amount',0,1,0.01),
+   CO('rShadowColor','Shadow colour (stylized)',{show:()=>P.style==='stylized'}),SL('rEdge','Edge highlight',0,1,0.01),
+   SL('rColorVar','Color variation',0,1,0.01),SL('rFaceVar','Per-face shade',0,0.5,0.01,{show:()=>!realRock()}),SL('rCavity','Shadow / crevice darkening',0,1.5,0.01),
+   SL('rDirt','Ground dirt',0,1,0.01,{show:realRock}),SL('rSpeckle','Speckle',0,1,0.01,{show:realRock}),SL('rBands','Strata colour bands',0,1,0.01,{show:realRock}),
+   SL('rMoss','Moss / lichen',0,1,0.01),SL('rMossHeight','Moss spread',0,1,0.01),CO('rMossColor','Moss color'),
+   BO('rUseTex','Use texture'),AC('loadRock','Load rock texture…',actions.loadRock),AC('resetRock','Reset rock texture',actions.resetRock),SL('rTexScale','Texture tiling',0.1,8,0.05),
  ]},
  {id:'look',title:'Low poly / stylized look',show:()=>isSolid()&&!isRock(),open:true,controls:(()=>{
    const tb=()=>P.mode==='tree'||P.mode==='bush',t=()=>P.mode==='tree',g=()=>P.mode==='grass';
@@ -2643,7 +2743,9 @@ const SECTIONS=[
 
 const decimalsOf=s=>{const t=String(s);return t.includes('.')?t.split('.')[1].length:0};
 const getObj=c=>c.obj?c.obj():P;
-function commit(c,v){getObj(c)[c.key]=v;if(c.onChange)c.onChange(v);if(!c.nosched){schedule();updateVisibility()}}   // nosched: scatter controls edit scene settings, not the asset
+function commit(c,v){getObj(c)[c.key]=v;if(c.onChange)c.onChange(v);if(!c.nosched){draftRock();schedule();updateVisibility()}}
+// realistic rocks take a second or more: while a control is being dragged, preview a coarser mesh, then refine
+function draftRock(){if(!isRock()||!realRock())return;rockDraft=true;clearTimeout(draftRock.t);draftRock.t=setTimeout(()=>{rockDraft=false;schedule(true)},450)}   // nosched: scatter controls edit scene settings, not the asset
 function finish(c,v){if(c.onFinish)c.onFinish(v)}
 
 function mkSlider(c){
