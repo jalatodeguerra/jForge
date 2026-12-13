@@ -1,0 +1,881 @@
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  addToGroup,
+  createGroup,
+  deleteAsset,
+  deleteGroup,
+  duplicateAsset,
+  ed,
+  groupOfAsset,
+  keepDraft,
+  lib,
+  NAMES,
+  removeFromGroup,
+  renameAsset,
+  renameGroup,
+  renameProject,
+  STYLE_LABEL,
+} from '../engine/forgeEngine';
+import type { AssetRecord, GroupRecord } from '../engine/types';
+import { useForgeStore } from '../store/useForgeStore';
+
+type RenameTarget =
+  | { kind: 'project'; id: string }
+  | { kind: 'group'; id: string }
+  | { kind: 'asset'; id: string }
+  | null;
+
+interface AssetMenuState {
+  assetId: string;
+  groupId: string | null;
+  x: number;
+  y: number;
+  confirmDelete: boolean;
+  showMoveSub: boolean;
+  moveSubPinned: boolean;
+}
+
+interface InlineRenameInputProps {
+  initialValue: string;
+  ariaLabel: string;
+  onCommit: (nextName: string) => void;
+  onCancel: () => void;
+}
+
+function InlineRenameInput({ initialValue, ariaLabel, onCommit, onCancel }: InlineRenameInputProps) {
+  const [value, setValue] = useState(initialValue);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const doneRef = useRef(false);
+
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.focus();
+    el.select();
+  }, []);
+
+  const finish = (ok: boolean) => {
+    if (doneRef.current) return;
+    doneRef.current = true;
+    const trimmed = value.trim();
+    if (ok && trimmed) {
+      onCommit(trimmed);
+    } else {
+      onCancel();
+    }
+  };
+
+  return (
+    <input
+      ref={inputRef}
+      className="rn"
+      type="text"
+      aria-label={ariaLabel}
+      value={value}
+      spellCheck={false}
+      onChange={(e) => setValue(e.target.value)}
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          finish(true);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          finish(false);
+        }
+      }}
+      onBlur={() => finish(true)}
+    />
+  );
+}
+
+function hasAssetDragType(e: React.DragEvent): boolean {
+  const types = e.dataTransfer?.types;
+  if (!types) return false;
+  return types.includes('text/plain') || types.includes('Text');
+}
+
+export const ProjectView: React.FC = () => {
+  useForgeStore((s) => s.version);
+  const setScreen = useForgeStore((s) => s.setScreen);
+  const openAssetInStudio = useForgeStore((s) => s.openAssetInStudio);
+  const openNewAssetInStudio = useForgeStore((s) => s.openNewAssetInStudio);
+  const openGroupInStudio = useForgeStore((s) => s.openGroupInStudio);
+
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<'all' | 'drafts'>('all');
+  const [renaming, setRenaming] = useState<RenameTarget>(null);
+  const [confirmDeleteGroupId, setConfirmDeleteGroupId] = useState<string | null>(null);
+  const [dragOverTarget, setDragOverTarget] = useState<string | null>(null); // group id or '__ungrouped__'
+  const [assetMenu, setAssetMenu] = useState<AssetMenuState | null>(null);
+  const [menuPos, setMenuPos] = useState<{
+    left: number;
+    top: number;
+    flipSub: boolean;
+    inlineSub: boolean;
+  } | null>(null);
+  const [subMenuTop, setSubMenuTop] = useState<number | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const subMenuRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (!assetMenu || !menuRef.current) {
+      setMenuPos(null);
+      return;
+    }
+    const rect = menuRef.current.getBoundingClientRect();
+    const pad = 8;
+    const left = Math.max(pad, Math.min(window.innerWidth - rect.width - pad, assetMenu.x));
+    const top = Math.max(pad, Math.min(window.innerHeight - rect.height - pad, assetMenu.y));
+    const fitsRight = left + rect.width + 180 <= window.innerWidth - pad;
+    const fitsLeft = left - 180 >= pad;
+    const flipSub = !fitsRight && fitsLeft;
+    const inlineSub = !fitsRight && !fitsLeft;
+    setMenuPos((prev) =>
+      prev &&
+      prev.left === left &&
+      prev.top === top &&
+      prev.flipSub === flipSub &&
+      prev.inlineSub === inlineSub
+        ? prev
+        : { left, top, flipSub, inlineSub }
+    );
+  }, [
+    assetMenu?.assetId,
+    assetMenu?.groupId,
+    assetMenu?.x,
+    assetMenu?.y,
+    assetMenu?.confirmDelete,
+    assetMenu?.showMoveSub,
+  ]);
+
+  useLayoutEffect(() => {
+    if (!assetMenu?.showMoveSub || !subMenuRef.current || menuPos?.inlineSub) {
+      setSubMenuTop(null);
+      return;
+    }
+    const subEl = subMenuRef.current;
+    const wrapEl = subEl.parentElement;
+    if (!wrapEl) return;
+    const wrapRect = wrapEl.getBoundingClientRect();
+    const subRect = subEl.getBoundingClientRect();
+    const pad = 8;
+    const defaultTop = wrapRect.top - 4;
+    const clampedViewportTop = Math.max(
+      pad,
+      Math.min(window.innerHeight - subRect.height - pad, defaultTop)
+    );
+    setSubMenuTop(clampedViewportTop - wrapRect.top);
+  }, [assetMenu?.showMoveSub, menuPos, assetMenu?.assetId, assetMenu?.groupId]);
+
+  useEffect(() => {
+    if (!assetMenu) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setAssetMenu(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setAssetMenu(null);
+      }
+    };
+    const onScroll = (e: Event) => {
+      if (menuRef.current && menuRef.current.contains(e.target as Node)) return;
+      setAssetMenu(null);
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('scroll', onScroll, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('scroll', onScroll, true);
+    };
+  }, [assetMenu]);
+
+  const project = lib.projects.get(lib.projectId) ?? [...lib.projects.values()][0];
+  const projectId = project ? project.id : 'default';
+  const projectName = project ? project.name : 'Default project';
+
+  const projGroups: GroupRecord[] = [...lib.groups.values()].filter(
+    (g) => (g.projectId || 'default') === projectId
+  );
+
+  const groupedIds = new Set<string>();
+  for (const g of projGroups) {
+    for (const m of g.members) groupedIds.add(m.assetId);
+  }
+
+  const allProjectAssets = [...lib.assets.values()].filter(
+    (a) => (a.projectId || 'default') === projectId
+  );
+  const nDrafts = allProjectAssets.filter((a) => a.draft).length;
+  const effectiveFilter = nDrafts > 0 ? filter : 'all';
+  const q = query.trim().toLowerCase();
+
+  const matchesAsset = (a: AssetRecord) => {
+    if (effectiveFilter === 'drafts' && !a.draft) return false;
+    if (!q) return true;
+    return `${a.name} ${NAMES[a.mode]} ${STYLE_LABEL[a.style]}`.toLowerCase().includes(q);
+  };
+
+  const groupEntries = projGroups
+    .map((g) => {
+      const members = g.members
+        .map((m) => lib.assets.get(m.assetId))
+        .filter((a): a is AssetRecord => Boolean(a));
+      const groupMatches = !q || g.name.toLowerCase().includes(q);
+      const visibleMembers = members.filter((a) => {
+        if (effectiveFilter === 'drafts' && !a.draft) return false;
+        if (!q) return true;
+        return groupMatches || `${a.name} ${NAMES[a.mode]} ${STYLE_LABEL[a.style]}`.toLowerCase().includes(q);
+      });
+      const show =
+        (!q && effectiveFilter === 'all') ||
+        (effectiveFilter === 'all' && groupMatches) ||
+        visibleMembers.length > 0;
+      return { group: g, allCount: members.length, visibleMembers, show };
+    })
+    .filter((entry) => entry.show);
+
+  const allUngrouped = allProjectAssets
+    .filter((a) => !groupedIds.has(a.id))
+    .sort((a, b) => Number(!!a.draft) - Number(!!b.draft) || b.created - a.created);
+
+  const visibleUngrouped = allUngrouped.filter(matchesAsset);
+
+  const handleNewGroup = () => {
+    setAssetMenu(null);
+    const gid = createGroup('New group');
+    setRenaming({ kind: 'group', id: gid });
+  };
+
+  const openAssetMenu = (
+    e: React.MouseEvent<HTMLElement>,
+    assetId: string,
+    groupId: string | null,
+    fromContext = false
+  ) => {
+    e.stopPropagation();
+    if (fromContext) {
+      e.preventDefault();
+      setAssetMenu({
+        assetId,
+        groupId,
+        x: e.clientX,
+        y: e.clientY,
+        confirmDelete: false,
+        showMoveSub: false,
+        moveSubPinned: false,
+      });
+    } else {
+      const rect = e.currentTarget.getBoundingClientRect();
+      setAssetMenu({
+        assetId,
+        groupId,
+        x: rect.left,
+        y: rect.bottom + 4,
+        confirmDelete: false,
+        showMoveSub: false,
+        moveSubPinned: false,
+      });
+    }
+  };
+
+  const renderAssetCard = (a: AssetRecord, groupId: string | null) => {
+    const isRenamingAsset = renaming?.kind === 'asset' && renaming.id === a.id;
+    const isMenuOpen = assetMenu?.assetId === a.id && assetMenu?.groupId === groupId;
+
+    return (
+      <div
+        key={`${groupId || 'ungrouped'}-${a.id}`}
+        className={`asset-card-lg${a.id === ed.id ? ' sel' : ''}`}
+        draggable={!isRenamingAsset}
+        role="button"
+        tabIndex={0}
+        title={a.name}
+        onDragStart={(e) => {
+          e.dataTransfer.setData('text/plain', a.id);
+          e.dataTransfer.effectAllowed = 'move';
+        }}
+        onDragEnd={() => setDragOverTarget(null)}
+        onClick={() => {
+          if (!isRenamingAsset) void openAssetInStudio(a.id);
+        }}
+        onKeyDown={(e) => {
+          if (!isRenamingAsset && (e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+            e.preventDefault();
+            void openAssetInStudio(a.id);
+          }
+        }}
+        onContextMenu={(e) => openAssetMenu(e, a.id, groupId, true)}
+      >
+        <div className="th">
+          {a.thumb ? (
+            <img src={a.thumb} alt={a.name} draggable={false} />
+          ) : (
+            <span className="ph" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 20 20">
+                <path
+                  d="M10 2 L17 9 L13 16 H7 L3 9 Z"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                  strokeLinejoin="round"
+                />
+                <path d="M10 16 V19" stroke="currentColor" strokeWidth="1.4" />
+              </svg>
+            </span>
+          )}
+        </div>
+
+        {a.draft && (
+          <span className="badge" title="Autosaved draft: Save to library keeps it">
+            Draft
+          </span>
+        )}
+
+        {groupId && (
+          <button
+            type="button"
+            className="iconbtn remove-btn"
+            aria-label={`Remove ${a.name} from group`}
+            title="Remove from group"
+            onClick={(e) => {
+              e.stopPropagation();
+              void removeFromGroup(groupId, a.id);
+            }}
+          >
+            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+              <path d="M2 2 L8 8 M8 2 L2 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            </svg>
+          </button>
+        )}
+
+        <button
+          type="button"
+          className={`iconbtn more${isMenuOpen ? ' open' : ''}`}
+          aria-label={`Options for ${a.name}`}
+          aria-haspopup="menu"
+          aria-expanded={isMenuOpen}
+          onClick={(e) => openAssetMenu(e, a.id, groupId, false)}
+        >
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+            <circle cx="3" cy="7" r="1.2" fill="currentColor" />
+            <circle cx="7" cy="7" r="1.2" fill="currentColor" />
+            <circle cx="11" cy="7" r="1.2" fill="currentColor" />
+          </svg>
+        </button>
+
+        {isRenamingAsset ? (
+          <InlineRenameInput
+            initialValue={a.name}
+            ariaLabel="Rename asset"
+            onCommit={(nextName) => {
+              setRenaming(null);
+              renameAsset(a.id, nextName);
+            }}
+            onCancel={() => setRenaming(null)}
+          />
+        ) : (
+          <div className="nm">{a.name}</div>
+        )}
+
+        <div className="sub">
+          {NAMES[a.mode]} · {STYLE_LABEL[a.style]}
+        </div>
+      </div>
+    );
+  };
+
+  const menuAsset = assetMenu ? lib.assets.get(assetMenu.assetId) : undefined;
+  const moveTargets = assetMenu
+    ? projGroups.filter((g) => g.id !== assetMenu.groupId)
+    : [];
+
+  return (
+    <div className="screen-project">
+      <header className="proj-top">
+        <button type="button" className="btn sm ghost" onClick={() => setScreen('welcome')}>
+          ← Projects
+        </button>
+
+        {renaming?.kind === 'project' && renaming.id === projectId ? (
+          <InlineRenameInput
+            initialValue={projectName}
+            ariaLabel="Rename project"
+            onCommit={(nextName) => {
+              setRenaming(null);
+              renameProject(projectId, nextName);
+            }}
+            onCancel={() => setRenaming(null)}
+          />
+        ) : (
+          <button
+            type="button"
+            className="title-btn"
+            title="Click to rename project"
+            onClick={() => setRenaming({ kind: 'project', id: projectId })}
+          >
+            {projectName}
+          </button>
+        )}
+
+        <div className="grow" />
+
+        {nDrafts > 0 && (
+          <div className="chips" role="group" aria-label="Filter assets">
+            <button
+              type="button"
+              className={effectiveFilter === 'all' ? 'on' : ''}
+              onClick={() => setFilter('all')}
+            >
+              All · {allProjectAssets.length}
+            </button>
+            <button
+              type="button"
+              className={effectiveFilter === 'drafts' ? 'on' : ''}
+              onClick={() => setFilter('drafts')}
+            >
+              Drafts · {nDrafts}
+            </button>
+          </div>
+        )}
+
+        <label className="search">
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+            <circle cx="6" cy="6" r="4.5" fill="none" stroke="#9AA0A8" strokeWidth="1.4" />
+            <path d="M9.5 9.5 L13 13" stroke="#9AA0A8" strokeWidth="1.4" />
+          </svg>
+          <input
+            type="search"
+            placeholder="Search groups & assets"
+            aria-label="Search groups & assets"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+
+        <button type="button" className="btn sm" onClick={handleNewGroup}>
+          + New Group
+        </button>
+        <button type="button" className="btn sm accent" onClick={() => openNewAssetInStudio()}>
+          + New Asset
+        </button>
+      </header>
+
+      <div className="proj-body">
+        <div className="proj-body-inner">
+          {/* Groups */}
+          {groupEntries.length === 0 ? (
+            <section className="group-section">
+              <div className="gs-hdr">
+                <div className="gs-title">
+                  <span>Groups</span>
+                  <span className="gs-count">0</span>
+                </div>
+                <div className="gs-actions">
+                  <button type="button" className="btn sm" onClick={handleNewGroup}>
+                    + New Group
+                  </button>
+                </div>
+              </div>
+              <div className="empty">
+                {q || effectiveFilter === 'drafts'
+                  ? 'No groups match your current filter.'
+                  : 'No groups yet. Create a group to compose assets side by side or test them in a scatter scene.'}
+              </div>
+            </section>
+          ) : (
+            groupEntries.map(({ group: g, allCount, visibleMembers }) => {
+              const isRenamingGroup = renaming?.kind === 'group' && renaming.id === g.id;
+              const isConfirmingDelete = confirmDeleteGroupId === g.id;
+              const isDropOver = dragOverTarget === g.id;
+
+              return (
+                <section
+                  key={g.id}
+                  className={`group-section${isDropOver ? ' drop-over' : ''}`}
+                  onDragOver={(e) => {
+                    if (hasAssetDragType(e)) {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      if (dragOverTarget !== g.id) setDragOverTarget(g.id);
+                    }
+                  }}
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                      if (dragOverTarget === g.id) setDragOverTarget(null);
+                    }
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragOverTarget(null);
+                    const assetId = e.dataTransfer.getData('text/plain');
+                    if (assetId && lib.assets.has(assetId)) {
+                      void addToGroup(g.id, assetId);
+                    }
+                  }}
+                >
+                  <div className="gs-hdr">
+                    <div
+                      className="gs-title"
+                      onDoubleClick={() => setRenaming({ kind: 'group', id: g.id })}
+                    >
+                      {isRenamingGroup ? (
+                        <InlineRenameInput
+                          initialValue={g.name}
+                          ariaLabel="Rename group"
+                          onCommit={(nextName) => {
+                            setRenaming(null);
+                            renameGroup(g.id, nextName);
+                          }}
+                          onCancel={() => setRenaming(null)}
+                        />
+                      ) : (
+                        <span>{g.name}</span>
+                      )}
+                      <span className="gs-count">
+                        {allCount} {allCount === 1 ? 'asset' : 'assets'}
+                      </span>
+                    </div>
+
+                    <div className="gs-actions">
+                      <button
+                        type="button"
+                        className="btn sm"
+                        onClick={() => void openGroupInStudio(g.id)}
+                      >
+                        Open Group
+                      </button>
+                      <button
+                        type="button"
+                        className="btn sm"
+                        onClick={() => void openGroupInStudio(g.id, true)}
+                      >
+                        Scatter Scene
+                      </button>
+                      <button
+                        type="button"
+                        className="btn sm ghost"
+                        onClick={() => setRenaming({ kind: 'group', id: g.id })}
+                      >
+                        Rename
+                      </button>
+                      {isConfirmingDelete ? (
+                        <span className="gs-confirm">
+                          <span>Assets stay ungrouped.</span>
+                          <button
+                            type="button"
+                            className="btn sm danger-outline"
+                            onClick={() => {
+                              setConfirmDeleteGroupId(null);
+                              void deleteGroup(g.id);
+                            }}
+                          >
+                            Delete
+                          </button>
+                          <button
+                            type="button"
+                            className="btn sm"
+                            onClick={() => setConfirmDeleteGroupId(null)}
+                          >
+                            Cancel
+                          </button>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn sm ghost"
+                          onClick={() => setConfirmDeleteGroupId(g.id)}
+                        >
+                          Delete
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {visibleMembers.length === 0 ? (
+                    <div className="empty">
+                      {allCount === 0
+                        ? 'Empty group — drag assets here or use Move to group from an asset menu.'
+                        : 'No group members match your current filter.'}
+                    </div>
+                  ) : (
+                    <div className="asset-grid-lg">
+                      {visibleMembers.map((a) => renderAssetCard(a, g.id))}
+                    </div>
+                  )}
+                </section>
+              );
+            })
+          )}
+
+          {/* Ungrouped Assets */}
+          <section
+            className={`group-section${dragOverTarget === '__ungrouped__' ? ' drop-over' : ''}`}
+            onDragOver={(e) => {
+              if (hasAssetDragType(e)) {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                if (dragOverTarget !== '__ungrouped__') setDragOverTarget('__ungrouped__');
+              }
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                if (dragOverTarget === '__ungrouped__') setDragOverTarget(null);
+              }
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragOverTarget(null);
+              const aid = e.dataTransfer.getData('text/plain');
+              const og = aid ? groupOfAsset(aid) : null;
+              if (og) {
+                void removeFromGroup(og.id, aid);
+              }
+            }}
+          >
+            <div className="gs-hdr">
+              <div className="gs-title">
+                <span>Ungrouped Assets</span>
+                <span className="gs-count">{allUngrouped.length}</span>
+              </div>
+              <div className="gs-actions">
+                <button type="button" className="btn sm" onClick={() => openNewAssetInStudio()}>
+                  + New Asset
+                </button>
+              </div>
+            </div>
+
+            {allUngrouped.length === 0 ? (
+              <div className="empty">
+                No ungrouped assets. Create a new asset or drag a grouped asset here.
+              </div>
+            ) : visibleUngrouped.length === 0 ? (
+              <div className="empty">No ungrouped assets match your current filter.</div>
+            ) : (
+              <div className="asset-grid-lg">
+                {visibleUngrouped.map((a) => renderAssetCard(a, null))}
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+
+      {assetMenu && menuAsset && (
+        <div
+          ref={menuRef}
+          className="menu floating"
+          role="menu"
+          style={{
+            left: menuPos ? `${menuPos.left}px` : `${assetMenu.x}px`,
+            top: menuPos ? `${menuPos.top}px` : `${assetMenu.y}px`,
+            visibility: menuPos ? 'visible' : 'hidden',
+          }}
+        >
+          {assetMenu.confirmDelete ? (
+            <div className="confirm">
+              <span>Delete &ldquo;{menuAsset.name}&rdquo; from the library?</span>
+              <div>
+                <button
+                  type="button"
+                  className="btn sm danger-outline"
+                  onClick={() => {
+                    const aid = menuAsset.id;
+                    setAssetMenu(null);
+                    void deleteAsset(aid);
+                  }}
+                >
+                  Delete
+                </button>
+                <button
+                  type="button"
+                  className="btn sm"
+                  onClick={() =>
+                    setAssetMenu((prev) => (prev ? { ...prev, confirmDelete: false } : null))
+                  }
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const aid = menuAsset.id;
+                  setAssetMenu(null);
+                  void openAssetInStudio(aid);
+                }}
+              >
+                Open in Studio
+              </button>
+
+              {menuAsset.draft && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const aid = menuAsset.id;
+                    setAssetMenu(null);
+                    keepDraft(aid);
+                  }}
+                >
+                  Save to library
+                </button>
+              )}
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const aid = menuAsset.id;
+                  setAssetMenu(null);
+                  setRenaming({ kind: 'asset', id: aid });
+                }}
+              >
+                Rename
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const aid = menuAsset.id;
+                  setAssetMenu(null);
+                  duplicateAsset(aid);
+                }}
+              >
+                Duplicate
+              </button>
+
+              <div
+                className={`submenu-wrap${
+                  assetMenu.showMoveSub && moveTargets.length > 0 ? ' open' : ''
+                }${menuPos?.flipSub ? ' flip-left' : ''}`}
+                onMouseEnter={() => {
+                  if (moveTargets.length > 0) {
+                    setAssetMenu((prev) => (prev ? { ...prev, showMoveSub: true } : null));
+                  }
+                }}
+                onMouseLeave={() =>
+                  setAssetMenu((prev) =>
+                    prev ? { ...prev, showMoveSub: prev.moveSubPinned } : null
+                  )
+                }
+                onFocus={() => {
+                  if (moveTargets.length > 0) {
+                    setAssetMenu((prev) => (prev ? { ...prev, showMoveSub: true } : null));
+                  }
+                }}
+                onBlur={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                    setAssetMenu((prev) =>
+                      prev ? { ...prev, showMoveSub: prev.moveSubPinned } : null
+                    );
+                  }
+                }}
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  aria-haspopup="menu"
+                  aria-expanded={assetMenu.showMoveSub && moveTargets.length > 0}
+                  disabled={moveTargets.length === 0}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (moveTargets.length > 0) {
+                      setAssetMenu((prev) => {
+                        if (!prev) return null;
+                        const nextPinned = !prev.moveSubPinned;
+                        return {
+                          ...prev,
+                          showMoveSub: nextPinned,
+                          moveSubPinned: nextPinned,
+                        };
+                      });
+                    }
+                  }}
+                >
+                  <span>Move to group</span>
+                  <span className="sub-caret">
+                    {menuPos?.inlineSub && assetMenu.showMoveSub ? '▾' : '▸'}
+                  </span>
+                </button>
+
+                {assetMenu.showMoveSub && moveTargets.length > 0 && (
+                  <div
+                    ref={subMenuRef}
+                    className={`submenu${menuPos?.inlineSub ? ' inline' : menuPos?.flipSub ? ' flip-left' : ''}`}
+                    role="menu"
+                    style={
+                      !menuPos?.inlineSub && subMenuTop !== null
+                        ? { top: `${subMenuTop}px` }
+                        : undefined
+                    }
+                  >
+                    {moveTargets.map((tg) => (
+                      <button
+                        key={tg.id}
+                        type="button"
+                        role="menuitem"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const aid = menuAsset.id;
+                          setAssetMenu(null);
+                          void addToGroup(tg.id, aid);
+                        }}
+                      >
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {tg.name}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {assetMenu.groupId && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const gid = assetMenu.groupId!;
+                    const aid = menuAsset.id;
+                    setAssetMenu(null);
+                    void removeFromGroup(gid, aid);
+                  }}
+                >
+                  Remove from group
+                </button>
+              )}
+
+              <hr />
+
+              <button
+                type="button"
+                role="menuitem"
+                className="danger"
+                onClick={() =>
+                  setAssetMenu((prev) =>
+                    prev
+                      ? { ...prev, confirmDelete: true, showMoveSub: false, moveSubPinned: false }
+                      : null
+                  )
+                }
+              >
+                Delete
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+export default ProjectView;

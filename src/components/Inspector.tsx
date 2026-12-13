@@ -1,0 +1,228 @@
+import React, { useMemo, useState } from 'react';
+import {
+  applyBushPreset,
+  applyGrassPreset,
+  applyRockPreset,
+  applyTreePreset,
+  BUSH_PRESETS,
+  ed,
+  getSaveState,
+  GRASS_PRESETS,
+  lib,
+  NAMES,
+  notify,
+  P,
+  PRESETS,
+  ROCK_PRESETS,
+  scatterMode,
+  schedule,
+  SECTIONS,
+  STYLE_LABEL,
+  uiState,
+} from '../engine/forgeEngine';
+import { ControlRow } from './InspectorControl';
+import { ScatterPanel } from './ScatterPanel';
+
+const ChevronSvg = () => (
+  <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+    <path
+      d="M2.5 4.5 L6 8 L9.5 4.5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+export const Inspector: React.FC = () => {
+  const [openMap, setOpenMap] = useState<Record<string, boolean>>(() => {
+    const initial: Record<string, boolean> = {};
+    for (const sec of SECTIONS) {
+      initial[sec.id] = Boolean(sec.open);
+    }
+    return initial;
+  });
+
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+
+  const presetInfo = useMemo(() => {
+    const map = {
+      rock: ROCK_PRESETS,
+      bush: BUSH_PRESETS,
+      grass: GRASS_PRESETS,
+      tree: PRESETS,
+    };
+    const valMap = {
+      rock: uiState.rockPreset,
+      bush: uiState.bushPreset,
+      grass: uiState.grassPreset,
+      tree: uiState.preset,
+    };
+    const list = Object.keys(map[P.mode] || PRESETS);
+    const currentPreset = list.includes(valMap[P.mode]) ? valMap[P.mode] : list[0];
+    return { list, currentPreset };
+  }, [P.mode, uiState.rockPreset, uiState.bushPreset, uiState.grassPreset, uiState.preset]);
+
+  if (scatterMode) {
+    return (
+      <aside id="insp" aria-label="Inspector">
+        <ScatterPanel />
+      </aside>
+    );
+  }
+
+  const saveState = getSaveState();
+  const displayName = nameDraft !== null ? nameDraft : P.name;
+
+  const handlePresetChange = (v: string) => {
+    if (P.mode === 'tree') applyTreePreset(v);
+    else if (P.mode === 'bush') applyBushPreset(v);
+    else if (P.mode === 'grass') applyGrassPreset(v);
+    else if (P.mode === 'rock') applyRockPreset(v);
+  };
+
+  // Compute group visibility so group headers only appear when at least one section in the group is visible
+  const grpVis = new Map<string, boolean>();
+  const sectionVisible = SECTIONS.map((sec) => {
+    const vis = !sec.show || Boolean(sec.show());
+    if (sec.group) {
+      grpVis.set(sec.group, Boolean(grpVis.get(sec.group)) || vis);
+    }
+    return vis;
+  });
+
+  const renderedGroups = new Set<string>();
+
+  return (
+    <aside id="insp" aria-label="Inspector">
+      <div className="ihead">
+        <div className="nmwrap">
+          <input
+            id="nameInp"
+            className="nm"
+            type="text"
+            aria-label="Asset name"
+            spellCheck={false}
+            value={displayName}
+            onFocus={() => setNameDraft(P.name)}
+            onChange={(e) => {
+              const v = e.target.value;
+              setNameDraft(v);
+              P.name = v;
+              if (ed.id) {
+                const a = lib.assets.get(ed.id);
+                if (a) a.name = v;
+              }
+              schedule();
+              notify();
+            }}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Enter') e.currentTarget.blur();
+            }}
+            onBlur={() => {
+              const trimmed = (nameDraft ?? P.name).trim();
+              if (!trimmed) {
+                P.name = NAMES[P.mode];
+                if (ed.id) {
+                  const a = lib.assets.get(ed.id);
+                  if (a) a.name = P.name;
+                }
+                schedule();
+                notify();
+              }
+              setNameDraft(null);
+            }}
+          />
+          <div className="sub">
+            <span id="subTxt">
+              {NAMES[P.mode]} · {STYLE_LABEL[P.style]} · {presetInfo.currentPreset}
+            </span>
+            <span
+              id="saved"
+              className={saveState !== 'none' ? 'on' : ''}
+              style={saveState === 'dirty' ? { color: 'var(--muted)' } : undefined}
+            >
+              {saveState === 'dirty' ? 'Saving…' : saveState === 'saved' ? 'Saved' : ''}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div className="presetrow" id="presetWrap">
+        <span className="lbl">Preset</span>
+        <div className="sel-wrap">
+          <select
+            id="presetSel"
+            aria-label="Preset"
+            value={presetInfo.currentPreset}
+            onChange={(e) => handlePresetChange(e.target.value)}
+          >
+            {presetInfo.list.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div id="secs">
+        {SECTIONS.map((sec, idx) => {
+          const vis = sectionVisible[idx];
+          const showGroupHeader =
+            Boolean(sec.group) &&
+            !renderedGroups.has(sec.group!) &&
+            Boolean(grpVis.get(sec.group!));
+          if (showGroupHeader && sec.group) {
+            renderedGroups.add(sec.group);
+          }
+
+          if (!vis) {
+            return null;
+          }
+
+          const isOpen = openMap[sec.id] ?? Boolean(sec.open);
+          const title = typeof sec.title === 'function' ? sec.title() : sec.title;
+          const controls = sec.dynamic && sec.build ? sec.build() : (sec.controls ?? []);
+
+          return (
+            <React.Fragment key={sec.id}>
+              {showGroupHeader && <div className="grp">{sec.group}</div>}
+              <div
+                className={`sec${isOpen ? '' : ' closed'}${sec.adv ? ' adv' : ''}`}
+                data-sec={sec.id}
+              >
+                <button
+                  type="button"
+                  className="sh"
+                  aria-expanded={isOpen}
+                  onClick={() =>
+                    setOpenMap((prev) => ({
+                      ...prev,
+                      [sec.id]: !(prev[sec.id] ?? Boolean(sec.open)),
+                    }))
+                  }
+                >
+                  <span>{title}</span>
+                  <span className="chev">
+                    <ChevronSvg />
+                  </span>
+                </button>
+                <div className="sb">
+                  {controls.map((c) => (
+                    <ControlRow key={`${sec.id}-${c.key}`} control={c} />
+                  ))}
+                </div>
+              </div>
+            </React.Fragment>
+          );
+        })}
+      </div>
+    </aside>
+  );
+};
+
+export default Inspector;

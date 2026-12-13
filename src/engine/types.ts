@@ -1,0 +1,603 @@
+import type * as THREE from 'three';
+
+export type ForgeMode = 'grass' | 'bush' | 'tree' | 'rock';
+export type ForgeStyle = 'cards' | 'lowpoly' | 'stylized';
+export type ViewMode = 'shaded' | 'wireframe' | 'overdraw' | 'uv';
+export type EnvName = 'studio' | 'sky';
+export type CamProj = 'persp' | 'ortho';
+export type CamAngle = '3/4' | 'front' | 'side' | 'top';
+export type ScatterCam = 'orbit' | 'walk' | 'top';
+export type ArrangeMode = 'row' | 'grid' | 'scatter';
+export type StripView = 'clumps' | 'source';
+export type SaveState = 'none' | 'dirty' | 'saved';
+export type CurvePoint = [number, number];
+
+export interface Piece {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  u0: number;
+  u1: number;
+  v0: number;
+  v1: number;
+  aspect: number;
+  on: boolean;
+  weight: number;
+  count: number;
+  size: number;
+  width: number;
+  lean: number;
+  place: 'any' | 'center' | 'edge';
+  q?: number;
+  clump?: boolean;
+  single?: boolean;
+}
+
+export interface Atlas {
+  name: string;
+  W: number;
+  H: number;
+  data: Uint8ClampedArray;
+  flipped: Uint8Array;
+  pieces: Piece[];
+  source: HTMLImageElement | null;
+  tex: THREE.DataTexture;
+  canvas: HTMLCanvasElement;
+  sel: number;
+  builtin?: string;
+  clumpOf?: Atlas;
+  capped?: number;
+  sig?: string;
+  ms?: { layout: number; render: number; pack: number; bleed: number; total: number };
+}
+
+export interface ForgeParams {
+  mode: ForgeMode;
+  style: ForgeStyle;
+  tLeafColor: string;
+  tLeafColor2: string;
+  tTrunkColor: string;
+  tBlobs: number;
+  tBlobSize: number;
+  tBlobVar: number;
+  tBlobLump: number;
+  tTiers: number;
+  tConeR: number;
+  tCanopy: 'auto' | 'blobs' | 'hull' | 'cones';
+  gColor: string;
+  gColor2: string;
+  seed: number;
+  name: string;
+  // grass
+  gCount: number;
+  gRadius: number;
+  gHMin: number;
+  gHMax: number;
+  gWidth: number;
+  gUseAspect: boolean;
+  gWidthScale: number;
+  gLean: number;
+  gBend: number;
+  gSegs: number;
+  gNormalUp: number;
+  gBaseAO: number;
+  // bush
+  bDensity: number;
+  bFold: number;
+  bCross: boolean;
+  bCount: number;
+  bRxz: number;
+  bRy: number;
+  bLift: number;
+  bSize: number;
+  bSizeVar: number;
+  bShell: number;
+  bOutward: number;
+  // tree
+  tTrunkLen: number;
+  tTrunkRad: number;
+  tFlare: number;
+  tSegs: number;
+  tRadial: number;
+  tGnarl: number;
+  tTrunkGnarl: number;
+  tUpPull: number;
+  tLevels: number;
+  tC1: number;
+  tC2: number;
+  tC3: number;
+  tAngle: number;
+  tAngleVar: number;
+  tLenRatio: number;
+  tRadRatio: number;
+  tChildStart: number;
+  tTaper: number;
+  tShape: 'spherical' | 'conical' | 'flame' | 'inverse' | 'uniform' | 'custom';
+  tLeaves: number;
+  tLeafSize: number;
+  tLeafVar: number;
+  tLeafStart: number;
+  tLeavesOnParent: boolean;
+  tLeafAngle: number;
+  tBarkU: number;
+  tBarkV: number;
+  tKind: 'branching' | 'palm';
+  tLeafDensity: number;
+  tFold: number;
+  tCross: boolean;
+  tFill: number;
+  tTrunks: number;
+  tTrunkSpread: number;
+  tTwigDroop: number;
+  tLeafHang: number;
+  tLeafWidth: number;
+  tFronds: number;
+  tFrondLen: number;
+  tFrondDroop: number;
+  tFrondRise: number;
+  tFrondSegs: number;
+  tBarkStyle: 'brown' | 'dark' | 'birch' | 'pine' | 'palm';
+  tBarkTint: string;
+  tLeafSheet: 'broad' | 'small' | 'needles' | 'frond';
+  // rocks
+  rKind: 'faceted' | 'columns';
+  rSize: number;
+  rSX: number;
+  rSY: number;
+  rSZ: number;
+  rPlanes: number;
+  rJitter: number;
+  rDepth: number;
+  rChips: number;
+  rChipDepth: number;
+  rBottom: number;
+  rSink: number;
+  rStack: number;
+  rColR: number;
+  rBevel: number;
+  rBevelSeg: number;
+  rBevelSegLow: number;
+  rLodCuts: number;
+  rRes: number;
+  rTris: number;
+  rLod1: number;
+  rLod2: number;
+  rAmp: number;
+  rFreq: number;
+  rWarp: number;
+  rCracks: number;
+  rCrackScale: number;
+  rStrata: number;
+  rStrataThick: number;
+  rStrataTilt: number;
+  rFine: number;
+  rCount: number;
+  rPileR: number;
+  rPileVar: number;
+  rColor: string;
+  rTopColor: string;
+  rShadowColor: string;
+  rTop: number;
+  rEdge: number;
+  rColorVar: number;
+  rFaceVar: number;
+  rCavity: number;
+  rDirt: number;
+  rSpeckle: number;
+  rBands: number;
+  rMoss: number;
+  rMossColor: string;
+  rMossHeight: number;
+  rUseTex: boolean;
+  rTexScale: number;
+  // shared shading
+  roundness: number;
+  backfaces: boolean;
+  alphaCut: number;
+  colorVar: number;
+  innerAO: number;
+  tint: string;
+  // geometry controls
+  tCrvRadius: CurvePoint[];
+  tCrvLength: CurvePoint[];
+  tCrvAngle: CurvePoint[];
+  tRadialFall: number;
+  tOval: number;
+  tFlutes: number;
+  tFluteDepth: number;
+  tButtress: number;
+  tButtressH: number;
+  tButtressAmt: number;
+  tTwist: number;
+  tBend: number;
+  tBendDir: number;
+  tBendAt: number;
+  tWobbleAmt: number;
+  tWobbleFreq: number;
+  tGrav0: number;
+  tGrav1: number;
+  tGrav2: number;
+  tGrav3: number;
+  tPhoto: number;
+  tPhotoAz: number;
+  tPhotoEl: number;
+  tKinks: number;
+  tKinkAmt: number;
+  tAngle2: number;
+  tAngle3: number;
+  tLenRatio2: number;
+  tLenRatio3: number;
+  tRadRatio2: number;
+  tRadRatio3: number;
+  tStart2: number;
+  tStart3: number;
+  tEnd1: number;
+  tEnd2: number;
+  tEnd3: number;
+  tPhyllo: 'spiral' | 'alternate' | 'opposite' | 'whorled';
+  tWhorl: number;
+  tTaperPow: number;
+  tBrTaperPow: number;
+  tBrTipMul: number;
+  tSegPerM: number;
+  tSegPerMDecay: number;
+  tWeld: number;
+  tRoots: number;
+  tRootLen: number;
+  tRootThick: number;
+  tRootSpread: number;
+  cShape: 'quad' | 'diamond' | 'alpha';
+  cShapeN: number;
+  cSegsL: number;
+  cSegsW: number;
+  cCurl: number;
+  cCurlW: number;
+  cTwist: number;
+  cSag: number;
+  cVar: number;
+  cPivot: number;
+  cOrient: 'outward' | 'up' | 'random' | 'cross';
+  cNormals: 'blend' | 'flat' | 'sphere' | 'up';
+  gCrvBend: CurvePoint[];
+  gCrvWidth: CurvePoint[];
+  gTaper: number;
+  tBlobSub: number;
+  tFacetJit: number;
+  tFoliageShade: 'auto' | 'flat' | 'smooth';
+  tTrunkShade: 'auto' | 'flat' | 'smooth';
+  tConeOverlap: number;
+  tConeDroop: number;
+  nMode: 'default' | 'auto' | 'hard';
+  nAngle: number;
+  // pieces
+  pieceMode: 'mix' | 'single';
+  split: boolean;
+  tolerance: number;
+  softness: number;
+  merge: number;
+  minSize: number;
+  forceKey: boolean;
+  // export / preview
+  previewLod: number;
+  lodCount: number;
+  texMax: number;
+  texPOT: boolean;
+  texLodScale: boolean;
+  texOpaqueFmt: 'jpeg' | 'png';
+  texJpegQ: number;
+  texAlphaBinary: boolean;
+  turntable: boolean;
+  // clump cards
+  clumpOn: boolean;
+  clumpSeed: number;
+  clumpLayout: 'auto' | 'twig' | 'tuft' | 'cluster' | 'frond' | 'rosette';
+  clumpLeaves: number;
+  clumpCountVar: number;
+  clumpVars: number;
+  clumpLeafSize: number;
+  clumpSizeJit: number;
+  clumpSizeFall: number;
+  clumpSpread: number;
+  clumpRotJit: number;
+  clumpFlip: number;
+  clumpBend: number;
+  clumpDroop: number;
+  clumpLean: number;
+  clumpBaseW: number;
+  clumpRadius: number;
+  clumpBlob: number;
+  clumpOutward: number;
+  clumpRings: number;
+  clumpHue: number;
+  clumpSat: number;
+  clumpVal: number;
+  clumpTint: number;
+  clumpDepth: number;
+  clumpAO: number;
+  clumpPick: 'weight' | 'single' | 'cycle';
+  clumpMix: number;
+  clumpTwig: boolean;
+  clumpTwigColor: string;
+  clumpTwigLen: number;
+  clumpStemW: number;
+  clumpRes: number;
+  clumpPad: number;
+  clumpLodBest: boolean;
+  [key: string]: any;
+}
+
+export interface UIState {
+  preset: string;
+  rockPreset: string;
+  bushPreset: string;
+  grassPreset: string;
+  clumpPreset: string;
+  [key: string]: string;
+}
+
+export interface EditorState {
+  id: string | null;
+  images: { grass?: string; leaf?: string; bark?: string; rock?: string; [key: string]: string | undefined };
+  created: number;
+  draft: boolean;
+}
+
+export interface PieceSnap {
+  on: boolean;
+  weight: number;
+  count: number;
+  size: number;
+  width: number;
+  lean: number;
+  place: 'any' | 'center' | 'edge';
+}
+
+export interface PiecesSnapshot {
+  grass: PieceSnap[];
+  grassClump: PieceSnap[] | null;
+  leafBase: PieceSnap[];
+  leaf: PieceSnap[] | null;
+  sel: {
+    grass: number;
+    grassBase: number;
+    leaf: number;
+    leafBase: number;
+  };
+}
+
+export interface AssetRecord {
+  id: string;
+  projectId: string;
+  name: string;
+  mode: ForgeMode;
+  style: ForgeStyle;
+  params: Partial<ForgeParams>;
+  images: Record<string, string | undefined>;
+  pieces: PiecesSnapshot;
+  preset: UIState;
+  thumb: string | null;
+  created: number;
+  updated: number;
+  draft?: boolean;
+}
+
+export interface GroupMember {
+  assetId: string;
+  x: number;
+  z: number;
+  rotY: number;
+  placed: boolean;
+}
+
+export interface ScatterTerrain {
+  size: number;
+  height: number;
+  rough: number;
+  seed: number;
+  color: string;
+  color2: string;
+  variation: number;
+}
+
+export interface ScatterSceneCfg {
+  env: EnvName;
+  fog: number;
+  lodBias: number;
+  shadows: boolean;
+  windOn: boolean;
+  wind: number;
+  cam: ScatterCam;
+}
+
+export interface ScatterLayerCfg {
+  on: boolean;
+  density: number;
+  smin: number;
+  smax: number;
+  rot: boolean;
+  align: number;
+  sink: number;
+  spacing: number;
+  clump: number;
+  clumpSize: number;
+  slope: number;
+  hmin: number;
+  hmax: number;
+  tint: number;
+  shadow: boolean;
+  seed: number;
+}
+
+export interface ScatterConfig {
+  terrain: ScatterTerrain;
+  scene: ScatterSceneCfg;
+  layers: Record<string, ScatterLayerCfg>;
+}
+
+export interface GroupRecord {
+  id: string;
+  projectId: string;
+  name: string;
+  members: GroupMember[];
+  arrange: ArrangeMode;
+  scatterSeed?: number;
+  scatter?: ScatterConfig;
+}
+
+export interface ProjectRecord {
+  id: string;
+  name: string;
+  created: number;
+}
+
+export interface LibraryState {
+  projects: Map<string, ProjectRecord>;
+  projectId: string;
+  assets: Map<string, AssetRecord>;
+  groups: Map<string, GroupRecord>;
+  ready: boolean;
+  pending: Promise<any>;
+}
+
+export interface RuntimeResources {
+  grass: Atlas;
+  leaf: Atlas;
+  baseGrass: Atlas;
+  baseLeaf: Atlas;
+  bark: THREE.Texture | null;
+  barkCustom: boolean;
+  barkBuilt: string | null;
+  rockTex: THREE.Texture | undefined;
+}
+
+export interface GroupItem {
+  wrap: THREE.Group;
+  obj: THREE.Object3D;
+  member: GroupMember;
+  tris: number;
+  size?: { x: number; z: number };
+  c?: { x: number; z: number };
+}
+
+export interface GroupModeState {
+  group: GroupRecord;
+  items: Map<string, GroupItem>;
+}
+
+export interface ScatterKit {
+  stamp: number;
+  lods: { parts: { geo: THREE.BufferGeometry; mat: THREE.Material; rock: boolean }[]; tris: number }[];
+  height: number;
+  r: number;
+  cy: number;
+  sizeY: number;
+}
+
+export interface ScatterPlacement {
+  n: number;
+  m: Float32Array;
+  col: Float32Array;
+  sc: Float32Array;
+  target: number;
+}
+
+export interface ScatterLayerRuntime {
+  id: string;
+  asset: AssetRecord;
+  L: ScatterLayerCfg;
+  kit: ScatterKit | null;
+  pl: ScatterPlacement | null;
+  meshes: THREE.InstancedMesh[][] | null;
+  iMat?: THREE.InstancedBufferAttribute[] | null;
+  iCol?: THREE.InstancedBufferAttribute[] | null;
+  counts: number[];
+}
+
+export interface ScatterStat {
+  inst: number;
+  total: number;
+  tris: number;
+  lod: number[];
+  fps: number;
+  calls: number;
+  gtris: number;
+}
+
+export interface ScatterTerrainRuntime {
+  size: number;
+  seg: number;
+  n: number;
+  half: number;
+  step: number;
+  H: Float32Array;
+  geo: THREE.BufferGeometry;
+  h: (x: number, z: number) => number;
+  normal: (x: number, z: number, out: THREE.Vector3) => THREE.Vector3;
+}
+
+export interface ScatterModeState {
+  group: GroupRecord;
+  cfg: ScatterConfig;
+  layers: Map<string, ScatterLayerRuntime>;
+  sel: string | null;
+  keys: Set<string>;
+  stat: ScatterStat;
+  groundMat: THREE.MeshStandardMaterial | null;
+  terr?: ScatterTerrainRuntime;
+  terrMesh?: THREE.Mesh | null;
+  prev: { env: EnvName; grid: number; fov: number; proj: CamProj };
+  shadowC: THREE.Vector3;
+  shadowE?: number;
+  lastStat: number;
+  t: number;
+}
+
+export interface ControlDef {
+  t: 's' | 'b' | 'o' | 'c' | 'a' | 'k' | 'i';
+  key: string;
+  label: string;
+  min?: number;
+  max?: number;
+  step?: number;
+  opts?: Record<string, any>;
+  fn?: () => any;
+  obj?: () => any;
+  show?: () => boolean;
+  onChange?: (v: any) => void;
+  onFinish?: (v: any) => void;
+  accent?: boolean;
+  ymin?: number;
+  ymax?: number;
+  xl?: string;
+  nosched?: boolean;
+}
+
+export interface SectionDef {
+  id: string;
+  group?: string;
+  title: string | (() => string);
+  show?: () => boolean;
+  open?: boolean;
+  adv?: boolean;
+  dynamic?: boolean;
+  controls?: ControlDef[];
+  build?: () => ControlDef[];
+}
+
+export interface StatsSnapshot {
+  tris: number;
+  verts: number;
+  mats: number;
+  tex: string;
+  lods: number[] | null;
+  parts: Record<string, number>;
+  groupCount: number;
+  groupTris: number;
+  piecesCount: number;
+}
+
+export interface InfoMessage {
+  html: string;
+  id: number;
+}
