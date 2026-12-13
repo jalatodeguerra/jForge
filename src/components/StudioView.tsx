@@ -1,0 +1,1123 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  actions,
+  addToGroup,
+  atlasKey,
+  BUDGET_KEYS,
+  busy,
+  clamp,
+  closeGroup,
+  clumped,
+  dismissInfo,
+  ed,
+  enterScatter,
+  ENVS,
+  exitScatter,
+  exportFiles,
+  exportGLB,
+  exportGroup,
+  exportPiecesSafe,
+  flushSave,
+  fmtK,
+  fmtTris,
+  getCamAngle,
+  getCamProj,
+  getEnvName,
+  getInfoMessage,
+  getStatsSnapshot,
+  getStripView,
+  groupMode,
+  handleFile,
+  imgShow,
+  isBusy,
+  isImageFile,
+  isRock,
+  isSolid,
+  lib,
+  loadImageFile,
+  makeZip,
+  MODES,
+  mountViewport,
+  NAMES,
+  note,
+  notify,
+  onEdited,
+  P,
+  removeFromGroup,
+  renameGroup,
+  saveExplicit,
+  scApplyCam,
+  scatterMode,
+  schedule,
+  selectMember,
+  selectPiece,
+  setArrange,
+  setCamAngle,
+  setCamProj,
+  setEnv,
+  setPreviewLod,
+  setRockImage,
+  setStripView,
+  setStyle,
+  setType,
+  setViewMode,
+  showInfo,
+  stripAtlas,
+  STYLES,
+  togglePiece,
+  VIEWS,
+  viewState,
+} from '../engine/forgeEngine';
+import type { ArrangeMode, Atlas, CamAngle, CamProj, EnvName, Piece, ScatterCam } from '../engine/types';
+import { useForgeStore } from '../store/useForgeStore';
+import { Inspector } from './Inspector';
+
+const PieceThumb: React.FC<{ atlas: Atlas; piece: Piece }> = ({ atlas, piece }) => {
+  const cvRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const cv = cvRef.current;
+    if (!cv) return;
+    const w = Math.max(1, piece.x1 - piece.x0);
+    const h = Math.max(1, piece.y1 - piece.y0);
+    const s = Math.min(1, 200 / Math.max(w, h));
+    cv.width = Math.max(1, Math.round(w * s));
+    cv.height = Math.max(1, Math.round(h * s));
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.drawImage(atlas.canvas, piece.x0, piece.y0, w, h, 0, 0, cv.width, cv.height);
+  }, [atlas, atlas.canvas, piece.x0, piece.y0, piece.x1, piece.y1]);
+
+  return <canvas ref={cvRef} />;
+};
+
+const readAsDataURL = (file: File): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error || new Error('Failed to read file'));
+    reader.readAsDataURL(file);
+  });
+
+export const StudioView: React.FC = () => {
+  useForgeStore((s) => s.version);
+  const setScreen = useForgeStore((s) => s.setScreen);
+
+  const viewRef = useRef<HTMLDivElement>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const memRef = useRef<HTMLDivElement>(null);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
+  const exportSplitRef = useRef<HTMLDivElement>(null);
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const addMemberBtnRef = useRef<HTMLButtonElement>(null);
+  const seedInputRef = useRef<HTMLInputElement>(null);
+
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [piecesCollapsed, setPiecesCollapsed] = useState(false);
+  const [dropActive, setDropActive] = useState(false);
+  const [editingSeed, setEditingSeed] = useState(false);
+  const [seedDraft, setSeedDraft] = useState('');
+  const [groupNameDraft, setGroupNameDraft] = useState<string | null>(null);
+  const [memFade, setMemFade] = useState<{ fl: boolean; fr: boolean }>({ fl: false, fr: false });
+  const seedDoneRef = useRef(false);
+
+  // Mount Three.js viewport
+  useEffect(() => {
+    if (!viewRef.current) return;
+    const cleanup = mountViewport(viewRef.current, bottomRef.current);
+    return cleanup;
+  }, []);
+
+  // Close export menu and picker on outside click / Escape
+  useEffect(() => {
+    if (!exportMenuOpen && !pickerOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (exportMenuOpen && exportSplitRef.current && !exportSplitRef.current.contains(target)) {
+        setExportMenuOpen(false);
+      }
+      if (
+        pickerOpen &&
+        pickerRef.current &&
+        !pickerRef.current.contains(target) &&
+        addMemberBtnRef.current &&
+        !addMemberBtnRef.current.contains(target)
+      ) {
+        setPickerOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setExportMenuOpen(false);
+        setPickerOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [exportMenuOpen, pickerOpen]);
+
+  // Focus inline seed editor
+  useEffect(() => {
+    if (editingSeed && seedInputRef.current) {
+      seedInputRef.current.focus();
+      seedInputRef.current.select();
+    }
+  }, [editingSeed]);
+
+  // Update group dock scroll fade masks
+  const updateMemFade = useCallback(() => {
+    const el = memRef.current;
+    if (!el) return;
+    const overflow = el.scrollWidth - el.clientWidth;
+    setMemFade({
+      fl: overflow > 1 && el.scrollLeft > 1,
+      fr: overflow > 1 && el.scrollLeft < overflow - 1,
+    });
+  }, []);
+
+  useEffect(() => {
+    const el = memRef.current;
+    if (!el) return;
+    updateMemFade();
+    const ro = new ResizeObserver(updateMemFade);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [updateMemFade, groupMode?.group.members.length]);
+
+  // Keep active member chip visible inside #dock .mem
+  useEffect(() => {
+    const el = memRef.current;
+    if (!el || !groupMode) return;
+    const act = el.querySelector('.mc.sel') as HTMLElement | null;
+    if (!act) return;
+    const l = act.offsetLeft - el.offsetLeft;
+    const r = l + act.offsetWidth;
+    const pad = 44;
+    if (l < el.scrollLeft + pad) el.scrollLeft = Math.max(0, l - pad);
+    else if (r > el.scrollLeft + el.clientWidth - pad) el.scrollLeft = r - el.clientWidth + pad;
+  }, [ed.id, groupMode?.group.id]);
+
+  // Window drag-and-drop image support
+  useEffect(() => {
+    const onDragOver = (e: DragEvent) => {
+      if (e.dataTransfer?.types?.includes('Files')) {
+        e.preventDefault();
+        setDropActive(true);
+      }
+    };
+    const onDragLeave = (e: DragEvent) => {
+      if (e.target === document.documentElement || !e.relatedTarget) {
+        setDropActive(false);
+      }
+    };
+    const onDrop = async (e: DragEvent) => {
+      if (e.dataTransfer?.types?.includes('Files')) {
+        e.preventDefault();
+        setDropActive(false);
+        const files = [...(e.dataTransfer.files || [])];
+        const imgFile = files.find(isImageFile);
+        if (imgFile) await handleFile(imgFile);
+      }
+    };
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('dragleave', onDragLeave);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('dragleave', onDragLeave);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, []);
+
+  const handleBackToProject = () => {
+    flushSave();
+    if (scatterMode) exitScatter();
+    if (groupMode) closeGroup(true);
+    setScreen('project');
+  };
+
+  const handleExportLodsZip = async () => {
+    busy(true);
+    try {
+      const files = await exportFiles();
+      const zip = makeZip(files);
+      const safe =
+        String(P.name)
+          .normalize('NFKD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .trim()
+          .replace(/[^A-Za-z0-9 _.-]+/g, '_') || 'Asset';
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(zip);
+      a.download = `${safe}_LODs.zip`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    } catch (err: any) {
+      note('Export failed: ' + (err?.message || err));
+    } finally {
+      busy(false);
+    }
+  };
+
+  const startSeedEdit = () => {
+    seedDoneRef.current = false;
+    setSeedDraft(String(P.seed));
+    setEditingSeed(true);
+  };
+
+  const finishSeedEdit = (ok: boolean) => {
+    if (seedDoneRef.current) return;
+    seedDoneRef.current = true;
+    setEditingSeed(false);
+    if (ok) {
+      const n = parseInt(seedDraft, 10);
+      if (Number.isFinite(n)) {
+        P.seed = clamp(n, 0, 99999);
+        schedule();
+        notify();
+      }
+    }
+  };
+
+  const inScatter = Boolean(scatterMode);
+  const inGroup = Boolean(groupMode);
+  const envName = getEnvName();
+  const camAngle = getCamAngle();
+  const camProj = getCamProj();
+  const infoMsg = getInfoMessage();
+  const busyActive = isBusy();
+
+  // Stats snapshot
+  const st = getStatsSnapshot();
+  const partEntries = BUDGET_KEYS.filter(([k]) => st.parts[k]);
+  const scStat = scatterMode?.stat;
+
+  // Pieces strip
+  const ak = atlasKey();
+  const isClumped = clumped(ak);
+  const stripView = isClumped ? getStripView() : 'clumps';
+  const activeAtlas = stripAtlas();
+  const hidePieces = isRock() || isSolid();
+
+  // Group picker assets (project-scoped)
+  const activeGroup = groupMode?.group;
+  const projectAssets = activeGroup
+    ? [...lib.assets.values()].filter((a) => (a.projectId || 'default') === lib.projectId)
+    : [];
+  const availableForGroup = activeGroup
+    ? projectAssets.filter((a) => !activeGroup.members.some((m) => m.assetId === a.id))
+    : [];
+
+  return (
+    <div id="app" className="screen-studio">
+      <header id="top">
+        <button
+          type="button"
+          className="btn sm ghost"
+          onClick={handleBackToProject}
+        >
+          ← Project
+        </button>
+
+        <div className="logo">
+          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+            <path
+              d="M10 2 L17 9 L13 16 H7 L3 9 Z"
+              fill="none"
+              stroke="#B6F36B"
+              strokeWidth="1.6"
+              strokeLinejoin="round"
+            />
+            <path d="M10 16 V19" stroke="#B6F36B" strokeWidth="1.6" />
+          </svg>
+          jForge
+        </div>
+
+        <div className="seg" id="segMode" role="group" aria-label="Type" style={{ marginLeft: 16 }}>
+          {MODES.map(([v, label]) => (
+            <button
+              key={v}
+              type="button"
+              data-v={v}
+              className={P.mode === v ? 'on' : ''}
+              onClick={() => setType(v)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="seg" id="segStyle" role="group" aria-label="Style">
+          {STYLES.map(([v, label]) => (
+            <button
+              key={v}
+              type="button"
+              data-v={v}
+              className={P.style === v ? 'on' : ''}
+              onClick={() => setStyle(v)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="grow" />
+
+        <button
+          type="button"
+          className="btn"
+          id="btnSave"
+          onClick={() => {
+            saveExplicit();
+            showInfo('<b>Saved to library</b>', 2200);
+          }}
+        >
+          Save to library
+        </button>
+
+        <div className="split" ref={exportSplitRef}>
+          <button
+            type="button"
+            className="btn accent"
+            id="btnExport"
+            onClick={() => void exportGLB()}
+          >
+            Export GLB
+          </button>
+          <button
+            type="button"
+            className="btn accent caret"
+            id="btnCaret"
+            aria-label="More export options"
+            aria-haspopup="menu"
+            aria-expanded={exportMenuOpen}
+            onClick={(e) => {
+              e.stopPropagation();
+              setExportMenuOpen((v) => !v);
+            }}
+          >
+            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+              <path
+                d="M2.5 4.5 L6 8 L9.5 4.5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+          <div
+            ref={exportMenuRef}
+            className="menu"
+            id="menuExport"
+            role="menu"
+            style={{ top: 'calc(100% + 6px)', right: 0 }}
+            hidden={!exportMenuOpen}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setExportMenuOpen(false);
+                void exportGLB();
+              }}
+            >
+              Export GLB
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setExportMenuOpen(false);
+                void handleExportLodsZip();
+              }}
+            >
+              Export LODs (.zip)
+            </button>
+            <button
+              type="button"
+              data-k="each"
+              role="menuitem"
+              disabled={!imgShow()}
+              onClick={() => {
+                setExportMenuOpen(false);
+                void exportPiecesSafe();
+              }}
+            >
+              Export each piece (.zip)
+            </button>
+            <button
+              type="button"
+              data-k="check"
+              role="menuitem"
+              onClick={() => {
+                setExportMenuOpen(false);
+                void actions.check();
+              }}
+            >
+              Check export size
+            </button>
+            {inGroup && (
+              <>
+                <hr data-k="groupsep" />
+                <button
+                  type="button"
+                  data-k="group"
+                  role="menuitem"
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    void exportGroup();
+                  }}
+                >
+                  Export group (.glb)
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main>
+        <section id="vp" aria-label="Viewport" className={inGroup ? 'group' : undefined}>
+          <div id="view" ref={viewRef} />
+
+          <div className="ov tl">
+            <div className="seg glass" id="ovViews" role="group" aria-label="View mode">
+              {VIEWS.map(([v, label]) => (
+                <button
+                  key={v}
+                  type="button"
+                  data-v={v}
+                  className={viewState.mode === v ? 'on' : ''}
+                  onClick={() => setViewMode(v)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="seg glass" id="ovEnv" role="group" aria-label="Background">
+              {(Object.keys(ENVS) as EnvName[]).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  data-v={v}
+                  className={envName === v ? 'on' : ''}
+                  onClick={() => setEnv(v)}
+                >
+                  {v === 'studio' ? 'Studio' : 'Sky'}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              className="btn sm glass"
+              id="btnScatterExit"
+              onClick={() => exitScatter()}
+            >
+              ← Exit scatter
+            </button>
+
+            <div className="seg glass" id="ovCam" role="group" aria-label="Camera">
+              {([
+                ['orbit', 'Orbit'],
+                ['walk', 'Walk'],
+                ['top', 'Top'],
+              ] as [ScatterCam, string][]).map(([v, label]) => (
+                <button
+                  key={v}
+                  type="button"
+                  data-v={v}
+                  className={scatterMode?.cfg.scene.cam === v ? 'on' : ''}
+                  onClick={() => {
+                    if (scatterMode) scApplyCam(v);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="ov tr">
+            <div
+              className="seg glass mono"
+              id="ovLod"
+              role="group"
+              aria-label="Preview LOD"
+              style={{ fontFamily: 'var(--mono)' }}
+            >
+              {[0, 1, 2].map((i) => (
+                <button
+                  key={i}
+                  type="button"
+                  disabled={i >= P.lodCount}
+                  className={i === P.previewLod ? 'on' : ''}
+                  onClick={() => setPreviewLod(i)}
+                >
+                  LOD{i}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', gap: 6 }}>
+              <div className="seg glass" id="ovCamView" role="group" aria-label="Camera angle">
+                {([
+                  ['3/4', '3/4'],
+                  ['front', 'Front'],
+                  ['side', 'Side'],
+                  ['top', 'Top'],
+                ] as [CamAngle, string][]).map(([v, label]) => (
+                  <button
+                    key={v}
+                    type="button"
+                    data-v={v}
+                    className={camAngle === v ? 'on' : ''}
+                    aria-pressed={camAngle === v}
+                    onClick={() => setCamAngle(v, true)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="seg glass" id="ovProj" role="group" aria-label="Projection">
+                {([
+                  ['persp', 'Persp'],
+                  ['ortho', 'Ortho'],
+                ] as [CamProj, string][]).map(([v, label]) => (
+                  <button
+                    key={v}
+                    type="button"
+                    data-v={v}
+                    className={camProj === v ? 'on' : ''}
+                    aria-pressed={camProj === v}
+                    onClick={() => setCamProj(v)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div id="busy" style={{ display: busyActive ? 'flex' : 'none' }}>
+            <span className="spin" />
+            Working…
+          </div>
+
+          <div id="info" style={{ display: infoMsg ? 'block' : 'none' }}>
+            {infoMsg && (
+              <>
+                <span dangerouslySetInnerHTML={{ __html: infoMsg.html }} />
+                <button
+                  type="button"
+                  className="iconbtn x"
+                  id="infoX"
+                  aria-label="Dismiss"
+                  onClick={() => dismissInfo()}
+                >
+                  <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+                    <path
+                      d="M2 2 L8 8 M8 2 L2 8"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </button>
+              </>
+            )}
+          </div>
+
+          <div id="drop" style={{ display: dropActive ? 'flex' : 'none' }}>
+            Drop image: it becomes the foliage sheet for this mode
+          </div>
+
+          <div id="vpBottom" ref={bottomRef}>
+            <div className="row1">
+              <div className="chip" id="stats">
+                {inScatter && scStat ? (
+                  <>
+                    <div className="l1">
+                      <span>
+                        <span className="k">instances</span> {Math.round(scStat.inst).toLocaleString()}{' '}
+                        <span className="k">/ {Math.round(scStat.total).toLocaleString()}</span>
+                      </span>
+                      <span>
+                        <span className="k">tris</span> {fmtTris(scStat.tris)}
+                      </span>
+                      <span>
+                        <span className="k">draws</span> {scStat.calls}
+                      </span>
+                      <span>
+                        <span className="k">fps</span> {scStat.fps ? scStat.fps.toFixed(0) : '…'}
+                      </span>
+                    </div>
+                    <div className="l2">
+                      LOD0 {Math.round(scStat.lod[0] || 0).toLocaleString()} · LOD1{' '}
+                      {Math.round(scStat.lod[1] || 0).toLocaleString()} · LOD2{' '}
+                      {Math.round(scStat.lod[2] || 0).toLocaleString()}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="l1">
+                      <span>
+                        <span className="k">tris</span> {Math.round(st.tris).toLocaleString()}
+                      </span>
+                      <span>
+                        <span className="k">verts</span> {st.verts.toLocaleString()}
+                      </span>
+                      <span>
+                        <span className="k">mats</span> {st.mats}
+                      </span>
+                      <span>
+                        <span className="k">tex</span> {st.tex}
+                      </span>
+                      {st.groupCount > 0 && (
+                        <span>
+                          <span className="k">group</span> {st.groupCount} assets ·{' '}
+                          {Math.round(st.groupTris).toLocaleString()} tris
+                        </span>
+                      )}
+                    </div>
+                    <div className="l2">
+                      <span id="lodLine">
+                        {st.lods
+                          ? st.lods.map((t, i) => `LOD${i} ${Math.round(t).toLocaleString()}`).join(' · ')
+                          : '…'}
+                      </span>
+                    </div>
+                    {partEntries.length >= 2 && (
+                      <div className="l3" id="budgetLine">
+                        {partEntries
+                          .map(([k, label]) => `${label.split(' ')[0].toLowerCase()} ${fmtK(st.parts[k])}`)
+                          .join(' · ')}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+
+              <div className="chip" id="seedChip">
+                <span className="k">Seed</span>
+                {editingSeed ? (
+                  <input
+                    ref={seedInputRef}
+                    type="text"
+                    inputMode="numeric"
+                    aria-label="Seed"
+                    value={seedDraft}
+                    onChange={(e) => setSeedDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        finishSeedEdit(true);
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        finishSeedEdit(false);
+                      }
+                    }}
+                    onBlur={() => finishSeedEdit(true)}
+                  />
+                ) : (
+                  <span
+                    id="seedVal"
+                    tabIndex={0}
+                    role="button"
+                    title="Click to type a seed"
+                    onClick={startSeedEdit}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        startSeedEdit();
+                      }
+                    }}
+                  >
+                    {P.seed}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  id="btnRandom"
+                  onClick={() => actions.randomize()}
+                >
+                  Randomize
+                </button>
+              </div>
+            </div>
+
+            <div
+              id="pieces"
+              className={piecesCollapsed ? 'collapsed' : undefined}
+              style={{ display: hidePieces ? 'none' : 'flex' }}
+            >
+              <div
+                className="hdr"
+                onDoubleClick={() => setPiecesCollapsed((v) => !v)}
+              >
+                <button
+                  type="button"
+                  className="iconbtn chev"
+                  id="pcToggle"
+                  aria-label={piecesCollapsed ? 'Expand pieces strip' : 'Collapse pieces strip'}
+                  onClick={() => setPiecesCollapsed((v) => !v)}
+                >
+                  <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                    <path
+                      d="M2.5 4.5 L6 8 L9.5 4.5"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </button>
+                <b id="pcTitle">
+                  {isClumped && stripView === 'clumps' ? 'Clumps' : 'Pieces'} ({activeAtlas.pieces.length}) ·{' '}
+                  {isClumped && stripView === 'clumps'
+                    ? `composed from the ${ak === 'grass' ? 'grass' : 'leaf'} sheet`
+                    : ak === 'grass'
+                      ? 'grass sheet'
+                      : 'leaf sheet'}
+                </b>
+                <div
+                  className="seg sm"
+                  id="pcView"
+                  role="group"
+                  aria-label="Pieces strip shows"
+                  style={{ display: isClumped ? undefined : 'none' }}
+                >
+                  <button
+                    type="button"
+                    data-v="source"
+                    className={stripView === 'source' ? 'on' : ''}
+                    title="The pieces of the loaded sheet (edits here re-compose the clumps)"
+                    onClick={() => setStripView('source')}
+                  >
+                    Source
+                  </button>
+                  <button
+                    type="button"
+                    data-v="clumps"
+                    className={stripView === 'clumps' ? 'on' : ''}
+                    title="The generated clump pictures the cards use"
+                    onClick={() => setStripView('clumps')}
+                  >
+                    Clumps
+                  </button>
+                </div>
+                <span className="hint" id="pcHint">
+                  Click a piece to edit it. Shift+click uses only that piece. Drop an image anywhere to load it.
+                </span>
+              </div>
+
+              <div className="strip" id="pcStrip">
+                {activeAtlas.pieces.map((p, i) => {
+                  const tag: string[] = [];
+                  if (p.single) tag.push('single');
+                  if (p.count > 0) tag.push(`×${p.count}`);
+                  else if ((p.weight ?? 1) !== 1) tag.push(`w${Number(p.weight).toFixed(1)}`);
+                  if ((p.size ?? 1) !== 1) tag.push(`s${Number(p.size).toFixed(1)}`);
+
+                  return (
+                    <div
+                      key={`${activeAtlas.name}-${i}-${p.x0}-${p.y0}`}
+                      className={`pc${p.on ? '' : ' off'}${i === activeAtlas.sel ? ' sel' : ''}`}
+                      title="Click: edit this piece. Shift+click: use only this piece."
+                      onClick={(e) => selectPiece(i, e.shiftKey)}
+                    >
+                      <PieceThumb atlas={activeAtlas} piece={p} />
+                      <span className="n">#{i + 1}</span>
+                      <button
+                        type="button"
+                        className={`tg${p.on ? ' on' : ''}`}
+                        title="Use this piece"
+                        aria-label={`Use piece ${i + 1}`}
+                        aria-pressed={p.on}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          togglePiece(i);
+                        }}
+                      >
+                        {p.on && (
+                          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+                            <path
+                              d="M2 5.2 L4.2 7.4 L8 2.8"
+                              fill="none"
+                              stroke="#0E0F11"
+                              strokeWidth="1.8"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                        )}
+                      </button>
+                      {tag.length > 0 && <span className="tag">{tag.join(' ')}</span>}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div id="dock" style={{ position: 'relative' }}>
+              {activeGroup && (
+                <>
+                  <div className="back" data-gid={activeGroup.id}>
+                    <button
+                      type="button"
+                      id="btnClose"
+                      onClick={() => closeGroup()}
+                    >
+                      <span>←</span>
+                      Close group
+                    </button>
+                    <input
+                      type="text"
+                      aria-label="Group name"
+                      spellCheck={false}
+                      value={groupNameDraft !== null ? groupNameDraft : activeGroup.name}
+                      onFocus={() => setGroupNameDraft(activeGroup.name)}
+                      onChange={(e) => setGroupNameDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        e.stopPropagation();
+                        if (e.key === 'Enter') {
+                          e.currentTarget.blur();
+                        } else if (e.key === 'Escape') {
+                          setGroupNameDraft(activeGroup.name);
+                          e.currentTarget.blur();
+                        }
+                      }}
+                      onBlur={() => {
+                        const val = (groupNameDraft ?? activeGroup.name).trim();
+                        if (val && val !== activeGroup.name) {
+                          renameGroup(activeGroup.id, val);
+                        }
+                        setGroupNameDraft(null);
+                      }}
+                    />
+                  </div>
+
+                  <div
+                    ref={memRef}
+                    className={`mem${memFade.fl ? ' fl' : ''}${memFade.fr ? ' fr' : ''}`}
+                    onScroll={updateMemFade}
+                    onWheel={(e) => {
+                      const el = memRef.current;
+                      if (!el) return;
+                      if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth) {
+                        el.scrollLeft += e.deltaY;
+                        e.preventDefault();
+                      }
+                    }}
+                  >
+                    {activeGroup.members.length === 0 ? (
+                      <div style={{ color: 'var(--muted)', alignSelf: 'center', padding: '0 6px' }}>
+                        Empty group
+                      </div>
+                    ) : (
+                      activeGroup.members.map((m) => {
+                        const a = lib.assets.get(m.assetId);
+                        if (!a) return null;
+                        const it = groupMode?.items.get(m.assetId);
+                        const isSel = m.assetId === ed.id;
+                        return (
+                          <div
+                            key={m.assetId}
+                            className={`mc${isSel ? ' sel' : ''}`}
+                            role="button"
+                            tabIndex={0}
+                            data-id={m.assetId}
+                            onClick={() => void selectMember(m.assetId)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && e.target === e.currentTarget) {
+                                void selectMember(m.assetId);
+                              }
+                            }}
+                          >
+                            <span className="nm" title={a.name}>
+                              {a.name}
+                            </span>
+                            <span className="tr">{it ? fmtTris(it.tris) : '…'} tris</span>
+                            <button
+                              type="button"
+                              className="x"
+                              aria-label={`Remove ${a.name}`}
+                              title="Remove from group"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void removeFromGroup(activeGroup.id, m.assetId);
+                              }}
+                            >
+                              <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+                                <path
+                                  d="M2 2 L8 8 M8 2 L2 8"
+                                  stroke="currentColor"
+                                  strokeWidth="1.5"
+                                  strokeLinecap="round"
+                                />
+                              </svg>
+                            </button>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  <button
+                    ref={addMemberBtnRef}
+                    type="button"
+                    className="addm"
+                    onClick={() => setPickerOpen((v) => !v)}
+                  >
+                    + Add from library
+                  </button>
+
+                  <div className="arr">
+                    <span>Arrange</span>
+                    <div className="seg sm" role="group" aria-label="Arrange">
+                      {([
+                        ['row', 'Row'],
+                        ['grid', 'Grid'],
+                        ['scatter', 'Pile'],
+                      ] as [ArrangeMode, string][]).map(([v, label]) => (
+                        <button
+                          key={v}
+                          type="button"
+                          data-v={v}
+                          className={activeGroup.arrange === v ? 'on' : ''}
+                          onClick={() => setArrange(v)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="scbtn"
+                    id="btnScatter"
+                    title="Scatter this group over generated terrain to test it in a scene"
+                    onClick={() => void enterScatter(activeGroup.id)}
+                  >
+                    Scatter scene ▸
+                  </button>
+
+                  <div
+                    ref={pickerRef}
+                    className="menu"
+                    id="picker"
+                    role="menu"
+                    hidden={!pickerOpen}
+                  >
+                    {availableForGroup.length === 0 ? (
+                      <div className="confirm">
+                        {projectAssets.length
+                          ? 'Every asset is already in this group.'
+                          : 'The library is empty. Save an asset first.'}
+                      </div>
+                    ) : (
+                      availableForGroup.map((a) => (
+                        <button
+                          key={a.id}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setPickerOpen(false);
+                            void addToGroup(activeGroup.id, a.id);
+                          }}
+                        >
+                          <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                            {a.thumb && (
+                              <img
+                                src={a.thumb}
+                                alt=""
+                                style={{
+                                  width: 28,
+                                  height: 28,
+                                  borderRadius: 4,
+                                  objectFit: 'cover',
+                                  background: '#1A1D21',
+                                }}
+                              />
+                            )}
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {a.name}
+                            </span>
+                          </span>
+                          <span className="mono" style={{ color: 'var(--muted)', fontSize: 11 }}>
+                            {NAMES[a.mode]}
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </section>
+
+        <Inspector />
+      </main>
+
+      <div id="shield" style={{ display: busyActive ? 'block' : 'none' }} />
+
+      <input
+        type="file"
+        id="fileCard"
+        accept="image/*"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) void handleFile(f);
+        }}
+      />
+      <input
+        type="file"
+        id="fileBark"
+        accept="image/*"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) void handleFile(f, true);
+        }}
+      />
+      <input
+        type="file"
+        id="fileRock"
+        accept="image/*"
+        hidden
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (!f) return;
+          try {
+            const [img, url] = await Promise.all([loadImageFile(f), readAsDataURL(f)]);
+            setRockImage(img);
+            ed.images.rock = url;
+            onEdited();
+          } catch (err: any) {
+            note(err?.message || String(err));
+          }
+        }}
+      />
+    </div>
+  );
+};
+
+export default StudioView;
