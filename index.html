@@ -693,7 +693,7 @@ const P={
   tBarkStyle:'brown',tBarkTint:'#ffffff',tLeafSheet:'broad',
   // rocks
   rKind:'faceted',rSize:1.2,rSX:1,rSY:0.75,rSZ:0.9,rPlanes:16,rJitter:0.3,rDepth:0.14,rChips:3,rChipDepth:0.3,rBottom:0.6,rSink:0.05,rStack:1,rColR:0.09,
-  rBevel:0.07,rDetail:3,rAmp:0.035,rFreq:2.2,rWarp:0.05,rCracks:0.025,rCrackScale:1.7,rStrata:0,rStrataThick:0.11,rStrataTilt:7,rFine:0.006,
+  rBevel:0.07,rBevelSeg:2,rBevelSegLow:1,rLodCuts:0.6,rRes:76,rTris:0,rLod1:0.3,rLod2:0.1,rAmp:0.035,rFreq:2.2,rWarp:0.05,rCracks:0.025,rCrackScale:1.7,rStrata:0,rStrataThick:0.11,rStrataTilt:7,rFine:0.006,
   rCount:1,rPileR:1,rPileVar:0.6,
   rColor:'#8f8a82',rTopColor:'#d6c9a0',rShadowColor:'#5b5d74',rTop:0.35,rEdge:0.4,rColorVar:0.25,rFaceVar:0.08,rCavity:0.6,rDirt:0.4,rSpeckle:0.3,rBands:0,
   rMoss:0,rMossColor:'#5f7d33',rMossHeight:0.45,rUseTex:false,rTexScale:1,
@@ -1521,6 +1521,7 @@ function simplifyPlanes(planes,keep){
   return planes.filter((p,i)=>!drop.has(i));
 }
 const ROCK_TRI_BUDGET=250000;
+const ROCK_BEVEL=[[0.55,1],[0.9,0.35],[0.97,0.13],[0.99,0.05]]; // per bevel segment: min neighbour-face dot to chamfer, width factor
 let rockDraft=false,rockPreview=false; // draft: coarser realistic mesh while a slider is dragged (preview only)
 function buildRocks(lod){
   const st=rockStyle(),mb=new MeshBuilder(true),rng=new RNG(P.seed);
@@ -1535,10 +1536,10 @@ function buildRocks(lod){
     const verts=[],tris=[]; // local-space vertices {p,n,c,u,v}
     if(st!=='real'){
       // ---- plane-cut polygons
-      const passes=st==='stylized'?[2,1,0][lod]:(lod<1?1:0);
+      const passes=Math.max(0,Math.round(st==='stylized'?P.rBevelSeg:P.rBevelSegLow)-lod);
       const polys=[];
-      for(const ch of chunks){let pl=lod>=2?simplifyPlanes(ch.planes,0.6):ch.planes;let w=Math.min(P.rBevel*ch.size*(st==='stylized'?1:0.8),0.35*ch.lim);if(w<1e-3*ch.lim)w=0;
-        if(passes>=1)pl=chamferPlanes(pl,w,P.rKind==='columns'?0.45:0.55);if(passes>=2)pl=chamferPlanes(pl,w*0.35,0.9);
+      for(const ch of chunks){let pl=lod>=2&&P.rLodCuts<1?simplifyPlanes(ch.planes,P.rLodCuts):ch.planes;let w=Math.min(P.rBevel*ch.size*(st==='stylized'?1:0.8),0.35*ch.lim);if(w<1e-3*ch.lim)w=0;
+        for(let k=0;k<passes&&w>0;k++)pl=chamferPlanes(pl,w*ROCK_BEVEL[k][1],k?ROCK_BEVEL[k][0]:P.rKind==='columns'?0.45:0.55);
         for(const f of polytope(pl)){const pr=f.pi>=0?pl[f.pi]:{};
           polys.push({n:f.n.clone().applyAxisAngle(UP,ch.yaw),bevel:pr.bevel||0,pi:f.pi,ch,poly:f.poly.map(v=>v.clone().applyAxisAngle(UP,ch.yaw).add(ch.off))})}}
       let y0=Infinity,y1=-Infinity;for(const q of polys)for(const v of q.poly){y0=Math.min(y0,v.y);y1=Math.max(y1,v.y)}
@@ -1564,8 +1565,12 @@ function buildRocks(lod){
       const bmin=V(Infinity,Infinity,Infinity),bmax=V(-Infinity,-Infinity,-Infinity);
       for(const ch of chunks)for(const fc of polytope(ch.planes))for(const v of fc.poly){const w=v.clone().applyAxisAngle(UP,ch.yaw).add(ch.off);bmin.min(w);bmax.max(w)}
       const pad=0.12*s+P.rWarp*s;bmin.addScalar(-pad);bmax.addScalar(pad);
-      const ext=bmax.clone().sub(bmin);let N=[28,40,56,76,100,128][clamp(Math.round(P.rDetail),0,5)]*[1,0.55,0.32][lod]*Math.max(0.35,1/Math.cbrt(n))*(rockDraft&&rockPreview?0.5:1)*(P.rKind==='columns'?0.75:1);
-      let cell=Math.max(ext.x,ext.y,ext.z)/Math.max(10,N);
+      // resolution: either a triangle target (from the cut surface area, ~2.7 tris per cell² of surface) or cells across
+      const ext=bmax.clone().sub(bmin),lodK=Math.sqrt(1/Math.max(0.01,[1,P.rLod1,P.rLod2][lod])),draftK=rockDraft&&rockPreview?2:1;let cell;
+      if(P.rTris>0){let area=0;for(const ch of chunks)for(const fc of polytope(ch.planes)){if(fc.pi<0)continue;for(let i=1;i<fc.poly.length-1;i++)area+=V().crossVectors(fc.poly[i].clone().sub(fc.poly[0]),fc.poly[i+1].clone().sub(fc.poly[0])).length()/2}
+        cell=Math.sqrt(2.7*area/(P.rTris/n))}
+      else cell=Math.max(ext.x,ext.y,ext.z)/(Math.max(10,P.rRes)*Math.max(0.35,1/Math.cbrt(n))*(P.rKind==='columns'?0.75:1));
+      cell*=lodK*draftK;cell=Math.max(cell,Math.max(ext.x,ext.y,ext.z)/240);
       while((ext.x/cell)*(ext.z/cell)*4*n>ROCK_TRI_BUDGET*(lod?0.4:1))cell*=1.15; // ~2 tris per surface cell
       const {pos,idx}=surfaceNets(f,bmin,bmax,cell),h=cell*0.5;
       let y0=Infinity,y1=-Infinity;for(let i=1;i<pos.length;i+=3){y0=Math.min(y0,pos[i]);y1=Math.max(y1,pos[i])}const H=Math.max(1e-4,y1-y0);
@@ -2685,17 +2690,24 @@ const SECTIONS=[
  {id:'rshape',group:'Rock',title:'Shape',show:rockShow,open:true,controls:[
    OP('rKind','Form',{'Faceted block':'faceted','Columns (basalt)':'columns'}),
    SL('rSize','Size (m)',0.05,10,0.01),SL('rSX','Width',0.1,4,0.01),SL('rSY','Height',0.1,4,0.01),SL('rSZ','Depth',0.1,4,0.01),
-   SL('rPlanes','Cut planes',4,40,1),SL('rJitter','Irregularity',0,1,0.01),SL('rDepth','Cut depth variation',0,0.5,0.01),
+   SL('rJitter','Irregularity',0,1,0.01),SL('rDepth','Cut depth variation',0,0.5,0.01),
    SL('rChips','Corner chips',0,12,1,{show:()=>P.rKind!=='columns'}),SL('rChipDepth','Chip depth',0,0.6,0.01,{show:()=>P.rKind!=='columns'}),
    SL('rStack','Stacked layers',1,8,1,{show:()=>P.rKind!=='columns'}),SL('rColR','Column radius',0.02,0.4,0.005,{show:()=>P.rKind==='columns'}),
    SL('rBevel','Edge bevel',0,0.3,0.005),
    SL('rBottom','Flat base level',0.1,1,0.01,{show:()=>P.rKind!=='columns'}),SL('rSink','Sink into ground',0,0.5,0.01),
  ]},
  {id:'rsurf',group:'Rock',title:'Surface (realistic)',show:()=>rockShow()&&realRock(),open:true,controls:[
-   SL('rDetail','Mesh detail',0,5,1),SL('rAmp','Weathering',0,0.15,0.001),SL('rFreq','Weathering scale',0.5,6,0.05),SL('rWarp','Warp',0,0.2,0.005),
+SL('rAmp','Weathering',0,0.15,0.001),SL('rFreq','Weathering scale',0.5,6,0.05),SL('rWarp','Warp',0,0.2,0.005),
    SL('rCracks','Cracks',0,0.08,0.001),SL('rCrackScale','Crack spacing',0.5,5,0.05),
    SL('rStrata','Strata',0,1,0.01),SL('rStrataThick','Strata thickness',0.03,0.4,0.005),SL('rStrataTilt','Strata tilt (°)',0,45,0.5),
    SL('rFine','Fine grain',0,0.03,0.0005),
+ ]},
+ {id:'rtopo',group:'Rock',title:'Topology',show:rockShow,open:true,controls:[
+   SL('rPlanes','Cut planes (facets)',4,40,1),
+   SL('rBevelSegLow','Bevel segments',0,4,1,{show:()=>rockStyle()==='lowpoly'}),SL('rBevelSeg','Bevel segments',0,4,1,{show:()=>rockStyle()==='stylized'}),
+   SL('rLodCuts','LOD2 cuts kept',0.2,1,0.05,{show:()=>!realRock()}),
+   SL('rTris','Triangle target (0 = use resolution)',0,200000,500,{show:realRock}),SL('rRes','Resolution (cells across)',16,220,1,{show:()=>realRock()&&!(P.rTris>0)}),
+   SL('rLod1','LOD1 triangles (fraction)',0.02,1,0.01,{show:realRock}),SL('rLod2','LOD2 triangles (fraction)',0.01,1,0.01,{show:realRock}),
  ]},
  {id:'rpile',group:'Rock',title:'Pile',show:rockShow,controls:[SL('rCount','Rocks',1,60,1),SL('rPileR','Spread radius',0,6,0.05),SL('rPileVar','Size variation',0,1,0.01)]},
  {id:'rcolor',group:'Rock',title:'Color',show:rockShow,controls:[
