@@ -14,6 +14,7 @@ import {
   type OnBeforeDelete,
   type OnEdgesChange,
   type OnNodesChange,
+  type ReactFlowInstance,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import {
@@ -26,6 +27,7 @@ import {
   NODE_DEFS,
   renameTexture,
   saveTexture,
+  scatterMode,
   TEXTURE_TEMPLATES,
 } from '../engine/forgeEngine';
 import type {
@@ -91,15 +93,18 @@ function fromRecordNodes(nodes: TextureGraphNode[]): TextureFlowNode[] {
 }
 
 const TextureMakerInner: React.FC = () => {
-  useForgeStore((s) => s.version);
+  const version = useForgeStore((s) => s.version);
   const activeTextureId = useForgeStore((s) => s.activeTextureId);
   const setScreen = useForgeStore((s) => s.setScreen);
   const openNewTextureInMaker = useForgeStore((s) => s.openNewTextureInMaker);
 
-  const { screenToFlowPosition, fitView } = useReactFlow<TextureFlowNode, Edge>();
+  const rf = useReactFlow<TextureFlowNode, Edge>();
+  const { screenToFlowPosition } = rf;
+  const rfInstanceRef = useRef<ReactFlowInstance<TextureFlowNode, Edge> | null>(null);
   const flowWrapRef = useRef<HTMLDivElement>(null);
 
   const record: TextureGraphRecord | undefined = useMemo(() => {
+    void version;
     if (activeTextureId && lib.textures.has(activeTextureId)) {
       return lib.textures.get(activeTextureId);
     }
@@ -107,7 +112,7 @@ const TextureMakerInner: React.FC = () => {
       (t) => (t.projectId || 'default') === lib.projectId
     );
     return first;
-  }, [activeTextureId, lib.textures.size]);
+  }, [activeTextureId, version]);
 
   const [nodes, setNodes] = useState<TextureFlowNode[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
@@ -187,6 +192,15 @@ const TextureMakerInner: React.FC = () => {
     []
   );
 
+  const scheduleFitView = useCallback(() => {
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        const instance = rfInstanceRef.current ?? rf;
+        void instance.fitView({ padding: 0.22, duration: 150 });
+      });
+    });
+  }, [rf]);
+
   // Load texture record when active record changes
   useEffect(() => {
     if (!record) {
@@ -214,10 +228,8 @@ const TextureMakerInner: React.FC = () => {
     setSelectedNodeId(outNode?.id || initialNodes[0]?.id || null);
 
     evaluateAndSaveNow(initialNodes, initialEdges, record, false);
-    window.requestAnimationFrame(() => {
-      void fitView({ padding: 0.16, duration: 200 });
-    });
-  }, [record, evaluateAndSaveNow, fitView]);
+    scheduleFitView();
+  }, [record, activeTextureId, evaluateAndSaveNow, scheduleFitView]);
 
   // Keep nameDraft synced if renamed externally
   useEffect(() => {
@@ -390,13 +402,23 @@ const TextureMakerInner: React.FC = () => {
       setEdges(nextEdges);
       const outNode = nextNodes.find((n) => n.data.nodeType === 'output');
       setSelectedNodeId(outNode?.id || nextNodes[0]?.id || null);
-      evaluateAndSaveNow(nextNodes, nextEdges, rec, true);
+
+      const currentName = (rec.name || '').trim();
+      const shouldAutoRename =
+        currentName === '' ||
+        currentName === 'New Texture' ||
+        currentName === 'New texture' ||
+        TEMPLATE_NAMES.includes(currentName);
+      const nextRec = shouldAutoRename ? { ...rec, name: templateKey } : rec;
+      if (shouldAutoRename) {
+        setNameDraft(templateKey);
+      }
+
+      evaluateAndSaveNow(nextNodes, nextEdges, nextRec, true);
       flashStatus(`Loaded "${templateKey}" template`);
-      window.requestAnimationFrame(() => {
-        void fitView({ padding: 0.16, duration: 240 });
-      });
+      scheduleFitView();
     },
-    [evaluateAndSaveNow, fitView, flashStatus]
+    [evaluateAndSaveNow, flashStatus, scheduleFitView]
   );
 
   const handleParamChange = useCallback(
@@ -423,7 +445,7 @@ const TextureMakerInner: React.FC = () => {
   );
 
   const handleApplyToAsset = useCallback(
-    async (target: 'bark' | 'rock') => {
+    async (target: 'bark' | 'rock' | 'ground') => {
       setApplyMenuOpen(false);
       const rec = recordRef.current;
       if (!rec) return;
@@ -431,7 +453,11 @@ const TextureMakerInner: React.FC = () => {
       evaluateAndSaveNow(nodesRef.current, edgesRef.current, rec, true);
       const ok = await applyTextureToAsset(rec.id, target);
       if (ok) {
-        flashStatus(`Applied as ${target === 'bark' ? 'Bark' : 'Rock'} to active asset`);
+        flashStatus(
+          target === 'ground'
+            ? 'Applied as Scatter Ground (PBR)'
+            : `Applied as ${target === 'bark' ? 'Bark' : 'Rock'} (PBR) to active asset`
+        );
       }
     },
     [evaluateAndSaveNow, flashStatus]
@@ -587,15 +613,24 @@ const TextureMakerInner: React.FC = () => {
                 role="menuitem"
                 onClick={() => void handleApplyToAsset('bark')}
               >
-                Apply as Bark
+                Apply as Bark (PBR)
               </button>
               <button
                 type="button"
                 role="menuitem"
                 onClick={() => void handleApplyToAsset('rock')}
               >
-                Apply as Rock
+                Apply as Rock (PBR)
               </button>
+              {scatterMode && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void handleApplyToAsset('ground')}
+                >
+                  Apply as Scatter Ground (PBR)
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -685,6 +720,9 @@ const TextureMakerInner: React.FC = () => {
             nodes={displayNodes}
             edges={edges}
             nodeTypes={nodeTypes}
+            onInit={(instance) => {
+              rfInstanceRef.current = instance;
+            }}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
@@ -692,8 +730,9 @@ const TextureMakerInner: React.FC = () => {
             onNodeClick={(_, node) => setSelectedNodeId(node.id)}
             onPaneClick={() => setSelectedNodeId(null)}
             className="dark"
+            minZoom={0.2}
             fitView
-            fitViewOptions={{ padding: 0.16 }}
+            fitViewOptions={{ padding: 0.22 }}
             deleteKeyCode={['Backspace', 'Delete']}
             defaultEdgeOptions={{
               style: { stroke: '#7c8490', strokeWidth: 2 },

@@ -336,9 +336,23 @@ export interface UIState {
   [key: string]: string;
 }
 
+export interface AssetImages {
+  grass?: string;
+  leaf?: string;
+  bark?: string;
+  barkNormal?: string;
+  barkRoughness?: string;
+  barkAo?: string;
+  rock?: string;
+  rockNormal?: string;
+  rockRoughness?: string;
+  rockAo?: string;
+  [key: string]: string | undefined;
+}
+
 export interface EditorState {
   id: string | null;
-  images: { grass?: string; leaf?: string; bark?: string; rock?: string; [key: string]: string | undefined };
+  images: AssetImages;
   created: number;
   draft: boolean;
 }
@@ -373,7 +387,7 @@ export interface AssetRecord {
   mode: ForgeMode;
   style: ForgeStyle;
   params: Partial<ForgeParams>;
-  images: Record<string, string | undefined>;
+  images: AssetImages;
   pieces: PiecesSnapshot;
   preset: UIState;
   thumb: string | null;
@@ -398,7 +412,10 @@ export interface ScatterTerrain {
   color: string;
   color2: string;
   variation: number;
+  texId?: string | null;
 }
+
+export type ScatterTerrainConfig = ScatterTerrain;
 
 export interface ScatterSceneCfg {
   env: EnvName;
@@ -467,9 +484,15 @@ export interface RuntimeResources {
   baseGrass: Atlas;
   baseLeaf: Atlas;
   bark: THREE.Texture | null;
+  barkNormalTex: THREE.Texture | null;
+  barkRoughnessTex: THREE.Texture | null;
+  barkAoTex: THREE.Texture | null;
   barkCustom: boolean;
   barkBuilt: string | null;
   rockTex: THREE.Texture | undefined;
+  rockNormalTex: THREE.Texture | null;
+  rockRoughnessTex: THREE.Texture | null;
+  rockAoTex: THREE.Texture | null;
 }
 
 export interface GroupItem {

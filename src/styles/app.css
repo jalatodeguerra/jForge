@@ -1759,19 +1759,18 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
 }
 
 .tex-ch-tabs {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 3px;
 }
 .tex-ch-tabs button {
+  flex: 0 0 auto;
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: 5px;
-  padding: 4px 2px;
+  padding: 4px 7px;
   font-size: 11px;
   color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .tex-ch-tabs button:hover {

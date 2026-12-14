@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  applyScatterGroundTexture,
   exitScatter,
+  lib,
   NAMES,
   notify,
   SC_DENSITY,
@@ -78,6 +80,13 @@ export const ScatterPanel: React.FC = () => {
   const cfg = S.cfg;
   const T = cfg.terrain;
   const SCN = cfg.scene;
+
+  const projectId = lib.projectId || 'default';
+  const projectTextures = [...lib.textures.values()]
+    .filter((t) => (t.projectId || 'default') === projectId)
+    .sort((a, b) => (b.updated || b.created || 0) - (a.updated || a.created || 0));
+  const validGroundTexId =
+    T.texId && projectTextures.some((t) => t.id === T.texId) ? T.texId : '';
 
   const terrainControls: ControlDef[] = [
     { t: 's', key: 'size', label: 'Size (m)', min: 20, max: 200, step: 10, nosched: true, obj: () => T, onChange: () => scQueue({ terrain: true }) },
@@ -229,6 +238,27 @@ export const ScatterPanel: React.FC = () => {
           {terrainControls.map((c) => (
             <ControlRow key={`terrain-${c.key}`} control={c} />
           ))}
+          {projectTextures.length > 0 && (
+            <div className="row">
+              <div className="lbl">Ground texture</div>
+              <div className="sel-wrap">
+                <select
+                  aria-label="Ground texture"
+                  value={validGroundTexId}
+                  onChange={(e) => {
+                    applyScatterGroundTexture(e.target.value || null);
+                  }}
+                >
+                  <option value="">Procedural (default)</option>
+                  {projectTextures.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
