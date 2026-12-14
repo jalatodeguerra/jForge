@@ -1628,7 +1628,6 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
   width: 214px;
   background: #202328;
   border: 1px solid #323740;
-  border-top: 3px solid var(--node-accent, var(--accent));
   border-radius: 9px;
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.48);
   color: var(--text);
@@ -1646,7 +1645,7 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
   gap: 6px;
   padding: 5px 8px;
   border-bottom: 1px solid var(--line);
-  border-radius: 6px 6px 0 0;
+  border-radius: 8px 8px 0 0;
   background: color-mix(in srgb, var(--node-accent, var(--accent)) 20%, #1a1d22);
 }
 
@@ -1926,10 +1925,11 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
 .tex-node-img-controls {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 4px;
 }
 .tex-node-img-btn {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   height: 22px;
   display: inline-flex;
@@ -2201,6 +2201,43 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
   margin-right: auto;
 }
 
+.tex-studio-add-all {
+  font-size: 11.5px;
+}
+
+.tex-studio-filters {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.tex-studio-filter-btn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.2;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.tex-studio-filter-btn:hover {
+  color: var(--text);
+  background: var(--hover);
+  border-color: var(--line2);
+}
+.tex-studio-filter-btn.active {
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg));
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .tex-studio-modal-body {
   flex: 1;
   min-height: 0;
@@ -2244,6 +2281,7 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
 }
 
 .tex-studio-thumb {
+  position: relative;
   width: 100%;
   aspect-ratio: 1 / 1;
   background: repeating-conic-gradient(#1b1e23 0% 25%, #14171b 0% 50%) 50% / 14px 14px;
@@ -2253,8 +2291,25 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
 .tex-studio-thumb img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
+}
+
+.tex-studio-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(14, 15, 17, 0.82);
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line2));
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  line-height: 1.3;
+  pointer-events: none;
 }
 
 .tex-studio-meta {

@@ -6086,70 +6086,332 @@ function imgLikeToDataUrl(src: unknown): string {
   return '';
 }
 
+function atlasPieceToDataUrl(atlas: Atlas, piece: Piece): string {
+  try {
+    if (!atlas?.canvas || typeof document === 'undefined') return '';
+    if (atlas.canvas.width <= 0 || atlas.canvas.height <= 0) return '';
+    const w = Math.max(1, piece.x1 - piece.x0);
+    const h = Math.max(1, piece.y1 - piece.y0);
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+    if (!ctx) return '';
+    ctx.drawImage(atlas.canvas, piece.x0, piece.y0, w, h, 0, 0, w, h);
+    return c.toDataURL('image/png');
+  } catch {
+    return '';
+  }
+}
+
+interface AtlasImagePiece {
+  index: number;
+  sublabel: string;
+  dataUrl: string;
+}
+
+interface AtlasImageEntry {
+  fullUrl: string;
+  pieces: AtlasImagePiece[];
+}
+
+function extractAtlasEntry(atlas: Atlas): AtlasImageEntry {
+  const fullUrl = imgLikeToDataUrl(atlas.canvas);
+  const pieces: AtlasImagePiece[] = [];
+  for (let i = 0; i < atlas.pieces.length; i++) {
+    const piece = atlas.pieces[i];
+    const dataUrl = atlasPieceToDataUrl(atlas, piece);
+    if (!dataUrl) continue;
+    const w = Math.max(1, piece.x1 - piece.x0);
+    const h = Math.max(1, piece.y1 - piece.y0);
+    pieces.push({
+      index: i,
+      sublabel: `${w}×${h}`,
+      dataUrl,
+    });
+  }
+  return { fullUrl, pieces };
+}
+
+let cachedBuiltinGrassEntry: AtlasImageEntry | null = null;
+const cachedBuiltinLeafEntries = new Map<string, AtlasImageEntry>();
+const cachedBuiltinBarkUrls = new Map<string, string>();
+let cachedBuiltinRockUrl: string | null = null;
+
+function getBuiltinGrassEntry(): AtlasImageEntry {
+  if (cachedBuiltinGrassEntry !== null) return cachedBuiltinGrassEntry;
+  const atlas = makeGrassAtlas();
+  try {
+    const entry = extractAtlasEntry(atlas);
+    if (entry.fullUrl) cachedBuiltinGrassEntry = entry;
+    return entry;
+  } finally {
+    atlas.tex?.dispose();
+  }
+}
+
+function getBuiltinLeafEntry(kind: 'broad' | 'small' | 'needles' | 'frond' | string = 'broad'): AtlasImageEntry {
+  const key = kind in LEAF_SHEETS ? kind : 'broad';
+  const hit = cachedBuiltinLeafEntries.get(key);
+  if (hit !== undefined) return hit;
+  const atlas = makeLeafAtlas(key);
+  try {
+    const entry = extractAtlasEntry(atlas);
+    if (entry.fullUrl) cachedBuiltinLeafEntries.set(key, entry);
+    return entry;
+  } finally {
+    atlas.tex?.dispose();
+  }
+}
+
+function getBuiltinBarkDataUrl(style: 'brown' | 'dark' | 'birch' | 'pine' | 'palm' | string = 'brown'): string {
+  const key = style || 'brown';
+  const hit = cachedBuiltinBarkUrls.get(key);
+  if (hit !== undefined) return hit;
+  const tex = makeBarkTex(key);
+  try {
+    const url = imgLikeToDataUrl(tex.image);
+    if (url) cachedBuiltinBarkUrls.set(key, url);
+    return url;
+  } finally {
+    tex.dispose();
+  }
+}
+
+function getBuiltinRockDataUrl(): string {
+  if (cachedBuiltinRockUrl !== null) return cachedBuiltinRockUrl;
+  const tex = makeRockTex();
+  try {
+    const url = imgLikeToDataUrl(tex.image);
+    if (url) cachedBuiltinRockUrl = url;
+    return url;
+  } finally {
+    tex.dispose();
+  }
+}
+
+function buildAssetClumpEntry(a: AssetRecord, prm: ForgeParams, baseAtlas: Atlas): AtlasImageEntry {
+  const clonedBase: Atlas = {
+    ...baseAtlas,
+    pieces: baseAtlas.pieces.map((p) => ({ ...p })),
+  };
+  const snapList = prm.mode === 'grass' ? a.pieces?.grass : a.pieces?.leafBase;
+  if (snapList) {
+    snapList.forEach((s, i) => {
+      const pc = clonedBase.pieces[i];
+      if (!pc || !s) return;
+      if (s.on !== undefined) pc.on = s.on;
+      if (s.weight !== undefined) pc.weight = s.weight;
+      if (s.size !== undefined) pc.size = s.size;
+      if (s.width !== undefined) pc.width = s.width;
+    });
+  }
+  const savedP = { ...P };
+  Object.assign(P, prm);
+  try {
+    const clump = makeClumpAtlas(clonedBase);
+    try {
+      return extractAtlasEntry(clump);
+    } finally {
+      clump.tex?.dispose();
+    }
+  } catch {
+    return { fullUrl: '', pieces: [] };
+  } finally {
+    Object.assign(P, savedP);
+  }
+}
+
 export function collectStudioImages(opts: { includeRender?: boolean } = {}): StudioImageItem[] {
   const out: StudioImageItem[] = [];
-  const seen = new Set<string>();
-  const pushItem = (item: StudioImageItem) => {
-    if (!item.dataUrl || seen.has(item.dataUrl)) return;
-    seen.add(item.dataUrl);
+  const seenKeys = new Set<string>();
+  const pushItem = (item: StudioImageItem, assetIdOrLive: string) => {
+    if (!item.dataUrl) return;
+    const dedupeKey = `${item.category}:${assetIdOrLive}:${item.dataUrl}`;
+    if (seenKeys.has(dedupeKey)) return;
+    seenKeys.add(dedupeKey);
     out.push(item);
   };
 
-  const grassUrl = imgLikeToDataUrl(state.atlas.grass?.canvas);
+  const pushAtlasPieces = (
+    atlas: Atlas | null | undefined,
+    idPrefix: string,
+    labelPrefix: string,
+    category: StudioImageItem['category'],
+    assetIdOrLive: string
+  ) => {
+    if (!atlas || atlas.pieces.length <= 1) return;
+    const total = atlas.pieces.length;
+    for (let i = 0; i < total; i++) {
+      const piece = atlas.pieces[i];
+      const dataUrl = atlasPieceToDataUrl(atlas, piece);
+      if (!dataUrl) continue;
+      const w = Math.max(1, piece.x1 - piece.x0);
+      const h = Math.max(1, piece.y1 - piece.y0);
+      pushItem(
+        {
+          id: `${idPrefix}:piece:${i}`,
+          label: `${labelPrefix} ${i + 1}/${total}`,
+          category,
+          sublabel: `${w}×${h}`,
+          dataUrl,
+          isPiece: true,
+        },
+        assetIdOrLive
+      );
+    }
+  };
+
+  const pushEntryPieces = (
+    pieces: AtlasImagePiece[],
+    idPrefix: string,
+    labelPrefix: string,
+    category: StudioImageItem['category'],
+    assetIdOrLive: string
+  ) => {
+    if (pieces.length <= 1) return;
+    const total = pieces.length;
+    for (const piece of pieces) {
+      pushItem(
+        {
+          id: `${idPrefix}:piece:${piece.index}`,
+          label: `${labelPrefix} ${piece.index + 1}/${total}`,
+          category,
+          sublabel: piece.sublabel,
+          dataUrl: piece.dataUrl,
+          isPiece: true,
+        },
+        assetIdOrLive
+      );
+    }
+  };
+
+  const grassAtlas = state.atlas.grass;
+  const baseGrassAtlas = state.base.grass;
+  const grassCanvas = grassAtlas?.canvas;
+  const baseGrassCanvas = baseGrassAtlas?.canvas;
+  const grassIsClump = Boolean(baseGrassCanvas && grassCanvas && baseGrassCanvas !== grassCanvas);
+  const grassUrl = imgLikeToDataUrl(grassCanvas);
   if (grassUrl) {
-    pushItem({
-      id: 'live:grass',
-      label: 'Grass Atlas',
-      category: 'Studio Live',
-      sublabel: 'Live Atlas',
-      dataUrl: grassUrl,
-    });
+    pushItem(
+      {
+        id: 'live:grass',
+        label: grassIsClump ? 'Grass Clump' : 'Grass Atlas',
+        category: 'Studio Live',
+        sublabel: grassIsClump ? 'Live Clump' : 'Live Atlas',
+        dataUrl: grassUrl,
+      },
+      'live'
+    );
+    pushAtlasPieces(
+      grassAtlas,
+      'live:grass',
+      grassIsClump ? 'Grass Clump' : 'Grass Piece',
+      'Studio Live',
+      'live'
+    );
+  }
+  if (baseGrassCanvas && baseGrassCanvas !== grassCanvas) {
+    const baseGrassUrl = imgLikeToDataUrl(baseGrassCanvas);
+    if (baseGrassUrl) {
+      pushItem(
+        {
+          id: 'live:grass-base',
+          label: 'Grass Base Sheet',
+          category: 'Studio Live',
+          sublabel: 'Base Sheet',
+          dataUrl: baseGrassUrl,
+        },
+        'live'
+      );
+      pushAtlasPieces(baseGrassAtlas, 'live:grass-base', 'Grass Piece', 'Studio Live', 'live');
+    }
   }
 
-  const leafUrl = imgLikeToDataUrl(state.atlas.leaf?.canvas);
+  const leafAtlas = state.atlas.leaf;
+  const baseLeafAtlas = state.base.leaf;
+  const leafCanvas = leafAtlas?.canvas;
+  const baseLeafCanvas = baseLeafAtlas?.canvas;
+  const leafIsClump = Boolean(baseLeafCanvas && leafCanvas && baseLeafCanvas !== leafCanvas);
+  const leafUrl = imgLikeToDataUrl(leafCanvas);
   if (leafUrl) {
-    pushItem({
-      id: 'live:leaf',
-      label: 'Leaf Atlas',
-      category: 'Studio Live',
-      sublabel: 'Live Atlas',
-      dataUrl: leafUrl,
-    });
+    pushItem(
+      {
+        id: 'live:leaf',
+        label: leafIsClump ? 'Leaf Clump' : 'Leaf Atlas',
+        category: 'Studio Live',
+        sublabel: leafIsClump ? 'Live Clump' : 'Live Atlas',
+        dataUrl: leafUrl,
+      },
+      'live'
+    );
+    pushAtlasPieces(
+      leafAtlas,
+      'live:leaf',
+      leafIsClump ? 'Leaf Clump' : 'Leaf Piece',
+      'Studio Live',
+      'live'
+    );
+  }
+  if (baseLeafCanvas && baseLeafCanvas !== leafCanvas) {
+    const baseLeafUrl = imgLikeToDataUrl(baseLeafCanvas);
+    if (baseLeafUrl) {
+      pushItem(
+        {
+          id: 'live:leaf-base',
+          label: 'Leaf Base Sheet',
+          category: 'Studio Live',
+          sublabel: 'Base Sheet',
+          dataUrl: baseLeafUrl,
+        },
+        'live'
+      );
+      pushAtlasPieces(baseLeafAtlas, 'live:leaf-base', 'Leaf Piece', 'Studio Live', 'live');
+    }
   }
 
   const barkUrl = ed.images.bark || imgLikeToDataUrl(state.bark?.image);
   if (barkUrl) {
-    pushItem({
-      id: 'live:bark',
-      label: 'Active Bark',
-      category: 'Studio Live',
-      sublabel: ed.images.bark ? 'Custom Bark' : P.tBarkStyle,
-      dataUrl: barkUrl,
-    });
+    pushItem(
+      {
+        id: 'live:bark',
+        label: 'Active Bark',
+        category: 'Studio Live',
+        sublabel: ed.images.bark ? 'Custom Bark' : P.tBarkStyle,
+        dataUrl: barkUrl,
+      },
+      'live'
+    );
   }
 
   const rockUrl = ed.images.rock || imgLikeToDataUrl(state.rockTex?.image);
   if (rockUrl) {
-    pushItem({
-      id: 'live:rock',
-      label: 'Active Rock',
-      category: 'Studio Live',
-      sublabel: ed.images.rock ? 'Custom Rock' : 'Procedural Rock',
-      dataUrl: rockUrl,
-    });
+    pushItem(
+      {
+        id: 'live:rock',
+        label: 'Active Rock',
+        category: 'Studio Live',
+        sublabel: ed.images.rock ? 'Custom Rock' : 'Procedural Rock',
+        dataUrl: rockUrl,
+      },
+      'live'
+    );
   }
 
   if (opts.includeRender) {
     try {
       const renderUrl = makeThumb();
       if (renderUrl) {
-        pushItem({
-          id: 'live:render',
-          label: 'Studio 3D Render',
-          category: 'Studio Live',
-          sublabel: P.name || P.mode,
-          dataUrl: renderUrl,
-        });
+        pushItem(
+          {
+            id: 'live:render',
+            label: 'Studio 3D Render',
+            category: 'Studio Live',
+            sublabel: P.name || P.mode,
+            dataUrl: renderUrl,
+          },
+          'live'
+        );
       }
     } catch {}
   }
@@ -6166,35 +6428,348 @@ export function collectStudioImages(opts: { includeRender?: boolean } = {}): Stu
     ['rockRoughness', 'Rock Roughness'],
     ['rockAo', 'Rock AO'],
   ];
+  const knownImageKeys = new Set<string>(mapLabels.map(([k]) => String(k)));
 
   for (const a of lib.assets.values()) {
     if ((a.projectId || 'default') !== lib.projectId) continue;
+    const assetName = a.name || 'Asset';
     if (a.thumb) {
-      pushItem({
-        id: `asset-render:${a.id}`,
-        label: a.name || 'Asset',
-        category: 'Asset Render',
-        sublabel: a.mode,
-        dataUrl: a.thumb,
-      });
+      pushItem(
+        {
+          id: `asset-render:${a.id}`,
+          label: assetName,
+          category: 'Asset Render',
+          sublabel: a.mode,
+          dataUrl: a.thumb,
+        },
+        a.id
+      );
     }
     if (a.images) {
       for (const [key, mapLabel] of mapLabels) {
         const url = a.images[key];
         if (url) {
-          pushItem({
-            id: `asset-map:${a.id}:${String(key)}`,
-            label: `${a.name || 'Asset'} — ${mapLabel}`,
-            category: 'Asset Map',
-            sublabel: mapLabel,
-            dataUrl: url,
-          });
+          pushItem(
+            {
+              id: `asset-map:${a.id}:${String(key)}`,
+              label: `${assetName} — ${mapLabel}`,
+              category: 'Asset Map',
+              sublabel: mapLabel,
+              dataUrl: url,
+            },
+            a.id
+          );
         }
+      }
+      for (const [key, url] of Object.entries(a.images)) {
+        if (!url || knownImageKeys.has(key)) continue;
+        pushItem(
+          {
+            id: `asset-map:${a.id}:${key}`,
+            label: `${assetName} — ${key}`,
+            category: 'Asset Map',
+            sublabel: key,
+            dataUrl: url,
+          },
+          a.id
+        );
+      }
+    }
+
+    const prm = { ...P0, ...a.params, mode: a.mode, style: a.style } as ForgeParams;
+    const rt = a.id === ed.id ? null : runtimes.get(a.id);
+
+    if (a.mode === 'grass') {
+      const assetBaseGrass = a.id === ed.id ? state.base.grass : rt?.baseGrass;
+      const assetGrass = a.id === ed.id ? state.atlas.grass : rt?.grass;
+
+      if (!a.images?.grass) {
+        const builtinGrass = getBuiltinGrassEntry();
+        const sheetUrl = imgLikeToDataUrl(assetBaseGrass?.canvas) || builtinGrass.fullUrl;
+        if (sheetUrl) {
+          pushItem(
+            {
+              id: `asset-map:${a.id}:grass-sheet`,
+              label: `${assetName} — Grass Sheet`,
+              category: 'Asset Map',
+              sublabel: 'Grass Sheet',
+              dataUrl: sheetUrl,
+            },
+            a.id
+          );
+        }
+        if (assetBaseGrass) {
+          pushAtlasPieces(assetBaseGrass, `asset-map:${a.id}:grass-sheet`, `${assetName} — Grass Piece`, 'Asset Map', a.id);
+        } else {
+          pushEntryPieces(builtinGrass.pieces, `asset-map:${a.id}:grass-sheet`, `${assetName} — Grass Piece`, 'Asset Map', a.id);
+        }
+      } else if (assetBaseGrass) {
+        pushAtlasPieces(assetBaseGrass, `asset-map:${a.id}:grass-sheet`, `${assetName} — Grass Piece`, 'Asset Map', a.id);
+      } else if (a.id !== ed.id && !rt && !rtPromises.has(a.id)) {
+        void ensureRuntime(a).then(
+          () => notify(),
+          () => {}
+        );
+      }
+
+      if (prm.clumpOn) {
+        let clumpUrl = '';
+        let clumpPieces: AtlasImagePiece[] | null = null;
+        let clumpAtlas: Atlas | null = null;
+        if (assetGrass && assetGrass !== assetBaseGrass) {
+          clumpAtlas = assetGrass;
+          clumpUrl = imgLikeToDataUrl(assetGrass.canvas);
+        } else if (!a.images?.grass) {
+          const base = makeGrassAtlas();
+          try {
+            const clumpEntry = buildAssetClumpEntry(a, prm, base);
+            clumpUrl = clumpEntry.fullUrl;
+            clumpPieces = clumpEntry.pieces;
+          } finally {
+            base.tex?.dispose();
+          }
+        } else if (a.id !== ed.id && !rt && !rtPromises.has(a.id)) {
+          void ensureRuntime(a).then(
+            () => notify(),
+            () => {}
+          );
+        }
+        if (clumpUrl) {
+          pushItem(
+            {
+              id: `asset-map:${a.id}:grass-clump`,
+              label: `${assetName} — Grass Clump`,
+              category: 'Asset Map',
+              sublabel: 'Grass Clump',
+              dataUrl: clumpUrl,
+            },
+            a.id
+          );
+          if (clumpAtlas) {
+            pushAtlasPieces(clumpAtlas, `asset-map:${a.id}:grass-clump`, `${assetName} — Grass Clump`, 'Asset Map', a.id);
+          } else if (clumpPieces) {
+            pushEntryPieces(clumpPieces, `asset-map:${a.id}:grass-clump`, `${assetName} — Grass Clump`, 'Asset Map', a.id);
+          }
+        }
+      }
+    } else if (a.mode === 'bush' || a.mode === 'tree') {
+      const lk = prm.tLeafSheet || 'broad';
+      const assetBaseLeaf = a.id === ed.id ? state.base.leaf : rt?.baseLeaf;
+      const assetLeaf = a.id === ed.id ? state.atlas.leaf : rt?.leaf;
+
+      if (!a.images?.leaf) {
+        const builtinLeaf = getBuiltinLeafEntry(lk);
+        const leafSheetUrl = imgLikeToDataUrl(assetBaseLeaf?.canvas) || builtinLeaf.fullUrl;
+        if (leafSheetUrl) {
+          pushItem(
+            {
+              id: `asset-map:${a.id}:leaf-sheet`,
+              label: `${assetName} — Leaf Sheet (${lk})`,
+              category: 'Asset Map',
+              sublabel: `Leaf Sheet (${lk})`,
+              dataUrl: leafSheetUrl,
+            },
+            a.id
+          );
+        }
+        if (assetBaseLeaf) {
+          pushAtlasPieces(assetBaseLeaf, `asset-map:${a.id}:leaf-sheet`, `${assetName} — Leaf Piece`, 'Asset Map', a.id);
+        } else {
+          pushEntryPieces(builtinLeaf.pieces, `asset-map:${a.id}:leaf-sheet`, `${assetName} — Leaf Piece`, 'Asset Map', a.id);
+        }
+      } else if (assetBaseLeaf) {
+        pushAtlasPieces(assetBaseLeaf, `asset-map:${a.id}:leaf-sheet`, `${assetName} — Leaf Piece`, 'Asset Map', a.id);
+      } else if (a.id !== ed.id && !rt && !rtPromises.has(a.id)) {
+        void ensureRuntime(a).then(
+          () => notify(),
+          () => {}
+        );
+      }
+
+      if (prm.clumpOn) {
+        let clumpUrl = '';
+        let clumpPieces: AtlasImagePiece[] | null = null;
+        let clumpAtlas: Atlas | null = null;
+        if (assetLeaf && assetLeaf !== assetBaseLeaf) {
+          clumpAtlas = assetLeaf;
+          clumpUrl = imgLikeToDataUrl(assetLeaf.canvas);
+        } else if (!a.images?.leaf) {
+          const base = makeLeafAtlas(lk);
+          try {
+            const clumpEntry = buildAssetClumpEntry(a, prm, base);
+            clumpUrl = clumpEntry.fullUrl;
+            clumpPieces = clumpEntry.pieces;
+          } finally {
+            base.tex?.dispose();
+          }
+        } else if (a.id !== ed.id && !rt && !rtPromises.has(a.id)) {
+          void ensureRuntime(a).then(
+            () => notify(),
+            () => {}
+          );
+        }
+        if (clumpUrl) {
+          pushItem(
+            {
+              id: `asset-map:${a.id}:leaf-clump`,
+              label: `${assetName} — Leaf Clump`,
+              category: 'Asset Map',
+              sublabel: 'Leaf Clump',
+              dataUrl: clumpUrl,
+            },
+            a.id
+          );
+          if (clumpAtlas) {
+            pushAtlasPieces(clumpAtlas, `asset-map:${a.id}:leaf-clump`, `${assetName} — Leaf Clump`, 'Asset Map', a.id);
+          } else if (clumpPieces) {
+            pushEntryPieces(clumpPieces, `asset-map:${a.id}:leaf-clump`, `${assetName} — Leaf Clump`, 'Asset Map', a.id);
+          }
+        }
+      }
+      if (a.mode === 'tree' && !a.images?.bark) {
+        const barkStyle = prm.tBarkStyle || 'brown';
+        const procBarkUrl = imgLikeToDataUrl(rt?.bark?.image) || getBuiltinBarkDataUrl(barkStyle);
+        if (procBarkUrl) {
+          pushItem(
+            {
+              id: `asset-map:${a.id}:bark-proc`,
+              label: `${assetName} — Bark (${barkStyle})`,
+              category: 'Asset Map',
+              sublabel: `Bark (${barkStyle})`,
+              dataUrl: procBarkUrl,
+            },
+            a.id
+          );
+        }
+      }
+    } else if (a.mode === 'rock' && !a.images?.rock) {
+      const procRockUrl = imgLikeToDataUrl(rt?.rockTex?.image) || getBuiltinRockDataUrl();
+      if (procRockUrl) {
+        pushItem(
+          {
+            id: `asset-map:${a.id}:rock-proc`,
+            label: `${assetName} — Rock Texture`,
+            category: 'Asset Map',
+            sublabel: 'Procedural Rock',
+            dataUrl: procRockUrl,
+          },
+          a.id
+        );
       }
     }
   }
 
+  const builtinGrass = getBuiltinGrassEntry();
+  if (builtinGrass.fullUrl) {
+    pushItem(
+      {
+        id: 'builtin:grass',
+        label: 'Grass Blades',
+        category: 'Built-in',
+        sublabel: 'Built-in Sheet',
+        dataUrl: builtinGrass.fullUrl,
+      },
+      'builtin'
+    );
+    pushEntryPieces(builtinGrass.pieces, 'builtin:grass', 'Grass Blade', 'Built-in', 'builtin');
+  }
+
+  const builtinLeafEntries: ['broad' | 'small' | 'needles' | 'frond', string][] = [
+    ['broad', 'Leaf: Broad'],
+    ['small', 'Leaf: Small'],
+    ['needles', 'Leaf: Needles'],
+    ['frond', 'Leaf: Frond'],
+  ];
+  for (const [kind, label] of builtinLeafEntries) {
+    const entry = getBuiltinLeafEntry(kind);
+    if (entry.fullUrl) {
+      pushItem(
+        {
+          id: `builtin:leaf:${kind}`,
+          label,
+          category: 'Built-in',
+          sublabel: 'Built-in Sheet',
+          dataUrl: entry.fullUrl,
+        },
+        'builtin'
+      );
+      pushEntryPieces(entry.pieces, `builtin:leaf:${kind}`, label, 'Built-in', 'builtin');
+    }
+  }
+
+  const builtinBarkEntries: ['brown' | 'dark' | 'birch' | 'pine' | 'palm', string][] = [
+    ['brown', 'Bark: Brown'],
+    ['dark', 'Bark: Dark'],
+    ['birch', 'Bark: Birch'],
+    ['pine', 'Bark: Pine'],
+    ['palm', 'Bark: Palm'],
+  ];
+  for (const [style, label] of builtinBarkEntries) {
+    const url = getBuiltinBarkDataUrl(style);
+    if (url) {
+      pushItem(
+        {
+          id: `builtin:bark:${style}`,
+          label,
+          category: 'Built-in',
+          sublabel: 'Built-in Bark',
+          dataUrl: url,
+        },
+        'builtin'
+      );
+    }
+  }
+
+  const builtinRockUrl = getBuiltinRockDataUrl();
+  if (builtinRockUrl) {
+    pushItem(
+      {
+        id: 'builtin:rock',
+        label: 'Rock Procedural',
+        category: 'Built-in',
+        sublabel: 'Built-in Rock',
+        dataUrl: builtinRockUrl,
+      },
+      'builtin'
+    );
+  }
+
   return out;
+}
+
+export async function splitDataUrlIntoPieces(dataUrl: string): Promise<StudioImageItem[]> {
+  if (!dataUrl) return [];
+  const img = await loadDataImage(dataUrl);
+  const r = splitImage(img, {
+    forceKey: P0.forceKey,
+    tolerance: P0.tolerance,
+    softness: P0.softness,
+    split: true,
+    merge: P0.merge,
+    minSize: P0.minSize,
+  });
+  const atlas = makeAtlas('split', r.W, r.H, r.data, r.pieces, img);
+  try {
+    const items: StudioImageItem[] = [];
+    for (let i = 0; i < atlas.pieces.length; i++) {
+      const piece = atlas.pieces[i];
+      const pieceUrl = atlasPieceToDataUrl(atlas, piece);
+      if (!pieceUrl) continue;
+      const w = Math.max(1, piece.x1 - piece.x0);
+      const h = Math.max(1, piece.y1 - piece.y0);
+      items.push({
+        id: `split-piece:${i}`,
+        label: `Piece ${i + 1}`,
+        category: 'Sprite Pieces',
+        sublabel: `${w}×${h}`,
+        dataUrl: pieceUrl,
+        isPiece: true,
+      });
+    }
+    return items;
+  } finally {
+    atlas.tex?.dispose();
+  }
 }
 
 export function createTextureFromImage(name: string, dataUrl: string): TextureGraphRecord {

@@ -735,7 +735,8 @@ export interface TextureEvalResult {
 export interface StudioImageItem {
   id: string;
   label: string;
-  category: 'Studio Live' | 'Asset Render' | 'Asset Map';
+  category: 'Studio Live' | 'Asset Render' | 'Asset Map' | 'Built-in' | 'Sprite Pieces';
   sublabel?: string;
   dataUrl: string;
+  isPiece?: boolean;
 }

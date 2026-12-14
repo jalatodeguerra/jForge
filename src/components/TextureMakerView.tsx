@@ -29,6 +29,7 @@ import {
   renameTexture,
   saveTexture,
   scatterMode,
+  splitDataUrlIntoPieces,
   TEXTURE_TEMPLATES,
 } from '../engine/forgeEngine';
 import type {
@@ -57,6 +58,27 @@ const PALETTE_CATEGORIES: TextureNodeCategory[] = [
   'Output',
 ];
 const TEMPLATE_NAMES = Object.keys(TEXTURE_TEMPLATES);
+
+type StudioPickerFilter = 'all' | 'pieces' | 'sheets' | 'renders';
+
+function classifyStudioImage(item: StudioImageItem): Exclude<StudioPickerFilter, 'all'> {
+  if (item.isPiece || item.category === 'Sprite Pieces') return 'pieces';
+  if (item.category === 'Asset Render' || item.id === 'live:render') return 'renders';
+  if (
+    item.id === 'live:bark' ||
+    item.id === 'live:rock' ||
+    item.id.includes(':bark') ||
+    item.id.includes(':rock') ||
+    (item.category === 'Asset Map' &&
+      !item.id.endsWith(':grass') &&
+      !item.id.endsWith(':leaf') &&
+      !item.id.includes(':grass-') &&
+      !item.id.includes(':leaf-'))
+  ) {
+    return 'renders';
+  }
+  return 'sheets';
+}
 
 function decimalsOf(step = 0.01): number {
   const s = String(step);
@@ -200,6 +222,8 @@ const TextureMakerInner: React.FC = () => {
     nodeId: string;
     key: string;
   } | 'new' | null>(null);
+  const [studioPickerMode, setStudioPickerMode] = useState<'studio' | 'split'>('studio');
+  const [studioPickerFilter, setStudioPickerFilter] = useState<StudioPickerFilter>('all');
   const [studioImages, setStudioImages] = useState<StudioImageItem[]>([]);
 
   // Revision counters to decouple graph evaluation/saving from UI selection/drag updates
@@ -218,6 +242,7 @@ const TextureMakerInner: React.FC = () => {
   const applyMenuRef = useRef<HTMLDivElement>(null);
   const loadedIdRef = useRef<string | null>(null);
   const addStaggerRef = useRef(0);
+  const studioPickerVersionRef = useRef<number | null>(null);
 
   const flashStatus = useCallback((msg: string) => {
     window.clearTimeout(statusTimerRef.current);
@@ -255,6 +280,33 @@ const TextureMakerInner: React.FC = () => {
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [studioPickerTarget]);
+
+  // Keep Studio images refreshed if engine version updates while picker modal is open
+  useEffect(() => {
+    if (!studioPickerTarget) {
+      studioPickerVersionRef.current = null;
+      return;
+    }
+    if (studioPickerMode === 'split') return;
+    if (studioPickerVersionRef.current === version) return;
+    studioPickerVersionRef.current = version;
+    setStudioImages((prev) => {
+      const next = collectStudioImages({ includeRender: false });
+      const existingRender = prev.find((it) => it.id === 'live:render');
+      if (existingRender && !next.some((it) => it.id === 'live:render')) {
+        const lastLiveIdx = next.reduce(
+          (acc, it, i) => (it.category === 'Studio Live' ? i : acc),
+          -1
+        );
+        if (lastLiveIdx >= 0) {
+          next.splice(lastLiveIdx + 1, 0, existingRender);
+        } else {
+          next.unshift(existingRender);
+        }
+      }
+      return next;
+    });
+  }, [studioPickerTarget, studioPickerMode, version]);
 
   // Run evaluation + persist helper
   const evaluateAndSaveNow = useCallback(
@@ -572,9 +624,84 @@ const TextureMakerInner: React.FC = () => {
   );
 
   const openStudioPicker = useCallback((target: { nodeId: string; key: string } | 'new') => {
+    studioPickerVersionRef.current = useForgeStore.getState().version;
+    setStudioPickerMode('studio');
+    setStudioPickerFilter('all');
     setStudioImages(collectStudioImages({ includeRender: true }));
     setStudioPickerTarget(target);
   }, []);
+
+  const handleSplitNodeImage = useCallback(
+    async (nodeId: string, key: string, src: string) => {
+      if (!src) return;
+      try {
+        const pieces = await splitDataUrlIntoPieces(src);
+        if (pieces.length === 0) {
+          flashStatus('No sprite pieces detected in image');
+          return;
+        }
+        setStudioPickerMode('split');
+        setStudioPickerFilter('all');
+        setStudioImages(pieces);
+        setStudioPickerTarget({ nodeId, key });
+        flashStatus(
+          pieces.length === 1
+            ? 'Detected 1 sprite piece'
+            : `Split into ${pieces.length} sprite pieces`
+        );
+      } catch {
+        flashStatus('Failed to split spritesheet');
+      }
+    },
+    [flashStatus]
+  );
+
+  const handleAddAllSplitPieces = useCallback(() => {
+    const pieces = studioImages.filter((it) => it.category === 'Sprite Pieces');
+    if (pieces.length === 0) return;
+    const targetNodeId =
+      studioPickerTarget && studioPickerTarget !== 'new' ? studioPickerTarget.nodeId : null;
+    const sourceNode = targetNodeId
+      ? nodesRef.current.find((n) => n.id === targetNodeId)
+      : undefined;
+    let basePos: { x: number; y: number };
+    if (sourceNode) {
+      basePos = { x: sourceNode.position.x + 240, y: sourceNode.position.y };
+    } else {
+      const rect = flowWrapRef.current?.getBoundingClientRect();
+      basePos = rect
+        ? screenToFlowPosition({
+            x: rect.left + rect.width * 0.5 - 80,
+            y: rect.top + rect.height * 0.5 - 60,
+          })
+        : { x: 240, y: 180 };
+    }
+    const cols = Math.min(4, Math.max(1, Math.ceil(Math.sqrt(pieces.length))));
+    const createdFlowNodes: TextureFlowNode[] = pieces.map((piece, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const pos = { x: basePos.x + col * 220, y: basePos.y + row * 240 };
+      const created = createTextureNode('image', pos, { src: piece.dataUrl });
+      return {
+        id: created.id,
+        type: 'textureNode',
+        position: created.position,
+        data: {
+          ...created.data,
+          label: piece.label,
+        },
+        selected: idx === 0,
+      };
+    });
+    setNodes((nds) => [
+      ...nds.map((n) => ({ ...n, selected: false })),
+      ...createdFlowNodes,
+    ]);
+    setSelectedNodeId(createdFlowNodes[0]?.id ?? null);
+    setEvalTick((t) => t + 1);
+    setStudioPickerTarget(null);
+    flashStatus(`Added ${createdFlowNodes.length} Image nodes from split pieces`);
+  }, [studioImages, studioPickerTarget, screenToFlowPosition, flashStatus]);
 
   const handlePickStudioImage = useCallback(
     (item: StudioImageItem) => {
@@ -605,8 +732,11 @@ const TextureMakerInner: React.FC = () => {
         void handleUploadImage(nodeId, key, file);
       },
       onOpenStudioImagePicker: openStudioPickerForNode,
+      onSplitNodeImage: (nodeId: string, key: string, src: string) => {
+        void handleSplitNodeImage(nodeId, key, src);
+      },
     }),
-    [handleParamChange, handleUploadImage, openStudioPickerForNode]
+    [handleParamChange, handleUploadImage, openStudioPickerForNode, handleSplitNodeImage]
   );
 
   const handleApplyToAsset = useCallback(
@@ -665,6 +795,16 @@ const TextureMakerInner: React.FC = () => {
   const selectedNode = useMemo(
     () => nodes.find((n) => n.id === selectedNodeId) || null,
     [nodes, selectedNodeId]
+  );
+
+  const visibleStudioImages = useMemo(() => {
+    if (studioPickerFilter === 'all') return studioImages;
+    return studioImages.filter((it) => classifyStudioImage(it) === studioPickerFilter);
+  }, [studioImages, studioPickerFilter]);
+
+  const splitPieceCount = useMemo(
+    () => studioImages.filter((it) => it.category === 'Sprite Pieces').length,
+    [studioImages]
   );
 
   const nodesByCategory = useMemo(() => {
@@ -967,6 +1107,7 @@ const TextureMakerInner: React.FC = () => {
                 onChange={(key, val) => handleParamChange(selectedNode.id, key, val)}
                 onUploadImage={(key, file) => void handleUploadImage(selectedNode.id, key, file)}
                 onOpenStudioPicker={(key) => openStudioPicker({ nodeId: selectedNode.id, key })}
+                onSplitImage={(key, src) => void handleSplitNodeImage(selectedNode.id, key, src)}
               />
             ) : (
               <div className="empty">
@@ -982,19 +1123,34 @@ const TextureMakerInner: React.FC = () => {
           className="tex-studio-modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label="Pick Studio Image"
+          aria-label={studioPickerMode === 'split' ? 'Split Spritesheet Pieces' : 'Pick Studio Image'}
           onClick={() => setStudioPickerTarget(null)}
         >
           <div className="tex-studio-modal" onClick={(e) => e.stopPropagation()}>
             <div className="tex-studio-modal-hdr">
-              <span>Pick Image from Studio</span>
-              <button
-                type="button"
-                className="btn sm"
-                onClick={() => setStudioImages(collectStudioImages({ includeRender: true }))}
-              >
-                Refresh
-              </button>
+              <span>
+                {studioPickerMode === 'split'
+                  ? 'Split Spritesheet Pieces'
+                  : 'Pick Image from Studio'}
+              </span>
+              {studioPickerMode === 'split' && splitPieceCount > 0 && (
+                <button
+                  type="button"
+                  className="btn sm accent tex-studio-add-all"
+                  onClick={handleAddAllSplitPieces}
+                >
+                  Add All as Nodes ({splitPieceCount})
+                </button>
+              )}
+              {studioPickerMode === 'studio' && (
+                <button
+                  type="button"
+                  className="btn sm"
+                  onClick={() => setStudioImages(collectStudioImages({ includeRender: true }))}
+                >
+                  Refresh
+                </button>
+              )}
               <button
                 type="button"
                 className="btn sm"
@@ -1003,14 +1159,41 @@ const TextureMakerInner: React.FC = () => {
                 Close
               </button>
             </div>
+            {studioPickerMode === 'studio' && (
+              <div className="tex-studio-filters" role="tablist" aria-label="Filter studio images">
+                {(
+                  [
+                    ['all', 'All'],
+                    ['pieces', 'Split Pieces'],
+                    ['sheets', 'Full Sheets'],
+                    ['renders', 'Renders & Maps'],
+                  ] as const
+                ).map(([filterKey, filterLabel]) => (
+                  <button
+                    key={filterKey}
+                    type="button"
+                    role="tab"
+                    aria-selected={studioPickerFilter === filterKey}
+                    className={`tex-studio-filter-btn${studioPickerFilter === filterKey ? ' active' : ''}`}
+                    onClick={() => setStudioPickerFilter(filterKey)}
+                  >
+                    {filterLabel}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="tex-studio-modal-body">
-              {studioImages.length === 0 ? (
+              {visibleStudioImages.length === 0 ? (
                 <div className="empty">
-                  No Studio images or asset maps available yet. Build or save an asset in Studio first, or upload an image file directly.
+                  {studioImages.length === 0
+                    ? 'No Studio images or asset maps available yet. Build or save an asset in Studio first, or upload an image file directly.'
+                    : 'No images match the selected filter.'}
                 </div>
               ) : (
-                (['Studio Live', 'Asset Render', 'Asset Map'] as const).map((cat) => {
-                  const items = studioImages.filter((it) => it.category === cat);
+                (
+                  ['Sprite Pieces', 'Studio Live', 'Asset Render', 'Asset Map', 'Built-in'] as const
+                ).map((cat) => {
+                  const items = visibleStudioImages.filter((it) => it.category === cat);
                   if (items.length === 0) return null;
                   return (
                     <section key={cat}>
@@ -1025,6 +1208,7 @@ const TextureMakerInner: React.FC = () => {
                           >
                             <div className="tex-studio-thumb">
                               <img src={item.dataUrl} alt={item.label} draggable={false} />
+                              {item.isPiece && <span className="tex-studio-badge">PIECE</span>}
                             </div>
                             <div className="tex-studio-meta">
                               <span title={item.label}>{item.label}</span>
@@ -1050,6 +1234,7 @@ interface NodeInspectorPanelProps {
   onChange: (key: string, value: number | string) => void;
   onUploadImage: (key: string, file: File) => void;
   onOpenStudioPicker: (key: string) => void;
+  onSplitImage: (key: string, src: string) => void;
 }
 
 const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
@@ -1057,6 +1242,7 @@ const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
   onChange,
   onUploadImage,
   onOpenStudioPicker,
+  onSplitImage,
 }) => {
   const def = NODE_DEFS[node.data.nodeType];
   if (!def) return null;
@@ -1082,6 +1268,7 @@ const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
               onChange={(v) => onChange(p.key, v)}
               onUploadImage={(file) => onUploadImage(p.key, file)}
               onOpenStudioPicker={() => onOpenStudioPicker(p.key)}
+              onSplitImage={(src) => onSplitImage(p.key, src)}
             />
           ))}
         </div>
@@ -1096,6 +1283,7 @@ interface TextureParamControlProps {
   onChange: (value: number | string) => void;
   onUploadImage?: (file: File) => void;
   onOpenStudioPicker?: () => void;
+  onSplitImage?: (src: string) => void;
 }
 
 const TextureParamControl: React.FC<TextureParamControlProps> = ({
@@ -1104,6 +1292,7 @@ const TextureParamControl: React.FC<TextureParamControlProps> = ({
   onChange,
   onUploadImage,
   onOpenStudioPicker,
+  onSplitImage,
 }) => {
   if (param.type === 'range') {
     const min = param.min ?? 0;
@@ -1162,7 +1351,8 @@ const TextureParamControl: React.FC<TextureParamControlProps> = ({
   }
 
   if (param.type === 'image') {
-    const hasSrc = Boolean(value);
+    const strSrc = String(value || '');
+    const hasSrc = Boolean(strSrc);
     return (
       <div className="row">
         <div className="lbl">
@@ -1191,14 +1381,24 @@ const TextureParamControl: React.FC<TextureParamControlProps> = ({
             From Studio
           </button>
           {hasSrc && (
-            <button
-              type="button"
-              className="btn sm"
-              title="Clear image"
-              onClick={() => onChange('')}
-            >
-              Clear
-            </button>
+            <>
+              <button
+                type="button"
+                className="btn sm"
+                title="Split spritesheet into individual pieces like Studio"
+                onClick={() => onSplitImage?.(strSrc)}
+              >
+                Split
+              </button>
+              <button
+                type="button"
+                className="btn sm"
+                title="Clear image"
+                onClick={() => onChange('')}
+              >
+                Clear
+              </button>
+            </>
           )}
         </div>
       </div>

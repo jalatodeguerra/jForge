@@ -13,6 +13,7 @@ export const TextureNodeActionsContext = React.createContext<{
   onParamChange: (nodeId: string, key: string, value: number | string) => void;
   onUploadImage?: (nodeId: string, key: string, file: File) => void;
   onOpenStudioImagePicker?: (nodeId: string, key: string) => void;
+  onSplitNodeImage?: (nodeId: string, key: string, src: string) => void;
 } | null>(null);
 
 export const CATEGORY_COLORS: Record<TextureNodeCategory, string> = {
@@ -102,7 +103,8 @@ export const TextureNode: React.FC<NodeProps<TextureFlowNode>> = memo(
       }
 
       if (p.type === 'image') {
-        const hasSrc = Boolean(rawVal);
+        const strSrc = String(rawVal || '');
+        const hasSrc = Boolean(strSrc);
         return (
           <div key={p.key} className="tex-node-img-controls nodrag nopan">
             <label className="tex-node-img-btn nodrag nopan" title="Upload image file">
@@ -128,15 +130,25 @@ export const TextureNode: React.FC<NodeProps<TextureFlowNode>> = memo(
               From Studio
             </button>
             {hasSrc && (
-              <button
-                type="button"
-                className="tex-node-img-btn clear nodrag nopan"
-                title="Clear image"
-                aria-label="Clear image"
-                onClick={() => actions?.onParamChange(id, p.key, '')}
-              >
-                ×
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="tex-node-img-btn nodrag nopan"
+                  title="Split spritesheet into individual pieces like Studio"
+                  onClick={() => actions?.onSplitNodeImage?.(id, p.key, strSrc)}
+                >
+                  Split
+                </button>
+                <button
+                  type="button"
+                  className="tex-node-img-btn clear nodrag nopan"
+                  title="Clear image"
+                  aria-label="Clear image"
+                  onClick={() => actions?.onParamChange(id, p.key, '')}
+                >
+                  ×
+                </button>
+              </>
             )}
           </div>
         );
