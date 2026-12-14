@@ -92,6 +92,32 @@ function fromRecordNodes(nodes: TextureGraphNode[]): TextureFlowNode[] {
   }));
 }
 
+function wouldCreateCycle(edges: Edge[], source: string, target: string): boolean {
+  if (source === target) return true;
+  const adj = new Map<string, string[]>();
+  for (const e of edges) {
+    let list = adj.get(e.source);
+    if (!list) {
+      list = [];
+      adj.set(e.source, list);
+    }
+    list.push(e.target);
+  }
+  const visited = new Set<string>([target]);
+  const stack = [target];
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    if (cur === source) return true;
+    for (const next of adj.get(cur) || []) {
+      if (!visited.has(next)) {
+        visited.add(next);
+        stack.push(next);
+      }
+    }
+  }
+  return false;
+}
+
 const TextureMakerInner: React.FC = () => {
   const version = useForgeStore((s) => s.version);
   const activeTextureId = useForgeStore((s) => s.activeTextureId);
@@ -204,6 +230,7 @@ const TextureMakerInner: React.FC = () => {
   // Load texture record when active record changes
   useEffect(() => {
     if (!record) {
+      window.clearTimeout(evalTimerRef.current);
       loadedIdRef.current = null;
       setNodes([]);
       setEdges([]);
@@ -218,6 +245,7 @@ const TextureMakerInner: React.FC = () => {
       return;
     }
 
+    window.clearTimeout(evalTimerRef.current);
     loadedIdRef.current = record.id;
     const initialNodes = fromRecordNodes(record.nodes || []);
     const initialEdges: Edge[] = (record.edges || []).map((e) => ({ ...e }));
@@ -323,11 +351,23 @@ const TextureMakerInner: React.FC = () => {
     }
   }, []);
 
+  const isValidConnection = useCallback((connection: Edge | Connection) => {
+    if (!connection.source || !connection.target) return false;
+    return !wouldCreateCycle(edgesRef.current, connection.source, connection.target);
+  }, []);
+
   const onConnect = useCallback((connection: Connection) => {
-    if (!connection.source || !connection.target || connection.source === connection.target) {
+    if (
+      !connection.source ||
+      !connection.target ||
+      wouldCreateCycle(edgesRef.current, connection.source, connection.target)
+    ) {
       return;
     }
     setEdges((eds) => {
+      if (wouldCreateCycle(eds, connection.source!, connection.target!)) {
+        return eds;
+      }
       const targetHandle = connection.targetHandle || 'in';
       const cleaned = eds.filter(
         (e) => !(e.target === connection.target && (e.targetHandle || 'in') === targetHandle)
@@ -424,20 +464,29 @@ const TextureMakerInner: React.FC = () => {
   const handleParamChange = useCallback(
     (nodeId: string, key: string, value: number | string) => {
       setNodes((nds) =>
-        nds.map((n) =>
-          n.id === nodeId
-            ? {
-                ...n,
-                data: {
-                  ...n.data,
-                  params: {
-                    ...n.data.params,
-                    [key]: value,
-                  },
-                },
-              }
-            : n
-        )
+        nds.map((n) => {
+          if (n.id !== nodeId) return n;
+          const nextParams: Record<string, number | string> = {
+            ...n.data.params,
+            [key]: value,
+          };
+          if (n.data.nodeType === 'levels' && typeof value === 'number') {
+            if (key === 'inMin') {
+              const inMax = Number(nextParams.inMax ?? 1);
+              nextParams.inMin = Number(clamp(Math.min(value, inMax - 0.01), 0, 0.95).toFixed(2));
+            } else if (key === 'inMax') {
+              const inMin = Number(nextParams.inMin ?? 0);
+              nextParams.inMax = Number(clamp(Math.max(value, inMin + 0.01), 0.05, 1).toFixed(2));
+            }
+          }
+          return {
+            ...n,
+            data: {
+              ...n.data,
+              params: nextParams,
+            },
+          };
+        })
       );
       setEvalTick((t) => t + 1);
     },
@@ -726,6 +775,7 @@ const TextureMakerInner: React.FC = () => {
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
+            isValidConnection={isValidConnection}
             onBeforeDelete={onBeforeDelete}
             onNodeClick={(_, node) => setSelectedNodeId(node.id)}
             onPaneClick={() => setSelectedNodeId(null)}
@@ -827,8 +877,8 @@ const TextureParamControl: React.FC<TextureParamControlProps> = ({ param, value,
     const step = param.step ?? 0.01;
     const dec = decimalsOf(step);
     const num = typeof value === 'number' ? value : Number(value);
-    const safeVal = Number.isFinite(num) ? num : Number(param.default);
-    const pct = max > min ? ((clamp(safeVal, min, max) - min) / (max - min)) * 100 : 0;
+    const safeVal = clamp(Number.isFinite(num) ? num : Number(param.default), min, max);
+    const pct = max > min ? ((safeVal - min) / (max - min)) * 100 : 0;
 
     return (
       <div className="row">
@@ -845,7 +895,7 @@ const TextureParamControl: React.FC<TextureParamControlProps> = ({ param, value,
           aria-label={param.label}
           style={{ '--p': `${pct}%` } as React.CSSProperties}
           onChange={(e) => {
-            const v = Number(Number(e.target.value).toFixed(dec));
+            const v = clamp(Number(Number(e.target.value).toFixed(dec)), min, max);
             onChange(v);
           }}
         />

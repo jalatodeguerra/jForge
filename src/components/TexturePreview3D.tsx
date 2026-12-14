@@ -186,7 +186,9 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({ evalResult }
         tex.needsUpdate = true;
       }
     }
-    b.renderer.render(b.scene, b.camera);
+    if (tab === '3d') {
+      b.renderer.render(b.scene, b.camera);
+    }
   }, [shape, tab]);
 
   // Apply evaluated PBR channels to material
@@ -228,7 +230,9 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({ evalResult }
     mat.aoMap = nextAo;
     mat.needsUpdate = true;
 
-    b.renderer.render(b.scene, b.camera);
+    if (tabRef.current === '3d') {
+      b.renderer.render(b.scene, b.camera);
+    }
   }, [evalResult, shape]);
 
   const activeDataUrl = evalResult?.channelDataUrls[channel] || '';
