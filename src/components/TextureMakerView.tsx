@@ -34,6 +34,7 @@ import {
 } from '../engine/forgeEngine';
 import type {
   StudioImageItem,
+  TextureApplyTarget,
   TextureEvalResult,
   TextureGraphEdge,
   TextureGraphNode,
@@ -212,11 +213,24 @@ const TextureMakerInner: React.FC = () => {
   const [edges, setEdges] = useState<Edge[]>([]);
   const [evalResult, setEvalResult] = useState<TextureEvalResult | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [previewNodeId, setPreviewNodeId] = useState<string | null>(null);
+
+  const [previewWidth, setPreviewWidth] = useState<number>(380);
+  const [resizingPreview, setResizingPreview] = useState(false);
+
+  const [addMenu, setAddMenu] = useState<{
+    x: number;
+    y: number;
+    flowPos: { x: number; y: number };
+  } | null>(null);
+  const [addMenuSearch, setAddMenuSearch] = useState('');
+  const [addMenuCategory, setAddMenuCategory] = useState<TextureNodeCategory | null>(null);
 
   const [nameDraft, setNameDraft] = useState('');
   const [exportRes, setExportRes] = useState<number>(1024);
   const [exporting, setExporting] = useState(false);
   const [applyMenuOpen, setApplyMenuOpen] = useState(false);
+  const [applyUseSelected, setApplyUseSelected] = useState(true);
   const [statusText, setStatusText] = useState<string | null>(null);
   const [studioPickerTarget, setStudioPickerTarget] = useState<{
     nodeId: string;
@@ -240,6 +254,8 @@ const TextureMakerInner: React.FC = () => {
   const evalTimerRef = useRef<number>(0);
   const statusTimerRef = useRef<number>(0);
   const applyMenuRef = useRef<HTMLDivElement>(null);
+  const addMenuRef = useRef<HTMLDivElement>(null);
+  const addMenuSearchRef = useRef<HTMLInputElement>(null);
   const loadedIdRef = useRef<string | null>(null);
   const addStaggerRef = useRef(0);
   const studioPickerVersionRef = useRef<number | null>(null);
@@ -270,6 +286,31 @@ const TextureMakerInner: React.FC = () => {
       window.removeEventListener('keydown', onKey, true);
     };
   }, [applyMenuOpen]);
+
+  // Close Add Node context menu on outside pointerdown / Escape & auto-focus search
+  useEffect(() => {
+    if (!addMenu) return;
+    window.requestAnimationFrame(() => {
+      addMenuSearchRef.current?.focus();
+    });
+    const onDown = (e: PointerEvent) => {
+      if (addMenuRef.current && !addMenuRef.current.contains(e.target as Node)) {
+        setAddMenu(null);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setAddMenu(null);
+      }
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [addMenu]);
 
   // Close Studio Image Picker on Escape
   useEffect(() => {
@@ -351,6 +392,7 @@ const TextureMakerInner: React.FC = () => {
       setEvalResult(null);
       setNameDraft('');
       setSelectedNodeId(null);
+      setPreviewNodeId(null);
       return;
     }
 
@@ -366,7 +408,9 @@ const TextureMakerInner: React.FC = () => {
     setEdges(initialEdges);
     setNameDraft(record.name);
     const outNode = initialNodes.find((n) => n.data.nodeType === 'output');
-    setSelectedNodeId(outNode?.id || initialNodes[0]?.id || null);
+    const initialId = outNode?.id || initialNodes[0]?.id || null;
+    setSelectedNodeId(initialId);
+    setPreviewNodeId(initialId);
 
     evaluateAndSaveNow(initialNodes, initialEdges, record, false);
     scheduleFitView();
@@ -540,9 +584,83 @@ const TextureMakerInner: React.FC = () => {
       };
       setNodes((nds) => [...nds.map((n) => ({ ...n, selected: false })), flowNode]);
       setSelectedNodeId(flowNode.id);
+      setPreviewNodeId(flowNode.id);
       setEvalTick((t) => t + 1);
     },
     [screenToFlowPosition, flashStatus]
+  );
+
+  const openAddMenuAt = useCallback(
+    (clientX: number, clientY: number) => {
+      const clampedX = clamp(clientX, 8, Math.max(8, window.innerWidth - 236));
+      const clampedY = clamp(clientY, 8, Math.max(8, window.innerHeight - 280));
+      const flowPos = screenToFlowPosition({ x: clientX, y: clientY });
+      setAddMenu({ x: clampedX, y: clampedY, flowPos });
+      setAddMenuSearch('');
+      setAddMenuCategory(null);
+    },
+    [screenToFlowPosition]
+  );
+
+  const openAddMenuCentered = useCallback(() => {
+    const rect = flowWrapRef.current?.getBoundingClientRect();
+    const cx = rect ? rect.left + rect.width * 0.5 : window.innerWidth * 0.5;
+    const cy = rect ? rect.top + rect.height * 0.5 : window.innerHeight * 0.5;
+    openAddMenuAt(cx, cy);
+  }, [openAddMenuAt]);
+
+  // Open Add Node menu on Shift+A when not typing in a form field
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!recordRef.current || studioPickerTarget) return;
+      if (e.key.toLowerCase() !== 'a' || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      openAddMenuCentered();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openAddMenuCentered, studioPickerTarget]);
+
+  const handlePreviewResizeStart = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startW = previewWidth;
+      setResizingPreview(true);
+      const prevCursor = document.body.style.cursor;
+      const prevUserSelect = document.body.style.userSelect;
+      document.body.style.cursor = 'ew-resize';
+      document.body.style.userSelect = 'none';
+
+      const onMove = (ev: PointerEvent) => {
+        const nextW = clamp(startW + (ev.clientX - startX), 260, 720);
+        setPreviewWidth(nextW);
+      };
+      const onUp = () => {
+        setResizingPreview(false);
+        document.body.style.cursor = prevCursor;
+        document.body.style.userSelect = prevUserSelect;
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    },
+    [previewWidth]
   );
 
   const handleLoadTemplate = useCallback(
@@ -558,7 +676,9 @@ const TextureMakerInner: React.FC = () => {
       setNodes(nextNodes);
       setEdges(nextEdges);
       const outNode = nextNodes.find((n) => n.data.nodeType === 'output');
-      setSelectedNodeId(outNode?.id || nextNodes[0]?.id || null);
+      const initialId = outNode?.id || nextNodes[0]?.id || null;
+      setSelectedNodeId(initialId);
+      setPreviewNodeId(initialId);
 
       const currentName = (rec.name || '').trim();
       const shouldAutoRename =
@@ -697,7 +817,9 @@ const TextureMakerInner: React.FC = () => {
       ...nds.map((n) => ({ ...n, selected: false })),
       ...createdFlowNodes,
     ]);
-    setSelectedNodeId(createdFlowNodes[0]?.id ?? null);
+    const firstId = createdFlowNodes[0]?.id ?? null;
+    setSelectedNodeId(firstId);
+    setPreviewNodeId(firstId);
     setEvalTick((t) => t + 1);
     setStudioPickerTarget(null);
     flashStatus(`Added ${createdFlowNodes.length} Image nodes from split pieces`);
@@ -739,23 +861,48 @@ const TextureMakerInner: React.FC = () => {
     [handleParamChange, handleUploadImage, openStudioPickerForNode, handleSplitNodeImage]
   );
 
+  const selectedNode = useMemo(
+    () => nodes.find((n) => n.id === selectedNodeId) || null,
+    [nodes, selectedNodeId]
+  );
+
+  const previewNode = useMemo(() => {
+    if (previewNodeId) {
+      const found = nodes.find((n) => n.id === previewNodeId);
+      if (found) return found;
+    }
+    return nodes.find((n) => n.data.nodeType === 'output') || nodes[0] || null;
+  }, [nodes, previewNodeId]);
+
   const handleApplyToAsset = useCallback(
-    async (target: 'bark' | 'rock' | 'ground') => {
+    async (target: TextureApplyTarget) => {
       setApplyMenuOpen(false);
       const rec = recordRef.current;
       if (!rec) return;
       window.clearTimeout(evalTimerRef.current);
       evaluateAndSaveNow(nodesRef.current, edgesRef.current, rec, true);
-      const ok = await applyTextureToAsset(rec.id, target);
+      const useSelected =
+        applyUseSelected && previewNode && previewNode.data.nodeType !== 'output';
+      const opts = useSelected ? { nodeId: previewNode.id } : undefined;
+      const ok = await applyTextureToAsset(rec.id, target, opts);
       if (ok) {
+        const labels: Record<TextureApplyTarget, string> = {
+          leaf: 'Foliage / Leaf Sheet',
+          grass: 'Grass Sheet',
+          clump: 'Clump Source',
+          card: 'Single Card',
+          bark: 'Bark (PBR)',
+          rock: 'Rock (PBR)',
+          ground: 'Scatter Ground (PBR)',
+        };
         flashStatus(
           target === 'ground'
-            ? 'Applied as Scatter Ground (PBR)'
-            : `Applied as ${target === 'bark' ? 'Bark' : 'Rock'} (PBR) to active asset`
+            ? `Applied as ${labels[target]}`
+            : `Applied as ${labels[target]} to active asset`
         );
       }
     },
-    [evaluateAndSaveNow, flashStatus]
+    [applyUseSelected, previewNode, evaluateAndSaveNow, flashStatus]
   );
 
   const handleExport = useCallback(async () => {
@@ -792,11 +939,6 @@ const TextureMakerInner: React.FC = () => {
     [nodes, evalResult]
   );
 
-  const selectedNode = useMemo(
-    () => nodes.find((n) => n.id === selectedNodeId) || null,
-    [nodes, selectedNodeId]
-  );
-
   const visibleStudioImages = useMemo(() => {
     if (studioPickerFilter === 'all') return studioImages;
     return studioImages.filter((it) => classifyStudioImage(it) === studioPickerFilter);
@@ -820,6 +962,17 @@ const TextureMakerInner: React.FC = () => {
     }
     return grouped;
   }, []);
+
+  const addMenuSearchMatches = useMemo(() => {
+    const q = addMenuSearch.trim().toLowerCase();
+    if (!q) return [];
+    return Object.values(NODE_DEFS).filter(
+      (def) =>
+        def.label.toLowerCase().includes(q) ||
+        def.type.toLowerCase().includes(q) ||
+        def.category.toLowerCase().includes(q)
+    );
+  }, [addMenuSearch]);
 
   if (!record) {
     return (
@@ -875,6 +1028,15 @@ const TextureMakerInner: React.FC = () => {
         <button
           type="button"
           className="btn sm"
+          title="Add a node at canvas center (or right-click / Shift+A)"
+          onClick={openAddMenuCentered}
+        >
+          + Add Node
+        </button>
+
+        <button
+          type="button"
+          className="btn sm"
           title="Import a Studio render or asset map into a new Image node"
           onClick={() => openStudioPicker('new')}
         >
@@ -920,6 +1082,57 @@ const TextureMakerInner: React.FC = () => {
           </button>
           {applyMenuOpen && (
             <div className="menu tex-apply-menu" role="menu">
+              {previewNode && previewNode.data.nodeType !== 'output' && (
+                <div className="tex-apply-source">
+                  <span className="tex-apply-source-lbl">Use:</span>
+                  <div className="seg sm" role="group" aria-label="Texture source">
+                    <button
+                      type="button"
+                      className={applyUseSelected ? 'on' : ''}
+                      title={`Use node: ${previewNode.data.label || NODE_DEFS[previewNode.data.nodeType]?.label}`}
+                      onClick={() => setApplyUseSelected(true)}
+                    >
+                      Node: {previewNode.data.label || NODE_DEFS[previewNode.data.nodeType]?.label}
+                    </button>
+                    <button
+                      type="button"
+                      className={!applyUseSelected ? 'on' : ''}
+                      onClick={() => setApplyUseSelected(false)}
+                    >
+                      PBR Output
+                    </button>
+                  </div>
+                </div>
+              )}
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => void handleApplyToAsset('leaf')}
+              >
+                Apply as Foliage / Leaf Sheet
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => void handleApplyToAsset('grass')}
+              >
+                Apply as Grass Sheet
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => void handleApplyToAsset('clump')}
+              >
+                Apply as Clump Source
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => void handleApplyToAsset('card')}
+              >
+                Apply as Single Card
+              </button>
+              <div className="tex-menu-sep" />
               <button
                 type="button"
                 role="menuitem"
@@ -970,46 +1183,21 @@ const TextureMakerInner: React.FC = () => {
         </div>
       </header>
 
-      <div className="tex-main">
-        <aside className="tex-palette" aria-label="Node palette">
-          <div className="sechd">Nodes</div>
-          {PALETTE_CATEGORIES.map((cat) => (
-            <div key={cat} className="tex-pal-cat">
-              <div className="tex-pal-cat-hdr" data-cat={cat}>
-                <span>{cat}</span>
-              </div>
-              <div className="tex-pal-list">
-                {nodesByCategory[cat].map((def) => {
-                  const disabled = def.type === 'output' && hasOutputNode;
-                  return (
-                    <button
-                      key={def.type}
-                      type="button"
-                      className="tex-pal-btn"
-                      data-cat={cat}
-                      disabled={disabled}
-                      draggable={!disabled}
-                      title={
-                        disabled
-                          ? 'Output node already exists in graph'
-                          : `Add ${def.label} node (click or drag)`
-                      }
-                      onDragStart={(e) => {
-                        e.dataTransfer.setData('application/jforge-node', def.type);
-                        e.dataTransfer.effectAllowed = 'copy';
-                      }}
-                      onClick={() => addNodeAt(def.type)}
-                    >
-                      <span className="tex-pal-dot" />
-                      <span className="tex-pal-lbl">{def.label}</span>
-                      <span className="tex-pal-plus">+</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
+      <div
+        className="tex-main"
+        style={{ '--tex-preview-w': `${previewWidth}px` } as React.CSSProperties}
+      >
+        <aside className="tex-preview-pane" aria-label="Texture preview">
+          <TexturePreview3D evalResult={evalResult} selectedNode={previewNode} />
         </aside>
+
+        <div
+          className={`tex-resize-handle${resizingPreview ? ' active' : ''}`}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize preview panel"
+          onPointerDown={handlePreviewResizeStart}
+        />
 
         <div
           ref={flowWrapRef}
@@ -1065,8 +1253,18 @@ const TextureMakerInner: React.FC = () => {
               onConnect={onConnect}
               isValidConnection={isValidConnection}
               onBeforeDelete={onBeforeDelete}
-              onNodeClick={(_, node) => setSelectedNodeId(node.id)}
-              onPaneClick={() => setSelectedNodeId(null)}
+              onNodeClick={(_, node) => {
+                setSelectedNodeId(node.id);
+                setPreviewNodeId(node.id);
+              }}
+              onPaneClick={() => {
+                setSelectedNodeId(null);
+                setAddMenu(null);
+              }}
+              onPaneContextMenu={(e) => {
+                e.preventDefault();
+                openAddMenuAt(e.clientX, e.clientY);
+              }}
               className="dark"
               minZoom={0.2}
               fitView
@@ -1096,9 +1294,7 @@ const TextureMakerInner: React.FC = () => {
           </TextureNodeActionsContext.Provider>
         </div>
 
-        <aside className="tex-sidebar" aria-label="Texture preview and node inspector">
-          <TexturePreview3D evalResult={evalResult} selectedNode={selectedNode} />
-
+        <aside className="tex-sidebar" aria-label="Node inspector">
           <div className="tex-node-insp">
             <div className="sechd">Node Inspector</div>
             {selectedNode ? (
@@ -1117,6 +1313,117 @@ const TextureMakerInner: React.FC = () => {
           </div>
         </aside>
       </div>
+
+      {addMenu && (
+        <div
+          ref={addMenuRef}
+          className="tex-ctx-menu"
+          role="menu"
+          aria-label="Add node"
+          style={{ left: addMenu.x, top: addMenu.y }}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          <input
+            ref={addMenuSearchRef}
+            type="text"
+            className="tex-ctx-search"
+            placeholder="Search nodes…"
+            aria-label="Search nodes"
+            value={addMenuSearch}
+            onChange={(e) => {
+              setAddMenuSearch(e.target.value);
+              if (e.target.value.trim() !== '') setAddMenuCategory(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && addMenuSearchMatches.length > 0) {
+                e.preventDefault();
+                const first = addMenuSearchMatches[0];
+                if (!(first.type === 'output' && hasOutputNode)) {
+                  addNodeAt(first.type, addMenu.flowPos);
+                  setAddMenu(null);
+                }
+              }
+            }}
+          />
+
+          {addMenuSearch.trim() === '' ? (
+            <div className="tex-ctx-list">
+              {PALETTE_CATEGORIES.map((cat) => {
+                const isOpen = addMenuCategory === cat;
+                const flipLeft =
+                  typeof window !== 'undefined' && addMenu.x + 380 > window.innerWidth;
+                return (
+                  <div
+                    key={cat}
+                    className={`tex-ctx-cat${isOpen ? ' open' : ''}${flipLeft ? ' flip-left' : ''}`}
+                    data-cat={cat}
+                    onMouseEnter={() => setAddMenuCategory(cat)}
+                  >
+                    <button
+                      type="button"
+                      className="tex-ctx-cat-btn"
+                      onClick={() => setAddMenuCategory(cat)}
+                    >
+                      <span className="tex-ctx-dot" data-cat={cat} />
+                      <span className="tex-ctx-cat-lbl">{cat}</span>
+                      <span className="tex-ctx-arrow">›</span>
+                    </button>
+                    {isOpen && (
+                      <div className={`tex-ctx-submenu${flipLeft ? ' flip-left' : ''}`}>
+                        {nodesByCategory[cat].map((def) => {
+                          const disabled = def.type === 'output' && hasOutputNode;
+                          return (
+                            <button
+                              key={def.type}
+                              type="button"
+                              className="tex-ctx-item"
+                              disabled={disabled}
+                              onClick={() => {
+                                addNodeAt(def.type, addMenu.flowPos);
+                                setAddMenu(null);
+                              }}
+                            >
+                              <span className="tex-ctx-dot" data-cat={cat} />
+                              <span className="tex-ctx-item-lbl">{def.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="tex-ctx-list tex-ctx-search-list">
+              {addMenuSearchMatches.length === 0 ? (
+                <div className="tex-ctx-empty">No matching nodes</div>
+              ) : (
+                addMenuSearchMatches.map((def) => {
+                  const disabled = def.type === 'output' && hasOutputNode;
+                  return (
+                    <button
+                      key={def.type}
+                      type="button"
+                      className="tex-ctx-item"
+                      disabled={disabled}
+                      onClick={() => {
+                        addNodeAt(def.type, addMenu.flowPos);
+                        setAddMenu(null);
+                      }}
+                    >
+                      <span className="tex-ctx-badge" data-cat={def.category}>
+                        {def.category}
+                      </span>
+                      <span className="tex-ctx-item-lbl">{def.label}</span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {studioPickerTarget && (
         <div

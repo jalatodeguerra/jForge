@@ -90,7 +90,8 @@ export const Inspector: React.FC = () => {
     .filter((t) => (t.projectId || 'default') === projectId)
     .sort((a, b) => (b.updated || b.created || 0) - (a.updated || a.created || 0));
   const showTextureRow =
-    projectTextures.length > 0 && (P.mode === 'tree' || P.mode === 'rock');
+    projectTextures.length > 0 &&
+    (P.mode === 'tree' || P.mode === 'rock' || P.mode === 'grass' || P.mode === 'bush');
   const validSelectedTexId = projectTextures.some((t) => t.id === selectedTexId)
     ? selectedTexId
     : '';
@@ -200,7 +201,15 @@ export const Inspector: React.FC = () => {
                 const texId = e.target.value;
                 setSelectedTexId(texId);
                 if (texId) {
-                  void applyTextureToAsset(texId, P.mode === 'rock' ? 'rock' : 'bark');
+                  const target =
+                    P.mode === 'rock'
+                      ? 'rock'
+                      : P.mode === 'grass'
+                        ? 'grass'
+                        : P.mode === 'bush'
+                          ? 'leaf'
+                          : 'bark';
+                  void applyTextureToAsset(texId, target);
                 }
               }}
             >

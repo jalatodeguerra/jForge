@@ -1409,7 +1409,7 @@ void main() {
     t.b <= 0.0 ? 0.0 : pow(t.b, invG)
   );
   vec3 res = mix(vec3(u_outMin), vec3(u_outMax), t);
-  outColor = vec4(clamp(res, 0.0, 1.0), 1.0);
+  outColor = vec4(clamp(res, 0.0, 1.0), c.a);
 }
 `;
 
@@ -1424,14 +1424,14 @@ uniform vec3 u_colorC;
 uniform float u_midpoint;
 uniform float u_contrast;
 void main() {
-  vec3 c = texture(u_in, v_uv).rgb;
-  float lum = dot(c, vec3(0.299, 0.587, 0.114));
+  vec4 c = texture(u_in, v_uv);
+  float lum = dot(c.rgb, vec3(0.299, 0.587, 0.114));
   lum = clamp((lum - 0.5) * u_contrast + 0.5, 0.0, 1.0);
   float mid = clamp(u_midpoint, 0.05, 0.95);
   vec3 col = lum < mid
     ? mix(u_colorA, u_colorB, lum / mid)
     : mix(u_colorB, u_colorC, (lum - mid) / (1.0 - mid));
-  outColor = vec4(col, 1.0);
+  outColor = vec4(col, c.a);
 }
 `;
 
@@ -1453,17 +1453,27 @@ void main() {
     return;
   }
   if (u_hasA == 0 && u_hasB == 1) {
-    outColor = vec4(texture(u_b, v_uv).rgb, 1.0);
+    outColor = texture(u_b, v_uv);
     return;
   }
   if (u_hasA == 1 && u_hasB == 0) {
-    outColor = vec4(texture(u_a, v_uv).rgb, 1.0);
+    outColor = texture(u_a, v_uv);
     return;
   }
-  vec3 a = texture(u_a, v_uv).rgb;
-  vec3 b = texture(u_b, v_uv).rgb;
+  vec4 ca = texture(u_a, v_uv);
+  vec4 cb = texture(u_b, v_uv);
   float m = u_hasMask == 1 ? dot(texture(u_mask, v_uv).rgb, vec3(0.299, 0.587, 0.114)) : 1.0;
-  float f = clamp(u_opacity * m, 0.0, 1.0);
+  float sa = clamp(u_opacity * m, 0.0, 1.0) * cb.a;
+  float outA = clamp(ca.a + sa * (1.0 - ca.a), 0.0, 1.0);
+  if (u_mode == 0) {
+    vec3 outRgb = outA > 0.0001
+      ? (ca.rgb * ca.a * (1.0 - sa) + cb.rgb * sa) / outA
+      : vec3(0.0);
+    outColor = vec4(clamp(outRgb, 0.0, 1.0), outA);
+    return;
+  }
+  vec3 a = ca.rgb;
+  vec3 b = cb.rgb;
   vec3 blended = b;
   if (u_mode == 1) blended = min(vec3(1.0), a + b);
   else if (u_mode == 2) blended = a * b;
@@ -1480,7 +1490,7 @@ void main() {
   else if (u_mode == 5) blended = max(a, b);
   else if (u_mode == 6) blended = min(a, b);
   else if (u_mode == 7) blended = max(vec3(0.0), a - b);
-  outColor = vec4(clamp(mix(a, blended, f), 0.0, 1.0), 1.0);
+  outColor = vec4(clamp(mix(a, blended, sa), 0.0, 1.0), outA);
 }
 `;
 
@@ -1498,7 +1508,7 @@ uniform float u_angle;
 uniform int u_mode; // 0=gradient, 1=directional
 void main() {
   if (u_hasMap == 0) {
-    outColor = vec4(texture(u_in, v_uv).rgb, 1.0);
+    outColor = texture(u_in, v_uv);
     return;
   }
   vec2 offset = vec2(0.0);
@@ -1514,7 +1524,7 @@ void main() {
     float a = radians(u_angle);
     offset = vec2(cos(a), sin(a)) * v * u_intensity;
   }
-  outColor = vec4(texture(u_in, v_uv + offset).rgb, 1.0);
+  outColor = texture(u_in, v_uv + offset);
 }
 `;
 
@@ -1529,20 +1539,20 @@ uniform int u_taps;
 uniform float u_sigma;
 void main() {
   if (u_taps <= 0) {
-    outColor = vec4(texture(u_in, v_uv).rgb, 1.0);
+    outColor = texture(u_in, v_uv);
     return;
   }
-  vec3 acc = vec3(0.0);
+  vec4 acc = vec4(0.0);
   float wsum = 0.0;
   float inv2s2 = 1.0 / (2.0 * u_sigma * u_sigma);
   for (int i = -32; i <= 32; i++) {
     if (i < -u_taps || i > u_taps) continue;
     float dist = float(i) * u_step;
     float w = exp(-(dist * dist) * inv2s2);
-    acc += texture(u_in, v_uv + u_dir * dist).rgb * w;
+    acc += texture(u_in, v_uv + u_dir * dist) * w;
     wsum += w;
   }
-  outColor = vec4(acc / max(wsum, 0.0001), 1.0);
+  outColor = acc / max(wsum, 0.0001);
 }
 `;
 
@@ -1553,8 +1563,9 @@ out vec4 outColor;
 uniform sampler2D u_in;
 uniform float u_amount;
 void main() {
-  vec3 c = texture(u_in, v_uv).rgb;
-  outColor = vec4(mix(c, 1.0 - c, clamp(u_amount, 0.0, 1.0)), 1.0);
+  vec4 c = texture(u_in, v_uv);
+  float amt = clamp(u_amount, 0.0, 1.0);
+  outColor = vec4(mix(c.rgb, 1.0 - c.rgb, amt), c.a);
 }
 `;
 
@@ -1573,7 +1584,7 @@ void main() {
   vec2 p = v_uv - 0.5;
   p = vec2(p.x * ca - p.y * sa, p.x * sa + p.y * ca);
   p = (p + 0.5) * u_scale - u_offset;
-  outColor = vec4(texture(u_in, p).rgb, 1.0);
+  outColor = texture(u_in, p);
 }
 `;
 
@@ -1949,7 +1960,7 @@ void main() {
   vec2 grid = vec2(float(tx), float(ty));
   vec2 p = fract(v_uv) * grid;
   int baseY = int(floor(p.y));
-  vec3 acc = vec3(0.0);
+  vec4 acc = vec4(0.0);
   for (int j = -1; j <= 1; j++) {
     int gy = baseY + j;
     int cy = ((gy % ty) + ty) % ty;
@@ -1979,19 +1990,27 @@ void main() {
         float falloff = smoothstep(0.0, 0.08, edgeDist);
         float lumHash = hash22(cid, per, u_seed + 311).x;
         float lumMul = clamp(1.0 - lumHash * u_lumRand, 0.05, 1.0);
-        vec3 samp = texture(u_in, suv).rgb * lumMul;
-        float alpha = falloff * maskVal;
+        vec4 texel = texture(u_in, suv);
+        float alpha = falloff * maskVal * texel.a;
         if (u_blendMode == 1) {
-          acc = mix(acc, samp, alpha);
+          acc.rgb = texel.rgb * lumMul * alpha + acc.rgb * (1.0 - alpha);
+          acc.a = alpha + acc.a * (1.0 - alpha);
         } else if (u_blendMode == 2) {
-          acc += samp * alpha;
+          acc.rgb += texel.rgb * lumMul * alpha;
+          acc.a = clamp(acc.a + alpha, 0.0, 1.0);
         } else {
-          acc = max(acc, samp * alpha);
+          acc.rgb = max(acc.rgb, texel.rgb * lumMul * alpha);
+          acc.a = max(acc.a, alpha);
         }
       }
     }
   }
-  outColor = vec4(clamp(acc, 0.0, 1.0), 1.0);
+  if (u_blendMode == 1) {
+    vec3 outRgb = acc.a > 0.0001 ? acc.rgb / acc.a : vec3(0.0);
+    outColor = vec4(clamp(outRgb, 0.0, 1.0), clamp(acc.a, 0.0, 1.0));
+  } else {
+    outColor = vec4(clamp(acc.rgb, 0.0, 1.0), clamp(acc.a, 0.0, 1.0));
+  }
 }
 `;
 
@@ -2010,7 +2029,7 @@ void main() {
   vec2 uv0 = fract(v_uv + u_offset);
   if (u_mode == 1) {
     vec2 muv = abs(uv0 * 2.0 - 1.0);
-    outColor = vec4(texture(u_in, muv).rgb, 1.0);
+    outColor = texture(u_in, muv);
     return;
   }
   float bw = max(0.01, u_blendWidth);
@@ -2027,14 +2046,14 @@ void main() {
   float wC = edgeWeight(uvC.x, bw) * edgeWeight(uvC.y, bw);
   float wD = edgeWeight(uvD.x, bw) * edgeWeight(uvD.y, bw);
   float wsum = wA + wB + wC + wD;
-  vec3 cA = texture(u_in, uvA).rgb;
-  vec3 cB = texture(u_in, uvB).rgb;
-  vec3 cC = texture(u_in, uvC).rgb;
-  vec3 cD = texture(u_in, uvD).rgb;
-  vec3 col = wsum > 0.0001
+  vec4 cA = texture(u_in, uvA);
+  vec4 cB = texture(u_in, uvB);
+  vec4 cC = texture(u_in, uvC);
+  vec4 cD = texture(u_in, uvD);
+  vec4 col = wsum > 0.0001
     ? (cA * wA + cB * wB + cC * wC + cD * wD) / wsum
     : 0.25 * (cA + cB + cC + cD);
-  outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+  outColor = clamp(col, 0.0, 1.0);
 }
 `;
 
@@ -2048,7 +2067,7 @@ uniform float u_rotRand;
 uniform float u_blend;
 uniform int u_seed;
 ${GLSL_NOISE_COMMON}
-vec3 sampleVertex(ivec2 vid, ivec2 per, vec2 delta, float sc) {
+vec4 sampleVertex(ivec2 vid, ivec2 per, vec2 delta, float sc) {
   ivec2 wid = ivec2(((vid.x % per.x) + per.x) % per.x, ((vid.y % per.y) + per.y) % per.y);
   vec2 rnd = hash22(wid, per, u_seed);
   float rotRnd = hash22(wid, per, u_seed + 173).x;
@@ -2057,7 +2076,7 @@ vec3 sampleVertex(ivec2 vid, ivec2 per, vec2 delta, float sc) {
   float sa = sin(ang);
   vec2 rDelta = vec2(delta.x * ca - delta.y * sa, delta.x * sa + delta.y * ca);
   vec2 suv = fract(rnd + rDelta * sc);
-  return texture(u_in, suv).rgb;
+  return texture(u_in, suv);
 }
 void main() {
   int sc = max(1, int(round(u_scale)));
@@ -2125,15 +2144,15 @@ void main() {
     }
   }
 
-  vec3 c0 = sampleVertex(id0, per, d0 / grid, float(sc));
-  vec3 c1 = sampleVertex(id1, per, d1 / grid, float(sc));
-  vec3 c2 = sampleVertex(id2, per, d2 / grid, float(sc));
+  vec4 c0 = sampleVertex(id0, per, d0 / grid, float(sc));
+  vec4 c1 = sampleVertex(id1, per, d1 / grid, float(sc));
+  vec4 c2 = sampleVertex(id2, per, d2 / grid, float(sc));
   float expPow = 1.0 / max(0.05, u_blend * 2.0);
   float bw0 = w0 <= 0.0 ? 0.0 : pow(w0, expPow);
   float bw1 = w1 <= 0.0 ? 0.0 : pow(w1, expPow);
   float bw2 = w2 <= 0.0 ? 0.0 : pow(w2, expPow);
   float bsum = max(bw0 + bw1 + bw2, 0.0001);
-  outColor = vec4(clamp((c0 * bw0 + c1 * bw1 + c2 * bw2) / bsum, 0.0, 1.0), 1.0);
+  outColor = clamp((c0 * bw0 + c1 * bw1 + c2 * bw2) / bsum, 0.0, 1.0);
 }
 `;
 
@@ -2164,7 +2183,7 @@ void main() {
   float px = v_uv.x * tx + u_offsetX;
   float py = v_uv.y * ty + u_offsetY;
   vec2 muv = vec2(mirrorCoord(px, u_mirrorX), mirrorCoord(py, u_mirrorY));
-  outColor = vec4(texture(u_in, muv).rgb, 1.0);
+  outColor = texture(u_in, muv);
 }
 `;
 
@@ -2203,16 +2222,18 @@ void main() {
       suv.x = (uv.x - 0.5) / aspect + 0.5;
     }
     if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) {
-      outColor = vec4(0.0, 0.0, 0.0, 1.0);
+      outColor = vec4(0.0, 0.0, 0.0, 0.0);
       return;
     }
   }
   vec4 texel = texture(u_tex, clamp(suv, 0.0, 1.0));
+  if (u_channel == 2) {
+    outColor = vec4(vec3(texel.a), 1.0);
+    return;
+  }
   vec3 rgb = texel.rgb;
   if (u_channel == 1) {
     rgb = vec3(dot(rgb, vec3(0.299, 0.587, 0.114)));
-  } else if (u_channel == 2) {
-    rgb = vec3(texel.a);
   } else if (u_channel == 3) {
     rgb = vec3(rgb.r);
   } else if (u_channel == 4) {
@@ -2220,7 +2241,7 @@ void main() {
   } else if (u_channel == 5) {
     rgb = vec3(rgb.b);
   }
-  outColor = vec4(rgb, 1.0);
+  outColor = vec4(rgb, texel.a);
 }
 `;
 
@@ -2398,7 +2419,8 @@ function evaluateTextureGraphWebGL2(
   edges: TextureGraphEdge[],
   size: number,
   includeThumbs: boolean,
-  onImageReady?: () => void
+  onImageReady?: () => void,
+  targetNodeId?: string
 ): TextureEvalResult {
   const { gl } = st;
   if (st.canvas.width !== size || st.canvas.height !== size) {
@@ -2824,12 +2846,12 @@ function evaluateTextureGraphWebGL2(
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
 
-      if (includeThumbs) {
+      if (includeThumbs || (targetNodeId && node.id === targetNodeId)) {
         const nodeCanvas = getNodeCanvas(node.id, rt.fbo);
         nodeCanvases[node.id] = nodeCanvas;
         const dataUrl = nodeCanvas.toDataURL('image/png');
         nodeDataUrls[node.id] = dataUrl;
-        nodeThumbs[node.id] = dataUrl;
+        if (includeThumbs) nodeThumbs[node.id] = dataUrl;
       }
     }
 
@@ -2862,10 +2884,10 @@ function evaluateTextureGraphWebGL2(
       height: channels.height.toDataURL('image/png'),
     };
 
-    if (outputNode && includeThumbs) {
+    if (outputNode && (includeThumbs || (targetNodeId && outputNode.id === targetNodeId))) {
       nodeCanvases[outputNode.id] = channels.albedo;
       nodeDataUrls[outputNode.id] = channelDataUrls.albedo;
-      nodeThumbs[outputNode.id] = channelDataUrls.albedo;
+      if (includeThumbs) nodeThumbs[outputNode.id] = channelDataUrls.albedo;
     }
 
     return { size, nodeThumbs, nodeCanvases, nodeDataUrls, channels, channelDataUrls, usedFallback: false };
@@ -2930,7 +2952,7 @@ function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
-function sampleBuf(buf: Float32Array, size: number, u: number, v: number): [number, number, number] {
+function sampleBuf(buf: Float32Array, size: number, u: number, v: number): [number, number, number, number] {
   const fu = u - Math.floor(u);
   const fv = 1 - (v - Math.floor(v));
   const gx = fu * size - 0.5;
@@ -2943,10 +2965,10 @@ function sampleBuf(buf: Float32Array, size: number, u: number, v: number): [numb
   const x1 = (x0 + 1) % size;
   const y0 = ((iy % size) + size) % size;
   const y1 = (y0 + 1) % size;
-  const i00 = (y0 * size + x0) * 3;
-  const i10 = (y0 * size + x1) * 3;
-  const i01 = (y1 * size + x0) * 3;
-  const i11 = (y1 * size + x1) * 3;
+  const i00 = (y0 * size + x0) * 4;
+  const i10 = (y0 * size + x1) * 4;
+  const i01 = (y1 * size + x0) * 4;
+  const i11 = (y1 * size + x1) * 4;
   const w00 = (1 - tx) * (1 - ty);
   const w10 = tx * (1 - ty);
   const w01 = (1 - tx) * ty;
@@ -2955,6 +2977,7 @@ function sampleBuf(buf: Float32Array, size: number, u: number, v: number): [numb
     buf[i00] * w00 + buf[i10] * w10 + buf[i01] * w01 + buf[i11] * w11,
     buf[i00 + 1] * w00 + buf[i10 + 1] * w10 + buf[i01 + 1] * w01 + buf[i11 + 1] * w11,
     buf[i00 + 2] * w00 + buf[i10 + 2] * w10 + buf[i01 + 2] * w01 + buf[i11 + 2] * w11,
+    buf[i00 + 3] * w00 + buf[i10 + 3] * w10 + buf[i01 + 3] * w01 + buf[i11 + 3] * w11,
   ];
 }
 
@@ -2994,7 +3017,7 @@ function cpuGaussianBlur(src: Float32Array, out: Float32Array, size: number, rad
     weights[i] /= Math.max(wsum, 1e-4);
   }
 
-  const ping = new Float32Array(size * size * 3);
+  const ping = new Float32Array(size * size * 4);
   const tapCount = weights.length;
 
   for (let pass = 0; pass < passes; pass++) {
@@ -3006,23 +3029,26 @@ function cpuGaussianBlur(src: Float32Array, out: Float32Array, size: number, rad
         let ar = 0;
         let ag = 0;
         let ab = 0;
+        let aa = 0;
         for (let k = 0; k < tapCount; k++) {
           const gx = px + offsets[k];
           const ix = Math.floor(gx);
           const tx = gx - ix;
           const x0 = ((ix % size) + size) % size;
           const x1 = (x0 + 1) % size;
-          const i0 = (rowBase + x0) * 3;
-          const i1 = (rowBase + x1) * 3;
+          const i0 = (rowBase + x0) * 4;
+          const i1 = (rowBase + x1) * 4;
           const w = weights[k];
           ar += (hIn[i0] + (hIn[i1] - hIn[i0]) * tx) * w;
           ag += (hIn[i0 + 1] + (hIn[i1 + 1] - hIn[i0 + 1]) * tx) * w;
           ab += (hIn[i0 + 2] + (hIn[i1 + 2] - hIn[i0 + 2]) * tx) * w;
+          aa += (hIn[i0 + 3] + (hIn[i1 + 3] - hIn[i0 + 3]) * tx) * w;
         }
-        const oIdx = (rowBase + px) * 3;
+        const oIdx = (rowBase + px) * 4;
         ping[oIdx] = ar;
         ping[oIdx + 1] = ag;
         ping[oIdx + 2] = ab;
+        ping[oIdx + 3] = aa;
       }
     }
 
@@ -3033,23 +3059,26 @@ function cpuGaussianBlur(src: Float32Array, out: Float32Array, size: number, rad
         let ar = 0;
         let ag = 0;
         let ab = 0;
+        let aa = 0;
         for (let k = 0; k < tapCount; k++) {
           const gy = py + offsets[k];
           const iy = Math.floor(gy);
           const ty = gy - iy;
           const y0 = ((iy % size) + size) % size;
           const y1 = (y0 + 1) % size;
-          const i0 = (y0 * size + px) * 3;
-          const i1 = (y1 * size + px) * 3;
+          const i0 = (y0 * size + px) * 4;
+          const i1 = (y1 * size + px) * 4;
           const w = weights[k];
           ar += (ping[i0] + (ping[i1] - ping[i0]) * ty) * w;
           ag += (ping[i0 + 1] + (ping[i1 + 1] - ping[i0 + 1]) * ty) * w;
           ab += (ping[i0 + 2] + (ping[i1 + 2] - ping[i0 + 2]) * ty) * w;
+          aa += (ping[i0 + 3] + (ping[i1 + 3] - ping[i0 + 3]) * ty) * w;
         }
-        const oIdx = (rowBase + px) * 3;
+        const oIdx = (rowBase + px) * 4;
         out[oIdx] = clamp01(ar);
         out[oIdx + 1] = clamp01(ag);
         out[oIdx + 2] = clamp01(ab);
+        out[oIdx + 3] = clamp01(aa);
       }
     }
   }
@@ -3060,11 +3089,11 @@ function bufToCanvas(buf: Float32Array, size: number): HTMLCanvasElement {
   const ctx = c.getContext('2d')!;
   const img = ctx.createImageData(size, size);
   const d = img.data;
-  for (let i = 0, j = 0; i < size * size; i++, j += 3) {
+  for (let i = 0, j = 0; i < size * size; i++, j += 4) {
     d[i * 4] = Math.round(clamp01(buf[j]) * 255);
     d[i * 4 + 1] = Math.round(clamp01(buf[j + 1]) * 255);
     d[i * 4 + 2] = Math.round(clamp01(buf[j + 2]) * 255);
-    d[i * 4 + 3] = 255;
+    d[i * 4 + 3] = Math.round(clamp01(buf[j + 3]) * 255);
   }
   ctx.putImageData(img, 0, 0);
   return c;
@@ -3075,7 +3104,8 @@ function evaluateTextureGraphFallback(
   edges: TextureGraphEdge[],
   size: number,
   includeThumbs: boolean,
-  onImageReady?: () => void
+  onImageReady?: () => void,
+  targetNodeId?: string
 ): TextureEvalResult {
   const ordered = topoSortNodes(nodes, edges);
   const incoming = new Map<string, Map<string, string>>();
@@ -3092,7 +3122,13 @@ function evaluateTextureGraphFallback(
   const nodeThumbs: Record<string, string> = {};
   const nodeCanvases: Record<string, HTMLCanvasElement> = {};
   const nodeDataUrls: Record<string, string> = {};
-  const neutral = new Float32Array(size * size * 3).fill(0.5);
+  const neutral = new Float32Array(size * size * 4);
+  for (let i = 0; i < neutral.length; i += 4) {
+    neutral[i] = 0.5;
+    neutral[i + 1] = 0.5;
+    neutral[i + 2] = 0.5;
+    neutral[i + 3] = 1;
+  }
   let outputNode: TextureGraphNode | null = null;
 
   for (const node of ordered) {
@@ -3110,7 +3146,7 @@ function evaluateTextureGraphFallback(
       return id ? buffers.get(id) ?? null : null;
     };
 
-    const out = new Float32Array(size * size * 3);
+    const out = new Float32Array(size * size * 4);
     if (nt === 'blur') {
       const src = getIn('in') || neutral;
       const radPx = (numParam(params, 'radius', 2) * size) / 256;
@@ -3130,7 +3166,7 @@ function evaluateTextureGraphFallback(
         const v = 1 - (py + 0.5) / size;
         for (let px = 0; px < size; px++) {
           const u = (px + 0.5) / size;
-          const idx = (py * size + px) * 3;
+          const idx = (py * size + px) * 4;
           if (!rgba) {
             const cx = Math.floor(u * 8);
             const cy = Math.floor(v * 8);
@@ -3139,6 +3175,7 @@ function evaluateTextureGraphFallback(
             out[idx] = val;
             out[idx + 1] = val;
             out[idx + 2] = val;
+            out[idx + 3] = 1;
             continue;
           }
           const uvx = u * rep - Math.floor(u * rep);
@@ -3155,6 +3192,7 @@ function evaluateTextureGraphFallback(
               out[idx] = 0;
               out[idx + 1] = 0;
               out[idx + 2] = 0;
+              out[idx + 3] = 0;
               continue;
             }
           }
@@ -3185,10 +3223,12 @@ function evaluateTextureGraphFallback(
           let r = sr;
           let g = sg;
           let b = sb;
+          let alpha = sa;
           if (chStr === 'luma') {
             r = g = b = sr * 0.299 + sg * 0.587 + sb * 0.114;
           } else if (chStr === 'alpha') {
             r = g = b = sa;
+            alpha = 1;
           } else if (chStr === 'r') {
             r = g = b = sr;
           } else if (chStr === 'g') {
@@ -3199,6 +3239,7 @@ function evaluateTextureGraphFallback(
           out[idx] = clamp01(r);
           out[idx + 1] = clamp01(g);
           out[idx + 2] = clamp01(b);
+          out[idx + 3] = clamp01(alpha);
         }
       }
     } else {
@@ -3206,10 +3247,11 @@ function evaluateTextureGraphFallback(
         const v = 1 - (py + 0.5) / size;
         for (let px = 0; px < size; px++) {
           const u = (px + 0.5) / size;
-          const idx = (py * size + px) * 3;
+          const idx = (py * size + px) * 4;
           let r = 0.5;
           let g = 0.5;
           let b = 0.5;
+          let alpha = 1;
 
           if (nt === 'simplex') {
             const baseP = Math.max(1, Math.round(numParam(params, 'scale', 4)));
@@ -3432,6 +3474,7 @@ function evaluateTextureGraphFallback(
             r = outMin + (outMax - outMin) * (tr <= 0 ? 0 : Math.pow(tr, invG));
             g = outMin + (outMax - outMin) * (tg <= 0 ? 0 : Math.pow(tg, invG));
             b = outMin + (outMax - outMin) * (tb <= 0 ? 0 : Math.pow(tb, invG));
+            alpha = src[idx + 3];
           } else if (nt === 'colorize') {
             const src = getIn('in') || neutral;
             const lum = clamp01(
@@ -3454,37 +3497,56 @@ function evaluateTextureGraphFallback(
               g = cB[1] + (cC[1] - cB[1]) * t;
               b = cB[2] + (cC[2] - cB[2]) * t;
             }
+            alpha = src[idx + 3];
           } else if (nt === 'blend') {
             const a = getIn('a');
             const bBuf = getIn('b');
             const mBuf = getIn('mask');
             if (!a && !bBuf) {
               r = g = b = 0.5;
+              alpha = 1;
             } else if (!a && bBuf) {
               r = bBuf[idx];
               g = bBuf[idx + 1];
               b = bBuf[idx + 2];
+              alpha = bBuf[idx + 3];
             } else if (a && !bBuf) {
               r = a[idx];
               g = a[idx + 1];
               b = a[idx + 2];
+              alpha = a[idx + 3];
             } else if (a && bBuf) {
               const m = mBuf ? mBuf[idx] * 0.299 + mBuf[idx + 1] * 0.587 + mBuf[idx + 2] * 0.114 : 1;
-              const f = clamp01(numParam(params, 'opacity', 0.5) * m);
+              const aa = a[idx + 3];
+              const ba = bBuf[idx + 3];
+              const sa = clamp01(numParam(params, 'opacity', 0.5) * m) * ba;
+              const outA = clamp01(aa + sa * (1 - aa));
               const mode = strParam(params, 'mode', 'mix');
-              const applyMode = (av: number, bv: number) => {
-                if (mode === 'add') return Math.min(1, av + bv);
-                if (mode === 'multiply') return av * bv;
-                if (mode === 'screen') return 1 - (1 - av) * (1 - bv);
-                if (mode === 'overlay') return av < 0.5 ? 2 * av * bv : 1 - 2 * (1 - av) * (1 - bv);
-                if (mode === 'max') return Math.max(av, bv);
-                if (mode === 'min') return Math.min(av, bv);
-                if (mode === 'subtract') return Math.max(0, av - bv);
-                return bv;
-              };
-              r = a[idx] + (applyMode(a[idx], bBuf[idx]) - a[idx]) * f;
-              g = a[idx + 1] + (applyMode(a[idx + 1], bBuf[idx + 1]) - a[idx + 1]) * f;
-              b = a[idx + 2] + (applyMode(a[idx + 2], bBuf[idx + 2]) - a[idx + 2]) * f;
+              if (mode === 'mix') {
+                if (outA > 1e-4) {
+                  r = (a[idx] * aa * (1 - sa) + bBuf[idx] * sa) / outA;
+                  g = (a[idx + 1] * aa * (1 - sa) + bBuf[idx + 1] * sa) / outA;
+                  b = (a[idx + 2] * aa * (1 - sa) + bBuf[idx + 2] * sa) / outA;
+                } else {
+                  r = g = b = 0;
+                }
+                alpha = outA;
+              } else {
+                const applyMode = (av: number, bv: number) => {
+                  if (mode === 'add') return Math.min(1, av + bv);
+                  if (mode === 'multiply') return av * bv;
+                  if (mode === 'screen') return 1 - (1 - av) * (1 - bv);
+                  if (mode === 'overlay') return av < 0.5 ? 2 * av * bv : 1 - 2 * (1 - av) * (1 - bv);
+                  if (mode === 'max') return Math.max(av, bv);
+                  if (mode === 'min') return Math.min(av, bv);
+                  if (mode === 'subtract') return Math.max(0, av - bv);
+                  return bv;
+                };
+                r = a[idx] + (applyMode(a[idx], bBuf[idx]) - a[idx]) * sa;
+                g = a[idx + 1] + (applyMode(a[idx + 1], bBuf[idx + 1]) - a[idx + 1]) * sa;
+                b = a[idx + 2] + (applyMode(a[idx + 2], bBuf[idx + 2]) - a[idx + 2]) * sa;
+                alpha = outA;
+              }
             }
           } else if (nt === 'warp') {
             const src = getIn('in') || neutral;
@@ -3493,6 +3555,7 @@ function evaluateTextureGraphFallback(
               r = src[idx];
               g = src[idx + 1];
               b = src[idx + 2];
+              alpha = src[idx + 3];
             } else {
               const mode = strParam(params, 'mode', 'gradient');
               const intensity = numParam(params, 'intensity', 0.08);
@@ -3517,13 +3580,15 @@ function evaluateTextureGraphFallback(
               r = s[0];
               g = s[1];
               b = s[2];
+              alpha = s[3];
             }
           } else if (nt === 'invert') {
             const src = getIn('in') || neutral;
-            const amt = numParam(params, 'amount', 1);
+            const amt = clamp01(numParam(params, 'amount', 1));
             r = src[idx] + (1 - 2 * src[idx]) * amt;
             g = src[idx + 1] + (1 - 2 * src[idx + 1]) * amt;
             b = src[idx + 2] + (1 - 2 * src[idx + 2]) * amt;
+            alpha = src[idx + 3];
           } else if (nt === 'transform') {
             const src = getIn('in') || neutral;
             const sx = numParam(params, 'scaleX', 1);
@@ -3541,6 +3606,7 @@ function evaluateTextureGraphFallback(
             r = s[0];
             g = s[1];
             b = s[2];
+            alpha = s[3];
           } else if (nt === 'normal') {
             const src = getIn('in') || neutral;
             const eps = 1 / size;
@@ -3808,6 +3874,7 @@ function evaluateTextureGraphFallback(
             let accR = 0;
             let accG = 0;
             let accB = 0;
+            let accA = 0;
             for (let j = -1; j <= 1; j++) {
               const gy = baseY + j;
               const cy = ((gy % ty) + ty) % ty;
@@ -3842,26 +3909,41 @@ function evaluateTextureGraphFallback(
                   const sr = samp[0] * lumMul;
                   const sg = samp[1] * lumMul;
                   const sb = samp[2] * lumMul;
-                  const alpha = falloff * maskVal;
+                  const tileAlpha = falloff * maskVal * samp[3];
                   if (blendMode === 'alpha') {
-                    accR += (sr - accR) * alpha;
-                    accG += (sg - accG) * alpha;
-                    accB += (sb - accB) * alpha;
+                    accR = sr * tileAlpha + accR * (1 - tileAlpha);
+                    accG = sg * tileAlpha + accG * (1 - tileAlpha);
+                    accB = sb * tileAlpha + accB * (1 - tileAlpha);
+                    accA = tileAlpha + accA * (1 - tileAlpha);
                   } else if (blendMode === 'add') {
-                    accR += sr * alpha;
-                    accG += sg * alpha;
-                    accB += sb * alpha;
+                    accR += sr * tileAlpha;
+                    accG += sg * tileAlpha;
+                    accB += sb * tileAlpha;
+                    accA = clamp01(accA + tileAlpha);
                   } else {
-                    if (sr * alpha > accR) accR = sr * alpha;
-                    if (sg * alpha > accG) accG = sg * alpha;
-                    if (sb * alpha > accB) accB = sb * alpha;
+                    if (sr * tileAlpha > accR) accR = sr * tileAlpha;
+                    if (sg * tileAlpha > accG) accG = sg * tileAlpha;
+                    if (sb * tileAlpha > accB) accB = sb * tileAlpha;
+                    if (tileAlpha > accA) accA = tileAlpha;
                   }
                 }
               }
             }
-            r = clamp01(accR);
-            g = clamp01(accG);
-            b = clamp01(accB);
+            if (blendMode === 'alpha') {
+              if (accA > 1e-4) {
+                r = clamp01(accR / accA);
+                g = clamp01(accG / accA);
+                b = clamp01(accB / accA);
+              } else {
+                r = g = b = 0;
+              }
+              alpha = clamp01(accA);
+            } else {
+              r = clamp01(accR);
+              g = clamp01(accG);
+              b = clamp01(accB);
+              alpha = clamp01(accA);
+            }
           } else if (nt === 'make_tileable') {
             const src = getIn('in') || neutral;
             const mode = strParam(params, 'mode', 'blend');
@@ -3876,6 +3958,7 @@ function evaluateTextureGraphFallback(
               r = s[0];
               g = s[1];
               b = s[2];
+              alpha = s[3];
             } else {
               const ew = (x: number) => cpuSmoothstep(0, bw, x) * cpuSmoothstep(0, bw, 1 - x);
               const shifts = [
@@ -3887,9 +3970,11 @@ function evaluateTextureGraphFallback(
               let ar = 0;
               let ag = 0;
               let ab = 0;
+              let aa = 0;
               let er = 0;
               let eg = 0;
               let eb = 0;
+              let ea = 0;
               let wsum = 0;
               for (let k = 0; k < 4; k++) {
                 const uk = u0 + shifts[k][0] - Math.floor(u0 + shifts[k][0]);
@@ -3899,19 +3984,23 @@ function evaluateTextureGraphFallback(
                 ar += c[0] * wk;
                 ag += c[1] * wk;
                 ab += c[2] * wk;
+                aa += c[3] * wk;
                 er += c[0];
                 eg += c[1];
                 eb += c[2];
+                ea += c[3];
                 wsum += wk;
               }
               if (wsum > 1e-4) {
                 r = ar / wsum;
                 g = ag / wsum;
                 b = ab / wsum;
+                alpha = aa / wsum;
               } else {
                 r = er * 0.25;
                 g = eg * 0.25;
                 b = eb * 0.25;
+                alpha = ea * 0.25;
               }
             }
           } else if (nt === 'hex_tile') {
@@ -3991,6 +4080,7 @@ function evaluateTextureGraphFallback(
             r = (c0[0] * bw0 + c1[0] * bw1 + c2[0] * bw2) / bsum;
             g = (c0[1] * bw0 + c1[1] * bw1 + c2[1] * bw2) / bsum;
             b = (c0[2] * bw0 + c1[2] * bw1 + c2[2] * bw2) / bsum;
+            alpha = (c0[3] * bw0 + c1[3] * bw1 + c2[3] * bw2) / bsum;
           } else if (nt === 'mirror_tile') {
             const src = getIn('in') || neutral;
             const mx = strParam(params, 'mirrorX', 'alt');
@@ -4016,6 +4106,7 @@ function evaluateTextureGraphFallback(
             r = s[0];
             g = s[1];
             b = s[2];
+            alpha = s[3];
           } else if (nt === 'curvature') {
             const src = getIn('in') || neutral;
             const h0 = src[idx] * 0.299 + src[idx + 1] * 0.587 + src[idx + 2] * 0.114;
@@ -4037,17 +4128,18 @@ function evaluateTextureGraphFallback(
           out[idx] = clamp01(r);
           out[idx + 1] = clamp01(g);
           out[idx + 2] = clamp01(b);
+          out[idx + 3] = clamp01(alpha);
         }
       }
     }
 
     buffers.set(node.id, out);
-    if (includeThumbs) {
+    if (includeThumbs || (targetNodeId && node.id === targetNodeId)) {
       const nodeCanvas = bufToCanvas(out, size);
       nodeCanvases[node.id] = nodeCanvas;
       const dataUrl = nodeCanvas.toDataURL('image/png');
       nodeDataUrls[node.id] = dataUrl;
-      nodeThumbs[node.id] = dataUrl;
+      if (includeThumbs) nodeThumbs[node.id] = dataUrl;
     }
   }
 
@@ -4079,10 +4171,10 @@ function evaluateTextureGraphFallback(
     height: channels.height.toDataURL('image/png'),
   };
 
-  if (outputNode && includeThumbs) {
+  if (outputNode && (includeThumbs || (targetNodeId && outputNode.id === targetNodeId))) {
     nodeCanvases[outputNode.id] = channels.albedo;
     nodeDataUrls[outputNode.id] = channelDataUrls.albedo;
-    nodeThumbs[outputNode.id] = channelDataUrls.albedo;
+    if (includeThumbs) nodeThumbs[outputNode.id] = channelDataUrls.albedo;
   }
 
   return { size, nodeThumbs, nodeCanvases, nodeDataUrls, channels, channelDataUrls, usedFallback: true };
@@ -4096,18 +4188,18 @@ export function evaluateTextureGraph(
   nodes: TextureGraphNode[],
   edges: TextureGraphEdge[],
   size = 256,
-  opts: { thumbs?: boolean; onImageReady?: () => void } = {}
+  opts: { thumbs?: boolean; onImageReady?: () => void; targetNodeId?: string } = {}
 ): TextureEvalResult {
   const includeThumbs = opts.thumbs !== false;
   const glState = getGLState();
   if (glState) {
     try {
-      return evaluateTextureGraphWebGL2(glState, nodes, edges, size, includeThumbs, opts.onImageReady);
+      return evaluateTextureGraphWebGL2(glState, nodes, edges, size, includeThumbs, opts.onImageReady, opts.targetNodeId);
     } catch (err) {
       console.warn('WebGL2 texture evaluation failed, falling back to 2D canvas:', err);
     }
   }
-  return evaluateTextureGraphFallback(nodes, edges, size, includeThumbs, opts.onImageReady);
+  return evaluateTextureGraphFallback(nodes, edges, size, includeThumbs, opts.onImageReady, opts.targetNodeId);
 }
 
 function canvasToPngBytes(canvas: HTMLCanvasElement): Promise<Uint8Array> {

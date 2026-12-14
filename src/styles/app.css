@@ -424,8 +424,8 @@ aside { min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: th
 .tex-lib-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .tex-lib-nm { font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tex-lib-sub { font-size: 11px; color: var(--muted); font-family: var(--mono); }
-.tex-lib-acts { display: flex; gap: 6px; }
-.tex-lib-acts .btn { flex: 1; padding: 4px 8px; font-size: 11px; text-align: center; }
+.tex-lib-acts { display: flex; gap: 5px; flex-wrap: wrap; }
+.tex-lib-acts .btn { flex: 1 1 auto; padding: 4px 8px; font-size: 11px; text-align: center; }
 .tex-lib-acts .btn.on { border-color: var(--accent); color: var(--accent); background: rgba(182, 243, 107, .08); }
 
 /* viewport */
@@ -1481,99 +1481,263 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
 .tex-apply-menu {
   top: calc(100% + 6px);
   right: 0;
-  min-width: 168px;
+  min-width: 224px;
+}
+
+.tex-apply-source {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px 8px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 4px;
+}
+.tex-apply-source-lbl {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.tex-apply-source .seg {
+  display: flex;
+  width: 100%;
+}
+.tex-apply-source .seg button {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 4px 7px;
+  font-size: 11px;
+  justify-content: center;
+}
+
+.tex-menu-sep {
+  height: 1px;
+  background: var(--line);
+  margin: 4px 2px;
 }
 
 .tex-main {
   display: grid;
-  grid-template-columns: 224px minmax(0, 1fr) 324px;
+  grid-template-columns: var(--tex-preview-w, 380px) 6px minmax(0, 1fr) 268px;
   min-height: 0;
 }
 
-.tex-palette {
+.tex-preview-pane {
   border-right: 1px solid var(--line);
   background: var(--bg);
   padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  overflow-y: auto;
   min-height: 0;
+  min-width: 0;
 }
 
-.tex-pal-cat {
+.tex-resize-handle {
+  width: 6px;
+  cursor: ew-resize;
+  background: transparent;
+  position: relative;
+  z-index: 10;
+  transition: background 0.12s;
+}
+.tex-resize-handle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+  transition: background 0.12s;
+}
+.tex-resize-handle:hover::after,
+.tex-resize-handle.active::after {
+  background: var(--accent);
+}
+
+/* Node Viewport Right-Click Context Menu */
+.tex-ctx-menu {
+  position: fixed;
+  z-index: 90;
+  width: 224px;
+  background: var(--panel);
+  border: 1px solid var(--line2);
+  border-radius: 9px;
+  padding: 6px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
+  overflow: visible;
 }
 
-.tex-pal-cat-hdr {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+.tex-ctx-search {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+  padding: 6px 9px;
+  font-size: 12px;
+  color: var(--text);
+  outline: none;
+}
+.tex-ctx-search:focus {
+  border-color: var(--accent);
+}
+.tex-ctx-search::placeholder {
   color: var(--muted);
-  padding: 2px 4px;
 }
-.tex-pal-cat-hdr[data-cat='Generator'] { color: #6bc2f3; }
-.tex-pal-cat-hdr[data-cat='Filter'] { color: #f3b66b; }
-.tex-pal-cat-hdr[data-cat='Tiling'] { color: #4fd1c5; }
-.tex-pal-cat-hdr[data-cat='PBR'] { color: #c084fc; }
-.tex-pal-cat-hdr[data-cat='Output'] { color: #b6f36b; }
 
-.tex-pal-list {
+.tex-ctx-list {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
+  overflow: visible;
+}
+.tex-ctx-search-list {
+  max-height: 260px;
+  overflow-y: auto;
 }
 
-.tex-pal-btn {
+.tex-ctx-cat {
+  position: relative;
+}
+.tex-ctx-cat.open::after {
+  content: '';
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  left: 100%;
+  width: 10px;
+  z-index: 92;
+}
+.tex-ctx-cat.open.flip-left::after {
+  left: auto;
+  right: 100%;
+}
+
+.tex-ctx-cat-btn {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 7px;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
   padding: 6px 8px;
   font-size: 12px;
   color: var(--text);
   text-align: left;
-  transition: background 0.12s, border-color 0.12s;
+  cursor: pointer;
 }
-.tex-pal-btn:hover:not(:disabled) {
-  background: var(--hover);
-  border-color: var(--line2);
+.tex-ctx-cat.open > .tex-ctx-cat-btn,
+.tex-ctx-cat-btn:hover {
+  background: var(--raised);
 }
-.tex-pal-btn:disabled {
-  opacity: 0.42;
+
+.tex-ctx-cat-lbl {
+  flex: 1;
+  min-width: 0;
+}
+
+.tex-ctx-arrow {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.tex-ctx-submenu {
+  position: absolute;
+  top: -4px;
+  left: calc(100% + 4px);
+  min-width: 176px;
+  max-height: 280px;
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  padding: 4px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tex-ctx-submenu.flip-left {
+  left: auto;
+  right: calc(100% + 4px);
+}
+
+.tex-ctx-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.tex-ctx-item:hover:not(:disabled) {
+  background: var(--raised);
+}
+.tex-ctx-item:disabled {
+  color: #5c626a;
+  opacity: 0.55;
   cursor: default;
 }
-
-.tex-pal-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex: none;
-  background: var(--accent);
-}
-.tex-pal-btn[data-cat='Generator'] .tex-pal-dot { background: #6bc2f3; }
-.tex-pal-btn[data-cat='Filter'] .tex-pal-dot { background: #f3b66b; }
-.tex-pal-btn[data-cat='Tiling'] .tex-pal-dot { background: #4fd1c5; }
-.tex-pal-btn[data-cat='PBR'] .tex-pal-dot { background: #c084fc; }
-.tex-pal-btn[data-cat='Output'] .tex-pal-dot { background: #b6f36b; }
-
-.tex-pal-lbl {
+.tex-ctx-item-lbl {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tex-pal-plus {
-  color: var(--muted);
+
+.tex-ctx-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--accent);
+}
+.tex-ctx-dot[data-cat='Generator'] { background: #6bc2f3; }
+.tex-ctx-dot[data-cat='Filter'] { background: #f3b66b; }
+.tex-ctx-dot[data-cat='Tiling'] { background: #4fd1c5; }
+.tex-ctx-dot[data-cat='PBR'] { background: #c084fc; }
+.tex-ctx-dot[data-cat='Output'] { background: #b6f36b; }
+
+.tex-ctx-badge {
+  font-size: 9.5px;
   font-family: var(--mono);
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg);
+  border: 1px solid var(--line2);
+  color: var(--accent);
+  flex: none;
+}
+.tex-ctx-badge[data-cat='Generator'] { color: #6bc2f3; }
+.tex-ctx-badge[data-cat='Filter'] { color: #f3b66b; }
+.tex-ctx-badge[data-cat='Tiling'] { color: #4fd1c5; }
+.tex-ctx-badge[data-cat='PBR'] { color: #c084fc; }
+.tex-ctx-badge[data-cat='Output'] { color: #b6f36b; }
+
+.tex-ctx-empty {
+  padding: 10px 8px;
   font-size: 12px;
+  color: var(--muted);
+  text-align: center;
 }
 
 /* React Flow canvas & dark theme overrides */
@@ -1712,7 +1876,7 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
   height: 104px;
   border-radius: 5px;
   overflow: hidden;
-  background: #0e1013;
+  background: repeating-conic-gradient(#1b1e23 0% 25%, #14171b 0% 50%) 50% / 12px 12px;
   border: 1px solid var(--line2);
   display: flex;
   align-items: center;
@@ -1962,7 +2126,7 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
   border-color: var(--danger);
 }
 
-/* Right Sidebar: 3D Preview + Node Inspector */
+/* Right Sidebar: Node Inspector */
 .tex-sidebar {
   border-left: 1px solid var(--line);
   background: var(--bg);
@@ -1982,7 +2146,8 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 8px;
-  flex: none;
+  flex: 1;
+  min-height: 0;
 }
 
 .tex-preview-bar {
@@ -2025,7 +2190,8 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
 .tex-preview-stage {
   position: relative;
   width: 100%;
-  aspect-ratio: 1 / 1;
+  flex: 1;
+  min-height: 260px;
   border-radius: 7px;
   overflow: hidden;
   background: #121417;

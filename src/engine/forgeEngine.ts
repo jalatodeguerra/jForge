@@ -74,6 +74,7 @@ import type {
   StatsSnapshot,
   StripView,
   StudioImageItem,
+  TextureApplyTarget,
   TextureGraphEdge,
   TextureGraphNode,
   TextureGraphRecord,
@@ -6008,55 +6009,144 @@ export async function deleteTexture(id: string) {
   notify();
 }
 
-export async function applyTextureToAsset(texId: string, target: 'bark' | 'rock' | 'ground'): Promise<boolean> {
+export async function applyTextureToAsset(
+  texId: string,
+  target: TextureApplyTarget,
+  opts?: { nodeId?: string }
+): Promise<boolean> {
   const rec = lib.textures.get(texId);
   if (!rec) return false;
   await preloadGraphImages(rec.nodes);
   if (target === 'ground') {
-    return applyScatterGroundTexture(texId);
+    if (!opts?.nodeId) return applyScatterGroundTexture(texId);
+    const S = scatterMode;
+    if (!S || !S.groundMat) return false;
+    const res = evaluateTextureGraph(rec.nodes, rec.edges, 512, { thumbs: false, targetNodeId: opts.nodeId });
+    const albedoCanvas = res.nodeCanvases[opts.nodeId] || res.channels.albedo;
+    disposeGroundPBR(S.groundMat);
+    const mk = (canvas: HTMLCanvasElement, srgb: boolean, isAo = false) => {
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(0.5, 0.5);
+      tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      tex.anisotropy = 8;
+      if (isAo) tex.channel = 0;
+      tex.needsUpdate = true;
+      return tex;
+    };
+    S.groundMat.map = mk(albedoCanvas, true);
+    S.groundMat.normalMap = mk(res.channels.normal, false);
+    S.groundMat.roughnessMap = mk(res.channels.roughness, false);
+    S.groundMat.aoMap = mk(res.channels.ao, false, true);
+    S.groundMat.roughness = 1;
+    S.groundMat.userData.texId = rec.id;
+    S.groundMat.needsUpdate = true;
+    S.cfg.terrain.texId = rec.id;
+    scLast.dirty = true;
+    scSave();
+    notify();
+    return true;
   }
-  const res = evaluateTextureGraph(rec.nodes, rec.edges, 512, { thumbs: false });
-  const albedoUrl = res.channelDataUrls.albedo || res.channels.albedo.toDataURL('image/png');
-  const normalUrl = res.channelDataUrls.normal || res.channels.normal.toDataURL('image/png');
-  const roughnessUrl = res.channelDataUrls.roughness || res.channels.roughness.toDataURL('image/png');
-  const aoUrl = res.channelDataUrls.ao || res.channels.ao.toDataURL('image/png');
-  const [albedoImg, normalImg, roughnessImg, aoImg] = await Promise.all([
-    loadDataImage(albedoUrl),
-    loadDataImage(normalUrl),
-    loadDataImage(roughnessUrl),
-    loadDataImage(aoUrl),
-  ]);
-  if (target === 'bark') {
-    if (state.bark) state.bark.dispose();
-    clearBarkPBR();
-    state.bark = finishTex(new THREE.Texture(albedoImg), true, true);
-    state.barkNormalTex = finishTex(new THREE.Texture(normalImg), true, false);
-    state.barkRoughnessTex = finishTex(new THREE.Texture(roughnessImg), true, false);
-    const aoTex = finishTex(new THREE.Texture(aoImg), true, false);
-    aoTex.channel = 0;
-    state.barkAoTex = aoTex;
-    state.barkCustom = true;
-    ed.images.bark = albedoUrl;
-    ed.images.barkNormal = normalUrl;
-    ed.images.barkRoughness = roughnessUrl;
-    ed.images.barkAo = aoUrl;
-  } else {
-    P.rUseTex = true;
-    if (state.rockTex) state.rockTex.dispose();
-    clearRockPBR();
-    state.rockTex = finishTex(new THREE.Texture(albedoImg), true, true);
-    state.rockNormalTex = finishTex(new THREE.Texture(normalImg), true, false);
-    state.rockRoughnessTex = finishTex(new THREE.Texture(roughnessImg), true, false);
-    const aoTex = finishTex(new THREE.Texture(aoImg), true, false);
-    aoTex.channel = 0;
-    state.rockAoTex = aoTex;
-    ed.images.rock = albedoUrl;
-    ed.images.rockNormal = normalUrl;
-    ed.images.rockRoughness = roughnessUrl;
-    ed.images.rockAo = aoUrl;
+  const isFoliage = target === 'leaf' || target === 'grass' || target === 'clump' || target === 'card';
+  const evalSize = isFoliage ? 1024 : 512;
+  const res = evaluateTextureGraph(rec.nodes, rec.edges, evalSize, { thumbs: false, targetNodeId: opts?.nodeId });
+  const selectedUrl = opts?.nodeId ? res.nodeDataUrls[opts.nodeId] : '';
+  const albedoUrl = selectedUrl || res.channelDataUrls.albedo || res.channels.albedo.toDataURL('image/png');
+  if (target === 'bark' || target === 'rock') {
+    const normalUrl = res.channelDataUrls.normal || res.channels.normal.toDataURL('image/png');
+    const roughnessUrl = res.channelDataUrls.roughness || res.channels.roughness.toDataURL('image/png');
+    const aoUrl = res.channelDataUrls.ao || res.channels.ao.toDataURL('image/png');
+    const [albedoImg, normalImg, roughnessImg, aoImg] = await Promise.all([
+      loadDataImage(albedoUrl),
+      loadDataImage(normalUrl),
+      loadDataImage(roughnessUrl),
+      loadDataImage(aoUrl),
+    ]);
+    if (target === 'bark') {
+      if (state.bark) state.bark.dispose();
+      clearBarkPBR();
+      state.bark = finishTex(new THREE.Texture(albedoImg), true, true);
+      state.barkNormalTex = finishTex(new THREE.Texture(normalImg), true, false);
+      state.barkRoughnessTex = finishTex(new THREE.Texture(roughnessImg), true, false);
+      const aoTex = finishTex(new THREE.Texture(aoImg), true, false);
+      aoTex.channel = 0;
+      state.barkAoTex = aoTex;
+      state.barkCustom = true;
+      ed.images.bark = albedoUrl;
+      ed.images.barkNormal = normalUrl;
+      ed.images.barkRoughness = roughnessUrl;
+      ed.images.barkAo = aoUrl;
+    } else {
+      P.rUseTex = true;
+      if (state.rockTex) state.rockTex.dispose();
+      clearRockPBR();
+      state.rockTex = finishTex(new THREE.Texture(albedoImg), true, true);
+      state.rockNormalTex = finishTex(new THREE.Texture(normalImg), true, false);
+      state.rockRoughnessTex = finishTex(new THREE.Texture(roughnessImg), true, false);
+      const aoTex = finishTex(new THREE.Texture(aoImg), true, false);
+      aoTex.channel = 0;
+      state.rockAoTex = aoTex;
+      ed.images.rock = albedoUrl;
+      ed.images.rockNormal = normalUrl;
+      ed.images.rockRoughness = roughnessUrl;
+      ed.images.rockAo = aoUrl;
+    }
+    syncMaterials();
+    rebuild();
+    onEdited();
+    notify();
+    return true;
   }
+
+  const img = await loadDataImage(albedoUrl);
+  let modeChanged = false;
+  if (target === 'grass') {
+    modeChanged = P.mode !== 'grass';
+    P.mode = 'grass';
+    P.style = 'cards';
+    P.split = true;
+    P.clumpOn = false;
+    const r = splitImage(img, P);
+    const na = makeAtlas(rec.name, r.W, r.H, r.data, r.pieces, img);
+    setBase('grass', na);
+    ed.images.grass = albedoUrl;
+    if (r.pieces.length > 1) P.gUseAspect = true;
+  } else if (target === 'leaf') {
+    modeChanged = P.mode === 'grass' || P.mode === 'rock';
+    if (modeChanged) P.mode = 'bush';
+    P.style = 'cards';
+    P.split = true;
+    P.clumpOn = false;
+    const r = splitImage(img, P);
+    const na = makeAtlas(rec.name, r.W, r.H, r.data, r.pieces, img);
+    setBase('leaf', na);
+    ed.images.leaf = albedoUrl;
+  } else if (target === 'clump') {
+    modeChanged = P.mode === 'rock';
+    if (modeChanged) P.mode = 'bush';
+    const k = atlasKey();
+    P.style = 'cards';
+    P.split = true;
+    P.clumpOn = true;
+    const r = splitImage(img, P);
+    const na = makeAtlas(rec.name, r.W, r.H, r.data, r.pieces, img);
+    setBase(k, na);
+    ed.images[k] = albedoUrl;
+  } else if (target === 'card') {
+    modeChanged = P.mode === 'rock';
+    if (modeChanged) P.mode = 'bush';
+    const k = atlasKey();
+    P.style = 'cards';
+    P.split = false;
+    P.clumpOn = false;
+    const r = splitImage(img, P);
+    const na = makeAtlas(rec.name, r.W, r.H, r.data, r.pieces, img);
+    setBase(k, na);
+    ed.images[k] = albedoUrl;
+  }
+
   syncMaterials();
-  rebuild();
+  rebuild(modeChanged);
   onEdited();
   notify();
   return true;

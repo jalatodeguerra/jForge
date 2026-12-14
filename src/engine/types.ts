@@ -720,6 +720,8 @@ export interface TextureGraphRecord {
   updated: number;
 }
 
+export type TextureApplyTarget = 'bark' | 'rock' | 'ground' | 'leaf' | 'grass' | 'clump' | 'card';
+
 export type TextureOutputChannel = 'albedo' | 'normal' | 'roughness' | 'ao' | 'height';
 
 export interface TextureEvalResult {

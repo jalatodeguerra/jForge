@@ -44,6 +44,19 @@ function withUv2(geo: THREE.BufferGeometry): THREE.BufferGeometry {
   return geo;
 }
 
+function canvasHasTransparency(canvas: HTMLCanvasElement): boolean {
+  const w = canvas.width;
+  const h = canvas.height;
+  if (w <= 0 || h <= 0) return false;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return false;
+  const data = ctx.getImageData(0, 0, w, h).data;
+  for (let i = 3; i < data.length; i += 16) {
+    if (data[i] < 250) return true;
+  }
+  return false;
+}
+
 export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
   evalResult,
   selectedNode,
@@ -143,6 +156,7 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      if (tabRef.current === '3d') renderer.render(scene, camera);
     };
     resize();
 
@@ -248,6 +262,7 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
       b.textures.roughnessMap = nextRoughness;
       b.textures.aoMap = nextAo;
 
+      const hasAlpha = canvasHasTransparency(evalResult.channels.albedo);
       mat.map = nextMap;
       mat.normalMap = nextNormal;
       mat.roughnessMap = nextRoughness;
@@ -255,6 +270,8 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
       mat.color.set('#ffffff');
       mat.roughness = 1.0;
       mat.normalScale.set(1, 1);
+      mat.transparent = hasAlpha;
+      mat.alphaTest = hasAlpha ? 0.02 : 0;
       mat.needsUpdate = true;
     } else {
       const nodeCanvas = selectedNodeId ? evalResult.nodeCanvases?.[selectedNodeId] : undefined;
@@ -268,9 +285,12 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
         mat.color.set('#9a9d9f');
         mat.roughness = 0.55;
         mat.normalScale.set(1, 1);
+        mat.transparent = false;
+        mat.alphaTest = 0;
         mat.needsUpdate = true;
       } else if (nodeCanvas) {
         const colorTex = makeTex(nodeCanvas, true);
+        const hasAlpha = canvasHasTransparency(nodeCanvas);
         b.textures.map = colorTex;
         mat.map = colorTex;
         mat.normalMap = null;
@@ -278,6 +298,8 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
         mat.aoMap = null;
         mat.color.set('#ffffff');
         mat.roughness = 0.85;
+        mat.transparent = hasAlpha;
+        mat.alphaTest = hasAlpha ? 0.02 : 0;
         mat.needsUpdate = true;
       } else {
         mat.map = null;
@@ -286,6 +308,8 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
         mat.aoMap = null;
         mat.color.set('#ffffff');
         mat.roughness = 0.85;
+        mat.transparent = false;
+        mat.alphaTest = 0;
         mat.needsUpdate = true;
       }
     }
