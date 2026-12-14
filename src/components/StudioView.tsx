@@ -71,6 +71,7 @@ import {
 import type { ArrangeMode, Atlas, CamAngle, CamProj, EnvName, Piece, ScatterCam } from '../engine/types';
 import { useForgeStore } from '../store/useForgeStore';
 import { Inspector } from './Inspector';
+import { StudioSidebar } from './StudioSidebar';
 
 const PieceThumb: React.FC<{ atlas: Atlas; piece: Piece }> = ({ atlas, piece }) => {
   const cvRef = useRef<HTMLCanvasElement>(null);
@@ -116,6 +117,7 @@ export const StudioView: React.FC = () => {
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [piecesCollapsed, setPiecesCollapsed] = useState(false);
+  const [libCollapsed, setLibCollapsed] = useState(false);
   const [dropActive, setDropActive] = useState(false);
   const [editingSeed, setEditingSeed] = useState(false);
   const [seedDraft, setSeedDraft] = useState('');
@@ -315,7 +317,7 @@ export const StudioView: React.FC = () => {
     : [];
 
   return (
-    <div id="app" className="screen-studio">
+    <div id="app" className={`screen-studio${libCollapsed ? ' lib-collapsed' : ''}`}>
       <header id="top">
         <button
           type="button"
@@ -485,6 +487,11 @@ export const StudioView: React.FC = () => {
       </header>
 
       <main>
+        <StudioSidebar
+          collapsed={libCollapsed}
+          onToggleCollapsed={() => setLibCollapsed((v) => !v)}
+          onExpand={() => setLibCollapsed(false)}
+        />
         <section id="vp" aria-label="Viewport" className={inGroup ? 'group' : undefined}>
           <div id="view" ref={viewRef} />
 
