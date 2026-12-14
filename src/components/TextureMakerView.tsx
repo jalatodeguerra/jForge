@@ -7,13 +7,17 @@ import {
   ReactFlow,
   ReactFlowProvider,
   addEdge,
+  reconnectEdge,
   useReactFlow,
   type Connection,
   type Edge,
+  type FinalConnectionState,
+  type HandleType,
   type NodeTypes,
   type OnBeforeDelete,
   type OnEdgesChange,
   type OnNodesChange,
+  type OnReconnect,
   type ReactFlowInstance,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -24,6 +28,7 @@ import {
   createTextureNode,
   evaluateTextureGraph,
   exportTexturePack,
+  getDefaultParams,
   lib,
   NODE_DEFS,
   renameTexture,
@@ -44,7 +49,12 @@ import type {
   TextureParamDef,
 } from '../engine/types';
 import { useForgeStore } from '../store/useForgeStore';
-import { TextureNode, TextureNodeActionsContext, type TextureFlowNode } from './TextureNode';
+import {
+  ImageSliceRow,
+  TextureNode,
+  TextureNodeActionsContext,
+  type TextureFlowNode,
+} from './TextureNode';
 import { TexturePreview3D } from './TexturePreview3D';
 
 const nodeTypes: NodeTypes = {
@@ -214,6 +224,8 @@ const TextureMakerInner: React.FC = () => {
   const [evalResult, setEvalResult] = useState<TextureEvalResult | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [previewNodeId, setPreviewNodeId] = useState<string | null>(null);
+  const [previewPinned, setPreviewPinned] = useState(false);
+  const [compareNodeId, setCompareNodeId] = useState<string | null>(null);
 
   const [previewWidth, setPreviewWidth] = useState<number>(380);
   const [resizingPreview, setResizingPreview] = useState(false);
@@ -225,6 +237,11 @@ const TextureMakerInner: React.FC = () => {
   } | null>(null);
   const [addMenuSearch, setAddMenuSearch] = useState('');
   const [addMenuCategory, setAddMenuCategory] = useState<TextureNodeCategory | null>(null);
+  const [nodeCtxMenu, setNodeCtxMenu] = useState<{
+    x: number;
+    y: number;
+    nodeId: string;
+  } | null>(null);
 
   const [nameDraft, setNameDraft] = useState('');
   const [exportRes, setExportRes] = useState<number>(1024);
@@ -256,9 +273,12 @@ const TextureMakerInner: React.FC = () => {
   const applyMenuRef = useRef<HTMLDivElement>(null);
   const addMenuRef = useRef<HTMLDivElement>(null);
   const addMenuSearchRef = useRef<HTMLInputElement>(null);
+  const nodeCtxMenuRef = useRef<HTMLDivElement>(null);
   const loadedIdRef = useRef<string | null>(null);
   const addStaggerRef = useRef(0);
   const studioPickerVersionRef = useRef<number | null>(null);
+  const reconnectingEdgeIdRef = useRef<string | null>(null);
+  const reconnectSucceededRef = useRef<boolean>(false);
 
   const flashStatus = useCallback((msg: string) => {
     window.clearTimeout(statusTimerRef.current);
@@ -311,6 +331,28 @@ const TextureMakerInner: React.FC = () => {
       window.removeEventListener('keydown', onKey, true);
     };
   }, [addMenu]);
+
+  // Close Node right-click context menu on outside pointerdown / Escape
+  useEffect(() => {
+    if (!nodeCtxMenu) return;
+    const onDown = (e: PointerEvent) => {
+      if (nodeCtxMenuRef.current && !nodeCtxMenuRef.current.contains(e.target as Node)) {
+        setNodeCtxMenu(null);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setNodeCtxMenu(null);
+      }
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [nodeCtxMenu]);
 
   // Close Studio Image Picker on Escape
   useEffect(() => {
@@ -393,6 +435,8 @@ const TextureMakerInner: React.FC = () => {
       setNameDraft('');
       setSelectedNodeId(null);
       setPreviewNodeId(null);
+      setPreviewPinned(false);
+      setCompareNodeId(null);
       return;
     }
 
@@ -411,6 +455,8 @@ const TextureMakerInner: React.FC = () => {
     const initialId = outNode?.id || initialNodes[0]?.id || null;
     setSelectedNodeId(initialId);
     setPreviewNodeId(initialId);
+    setPreviewPinned(false);
+    setCompareNodeId(null);
 
     evaluateAndSaveNow(initialNodes, initialEdges, record, false);
     scheduleFitView();
@@ -510,7 +556,10 @@ const TextureMakerInner: React.FC = () => {
 
   const isValidConnection = useCallback((connection: Edge | Connection) => {
     if (!connection.source || !connection.target) return false;
-    return !wouldCreateCycle(edgesRef.current, connection.source, connection.target);
+    const activeEdges = reconnectingEdgeIdRef.current
+      ? edgesRef.current.filter((e) => e.id !== reconnectingEdgeIdRef.current)
+      : edgesRef.current;
+    return !wouldCreateCycle(activeEdges, connection.source, connection.target);
   }, []);
 
   const onConnect = useCallback((connection: Connection) => {
@@ -533,6 +582,48 @@ const TextureMakerInner: React.FC = () => {
     });
     setEvalTick((t) => t + 1);
   }, []);
+
+  const onReconnectStart = useCallback((_: React.MouseEvent, edge: Edge) => {
+    reconnectingEdgeIdRef.current = edge.id;
+    reconnectSucceededRef.current = false;
+  }, []);
+
+  const onReconnect: OnReconnect<Edge> = useCallback((oldEdge, newConnection) => {
+    if (!newConnection.source || !newConnection.target) return;
+    reconnectSucceededRef.current = true;
+    setEdges((eds) => {
+      const others = eds.filter((e) => e.id !== oldEdge.id);
+      if (wouldCreateCycle(others, newConnection.source!, newConnection.target!)) {
+        return eds;
+      }
+      const targetHandle = newConnection.targetHandle || 'in';
+      const cleaned = eds.filter(
+        (e) =>
+          e.id === oldEdge.id ||
+          !(e.target === newConnection.target && (e.targetHandle || 'in') === targetHandle)
+      );
+      return reconnectEdge(oldEdge, newConnection, cleaned);
+    });
+    setEvalTick((t) => t + 1);
+  }, []);
+
+  const onReconnectEnd = useCallback(
+    (
+      _: MouseEvent | TouchEvent,
+      edge: Edge,
+      _handleType: HandleType,
+      connectionState: FinalConnectionState
+    ) => {
+      const didReconnect = reconnectSucceededRef.current || Boolean(connectionState?.isValid);
+      reconnectingEdgeIdRef.current = null;
+      reconnectSucceededRef.current = false;
+      if (!didReconnect) {
+        setEdges((eds) => eds.filter((e) => e.id !== edge.id));
+        setEvalTick((t) => t + 1);
+      }
+    },
+    []
+  );
 
   const onBeforeDelete: OnBeforeDelete<TextureFlowNode, Edge> = useCallback(
     async ({ nodes: delNodes, edges: delEdges }) => {
@@ -584,10 +675,12 @@ const TextureMakerInner: React.FC = () => {
       };
       setNodes((nds) => [...nds.map((n) => ({ ...n, selected: false })), flowNode]);
       setSelectedNodeId(flowNode.id);
-      setPreviewNodeId(flowNode.id);
+      if (!previewPinned) {
+        setPreviewNodeId(flowNode.id);
+      }
       setEvalTick((t) => t + 1);
     },
-    [screenToFlowPosition, flashStatus]
+    [screenToFlowPosition, flashStatus, previewPinned]
   );
 
   const openAddMenuAt = useCallback(
@@ -595,6 +688,7 @@ const TextureMakerInner: React.FC = () => {
       const clampedX = clamp(clientX, 8, Math.max(8, window.innerWidth - 236));
       const clampedY = clamp(clientY, 8, Math.max(8, window.innerHeight - 280));
       const flowPos = screenToFlowPosition({ x: clientX, y: clientY });
+      setNodeCtxMenu(null);
       setAddMenu({ x: clampedX, y: clampedY, flowPos });
       setAddMenuSearch('');
       setAddMenuCategory(null);
@@ -679,6 +773,8 @@ const TextureMakerInner: React.FC = () => {
       const initialId = outNode?.id || nextNodes[0]?.id || null;
       setSelectedNodeId(initialId);
       setPreviewNodeId(initialId);
+      setPreviewPinned(false);
+      setCompareNodeId(null);
 
       const currentName = (rec.name || '').trim();
       const shouldAutoRename =
@@ -715,6 +811,75 @@ const TextureMakerInner: React.FC = () => {
               const inMin = Number(nextParams.inMin ?? 0);
               nextParams.inMax = Number(clamp(Math.max(value, inMin + 0.01), 0.05, 1).toFixed(2));
             }
+          } else if (n.data.nodeType === 'image') {
+            if (key === 'src') {
+              const prevSrc = String(n.data.params?.src ?? '');
+              if (String(value) === '' || String(value) !== prevSrc) {
+                nextParams.cropX = 0;
+                nextParams.cropY = 0;
+                nextParams.cropW = 1;
+                nextParams.cropH = 1;
+              }
+            } else if (typeof value === 'number') {
+              if (key === 'cropX') {
+                const cx = clamp(value, 0, 0.95);
+                const rawCw = Number(nextParams.cropW ?? 1);
+                nextParams.cropX = cx;
+                nextParams.cropW = clamp(Number.isFinite(rawCw) ? rawCw : 1, 0.05, 1 - cx);
+              } else if (key === 'cropY') {
+                const cy = clamp(value, 0, 0.95);
+                const rawCh = Number(nextParams.cropH ?? 1);
+                nextParams.cropY = cy;
+                nextParams.cropH = clamp(Number.isFinite(rawCh) ? rawCh : 1, 0.05, 1 - cy);
+              } else if (key === 'cropW') {
+                const rawCx = Number(nextParams.cropX ?? 0);
+                const cx = clamp(Number.isFinite(rawCx) ? rawCx : 0, 0, 0.95);
+                nextParams.cropX = cx;
+                nextParams.cropW = clamp(value, 0.05, 1 - cx);
+              } else if (key === 'cropH') {
+                const rawCy = Number(nextParams.cropY ?? 0);
+                const cy = clamp(Number.isFinite(rawCy) ? rawCy : 0, 0, 0.95);
+                nextParams.cropY = cy;
+                nextParams.cropH = clamp(value, 0.05, 1 - cy);
+              }
+            }
+          }
+          return {
+            ...n,
+            data: {
+              ...n.data,
+              params: nextParams,
+            },
+          };
+        })
+      );
+      setEvalTick((t) => t + 1);
+    },
+    []
+  );
+
+  const handleBatchParamChange = useCallback(
+    (nodeId: string, patch: Record<string, number | string>) => {
+      setNodes((nds) =>
+        nds.map((n) => {
+          if (n.id !== nodeId) return n;
+          const nextParams: Record<string, number | string> = {
+            ...n.data.params,
+            ...patch,
+          };
+          if (n.data.nodeType === 'image') {
+            const rawCx = Number(nextParams.cropX ?? 0);
+            const rawCy = Number(nextParams.cropY ?? 0);
+            const rawCw = Number(nextParams.cropW ?? 1);
+            const rawCh = Number(nextParams.cropH ?? 1);
+            const cx = clamp(Number.isFinite(rawCx) ? rawCx : 0, 0, 0.95);
+            const cy = clamp(Number.isFinite(rawCy) ? rawCy : 0, 0, 0.95);
+            const cw = clamp(Number.isFinite(rawCw) ? rawCw : 1, 0.05, 1 - cx);
+            const ch = clamp(Number.isFinite(rawCh) ? rawCh : 1, 0.05, 1 - cy);
+            nextParams.cropX = cx;
+            nextParams.cropY = cy;
+            nextParams.cropW = cw;
+            nextParams.cropH = ch;
           }
           return {
             ...n,
@@ -734,13 +899,19 @@ const TextureMakerInner: React.FC = () => {
     async (nodeId: string, key: string, file: File) => {
       try {
         const dataUrl = await readImageFileAsDataUrl(file);
-        handleParamChange(nodeId, key, dataUrl);
+        handleBatchParamChange(nodeId, {
+          [key]: dataUrl,
+          cropX: 0,
+          cropY: 0,
+          cropW: 1,
+          cropH: 1,
+        });
         flashStatus(`Loaded "${file.name}"`);
       } catch {
         flashStatus('Failed to load image file');
       }
     },
-    [handleParamChange, flashStatus]
+    [handleBatchParamChange, flashStatus]
   );
 
   const openStudioPicker = useCallback((target: { nodeId: string; key: string } | 'new') => {
@@ -819,11 +990,13 @@ const TextureMakerInner: React.FC = () => {
     ]);
     const firstId = createdFlowNodes[0]?.id ?? null;
     setSelectedNodeId(firstId);
-    setPreviewNodeId(firstId);
+    if (!previewPinned) {
+      setPreviewNodeId(firstId);
+    }
     setEvalTick((t) => t + 1);
     setStudioPickerTarget(null);
     flashStatus(`Added ${createdFlowNodes.length} Image nodes from split pieces`);
-  }, [studioImages, studioPickerTarget, screenToFlowPosition, flashStatus]);
+  }, [studioImages, studioPickerTarget, screenToFlowPosition, flashStatus, previewPinned]);
 
   const handlePickStudioImage = useCallback(
     (item: StudioImageItem) => {
@@ -832,12 +1005,18 @@ const TextureMakerInner: React.FC = () => {
         addNodeAt('image', undefined, { src: item.dataUrl });
         flashStatus(`Added Image node from "${item.label}"`);
       } else {
-        handleParamChange(studioPickerTarget.nodeId, studioPickerTarget.key, item.dataUrl);
+        handleBatchParamChange(studioPickerTarget.nodeId, {
+          [studioPickerTarget.key]: item.dataUrl,
+          cropX: 0,
+          cropY: 0,
+          cropW: 1,
+          cropH: 1,
+        });
         flashStatus(`Loaded "${item.label}"`);
       }
       setStudioPickerTarget(null);
     },
-    [studioPickerTarget, addNodeAt, handleParamChange, flashStatus]
+    [studioPickerTarget, addNodeAt, handleBatchParamChange, flashStatus]
   );
 
   const openStudioPickerForNode = useCallback(
@@ -850,6 +1029,7 @@ const TextureMakerInner: React.FC = () => {
   const nodeActions = useMemo(
     () => ({
       onParamChange: handleParamChange,
+      onBatchParamChange: handleBatchParamChange,
       onUploadImage: (nodeId: string, key: string, file: File) => {
         void handleUploadImage(nodeId, key, file);
       },
@@ -858,7 +1038,13 @@ const TextureMakerInner: React.FC = () => {
         void handleSplitNodeImage(nodeId, key, src);
       },
     }),
-    [handleParamChange, handleUploadImage, openStudioPickerForNode, handleSplitNodeImage]
+    [
+      handleParamChange,
+      handleBatchParamChange,
+      handleUploadImage,
+      openStudioPickerForNode,
+      handleSplitNodeImage,
+    ]
   );
 
   const selectedNode = useMemo(
@@ -873,6 +1059,22 @@ const TextureMakerInner: React.FC = () => {
     }
     return nodes.find((n) => n.data.nodeType === 'output') || nodes[0] || null;
   }, [nodes, previewNodeId]);
+
+  const compareNode = useMemo(() => {
+    if (!compareNodeId) return null;
+    const direct = nodes.find((n) => n.id === compareNodeId);
+    if (direct) return direct;
+    if (compareNodeId === 'output') {
+      return nodes.find((n) => n.data.nodeType === 'output') || null;
+    }
+    return null;
+  }, [nodes, compareNodeId]);
+
+  useEffect(() => {
+    if (compareNodeId && !compareNode) {
+      setCompareNodeId(null);
+    }
+  }, [compareNodeId, compareNode]);
 
   const handleApplyToAsset = useCallback(
     async (target: TextureApplyTarget) => {
@@ -1188,7 +1390,15 @@ const TextureMakerInner: React.FC = () => {
         style={{ '--tex-preview-w': `${previewWidth}px` } as React.CSSProperties}
       >
         <aside className="tex-preview-pane" aria-label="Texture preview">
-          <TexturePreview3D evalResult={evalResult} selectedNode={previewNode} />
+          <TexturePreview3D
+            evalResult={evalResult}
+            selectedNode={previewNode}
+            allNodes={nodes}
+            isPinned={previewPinned}
+            onTogglePin={() => setPreviewPinned((v) => !v)}
+            compareNode={compareNode}
+            onSetCompareNodeId={setCompareNodeId}
+          />
         </aside>
 
         <div
@@ -1251,15 +1461,31 @@ const TextureMakerInner: React.FC = () => {
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
               onConnect={onConnect}
+              edgesReconnectable
+              reconnectRadius={18}
+              onReconnectStart={onReconnectStart}
+              onReconnect={onReconnect}
+              onReconnectEnd={onReconnectEnd}
               isValidConnection={isValidConnection}
               onBeforeDelete={onBeforeDelete}
               onNodeClick={(_, node) => {
                 setSelectedNodeId(node.id);
-                setPreviewNodeId(node.id);
+                if (!previewPinned) {
+                  setPreviewNodeId(node.id);
+                }
+              }}
+              onNodeContextMenu={(e, node) => {
+                e.preventDefault();
+                setAddMenu(null);
+                setApplyMenuOpen(false);
+                const x = Math.min(e.clientX, Math.max(8, window.innerWidth - 224));
+                const y = Math.min(e.clientY, Math.max(8, window.innerHeight - 280));
+                setNodeCtxMenu({ x, y, nodeId: node.id });
               }}
               onPaneClick={() => {
                 setSelectedNodeId(null);
                 setAddMenu(null);
+                setNodeCtxMenu(null);
               }}
               onPaneContextMenu={(e) => {
                 e.preventDefault();
@@ -1301,6 +1527,7 @@ const TextureMakerInner: React.FC = () => {
               <NodeInspectorPanel
                 node={selectedNode}
                 onChange={(key, val) => handleParamChange(selectedNode.id, key, val)}
+                onBatchChange={(patch) => handleBatchParamChange(selectedNode.id, patch)}
                 onUploadImage={(key, file) => void handleUploadImage(selectedNode.id, key, file)}
                 onOpenStudioPicker={(key) => openStudioPicker({ nodeId: selectedNode.id, key })}
                 onSplitImage={(key, src) => void handleSplitNodeImage(selectedNode.id, key, src)}
@@ -1425,6 +1652,190 @@ const TextureMakerInner: React.FC = () => {
         </div>
       )}
 
+      {nodeCtxMenu && (() => {
+        const ctxNode = nodes.find((n) => n.id === nodeCtxMenu.nodeId);
+        if (!ctxNode) return null;
+        const ctxDef = NODE_DEFS[ctxNode.data.nodeType];
+        const ctxTitle = ctxNode.data.label || ctxDef?.label || ctxNode.data.nodeType;
+        const isOutput = ctxNode.data.nodeType === 'output';
+        const hasInputs = edges.some((e) => e.target === ctxNode.id);
+        const hasOutputs = edges.some((e) => e.source === ctxNode.id);
+        const hasAnyEdges = hasInputs || hasOutputs;
+        const imgSrc =
+          ctxNode.data.nodeType === 'image' && ctxNode.data.params?.src
+            ? String(ctxNode.data.params.src)
+            : '';
+
+        return (
+          <div
+            ref={nodeCtxMenuRef}
+            className="tex-ctx-menu tex-node-ctx-menu"
+            role="menu"
+            aria-label={`Actions for ${ctxTitle}`}
+            style={{ left: nodeCtxMenu.x, top: nodeCtxMenu.y }}
+            onContextMenu={(e) => e.preventDefault()}
+          >
+            <div className="tex-node-ctx-hdr">
+              <span className="tex-ctx-dot" data-cat={ctxDef?.category} />
+              <span className="tex-node-ctx-title">{ctxTitle}</span>
+            </div>
+
+            <button
+              type="button"
+              role="menuitem"
+              className="tex-ctx-item"
+              onClick={() => {
+                setNodes((nds) => nds.map((n) => ({ ...n, selected: n.id === ctxNode.id })));
+                setSelectedNodeId(ctxNode.id);
+                setPreviewNodeId(ctxNode.id);
+                setNodeCtxMenu(null);
+              }}
+            >
+              <span className="tex-ctx-item-lbl">Preview Node</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              className="tex-ctx-item"
+              disabled={isOutput}
+              onClick={() => {
+                const created = createTextureNode(
+                  ctxNode.data.nodeType,
+                  { x: ctxNode.position.x + 32, y: ctxNode.position.y + 32 },
+                  { ...ctxNode.data.params }
+                );
+                const customLabel =
+                  ctxNode.data.label && ctxNode.data.label !== created.data.label
+                    ? ctxNode.data.label
+                    : created.data.label;
+                const flowNode: TextureFlowNode = {
+                  id: created.id,
+                  type: 'textureNode',
+                  position: created.position,
+                  data: {
+                    ...created.data,
+                    label: customLabel,
+                  },
+                  selected: true,
+                };
+                setNodes((nds) => [...nds.map((n) => ({ ...n, selected: false })), flowNode]);
+                setSelectedNodeId(flowNode.id);
+                if (!previewPinned) {
+                  setPreviewNodeId(flowNode.id);
+                }
+                setEvalTick((t) => t + 1);
+                setNodeCtxMenu(null);
+              }}
+            >
+              <span className="tex-ctx-item-lbl">Duplicate Node</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              className="tex-ctx-item"
+              onClick={() => {
+                const defaults = getDefaultParams(ctxNode.data.nodeType);
+                setNodes((nds) =>
+                  nds.map((n) =>
+                    n.id === ctxNode.id
+                      ? { ...n, data: { ...n.data, params: defaults } }
+                      : n
+                  )
+                );
+                setEvalTick((t) => t + 1);
+                setNodeCtxMenu(null);
+              }}
+            >
+              <span className="tex-ctx-item-lbl">Reset Parameters</span>
+            </button>
+
+            {Boolean(imgSrc) && (
+              <button
+                type="button"
+                role="menuitem"
+                className="tex-ctx-item"
+                onClick={() => {
+                  setNodeCtxMenu(null);
+                  void handleSplitNodeImage(ctxNode.id, 'src', imgSrc);
+                }}
+              >
+                <span className="tex-ctx-item-lbl">Split Spritesheet…</span>
+              </button>
+            )}
+
+            <div className="tex-menu-sep" />
+
+            <button
+              type="button"
+              role="menuitem"
+              className="tex-ctx-item"
+              disabled={!hasInputs}
+              onClick={() => {
+                setEdges((eds) => eds.filter((e) => e.target !== ctxNode.id));
+                setEvalTick((t) => t + 1);
+                setNodeCtxMenu(null);
+              }}
+            >
+              <span className="tex-ctx-item-lbl">Disconnect Inputs</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              className="tex-ctx-item"
+              disabled={!hasOutputs}
+              onClick={() => {
+                setEdges((eds) => eds.filter((e) => e.source !== ctxNode.id));
+                setEvalTick((t) => t + 1);
+                setNodeCtxMenu(null);
+              }}
+            >
+              <span className="tex-ctx-item-lbl">Disconnect Outputs</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              className="tex-ctx-item"
+              disabled={!hasAnyEdges}
+              onClick={() => {
+                setEdges((eds) =>
+                  eds.filter((e) => e.source !== ctxNode.id && e.target !== ctxNode.id)
+                );
+                setEvalTick((t) => t + 1);
+                setNodeCtxMenu(null);
+              }}
+            >
+              <span className="tex-ctx-item-lbl">Disconnect All</span>
+            </button>
+
+            <div className="tex-menu-sep" />
+
+            <button
+              type="button"
+              role="menuitem"
+              className="tex-ctx-item danger"
+              disabled={isOutput}
+              onClick={() => {
+                setNodes((nds) => nds.filter((n) => n.id !== ctxNode.id));
+                setEdges((eds) =>
+                  eds.filter((e) => e.source !== ctxNode.id && e.target !== ctxNode.id)
+                );
+                setSelectedNodeId((prev) => (prev === ctxNode.id ? null : prev));
+                setPreviewNodeId((prev) => (prev === ctxNode.id ? null : prev));
+                setCompareNodeId((prev) => (prev === ctxNode.id ? null : prev));
+                setEvalTick((t) => t + 1);
+                setNodeCtxMenu(null);
+              }}
+            >
+              <span className="tex-ctx-item-lbl">Delete Node</span>
+            </button>
+          </div>
+        );
+      })()}
+
       {studioPickerTarget && (
         <div
           className="tex-studio-modal-backdrop"
@@ -1536,9 +1947,148 @@ const TextureMakerInner: React.FC = () => {
   );
 };
 
+interface ImageCropOverlayProps {
+  src: string;
+  cropX: number;
+  cropY: number;
+  cropW: number;
+  cropH: number;
+  onChangeCrop: (patch: Record<string, number>) => void;
+}
+
+const ImageCropOverlay: React.FC<ImageCropOverlayProps> = ({
+  src,
+  cropX,
+  cropY,
+  cropW,
+  cropH,
+  onChangeCrop,
+}) => {
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const [imgSize, setImgSize] = useState<{ w: number; h: number }>({ w: 1, h: 1 });
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      setImgSize({ w: img.naturalWidth, h: img.naturalHeight });
+    } else {
+      setImgSize({ w: 1, h: 1 });
+    }
+  }, [src]);
+
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+    };
+  }, []);
+
+  const startDrag = useCallback(
+    (mode: 'move' | 'resize', e: React.PointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const stage = stageRef.current;
+      if (!stage) return;
+      const rect = stage.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      dragCleanupRef.current?.();
+      const startClientX = e.clientX;
+      const startClientY = e.clientY;
+      const startX = cropX;
+      const startY = cropY;
+      const startW = cropW;
+      const startH = cropH;
+
+      const prevCursor = document.body.style.cursor;
+      const prevUserSelect = document.body.style.userSelect;
+      document.body.style.cursor = mode === 'move' ? 'grabbing' : 'nwse-resize';
+      document.body.style.userSelect = 'none';
+
+      const onMove = (ev: PointerEvent) => {
+        const dx = (ev.clientX - startClientX) / rect.width;
+        const dy = (ev.clientY - startClientY) / rect.height;
+        if (mode === 'move') {
+          const maxX = Math.max(0, Math.min(0.95, 1 - startW));
+          const maxY = Math.max(0, Math.min(0.95, 1 - startH));
+          const nx = Math.min(maxX, Math.max(0, Math.round((startX + dx) * 1000) / 1000));
+          const ny = Math.min(maxY, Math.max(0, Math.round((startY + dy) * 1000) / 1000));
+          onChangeCrop({ cropX: nx, cropY: ny });
+        } else {
+          const maxW = Math.max(0.05, 1 - startX);
+          const maxH = Math.max(0.05, 1 - startY);
+          const nw = Math.min(maxW, Math.max(0.05, Math.round((startW + dx) * 1000) / 1000));
+          const nh = Math.min(maxH, Math.max(0.05, Math.round((startH + dy) * 1000) / 1000));
+          onChangeCrop({ cropW: nw, cropH: nh });
+        }
+      };
+
+      const cleanup = () => {
+        document.body.style.cursor = prevCursor;
+        document.body.style.userSelect = prevUserSelect;
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', cleanup);
+        window.removeEventListener('pointercancel', cleanup);
+        if (dragCleanupRef.current === cleanup) {
+          dragCleanupRef.current = null;
+        }
+      };
+
+      dragCleanupRef.current = cleanup;
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', cleanup);
+      window.addEventListener('pointercancel', cleanup);
+    },
+    [cropX, cropY, cropW, cropH, onChangeCrop]
+  );
+
+  const stageStyle: React.CSSProperties = {
+    width: `min(100%, calc(200px * ${imgSize.w} / ${Math.max(1, imgSize.h)}))`,
+    aspectRatio: `${imgSize.w} / ${Math.max(1, imgSize.h)}`,
+  };
+
+  return (
+    <div className="tex-crop-preview" aria-label="Interactive crop preview">
+      <div ref={stageRef} className="tex-crop-stage" style={stageStyle}>
+        <img
+          ref={imgRef}
+          src={src}
+          alt="Crop region preview"
+          draggable={false}
+          onLoad={(e) => {
+            const img = e.currentTarget;
+            if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+              setImgSize({ w: img.naturalWidth, h: img.naturalHeight });
+            }
+          }}
+        />
+        <div
+          className="tex-crop-box"
+          style={{
+            left: `${cropX * 100}%`,
+            top: `${cropY * 100}%`,
+            width: `${cropW * 100}%`,
+            height: `${cropH * 100}%`,
+          }}
+          title="Drag to move crop region"
+          onPointerDown={(e) => startDrag('move', e)}
+        >
+          <div
+            className="tex-crop-handle"
+            title="Drag to resize crop region"
+            onPointerDown={(e) => startDrag('resize', e)}
+          />
+        </div>
+      </div>
+    </div>
+  );
+};
+
 interface NodeInspectorPanelProps {
   node: TextureFlowNode;
   onChange: (key: string, value: number | string) => void;
+  onBatchChange: (patch: Record<string, number | string>) => void;
   onUploadImage: (key: string, file: File) => void;
   onOpenStudioPicker: (key: string) => void;
   onSplitImage: (key: string, src: string) => void;
@@ -1547,12 +2097,25 @@ interface NodeInspectorPanelProps {
 const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
   node,
   onChange,
+  onBatchChange,
   onUploadImage,
   onOpenStudioPicker,
   onSplitImage,
 }) => {
   const def = NODE_DEFS[node.data.nodeType];
   if (!def) return null;
+
+  const isImageNode = node.data.nodeType === 'image';
+  const imgSrc = isImageNode ? String(node.data.params?.src ?? '') : '';
+  const hasImgSrc = Boolean(imgSrc);
+  const rawCx = Number(node.data.params?.cropX ?? 0);
+  const rawCy = Number(node.data.params?.cropY ?? 0);
+  const rawCw = Number(node.data.params?.cropW ?? 1);
+  const rawCh = Number(node.data.params?.cropH ?? 1);
+  const cropX = clamp(Number.isFinite(rawCx) ? rawCx : 0, 0, 0.95);
+  const cropY = clamp(Number.isFinite(rawCy) ? rawCy : 0, 0, 0.95);
+  const cropW = clamp(Number.isFinite(rawCw) ? rawCw : 1, 0.05, 1 - cropX);
+  const cropH = clamp(Number.isFinite(rawCh) ? rawCh : 1, 0.05, 1 - cropY);
 
   return (
     <div className="tex-insp-body">
@@ -1568,15 +2131,37 @@ const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
       ) : (
         <div className="tex-insp-params">
           {def.params.map((p) => (
-            <TextureParamControl
-              key={`${node.id}-${p.key}`}
-              param={p}
-              value={node.data.params?.[p.key] ?? p.default}
-              onChange={(v) => onChange(p.key, v)}
-              onUploadImage={(file) => onUploadImage(p.key, file)}
-              onOpenStudioPicker={() => onOpenStudioPicker(p.key)}
-              onSplitImage={(src) => onSplitImage(p.key, src)}
-            />
+            <React.Fragment key={`${node.id}-${p.key}`}>
+              <TextureParamControl
+                param={p}
+                value={node.data.params?.[p.key] ?? p.default}
+                onChange={(v) => onChange(p.key, v)}
+                onUploadImage={(file) => onUploadImage(p.key, file)}
+                onOpenStudioPicker={() => onOpenStudioPicker(p.key)}
+                onSplitImage={(src) => onSplitImage(p.key, src)}
+              />
+              {isImageNode && p.key === 'src' && hasImgSrc && (
+                <>
+                  <ImageSliceRow
+                    nodeId={node.id}
+                    src={imgSrc}
+                    cropX={cropX}
+                    cropY={cropY}
+                    cropW={cropW}
+                    cropH={cropH}
+                    onBatchParamChange={(_, patch) => onBatchChange(patch)}
+                  />
+                  <ImageCropOverlay
+                    src={imgSrc}
+                    cropX={cropX}
+                    cropY={cropY}
+                    cropW={cropW}
+                    cropH={cropH}
+                    onChangeCrop={(patch) => onBatchChange(patch)}
+                  />
+                </>
+              )}
+            </React.Fragment>
           ))}
         </div>
       )}

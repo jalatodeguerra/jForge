@@ -1,6 +1,6 @@
-import React, { memo, useContext } from 'react';
+import React, { memo, useContext, useEffect, useState } from 'react';
 import { Handle, Position, useReactFlow, type Node, type NodeProps } from '@xyflow/react';
-import { NODE_DEFS } from '../engine/textureGraph';
+import { detectImageCropPieces, NODE_DEFS, type ImageCropPiece } from '../engine/textureGraph';
 import type { TextureNodeCategory, TextureNodeData, TextureParamDef } from '../engine/types';
 
 export interface TextureFlowNodeData extends TextureNodeData {
@@ -11,6 +11,7 @@ export type TextureFlowNode = Node<TextureFlowNodeData, 'textureNode'>;
 
 export const TextureNodeActionsContext = React.createContext<{
   onParamChange: (nodeId: string, key: string, value: number | string) => void;
+  onBatchParamChange?: (nodeId: string, patch: Record<string, number | string>) => void;
   onUploadImage?: (nodeId: string, key: string, file: File) => void;
   onOpenStudioImagePicker?: (nodeId: string, key: string) => void;
   onSplitNodeImage?: (nodeId: string, key: string, src: string) => void;
@@ -33,6 +34,105 @@ function decimalsOf(step = 0.01): number {
 function clampVal(v: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, v));
 }
+
+export interface ImageSliceRowProps {
+  nodeId: string;
+  src: string;
+  cropX: number;
+  cropY: number;
+  cropW: number;
+  cropH: number;
+  onBatchParamChange?: (nodeId: string, patch: Record<string, number | string>) => void;
+}
+
+export const ImageSliceRow: React.FC<ImageSliceRowProps> = ({
+  nodeId,
+  src,
+  cropX,
+  cropY,
+  cropW,
+  cropH,
+  onBatchParamChange,
+}) => {
+  const [pieces, setPieces] = useState<ImageCropPiece[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!src) {
+      setPieces([]);
+      return;
+    }
+    void detectImageCropPieces(src).then((detected) => {
+      if (!cancelled) {
+        setPieces(detected);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [src]);
+
+  const isCropped = cropX > 0.005 || cropY > 0.005 || cropW < 0.995 || cropH < 0.995;
+  const tol = 0.015;
+  const matchedIdx = isCropped
+    ? pieces.findIndex(
+        (p) =>
+          Math.abs(cropX - p.cropX) <= tol &&
+          Math.abs(cropY - p.cropY) <= tol &&
+          Math.abs(cropW - p.cropW) <= tol &&
+          Math.abs(cropH - p.cropH) <= tol
+      )
+    : -1;
+  const selectValue = !isCropped ? '-1' : matchedIdx >= 0 ? String(matchedIdx) : 'custom';
+
+  return (
+    <div className="tex-node-slice-row nodrag nopan">
+      <span className="tex-node-param-lbl">Slice</span>
+      <select
+        className="tex-node-select nodrag nopan"
+        aria-label="Slice"
+        value={selectValue}
+        onChange={(e) => {
+          const val = e.target.value;
+          if (val === '-1') {
+            onBatchParamChange?.(nodeId, { cropX: 0, cropY: 0, cropW: 1, cropH: 1 });
+          } else {
+            const idx = Number(val);
+            const piece = Number.isInteger(idx) ? pieces[idx] : undefined;
+            if (piece) {
+              onBatchParamChange?.(nodeId, {
+                cropX: piece.cropX,
+                cropY: piece.cropY,
+                cropW: piece.cropW,
+                cropH: piece.cropH,
+              });
+            }
+          }
+        }}
+      >
+        <option value="-1">Full Image</option>
+        {pieces.map((p, i) => (
+          <option key={`${p.label}-${i}`} value={String(i)}>
+            {`${p.label} (${p.width}×${p.height})`}
+          </option>
+        ))}
+        {selectValue === 'custom' && <option value="custom">Custom Crop</option>}
+      </select>
+      {isCropped && (
+        <button
+          type="button"
+          className="tex-crop-reset nodrag nopan"
+          title="Reset crop to full image"
+          onClick={() =>
+            onBatchParamChange?.(nodeId, { cropX: 0, cropY: 0, cropW: 1, cropH: 1 })
+          }
+        >
+          Reset
+        </button>
+      )}
+    </div>
+  );
+};
 
 export const TextureNode: React.FC<NodeProps<TextureFlowNode>> = memo(
   ({ id, data, selected }) => {
@@ -105,52 +205,73 @@ export const TextureNode: React.FC<NodeProps<TextureFlowNode>> = memo(
       if (p.type === 'image') {
         const strSrc = String(rawVal || '');
         const hasSrc = Boolean(strSrc);
+        const rawCx = Number(data.params?.cropX ?? 0);
+        const rawCy = Number(data.params?.cropY ?? 0);
+        const rawCw = Number(data.params?.cropW ?? 1);
+        const rawCh = Number(data.params?.cropH ?? 1);
+        const cropX = clampVal(Number.isFinite(rawCx) ? rawCx : 0, 0, 0.95);
+        const cropY = clampVal(Number.isFinite(rawCy) ? rawCy : 0, 0, 0.95);
+        const cropW = clampVal(Number.isFinite(rawCw) ? rawCw : 1, 0.05, 1);
+        const cropH = clampVal(Number.isFinite(rawCh) ? rawCh : 1, 0.05, 1);
         return (
-          <div key={p.key} className="tex-node-img-controls nodrag nopan">
-            <label className="tex-node-img-btn nodrag nopan" title="Upload image file">
-              Upload
-              <input
-                type="file"
-                accept="image/*"
-                className="nodrag nopan"
-                hidden
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) actions?.onUploadImage?.(id, p.key, f);
-                  e.target.value = '';
-                }}
+          <React.Fragment key={p.key}>
+            <div className="tex-node-img-controls nodrag nopan">
+              <label className="tex-node-img-btn nodrag nopan" title="Upload image file">
+                Upload
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="nodrag nopan"
+                  hidden
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) actions?.onUploadImage?.(id, p.key, f);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                className="tex-node-img-btn nodrag nopan"
+                title="Pick image from Studio or Assets"
+                onClick={() => actions?.onOpenStudioImagePicker?.(id, p.key)}
+              >
+                From Studio
+              </button>
+              {hasSrc && (
+                <>
+                  <button
+                    type="button"
+                    className="tex-node-img-btn nodrag nopan"
+                    title="Split spritesheet into individual pieces like Studio"
+                    onClick={() => actions?.onSplitNodeImage?.(id, p.key, strSrc)}
+                  >
+                    Split
+                  </button>
+                  <button
+                    type="button"
+                    className="tex-node-img-btn clear nodrag nopan"
+                    title="Clear image"
+                    aria-label="Clear image"
+                    onClick={() => actions?.onParamChange(id, p.key, '')}
+                  >
+                    ×
+                  </button>
+                </>
+              )}
+            </div>
+            {data.nodeType === 'image' && p.key === 'src' && hasSrc && (
+              <ImageSliceRow
+                nodeId={id}
+                src={strSrc}
+                cropX={cropX}
+                cropY={cropY}
+                cropW={cropW}
+                cropH={cropH}
+                onBatchParamChange={actions?.onBatchParamChange}
               />
-            </label>
-            <button
-              type="button"
-              className="tex-node-img-btn nodrag nopan"
-              title="Pick image from Studio or Assets"
-              onClick={() => actions?.onOpenStudioImagePicker?.(id, p.key)}
-            >
-              From Studio
-            </button>
-            {hasSrc && (
-              <>
-                <button
-                  type="button"
-                  className="tex-node-img-btn nodrag nopan"
-                  title="Split spritesheet into individual pieces like Studio"
-                  onClick={() => actions?.onSplitNodeImage?.(id, p.key, strSrc)}
-                >
-                  Split
-                </button>
-                <button
-                  type="button"
-                  className="tex-node-img-btn clear nodrag nopan"
-                  title="Clear image"
-                  aria-label="Clear image"
-                  onClick={() => actions?.onParamChange(id, p.key, '')}
-                >
-                  ×
-                </button>
-              </>
             )}
-          </div>
+          </React.Fragment>
         );
       }
 

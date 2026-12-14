@@ -243,6 +243,112 @@ export const NODE_DEFS: Record<TextureNodeType, TextureNodeDef> = {
       { key: 'roundness', label: 'Roundness', type: 'range', min: 0.1, max: 1.0, step: 0.05, default: 0.7 },
     ],
   },
+  leaf_blade: {
+    type: 'leaf_blade',
+    label: 'Leaf / Blade',
+    category: 'Generator',
+    inputs: [],
+    outputs: [{ id: 'out', label: 'Out' }],
+    params: [
+      {
+        key: 'kind',
+        label: 'Kind',
+        type: 'select',
+        options: [
+          { value: 'leaf', label: 'Leaf' },
+          { value: 'blade', label: 'Grass Blade' },
+          { value: 'fern', label: 'Fern Frond' },
+        ],
+        default: 'leaf',
+      },
+      { key: 'length', label: 'Length', type: 'range', min: 0.3, max: 0.95, step: 0.05, default: 0.8 },
+      { key: 'width', label: 'Width', type: 'range', min: 0.08, max: 0.8, step: 0.02, default: 0.36 },
+      { key: 'taper', label: 'Taper', type: 'range', min: 0.1, max: 1.0, step: 0.05, default: 0.65 },
+      { key: 'curve', label: 'Curve', type: 'range', min: -0.5, max: 0.5, step: 0.05, default: 0.08 },
+      { key: 'serration', label: 'Serration', type: 'range', min: 0, max: 0.3, step: 0.02, default: 0.06 },
+      { key: 'veins', label: 'Veins', type: 'range', min: 0, max: 1, step: 0.05, default: 0.5 },
+      { key: 'stem', label: 'Stem', type: 'range', min: 0, max: 0.3, step: 0.02, default: 0.12 },
+      { key: 'colorA', label: 'Base Color', type: 'color', default: '#2e591d' },
+      { key: 'colorB', label: 'Tip Color', type: 'color', default: '#70a83b' },
+    ],
+  },
+  veins: {
+    type: 'veins',
+    label: 'Veins / Cracks',
+    category: 'Generator',
+    inputs: [],
+    outputs: [{ id: 'out', label: 'Out' }],
+    params: [
+      { key: 'scale', label: 'Scale', type: 'range', min: 2, max: 16, step: 1, default: 5 },
+      { key: 'jitter', label: 'Jitter', type: 'range', min: 0, max: 1, step: 0.05, default: 0.85 },
+      { key: 'thickness', label: 'Thickness', type: 'range', min: 0.01, max: 0.25, step: 0.01, default: 0.06 },
+      { key: 'warp', label: 'Warp', type: 'range', min: 0, max: 0.4, step: 0.02, default: 0.12 },
+      { key: 'branches', label: 'Branches', type: 'range', min: 1, max: 3, step: 1, default: 2 },
+      { key: 'seed', label: 'Seed', type: 'range', min: 0, max: 999, step: 1, default: 1 },
+    ],
+  },
+  splatter: {
+    type: 'splatter',
+    label: 'Splatter',
+    category: 'Generator',
+    inputs: [],
+    outputs: [{ id: 'out', label: 'Out' }],
+    params: [
+      {
+        key: 'shape',
+        label: 'Shape',
+        type: 'select',
+        options: [
+          { value: 'circle', label: 'Circle' },
+          { value: 'needle', label: 'Needle' },
+          { value: 'diamond', label: 'Diamond' },
+          { value: 'leaf', label: 'Leaf' },
+        ],
+        default: 'leaf',
+      },
+      { key: 'count', label: 'Count', type: 'range', min: 4, max: 48, step: 2, default: 18 },
+      { key: 'size', label: 'Size', type: 'range', min: 0.05, max: 0.4, step: 0.01, default: 0.16 },
+      { key: 'sizeRand', label: 'Size Rand', type: 'range', min: 0, max: 0.8, step: 0.05, default: 0.35 },
+      { key: 'rotRand', label: 'Rot Rand', type: 'range', min: 0, max: 1, step: 0.05, default: 1 },
+      { key: 'opacity', label: 'Opacity', type: 'range', min: 0.3, max: 1, step: 0.05, default: 0.9 },
+      {
+        key: 'alphaOut',
+        label: 'Alpha Out',
+        type: 'select',
+        options: [
+          { value: 'yes', label: 'Transparent BG' },
+          { value: 'no', label: 'Opaque Height' },
+        ],
+        default: 'yes',
+      },
+      { key: 'seed', label: 'Seed', type: 'range', min: 0, max: 999, step: 1, default: 1 },
+    ],
+  },
+  cellular_fbm: {
+    type: 'cellular_fbm',
+    label: 'Curl / Worley FBM',
+    category: 'Generator',
+    inputs: [],
+    outputs: [{ id: 'out', label: 'Out' }],
+    params: [
+      {
+        key: 'mode',
+        label: 'Mode',
+        type: 'select',
+        options: [
+          { value: 'worley_fbm', label: 'Worley FBM' },
+          { value: 'curl', label: 'Curl Noise' },
+          { value: 'billow', label: 'Billow' },
+        ],
+        default: 'worley_fbm',
+      },
+      { key: 'scale', label: 'Scale', type: 'range', min: 1, max: 24, step: 1, default: 4 },
+      { key: 'octaves', label: 'Octaves', type: 'range', min: 1, max: 6, step: 1, default: 4 },
+      { key: 'gain', label: 'Gain', type: 'range', min: 0.2, max: 0.8, step: 0.05, default: 0.5 },
+      { key: 'curlAmt', label: 'Curl Amount', type: 'range', min: 0, max: 2, step: 0.1, default: 0.8 },
+      { key: 'seed', label: 'Seed', type: 'range', min: 0, max: 999, step: 1, default: 1 },
+    ],
+  },
   image: {
     type: 'image',
     label: 'Image',
@@ -277,6 +383,10 @@ export const NODE_DEFS: Record<TextureNodeType, TextureNodeDef> = {
         default: 'rgb',
       },
       { key: 'repeat', label: 'Repeat', type: 'range', min: 1, max: 8, step: 1, default: 1 },
+      { key: 'cropX', label: 'Crop X', type: 'range', min: 0, max: 0.95, step: 0.01, default: 0 },
+      { key: 'cropY', label: 'Crop Y', type: 'range', min: 0, max: 0.95, step: 0.01, default: 0 },
+      { key: 'cropW', label: 'Crop W', type: 'range', min: 0.05, max: 1, step: 0.01, default: 1 },
+      { key: 'cropH', label: 'Crop H', type: 'range', min: 0.05, max: 1, step: 0.01, default: 1 },
     ],
   },
   levels: {
@@ -337,6 +447,69 @@ export const NODE_DEFS: Record<TextureNodeType, TextureNodeDef> = {
       { key: 'opacity', label: 'Opacity', type: 'range', min: 0, max: 1, step: 0.02, default: 0.5 },
     ],
   },
+  height_blend: {
+    type: 'height_blend',
+    label: 'Height Blend',
+    category: 'Filter',
+    inputs: [
+      { id: 'a', label: 'Base' },
+      { id: 'b', label: 'Top' },
+      { id: 'hA', label: 'Height A' },
+      { id: 'hB', label: 'Height B' },
+    ],
+    outputs: [{ id: 'out', label: 'Out' }],
+    params: [
+      { key: 'offset', label: 'Offset', type: 'range', min: -0.5, max: 0.5, step: 0.02, default: 0 },
+      { key: 'contrast', label: 'Contrast', type: 'range', min: 0.01, max: 0.5, step: 0.01, default: 0.12 },
+    ],
+  },
+  rgba_pack: {
+    type: 'rgba_pack',
+    label: 'RGBA Pack',
+    category: 'Filter',
+    inputs: [
+      { id: 'r', label: 'R / RGB' },
+      { id: 'g', label: 'G' },
+      { id: 'b', label: 'B' },
+      { id: 'a', label: 'Alpha' },
+    ],
+    outputs: [{ id: 'out', label: 'Out' }],
+    params: [
+      {
+        key: 'mode',
+        label: 'Mode',
+        type: 'select',
+        options: [
+          { value: 'rgb_alpha', label: 'RGB + Alpha' },
+          { value: 'channels', label: 'R / G / B / A' },
+        ],
+        default: 'rgb_alpha',
+      },
+    ],
+  },
+  rgba_split: {
+    type: 'rgba_split',
+    label: 'Channel Split',
+    category: 'Filter',
+    inputs: [{ id: 'in', label: 'In' }],
+    outputs: [{ id: 'out', label: 'Out' }],
+    params: [
+      {
+        key: 'channel',
+        label: 'Channel',
+        type: 'select',
+        options: [
+          { value: 'a', label: 'Alpha' },
+          { value: 'r', label: 'Red' },
+          { value: 'g', label: 'Green' },
+          { value: 'b', label: 'Blue' },
+          { value: 'luma', label: 'Luminance' },
+          { value: 'rgb', label: 'Opaque RGB' },
+        ],
+        default: 'a',
+      },
+    ],
+  },
   warp: {
     type: 'warp',
     label: 'Warp',
@@ -389,6 +562,227 @@ export const NODE_DEFS: Record<TextureNodeType, TextureNodeDef> = {
       { key: 'offsetX', label: 'Offset X', type: 'range', min: -1, max: 1, step: 0.05, default: 0 },
       { key: 'offsetY', label: 'Offset Y', type: 'range', min: -1, max: 1, step: 0.05, default: 0 },
       { key: 'rotate', label: 'Rotate', type: 'range', min: 0, max: 360, step: 90, default: 0 },
+    ],
+  },
+  slope_blur: {
+    type: 'slope_blur',
+    label: 'Slope Blur',
+    category: 'Filter',
+    inputs: [
+      { id: 'in', label: 'In' },
+      { id: 'slope', label: 'Slope Map' },
+    ],
+    outputs: [{ id: 'out', label: 'Out' }],
+    params: [
+      { key: 'intensity', label: 'Intensity', type: 'range', min: 0, max: 0.25, step: 0.01, default: 0.06 },
+      { key: 'samples', label: 'Samples', type: 'range', min: 4, max: 16, step: 2, default: 8 },
+      {
+        key: 'mode',
+        label: 'Mode',
+        type: 'select',
+        options: [
+          { value: 'blur', label: 'Blur' },
+          { value: 'min', label: 'Min' },
+          { value: 'max', label: 'Max' },
+        ],
+        default: 'blur',
+      },
+    ],
+  },
+  dir_blur: {
+    type: 'dir_blur',
+    label: 'Directional Blur',
+    category: 'Filter',
+    inputs: [{ id: 'in', label: 'In' }],
+    outputs: [{ id: 'out', label: 'Out' }],
+    params: [
+      { key: 'angle', label: 'Angle', type: 'range', min: 0, max: 360, step: 15, default: 0 },
+      { key: 'length', label: 'Length', type: 'range', min: 0, max: 0.25, step: 0.01, default: 0.06 },
+      { key: 'samples', label: 'Samples', type: 'range', min: 4, max: 16, step: 2, default: 10 },
+    ],
+  },
+  bevel: {
+    type: 'bevel',
+    label: 'Bevel / Distance',
+    category: 'Filter',
+    inputs: [{ id: 'in', label: 'In' }],
+    outputs: [{ id: 'out', label: 'Out' }],
+    params: [
+      { key: 'radius', label: 'Radius', type: 'range', min: 1, max: 16, step: 1, default: 6 },
+      { key: 'curve', label: 'Curve', type: 'range', min: 0.3, max: 3.0, step: 0.1, default: 1.0 },
+      { key: 'threshold', label: 'Threshold', type: 'range', min: 0.05, max: 0.95, step: 0.05, default: 0.5 },
+      {
+        key: 'source',
+        label: 'Source',
+        type: 'select',
+        options: [
+          { value: 'luma', label: 'Luminance' },
+          { value: 'alpha', label: 'Alpha' },
+        ],
+        default: 'luma',
+      },
+    ],
+  },
+  color_ramp: {
+    type: 'color_ramp',
+    label: 'Color Ramp',
+    category: 'Filter',
+    inputs: [{ id: 'in', label: 'In' }],
+    outputs: [{ id: 'out', label: 'Out' }],
+    params: [
+      { key: 'c0', label: 'Stop 0', type: 'color', default: '#161914' },
+      { key: 'c1', label: 'Stop 1', type: 'color', default: '#3d5c28' },
+      { key: 'c2', label: 'Stop 2', type: 'color', default: '#71993e' },
+      { key: 'c3', label: 'Stop 3', type: 'color', default: '#bed47b' },
+      { key: 'p1', label: 'Pos 1', type: 'range', min: 0.05, max: 0.48, step: 0.02, default: 0.33 },
+      { key: 'p2', label: 'Pos 2', type: 'range', min: 0.52, max: 0.95, step: 0.02, default: 0.67 },
+      {
+        key: 'interpolation',
+        label: 'Interp',
+        type: 'select',
+        options: [
+          { value: 'linear', label: 'Linear' },
+          { value: 'smooth', label: 'Smooth' },
+          { value: 'step', label: 'Step' },
+        ],
+        default: 'smooth',
+      },
+    ],
+  },
+  hsl: {
+    type: 'hsl',
+    label: 'HSL Adjust',
+    category: 'Filter',
+    inputs: [{ id: 'in', label: 'In' }],
+    outputs: [{ id: 'out', label: 'Out' }],
+    params: [
+      { key: 'hue', label: 'Hue', type: 'range', min: -180, max: 180, step: 5, default: 0 },
+      { key: 'saturation', label: 'Saturation', type: 'range', min: 0, max: 2, step: 0.05, default: 1 },
+      { key: 'lightness', label: 'Lightness', type: 'range', min: -0.5, max: 0.5, step: 0.02, default: 0 },
+      { key: 'contrast', label: 'Contrast', type: 'range', min: 0.5, max: 2, step: 0.05, default: 1 },
+    ],
+  },
+  alpha_cutout: {
+    type: 'alpha_cutout',
+    label: 'Alpha Cutout',
+    category: 'Filter',
+    inputs: [{ id: 'in', label: 'In' }],
+    outputs: [{ id: 'out', label: 'Out' }],
+    params: [
+      {
+        key: 'mode',
+        label: 'Mode',
+        type: 'select',
+        options: [
+          { value: 'auto_key', label: 'Auto Corner Key' },
+          { value: 'key', label: 'Color Key' },
+          { value: 'luma', label: 'Luminance' },
+          { value: 'alpha', label: 'Alpha' },
+        ],
+        default: 'key',
+      },
+      { key: 'keyColor', label: 'Key Color', type: 'color', default: '#000000' },
+      { key: 'threshold', label: 'Threshold', type: 'range', min: 0.01, max: 0.95, step: 0.02, default: 0.14 },
+      { key: 'softness', label: 'Softness', type: 'range', min: 0, max: 0.3, step: 0.01, default: 0.06 },
+      { key: 'erode', label: 'Erode / Dilate', type: 'range', min: -4, max: 4, step: 1, default: 0 },
+      {
+        key: 'invert',
+        label: 'Invert Alpha',
+        type: 'select',
+        options: [
+          { value: 'no', label: 'No' },
+          { value: 'yes', label: 'Yes' },
+        ],
+        default: 'no',
+      },
+      {
+        key: 'bleed',
+        label: 'Edge Bleed',
+        type: 'select',
+        options: [
+          { value: 'yes', label: 'Yes' },
+          { value: 'no', label: 'No' },
+        ],
+        default: 'yes',
+      },
+    ],
+  },
+  high_pass: {
+    type: 'high_pass',
+    label: 'High-Pass',
+    category: 'Filter',
+    inputs: [{ id: 'in', label: 'In' }],
+    outputs: [{ id: 'out', label: 'Out' }],
+    params: [
+      { key: 'radius', label: 'Radius', type: 'range', min: 2, max: 24, step: 1, default: 8 },
+      { key: 'strength', label: 'Strength', type: 'range', min: 0.5, max: 3.0, step: 0.1, default: 1.2 },
+      {
+        key: 'mode',
+        label: 'Mode',
+        type: 'select',
+        options: [
+          { value: 'delight', label: 'De-Light' },
+          { value: 'neutral', label: 'Neutral' },
+        ],
+        default: 'delight',
+      },
+    ],
+  },
+  exposure: {
+    type: 'exposure',
+    label: 'Exposure / Gamma',
+    category: 'Filter',
+    inputs: [{ id: 'in', label: 'In' }],
+    outputs: [{ id: 'out', label: 'Out' }],
+    params: [
+      { key: 'exposure', label: 'Exposure', type: 'range', min: -3, max: 3, step: 0.1, default: 0 },
+      { key: 'gamma', label: 'Gamma', type: 'range', min: 0.2, max: 3, step: 0.05, default: 1 },
+      { key: 'offset', label: 'Offset', type: 'range', min: -0.5, max: 0.5, step: 0.02, default: 0 },
+      { key: 'desaturate', label: 'Desaturate', type: 'range', min: 0, max: 1, step: 0.05, default: 0 },
+    ],
+  },
+  delight: {
+    type: 'delight',
+    label: 'De-Light',
+    category: 'Filter',
+    inputs: [{ id: 'in', label: 'In' }],
+    outputs: [{ id: 'out', label: 'Out' }],
+    params: [
+      { key: 'radius', label: 'Radius', type: 'range', min: 4, max: 32, step: 2, default: 14 },
+      { key: 'shadowLift', label: 'Shadow Lift', type: 'range', min: 0, max: 1, step: 0.05, default: 0.65 },
+      { key: 'highlightRecover', label: 'Highlight Recover', type: 'range', min: 0, max: 1, step: 0.05, default: 0.5 },
+      { key: 'detailBoost', label: 'Detail Boost', type: 'range', min: 0.5, max: 2.5, step: 0.05, default: 1 },
+    ],
+  },
+  premultiply: {
+    type: 'premultiply',
+    label: 'Premultiply',
+    category: 'Filter',
+    inputs: [{ id: 'in', label: 'In' }],
+    outputs: [{ id: 'out', label: 'Out' }],
+    params: [
+      {
+        key: 'mode',
+        label: 'Mode',
+        type: 'select',
+        options: [
+          { value: 'unpremultiply', label: 'Unpremultiply' },
+          { value: 'premultiply', label: 'Premultiply' },
+        ],
+        default: 'unpremultiply',
+      },
+      { key: 'alphaFloor', label: 'Alpha Floor', type: 'range', min: 0.005, max: 0.1, step: 0.005, default: 0.01 },
+    ],
+  },
+  edge_bleed: {
+    type: 'edge_bleed',
+    label: 'Edge Bleed',
+    category: 'Filter',
+    inputs: [{ id: 'in', label: 'In' }],
+    outputs: [{ id: 'out', label: 'Out' }],
+    params: [
+      { key: 'radius', label: 'Radius', type: 'range', min: 1, max: 16, step: 1, default: 6 },
+      { key: 'threshold', label: 'Threshold', type: 'range', min: 0.01, max: 0.9, step: 0.02, default: 0.1 },
     ],
   },
   tile_sampler: {
@@ -490,6 +884,29 @@ export const NODE_DEFS: Record<TextureNodeType, TextureNodeDef> = {
       },
       { key: 'offsetX', label: 'Offset X', type: 'range', min: -1, max: 1, step: 0.05, default: 0 },
       { key: 'offsetY', label: 'Offset Y', type: 'range', min: -1, max: 1, step: 0.05, default: 0 },
+    ],
+  },
+  sprite_frame: {
+    type: 'sprite_frame',
+    label: 'Sprite Frame',
+    category: 'Tiling',
+    inputs: [{ id: 'in', label: 'In' }],
+    outputs: [{ id: 'out', label: 'Out' }],
+    params: [
+      { key: 'margin', label: 'Margin', type: 'range', min: 0, max: 0.35, step: 0.01, default: 0.1 },
+      { key: 'scale', label: 'Scale', type: 'range', min: 0.4, max: 1.4, step: 0.05, default: 1 },
+      { key: 'offsetX', label: 'Offset X', type: 'range', min: -0.5, max: 0.5, step: 0.02, default: 0 },
+      { key: 'offsetY', label: 'Offset Y', type: 'range', min: -0.5, max: 0.5, step: 0.02, default: 0 },
+      {
+        key: 'bgAlpha',
+        label: 'Background',
+        type: 'select',
+        options: [
+          { value: 'transparent', label: 'Transparent' },
+          { value: 'opaque', label: 'Opaque Black' },
+        ],
+        default: 'transparent',
+      },
     ],
   },
   normal: {
@@ -966,6 +1383,17 @@ interface CachedImageEntry {
 }
 
 const imageCache = new Map<string, CachedImageEntry>();
+const cropPiecesCache = new Map<string, Promise<ImageCropPiece[]>>();
+
+export interface ImageCropPiece {
+  label: string;
+  cropX: number;
+  cropY: number;
+  cropW: number;
+  cropH: number;
+  width: number;
+  height: number;
+}
 
 export function registerCachedImageData(
   src: string,
@@ -975,6 +1403,7 @@ export function registerCachedImageData(
   canvas: HTMLCanvasElement | null = null
 ): void {
   if (!src) return;
+  cropPiecesCache.delete(src);
   const existing = imageCache.get(src);
   const listeners = existing?.listeners || new Set<() => void>();
   imageCache.set(src, {
@@ -1093,6 +1522,194 @@ export function preloadGraphImages(nodes: TextureGraphNode[]): Promise<void> {
     }
   }
   return pending.length ? Promise.all(pending).then(() => undefined) : Promise.resolve();
+}
+
+export function detectImageCropPiecesFromRgba(
+  width: number,
+  height: number,
+  rgba: Uint8ClampedArray
+): ImageCropPiece[] {
+  const W = Math.floor(width);
+  const H = Math.floor(height);
+  if (W <= 0 || H <= 0 || rgba.length < W * H * 4) return [];
+  const pixelCount = W * H;
+
+  let translucent = 0;
+  for (let i = 3; i < pixelCount * 4; i += 4) {
+    if (rgba[i] < 250) translucent++;
+  }
+  const hasAlpha = translucent > pixelCount * 0.01;
+
+  const alphaMask = new Uint8Array(pixelCount);
+  if (hasAlpha) {
+    for (let i = 0; i < pixelCount; i++) alphaMask[i] = rgba[i * 4 + 3];
+  } else {
+    const s = Math.max(2, Math.round(Math.min(W, H) * 0.02));
+    let kr = 0;
+    let kg = 0;
+    let kb = 0;
+    let kCount = 0;
+    const corners: [number, number][] = [
+      [0, 0],
+      [W - s, 0],
+      [0, H - s],
+      [W - s, H - s],
+    ];
+    for (const [cx, cy] of corners) {
+      for (let yy = Math.max(0, cy); yy < Math.min(H, cy + s); yy++) {
+        for (let xx = Math.max(0, cx); xx < Math.min(W, cx + s); xx++) {
+          const o = (yy * W + xx) * 4;
+          kr += rgba[o];
+          kg += rgba[o + 1];
+          kb += rgba[o + 2];
+          kCount++;
+        }
+      }
+    }
+    if (kCount > 0) {
+      kr /= kCount;
+      kg /= kCount;
+      kb /= kCount;
+    }
+    const t0 = 0.14;
+    const t1 = t0 + 0.06;
+    for (let i = 0; i < pixelCount; i++) {
+      const o = i * 4;
+      const dr = rgba[o] - kr;
+      const dg = rgba[o + 1] - kg;
+      const db = rgba[o + 2] - kb;
+      const dist = Math.sqrt(dr * dr + dg * dg + db * db) / 441.67295593;
+      const a = Math.min(1, Math.max(0, (dist - t0) / Math.max(1e-4, t1 - t0)));
+      const smoothA = a * a * (3 - 2 * a);
+      alphaMask[i] = Math.min(rgba[o + 3], Math.round(smoothA * 255));
+    }
+  }
+
+  const ms = Math.min(1, 480 / Math.max(W, H));
+  const mw = Math.max(1, Math.ceil(W * ms));
+  const mh = Math.max(1, Math.ceil(H * ms));
+  const cellOf = new Int32Array(W);
+  for (let xx = 0; xx < W; xx++) cellOf[xx] = Math.min(mw - 1, Math.floor(xx * ms));
+  const mask = new Uint8Array(mw * mh);
+  for (let yy = 0; yy < H; yy++) {
+    const row = Math.min(mh - 1, Math.floor(yy * ms)) * mw;
+    for (let xx = 0; xx < W; xx++) {
+      const a = alphaMask[yy * W + xx];
+      const m = row + cellOf[xx];
+      if (a > mask[m]) mask[m] = a;
+    }
+  }
+
+  const solid = new Uint8Array(mw * mh);
+  for (let i = 0; i < mw * mh; i++) solid[i] = mask[i] > 40 ? 1 : 0;
+
+  const mergeR = Math.max(1, Math.min(6, Math.round(6 * ms)));
+  const tmp = new Uint8Array(mw * mh);
+  const grown = new Uint8Array(mw * mh);
+  for (let y = 0; y < mh; y++) {
+    let run = 0;
+    for (let xx = -mergeR; xx < mw + mergeR; xx++) {
+      if (xx + mergeR < mw && solid[y * mw + xx + mergeR]) run++;
+      if (xx - mergeR - 1 >= 0 && solid[y * mw + xx - mergeR - 1]) run--;
+      if (xx >= 0 && xx < mw) tmp[y * mw + xx] = run > 0 ? 1 : 0;
+    }
+  }
+  for (let xx = 0; xx < mw; xx++) {
+    let run = 0;
+    for (let y = -mergeR; y < mh + mergeR; y++) {
+      if (y + mergeR < mh && tmp[(y + mergeR) * mw + xx]) run++;
+      if (y - mergeR - 1 >= 0 && tmp[(y - mergeR - 1) * mw + xx]) run--;
+      if (y >= 0 && y < mh) grown[y * mw + xx] = run > 0 ? 1 : 0;
+    }
+  }
+
+  const lab = new Int32Array(mw * mh).fill(-1);
+  const comps: { x0: number; y0: number; x1: number; y1: number; area: number }[] = [];
+  const stack: number[] = [];
+  for (let sIdx = 0; sIdx < mw * mh; sIdx++) {
+    if (!grown[sIdx] || lab[sIdx] >= 0) continue;
+    const id = comps.length;
+    const cp = { x0: 1e9, y0: 1e9, x1: -1, y1: -1, area: 0 };
+    comps.push(cp);
+    lab[sIdx] = id;
+    stack.push(sIdx);
+    while (stack.length > 0) {
+      const i = stack.pop()!;
+      const px = i % mw;
+      const py = (i / mw) | 0;
+      if (solid[i]) {
+        cp.area++;
+        if (px < cp.x0) cp.x0 = px;
+        if (py < cp.y0) cp.y0 = py;
+        if (px > cp.x1) cp.x1 = px;
+        if (py > cp.y1) cp.y1 = py;
+      }
+      for (let oy = -1; oy <= 1; oy++) {
+        for (let ox = -1; ox <= 1; ox++) {
+          if (ox === 0 && oy === 0) continue;
+          const nx = px + ox;
+          const ny = py + oy;
+          if (nx < 0 || ny < 0 || nx >= mw || ny >= mh) continue;
+          const j = ny * mw + nx;
+          if (grown[j] && lab[j] < 0) {
+            lab[j] = id;
+            stack.push(j);
+          }
+        }
+      }
+    }
+  }
+
+  let maxArea = 1;
+  for (const cp of comps) if (cp.area > maxArea) maxArea = cp.area;
+  let keep = comps.filter((cp) => cp.area > 0 && cp.area >= maxArea * 0.03);
+  if (keep.length > 64) {
+    keep.sort((a, b) => b.area - a.area);
+    keep = keep.slice(0, 64);
+  }
+  if (!keep.length) return [];
+
+  const pad = 2;
+  const rects = keep.map((cp) => ({
+    x0: Math.max(0, Math.min(W, Math.floor(cp.x0 / ms) - pad)),
+    y0: Math.max(0, Math.min(H, Math.floor(cp.y0 / ms) - pad)),
+    x1: Math.max(0, Math.min(W, Math.ceil((cp.x1 + 1) / ms) + pad)),
+    y1: Math.max(0, Math.min(H, Math.ceil((cp.y1 + 1) / ms) + pad)),
+  }));
+  let rowH = 1;
+  for (const r of rects) rowH = Math.max(rowH, (r.y1 - r.y0) * 0.5);
+  rects.sort((a, b) => (Math.abs(a.y0 - b.y0) < rowH ? a.x0 - b.x0 : a.y0 - b.y0));
+
+  return rects.map((r, i) => ({
+    label: `Piece ${i + 1}`,
+    cropX: r.x0 / W,
+    cropY: r.y0 / H,
+    cropW: (r.x1 - r.x0) / W,
+    cropH: (r.y1 - r.y0) / H,
+    width: r.x1 - r.x0,
+    height: r.y1 - r.y0,
+  }));
+}
+
+export function detectImageCropPieces(src: string): Promise<ImageCropPiece[]> {
+  if (!src) return Promise.resolve([]);
+  const existing = cropPiecesCache.get(src);
+  if (existing) return existing;
+  const promise = (async () => {
+    const cached = getCachedImage(src);
+    if (!cached) return [];
+    if (cached.status === 'loading') {
+      await new Promise<void>((resolve) => {
+        cached.listeners.add(resolve);
+      });
+    }
+    if (cached.status !== 'ready' || !cached.rgba || cached.width <= 0 || cached.height <= 0) {
+      return [];
+    }
+    return detectImageCropPiecesFromRgba(cached.width, cached.height, cached.rgba);
+  })();
+  cropPiecesCache.set(src, promise);
+  return promise;
 }
 
 /* ============================================================================
@@ -2197,6 +2814,7 @@ uniform vec2 u_imgSize;
 uniform int u_fit; // 0=cover, 1=contain, 2=stretch
 uniform int u_channel; // 0=rgb, 1=luma, 2=alpha, 3=r, 4=g, 5=b
 uniform float u_repeat;
+uniform vec4 u_crop; // cropX, cropY, cropW, cropH
 void main() {
   if (u_hasTex == 0) {
     float cx = floor(v_uv.x * 8.0);
@@ -2206,9 +2824,13 @@ void main() {
     outColor = vec4(vec3(v), 1.0);
     return;
   }
+  float cx = clamp(u_crop.x, 0.0, 0.95);
+  float cy = clamp(u_crop.y, 0.0, 0.95);
+  float cw = clamp(u_crop.z, 0.01, 1.0 - cx);
+  float ch = clamp(u_crop.w, 0.01, 1.0 - cy);
   vec2 uv = fract(v_uv * max(1.0, round(u_repeat)));
   vec2 suv = uv;
-  float aspect = u_imgSize.x / max(1.0, u_imgSize.y);
+  float aspect = (u_imgSize.x * cw) / max(1.0, u_imgSize.y * ch);
   if (u_fit == 0) {
     if (aspect > 1.0) {
       suv.x = (uv.x - 0.5) / aspect + 0.5;
@@ -2226,7 +2848,8 @@ void main() {
       return;
     }
   }
-  vec4 texel = texture(u_tex, clamp(suv, 0.0, 1.0));
+  vec2 tuv = vec2(cx + clamp(suv.x, 0.0, 1.0) * cw, (1.0 - cy - ch) + clamp(suv.y, 0.0, 1.0) * ch);
+  vec4 texel = texture(u_tex, tuv);
   if (u_channel == 2) {
     outColor = vec4(vec3(texel.a), 1.0);
     return;
@@ -2245,6 +2868,820 @@ void main() {
 }
 `;
 
+const FS_LEAF_BLADE = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 outColor;
+uniform int u_kind; // 0=leaf, 1=blade, 2=fern
+uniform float u_length;
+uniform float u_width;
+uniform float u_taper;
+uniform float u_curve;
+uniform float u_serration;
+uniform float u_veins;
+uniform float u_stem;
+uniform vec3 u_colorA;
+uniform vec3 u_colorB;
+void main() {
+  vec2 p = v_uv - 0.5;
+  float len = max(0.01, u_length);
+  float tNorm = (p.y + len * 0.5) / len;
+  float cx = u_curve * tNorm * tNorm;
+  float dx = abs(p.x - cx);
+
+  float tn = clamp(tNorm, 0.0, 1.0);
+  float profile = 0.0;
+  if (u_kind == 0) {
+    float s = sin(tn * 3.14159265);
+    float baseP = s <= 0.0001 ? 0.0 : pow(s, u_taper);
+    profile = baseP * (1.0 - u_serration * abs(sin(tn * 24.0)));
+  } else if (u_kind == 1) {
+    float inv = 1.0 - tn;
+    float tipP = inv <= 0.0001 ? 0.0 : pow(inv, u_taper);
+    profile = tipP * sqrt(clamp(tn * 6.0, 0.0, 1.0));
+  } else {
+    profile = abs(sin(tn * 22.0)) * (1.0 - 0.55 * tn);
+  }
+  float halfW = u_width * 0.5 * profile;
+  float aa = 0.0075;
+  float yDist = tNorm * len;
+  float yMask = smoothstep(-0.012, 0.004, yDist) * (1.0 - smoothstep(len - 0.004, len + 0.012, yDist));
+  float laminaAlpha = halfW > 0.0005 ? (1.0 - smoothstep(halfW - aa, halfW + aa, dx)) * yMask : 0.0;
+
+  float stemW = clamp(u_width * 0.055, 0.004, 0.016);
+  float stemTop = u_kind == 2 ? len * 0.96 : len * 0.06;
+  float stemWLocal = u_kind == 2 ? stemW * (1.0 - 0.7 * tn) : stemW;
+  float stemAlpha = 0.0;
+  if (u_stem > 0.001 || u_kind == 2) {
+    float stemBot = -u_stem * len;
+    float sY = smoothstep(stemBot - aa, stemBot + aa, yDist) * (1.0 - smoothstep(stemTop - aa, stemTop + aa, yDist));
+    stemAlpha = (1.0 - smoothstep(stemWLocal - aa, stemWLocal + aa, dx)) * sY;
+  }
+
+  float alpha = clamp(max(laminaAlpha, stemAlpha), 0.0, 1.0);
+  if (alpha <= 0.0001) {
+    outColor = vec4(0.0);
+    return;
+  }
+
+  float normDx = halfW > 0.001 ? clamp(dx / halfW, 0.0, 1.0) : 0.0;
+  float gradT = clamp(tn * 0.75 + normDx * 0.25, 0.0, 1.0);
+  vec3 col = mix(u_colorA, u_colorB, gradT);
+
+  float midrib = (1.0 - smoothstep(0.002, 0.012, dx)) * (1.0 - smoothstep(0.84, 1.0, tn)) * yMask;
+  float veinCoord = tn * 14.0 - (dx / max(0.04, u_width * 0.5)) * 2.2;
+  float veinWave = abs(sin(veinCoord * 3.14159265));
+  float latVein = (1.0 - smoothstep(0.0, 0.14, veinWave)) * smoothstep(0.004, 0.025, dx) * (1.0 - smoothstep(0.65, 1.0, normDx)) * yMask;
+  float veinAmt = clamp(max(midrib * 0.9, latVein * 0.7) * u_veins, 0.0, 1.0);
+  vec3 veinCol = mix(u_colorA * 0.68, u_colorB * 1.15, midrib * 0.45);
+  col = mix(col, veinCol, veinAmt * 0.7);
+
+  if (stemAlpha > laminaAlpha && tNorm < 0.02) {
+    col = mix(u_colorA * 0.85, col, clamp(laminaAlpha / max(0.001, alpha), 0.0, 1.0));
+  }
+  outColor = vec4(clamp(col, 0.0, 1.0), alpha);
+}
+`;
+
+const FS_VEINS = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 outColor;
+uniform float u_scale;
+uniform float u_jitter;
+uniform float u_thickness;
+uniform float u_warp;
+uniform int u_branches;
+uniform int u_seed;
+${GLSL_NOISE_COMMON}
+float voronoiEdge(vec2 uv, int periodInt, float jitter, int seed) {
+  ivec2 period = ivec2(periodInt);
+  vec2 x = fract(uv) * vec2(period);
+  ivec2 n = ivec2(floor(x));
+  vec2 f = fract(x);
+  float md1 = 8.0;
+  vec2 mr = vec2(0.0);
+  ivec2 bestG = ivec2(0);
+  for (int j = -2; j <= 2; j++) {
+    for (int i = -2; i <= 2; i++) {
+      ivec2 g = ivec2(i, j);
+      vec2 rnd = hash22(n + g, period, seed);
+      vec2 o = 0.5 + (rnd - 0.5) * jitter;
+      vec2 r = vec2(g) - f + o;
+      float d = dot(r, r);
+      if (d < md1) {
+        md1 = d;
+        mr = r;
+        bestG = g;
+      }
+    }
+  }
+  float md = 8.0;
+  for (int j = -2; j <= 2; j++) {
+    for (int i = -2; i <= 2; i++) {
+      ivec2 g = bestG + ivec2(i, j);
+      vec2 rnd = hash22(n + g, period, seed);
+      vec2 o = 0.5 + (rnd - 0.5) * jitter;
+      vec2 r = vec2(g) - f + o;
+      if (dot(mr - r, mr - r) > 0.00001) {
+        md = min(md, dot(0.5 * (mr + r), normalize(r - mr)));
+      }
+    }
+  }
+  return max(0.0, md);
+}
+void main() {
+  int baseP = max(2, int(round(u_scale)));
+  float wx = periodicGradNoise(v_uv, ivec2(baseP), u_seed + 17) - 0.5;
+  float wy = periodicGradNoise(v_uv, ivec2(baseP), u_seed + 53) - 0.5;
+  vec2 wuv = fract(v_uv + vec2(wx, wy) * u_warp);
+  float acc = 0.0;
+  float amp = 1.0;
+  int p = baseP;
+  for (int o = 0; o < 3; o++) {
+    if (o >= u_branches) break;
+    float ed = voronoiEdge(wuv, p, u_jitter, u_seed + o * 97);
+    float thick = max(0.002, u_thickness * (1.0 + float(o) * 0.35));
+    float ridge = 1.0 - smoothstep(0.0, thick, ed);
+    acc = max(acc, ridge * amp);
+    amp *= 0.65;
+    p = min(64, p * 2);
+  }
+  outColor = vec4(vec3(clamp(acc, 0.0, 1.0)), 1.0);
+}
+`;
+
+const FS_SPLATTER = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 outColor;
+uniform int u_shape; // 0=circle, 1=needle, 2=diamond, 3=leaf
+uniform float u_count;
+uniform float u_size;
+uniform float u_sizeRand;
+uniform float u_rotRand;
+uniform float u_opacity;
+uniform int u_alphaOut; // 1=yes, 0=no
+uniform int u_seed;
+${GLSL_NOISE_COMMON}
+float evalShapeSDF(vec2 lp, int shape) {
+  if (shape == 0) {
+    return length(lp) - 1.0;
+  } else if (shape == 1) {
+    return (length(vec2(lp.x / 0.26, lp.y)) - 1.0) * 0.26;
+  } else if (shape == 2) {
+    return (abs(lp.x) / 0.62 + abs(lp.y) - 1.0) * 0.52;
+  } else {
+    float a = 0.5;
+    float r = (a * a + 1.0) / (2.0 * a);
+    float d = r - a;
+    return length(vec2(abs(lp.x) + d, lp.y)) - r;
+  }
+}
+void main() {
+  int g = max(2, int(ceil(sqrt(u_count))));
+  ivec2 per = ivec2(g);
+  float keepProb = clamp(u_count / float(g * g), 0.0, 1.0);
+  vec2 p = fract(v_uv) * float(g);
+  ivec2 base = ivec2(floor(p));
+  vec4 acc = vec4(0.0);
+  float hAcc = 0.0;
+  for (int j = -2; j <= 2; j++) {
+    for (int i = -2; i <= 2; i++) {
+      ivec2 cell = base + ivec2(i, j);
+      vec2 rnd1 = hash22(cell, per, u_seed);
+      vec2 rnd2 = hash22(cell, per, u_seed + 137);
+      vec2 rnd3 = hash22(cell, per, u_seed + 271);
+      if (rnd3.x > keepProb) continue;
+      vec2 center = vec2(cell) + 0.15 + rnd1 * 0.7;
+      vec2 d = p - center;
+      float rad = max(0.02, (u_size * 0.5) * float(g) * (1.0 + (rnd2.x - 0.5) * 2.0 * u_sizeRand));
+      if (dot(d, d) > rad * rad * 1.4) continue;
+      float ang = (rnd2.y - 0.5) * 6.2831853 * u_rotRand;
+      float ca = cos(ang);
+      float sa = sin(ang);
+      vec2 lp = vec2(d.x * ca + d.y * sa, -d.x * sa + d.y * ca) / rad;
+      float sd = evalShapeSDF(lp, u_shape);
+      float aa = clamp(0.03 / max(0.05, rad), 0.005, 0.08);
+      float mask = 1.0 - smoothstep(-aa, aa, sd);
+      if (mask <= 0.001) continue;
+      float lum = 0.5 + 0.5 * rnd3.y;
+      float saAlpha = mask * u_opacity;
+      if (u_alphaOut == 1) {
+        acc.rgb = vec3(lum) * saAlpha + acc.rgb * (1.0 - saAlpha);
+        acc.a = saAlpha + acc.a * (1.0 - saAlpha);
+      } else {
+        hAcc = max(hAcc, lum * saAlpha);
+      }
+    }
+  }
+  if (u_alphaOut == 1) {
+    vec3 outRgb = acc.a > 0.0001 ? acc.rgb / acc.a : vec3(0.0);
+    outColor = vec4(clamp(outRgb, 0.0, 1.0), clamp(acc.a, 0.0, 1.0));
+  } else {
+    outColor = vec4(vec3(clamp(hAcc, 0.0, 1.0)), 1.0);
+  }
+}
+`;
+
+const FS_CELLULAR_FBM = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 outColor;
+uniform int u_mode; // 0=worley_fbm, 1=curl, 2=billow
+uniform float u_scale;
+uniform int u_octaves;
+uniform float u_gain;
+uniform float u_curlAmt;
+uniform int u_seed;
+uniform float u_size;
+${GLSL_NOISE_COMMON}
+float worleyF1(vec2 uv, int periodInt, int seed) {
+  ivec2 period = ivec2(periodInt);
+  vec2 x = fract(uv) * vec2(period);
+  ivec2 n = ivec2(floor(x));
+  vec2 f = fract(x);
+  float md1 = 8.0;
+  for (int j = -1; j <= 1; j++) {
+    for (int i = -1; i <= 1; i++) {
+      ivec2 g = ivec2(i, j);
+      vec2 rnd = hash22(n + g, period, seed);
+      vec2 o = 0.1 + 0.8 * rnd;
+      vec2 r = vec2(g) - f + o;
+      md1 = min(md1, dot(r, r));
+    }
+  }
+  return clamp(sqrt(md1), 0.0, 1.0);
+}
+void main() {
+  int baseP = max(1, int(round(u_scale)));
+  vec2 uv = v_uv;
+  if (u_mode == 1 && u_curlAmt > 0.001) {
+    float eps = 0.004;
+    float pL = periodicGradNoise(uv - vec2(eps, 0.0), ivec2(baseP), u_seed + 19);
+    float pR = periodicGradNoise(uv + vec2(eps, 0.0), ivec2(baseP), u_seed + 19);
+    float pD = periodicGradNoise(uv - vec2(0.0, eps), ivec2(baseP), u_seed + 19);
+    float pU = periodicGradNoise(uv + vec2(0.0, eps), ivec2(baseP), u_seed + 19);
+    vec2 curl = vec2((pU - pD) / (2.0 * eps), -(pR - pL) / (2.0 * eps)) / float(baseP);
+    uv = fract(uv + curl * u_curlAmt * 0.12);
+  }
+  float sum = 0.0;
+  float amp = 1.0;
+  float norm = 0.0;
+  int p = baseP;
+  for (int o = 0; o < 6; o++) {
+    if (o >= u_octaves) break;
+    float nyq = o == 0 ? 1.0 : clamp(1.0 - (float(p) / (u_size * 0.5) - 0.5) * 2.0, 0.0, 1.0);
+    if (o > 0 && nyq <= 0.0) break;
+    float n = 0.0;
+    if (u_mode == 0) {
+      n = 1.0 - worleyF1(uv, p, u_seed + o * 97);
+    } else if (u_mode == 2) {
+      n = abs(periodicGradNoise(uv, ivec2(p), u_seed + o * 97) * 2.0 - 1.0);
+    } else {
+      n = periodicGradNoise(uv, ivec2(p), u_seed + o * 97);
+    }
+    float w = amp * nyq;
+    sum += n * w;
+    norm += w;
+    amp *= u_gain;
+    p = min(1024, p * 2);
+  }
+  float val = clamp(sum / max(norm, 0.0001), 0.0, 1.0);
+  outColor = vec4(vec3(val), 1.0);
+}
+`;
+
+const FS_SPRITE_FRAME = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 outColor;
+uniform sampler2D u_in;
+uniform float u_margin;
+uniform float u_scale;
+uniform float u_offsetX;
+uniform float u_offsetY;
+uniform int u_bgOpaque; // 0=transparent, 1=opaque
+uniform vec2 u_texel;
+void main() {
+  float inner = max(0.001, 1.0 - 2.0 * u_margin);
+  vec2 framed = (v_uv - u_margin) / inner;
+  vec2 suv = (framed - 0.5 - vec2(u_offsetX, u_offsetY)) / max(0.05, u_scale) + 0.5;
+  if (framed.x < 0.0 || framed.x > 1.0 || framed.y < 0.0 || framed.y > 1.0 ||
+      suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) {
+    outColor = u_bgOpaque == 1 ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(0.0, 0.0, 0.0, 0.0);
+    return;
+  }
+  vec2 clamped = clamp(suv, u_texel * 0.5, 1.0 - u_texel * 0.5);
+  outColor = texture(u_in, clamped);
+}
+`;
+
+const FS_HEIGHT_BLEND = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 outColor;
+uniform sampler2D u_a;
+uniform sampler2D u_b;
+uniform sampler2D u_hA;
+uniform sampler2D u_hB;
+uniform int u_hasA;
+uniform int u_hasB;
+uniform int u_hasHA;
+uniform int u_hasHB;
+uniform float u_offset;
+uniform float u_contrast;
+void main() {
+  if (u_hasA == 0 && u_hasB == 0) {
+    outColor = vec4(0.5, 0.5, 0.5, 1.0);
+    return;
+  }
+  if (u_hasA == 1 && u_hasB == 0) {
+    outColor = texture(u_a, v_uv);
+    return;
+  }
+  if (u_hasA == 0 && u_hasB == 1) {
+    outColor = texture(u_b, v_uv);
+    return;
+  }
+  const vec3 lumW = vec3(0.299, 0.587, 0.114);
+  vec4 ca = texture(u_a, v_uv);
+  vec4 cb = texture(u_b, v_uv);
+  float ha = u_hasHA == 1 ? dot(texture(u_hA, v_uv).rgb, lumW) : dot(ca.rgb, lumW);
+  float hb = u_hasHB == 1 ? dot(texture(u_hB, v_uv).rgb, lumW) : dot(cb.rgb, lumW);
+  float diff = (hb + u_offset) - ha;
+  float c = max(0.001, u_contrast);
+  float w = smoothstep(-c, c, diff) * cb.a;
+  float outA = clamp(mix(ca.a, max(ca.a, cb.a), w), 0.0, 1.0);
+  vec3 outRgb = ca.a < 0.001 && cb.a > 0.001 ? cb.rgb : mix(ca.rgb, cb.rgb, w);
+  outColor = vec4(clamp(outRgb, 0.0, 1.0), outA);
+}
+`;
+
+const FS_RGBA_PACK = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 outColor;
+uniform sampler2D u_r;
+uniform sampler2D u_g;
+uniform sampler2D u_b;
+uniform sampler2D u_a;
+uniform int u_hasR;
+uniform int u_hasG;
+uniform int u_hasB;
+uniform int u_hasA;
+uniform int u_mode; // 0=rgb_alpha, 1=channels
+void main() {
+  const vec3 lumW = vec3(0.299, 0.587, 0.114);
+  if (u_mode == 0) {
+    vec4 cr = u_hasR == 1 ? texture(u_r, v_uv) : vec4(0.5, 0.5, 0.5, 1.0);
+    float alpha = u_hasA == 1 ? dot(texture(u_a, v_uv).rgb, lumW) : cr.a;
+    outColor = vec4(clamp(cr.rgb, 0.0, 1.0), clamp(alpha, 0.0, 1.0));
+  } else {
+    float r = u_hasR == 1 ? dot(texture(u_r, v_uv).rgb, lumW) : 0.0;
+    float g = u_hasG == 1 ? dot(texture(u_g, v_uv).rgb, lumW) : 0.0;
+    float b = u_hasB == 1 ? dot(texture(u_b, v_uv).rgb, lumW) : 0.0;
+    float a = u_hasA == 1 ? dot(texture(u_a, v_uv).rgb, lumW) : 1.0;
+    outColor = vec4(clamp(vec4(r, g, b, a), 0.0, 1.0));
+  }
+}
+`;
+
+const FS_RGBA_SPLIT = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 outColor;
+uniform sampler2D u_in;
+uniform int u_channel; // 0=r, 1=g, 2=b, 3=a, 4=luma, 5=rgb
+void main() {
+  vec4 c = texture(u_in, v_uv);
+  if (u_channel == 5) {
+    outColor = vec4(c.rgb, 1.0);
+    return;
+  }
+  float v = c.a;
+  if (u_channel == 0) v = c.r;
+  else if (u_channel == 1) v = c.g;
+  else if (u_channel == 2) v = c.b;
+  else if (u_channel == 4) v = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+  outColor = vec4(vec3(clamp(v, 0.0, 1.0)), 1.0);
+}
+`;
+
+const FS_SLOPE_BLUR = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 outColor;
+uniform sampler2D u_in;
+uniform sampler2D u_slope;
+uniform int u_hasSlope;
+uniform vec2 u_texel;
+uniform float u_resScale;
+uniform float u_intensity;
+uniform int u_samples;
+uniform int u_mode; // 0=blur, 1=min, 2=max
+float sampleSlope(vec2 uv) {
+  vec4 c = u_hasSlope == 1 ? texture(u_slope, uv) : texture(u_in, uv);
+  return dot(c.rgb, vec3(0.299, 0.587, 0.114));
+}
+void main() {
+  const vec3 lumW = vec3(0.299, 0.587, 0.114);
+  float hL = sampleSlope(v_uv - vec2(u_texel.x, 0.0));
+  float hR = sampleSlope(v_uv + vec2(u_texel.x, 0.0));
+  float hD = sampleSlope(v_uv - vec2(0.0, u_texel.y));
+  float hU = sampleSlope(v_uv + vec2(0.0, u_texel.y));
+  vec2 grad = vec2(hR - hL, hU - hD);
+  vec2 stepVec = grad * (u_intensity * 8.0 * u_resScale);
+  int n = clamp(u_samples, 2, 16);
+  float denom = max(1.0, float(n - 1));
+  vec4 acc = vec4(0.0);
+  vec4 best = vec4(0.0);
+  float bestLum = u_mode == 1 ? 1e9 : -1e9;
+  for (int i = 0; i < 16; i++) {
+    if (i >= n) break;
+    float t = (float(i) / denom) * 2.0 - 1.0;
+    vec4 s = texture(u_in, v_uv + stepVec * t);
+    if (u_mode == 0) {
+      acc += s;
+    } else {
+      float lum = dot(s.rgb, lumW);
+      if ((u_mode == 1 && lum < bestLum) || (u_mode == 2 && lum > bestLum)) {
+        bestLum = lum;
+        best = s;
+      }
+    }
+  }
+  if (u_mode == 0) {
+    outColor = clamp(acc / float(n), 0.0, 1.0);
+  } else {
+    outColor = clamp(best, 0.0, 1.0);
+  }
+}
+`;
+
+const FS_DIR_BLUR = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 outColor;
+uniform sampler2D u_in;
+uniform float u_angle;
+uniform float u_length;
+uniform int u_samples;
+void main() {
+  float rad = radians(u_angle);
+  vec2 dir = vec2(cos(rad), sin(rad));
+  int n = clamp(u_samples, 2, 16);
+  float denom = max(1.0, float(n - 1));
+  vec4 acc = vec4(0.0);
+  float wsum = 0.0;
+  for (int i = 0; i < 16; i++) {
+    if (i >= n) break;
+    float t = (float(i) / denom) * 2.0 - 1.0;
+    float w = 1.0 - abs(t) * 0.6;
+    acc += texture(u_in, v_uv + dir * (t * u_length)) * w;
+    wsum += w;
+  }
+  outColor = clamp(acc / max(wsum, 0.0001), 0.0, 1.0);
+}
+`;
+
+const FS_BEVEL = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 outColor;
+uniform sampler2D u_in;
+uniform vec2 u_texel;
+uniform float u_radius;
+uniform float u_curve;
+uniform float u_threshold;
+uniform int u_source; // 0=luma, 1=alpha
+float sampleVal(vec2 uv) {
+  vec4 c = texture(u_in, uv);
+  return u_source == 1 ? c.a : dot(c.rgb, vec3(0.299, 0.587, 0.114));
+}
+void main() {
+  float centerVal = sampleVal(v_uv);
+  if (centerVal < u_threshold) {
+    outColor = vec4(0.0, 0.0, 0.0, 1.0);
+    return;
+  }
+  int r = clamp(int(round(u_radius)), 1, 16);
+  float r2 = float(r * r);
+  float minD2 = r2;
+  for (int iy = -16; iy <= 16; iy++) {
+    if (iy < -r || iy > r) continue;
+    for (int ix = -16; ix <= 16; ix++) {
+      if (ix < -r || ix > r) continue;
+      float d2 = float(ix * ix + iy * iy);
+      if (d2 > r2 || d2 >= minD2) continue;
+      float val = sampleVal(v_uv + vec2(float(ix), float(iy)) * u_texel);
+      if (val < u_threshold) {
+        minD2 = d2;
+      }
+    }
+  }
+  float minDist = sqrt(minD2);
+  float d = clamp(minDist / max(1.0, float(r)), 0.0, 1.0);
+  float outVal = d <= 0.0 ? 0.0 : pow(d, 1.0 / max(0.2, u_curve));
+  outColor = vec4(vec3(clamp(outVal, 0.0, 1.0)), 1.0);
+}
+`;
+
+const FS_COLOR_RAMP = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 outColor;
+uniform sampler2D u_in;
+uniform vec3 u_c0;
+uniform vec3 u_c1;
+uniform vec3 u_c2;
+uniform vec3 u_c3;
+uniform float u_p1;
+uniform float u_p2;
+uniform int u_interp; // 0=linear, 1=smooth, 2=step
+void main() {
+  vec4 c = texture(u_in, v_uv);
+  float lum = clamp(dot(c.rgb, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
+  float p1 = clamp(u_p1, 0.01, 0.98);
+  float p2 = clamp(u_p2, p1 + 0.01, 0.99);
+  vec3 a = u_c0;
+  vec3 b = u_c1;
+  float t = 0.0;
+  if (lum < p1) {
+    a = u_c0;
+    b = u_c1;
+    t = lum / p1;
+  } else if (lum < p2) {
+    a = u_c1;
+    b = u_c2;
+    t = (lum - p1) / (p2 - p1);
+  } else {
+    a = u_c2;
+    b = u_c3;
+    t = (lum - p2) / (1.0 - p2);
+  }
+  t = clamp(t, 0.0, 1.0);
+  float f = t;
+  if (u_interp == 1) f = t * t * (3.0 - 2.0 * t);
+  else if (u_interp == 2) f = t < 0.5 ? 0.0 : 1.0;
+  outColor = vec4(clamp(mix(a, b, f), 0.0, 1.0), c.a);
+}
+`;
+
+const FS_HSL = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 outColor;
+uniform sampler2D u_in;
+uniform float u_hue;
+uniform float u_saturation;
+uniform float u_lightness;
+uniform float u_contrast;
+vec3 rgb2hsl(vec3 c) {
+  float maxC = max(max(c.r, c.g), c.b);
+  float minC = min(min(c.r, c.g), c.b);
+  float l = 0.5 * (maxC + minC);
+  float d = maxC - minC;
+  if (d < 1e-5) return vec3(0.0, 0.0, l);
+  float s = l > 0.5 ? d / max(1e-5, 2.0 - maxC - minC) : d / max(1e-5, maxC + minC);
+  float h = 0.0;
+  if (maxC == c.r) {
+    h = (c.g - c.b) / d + (c.g < c.b ? 6.0 : 0.0);
+  } else if (maxC == c.g) {
+    h = (c.b - c.r) / d + 2.0;
+  } else {
+    h = (c.r - c.g) / d + 4.0;
+  }
+  return vec3(h / 6.0, s, l);
+}
+float hue2rgb(float p, float q, float t) {
+  float tt = fract(t);
+  if (tt < 1.0 / 6.0) return p + (q - p) * 6.0 * tt;
+  if (tt < 0.5) return q;
+  if (tt < 2.0 / 3.0) return p + (q - p) * (2.0 / 3.0 - tt) * 6.0;
+  return p;
+}
+vec3 hsl2rgb(vec3 hsl) {
+  if (hsl.y <= 1e-5) return vec3(hsl.z);
+  float q = hsl.z < 0.5 ? hsl.z * (1.0 + hsl.y) : hsl.z + hsl.y - hsl.z * hsl.y;
+  float p = 2.0 * hsl.z - q;
+  return vec3(
+    hue2rgb(p, q, hsl.x + 1.0 / 3.0),
+    hue2rgb(p, q, hsl.x),
+    hue2rgb(p, q, hsl.x - 1.0 / 3.0)
+  );
+}
+void main() {
+  vec4 c = texture(u_in, v_uv);
+  vec3 hsl = rgb2hsl(clamp(c.rgb, 0.0, 1.0));
+  hsl.x = fract(hsl.x + u_hue / 360.0);
+  hsl.y = clamp(hsl.y * u_saturation, 0.0, 1.0);
+  hsl.z = clamp(hsl.z + u_lightness, 0.0, 1.0);
+  vec3 rgb = hsl2rgb(hsl);
+  rgb = clamp((rgb - 0.5) * u_contrast + 0.5, 0.0, 1.0);
+  outColor = vec4(rgb, c.a);
+}
+`;
+
+const FS_ALPHA_CUTOUT = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 outColor;
+uniform sampler2D u_in;
+uniform vec2 u_texel;
+uniform int u_mode; // 0=key, 1=luma, 2=alpha, 3=auto_key
+uniform vec3 u_keyColor;
+uniform float u_threshold;
+uniform float u_softness;
+uniform int u_erode;
+uniform int u_invert; // 0=no, 1=yes
+uniform int u_bleed; // 0=no, 1=yes
+float evalRawMask(vec4 c, vec3 keyCol) {
+  if (u_mode == 2) return c.a;
+  if (u_mode == 1) return dot(c.rgb, vec3(0.299, 0.587, 0.114));
+  return length(c.rgb - keyCol) / 1.7320508;
+}
+void main() {
+  vec3 keyCol = u_keyColor;
+  if (u_mode == 3) {
+    keyCol = 0.25 * (
+      texture(u_in, vec2(0.01, 0.01)).rgb +
+      texture(u_in, vec2(0.99, 0.01)).rgb +
+      texture(u_in, vec2(0.01, 0.99)).rgb +
+      texture(u_in, vec2(0.99, 0.99)).rgb
+    );
+  }
+  vec4 center = texture(u_in, v_uv);
+  float mask = evalRawMask(center, keyCol);
+  int er = clamp(u_erode, -4, 4);
+  if (er > 0) {
+    float r2 = float(er * er);
+    for (int iy = -4; iy <= 4; iy++) {
+      if (iy < -er || iy > er) continue;
+      for (int ix = -4; ix <= 4; ix++) {
+        if (ix < -er || ix > er) continue;
+        if (float(ix * ix + iy * iy) > r2) continue;
+        float m = evalRawMask(texture(u_in, v_uv + vec2(float(ix), float(iy)) * u_texel), keyCol);
+        mask = min(mask, m);
+      }
+    }
+  } else if (er < 0) {
+    int r = -er;
+    float r2 = float(r * r);
+    for (int iy = -4; iy <= 4; iy++) {
+      if (iy < -r || iy > r) continue;
+      for (int ix = -4; ix <= 4; ix++) {
+        if (ix < -r || ix > r) continue;
+        if (float(ix * ix + iy * iy) > r2) continue;
+        float m = evalRawMask(texture(u_in, v_uv + vec2(float(ix), float(iy)) * u_texel), keyCol);
+        mask = max(mask, m);
+      }
+    }
+  }
+  float outA = smoothstep(u_threshold, u_threshold + max(0.001, u_softness), mask);
+  if (u_invert == 1) outA = 1.0 - outA;
+  vec3 outRgb = center.rgb;
+  if (u_bleed == 1 && outA < 0.1) {
+    float bestD2 = 1e9;
+    for (int iy = -4; iy <= 4; iy++) {
+      for (int ix = -4; ix <= 4; ix++) {
+        float d2 = float(ix * ix + iy * iy);
+        if (d2 < 0.5 || d2 > 16.0 || d2 >= bestD2) continue;
+        vec4 sc = texture(u_in, v_uv + vec2(float(ix), float(iy)) * u_texel);
+        float sm = evalRawMask(sc, keyCol);
+        if (u_invert == 1 ? (sm <= u_threshold) : (sm > u_threshold)) {
+          bestD2 = d2;
+          outRgb = sc.rgb;
+        }
+      }
+    }
+  }
+  outColor = vec4(clamp(outRgb, 0.0, 1.0), clamp(outA, 0.0, 1.0));
+}
+`;
+
+const FS_HIGH_PASS = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 outColor;
+uniform sampler2D u_in;
+uniform sampler2D u_blur;
+uniform float u_strength;
+uniform int u_mode; // 0=delight, 1=neutral
+void main() {
+  vec4 c = texture(u_in, v_uv);
+  vec4 b = texture(u_blur, v_uv);
+  vec3 res;
+  if (u_mode == 1) {
+    res = clamp(vec3(0.5) + (c.rgb - b.rgb) * u_strength, 0.0, 1.0);
+  } else {
+    const vec3 lumaW = vec3(0.299, 0.587, 0.114);
+    float lc = dot(c.rgb, lumaW);
+    float lb = dot(b.rgb, lumaW);
+    res = clamp(c.rgb + (lc - lb) * (u_strength - 1.0) - (lb - 0.5), 0.0, 1.0);
+  }
+  outColor = vec4(res, c.a);
+}
+`;
+
+const FS_EXPOSURE = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 outColor;
+uniform sampler2D u_in;
+uniform float u_exposure;
+uniform float u_gamma;
+uniform float u_offset;
+uniform float u_desaturate;
+void main() {
+  vec4 c = texture(u_in, v_uv);
+  vec3 rgb = clamp(c.rgb * pow(2.0, u_exposure) + vec3(u_offset), 0.0, 1.0);
+  float invG = 1.0 / max(0.05, u_gamma);
+  rgb = vec3(
+    rgb.r <= 0.0 ? 0.0 : pow(rgb.r, invG),
+    rgb.g <= 0.0 ? 0.0 : pow(rgb.g, invG),
+    rgb.b <= 0.0 ? 0.0 : pow(rgb.b, invG)
+  );
+  float luma = dot(rgb, vec3(0.299, 0.587, 0.114));
+  rgb = mix(rgb, vec3(luma), clamp(u_desaturate, 0.0, 1.0));
+  outColor = vec4(clamp(rgb, 0.0, 1.0), c.a);
+}
+`;
+
+const FS_DELIGHT = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 outColor;
+uniform sampler2D u_in;
+uniform sampler2D u_blur;
+uniform float u_shadowLift;
+uniform float u_highlightRecover;
+uniform float u_detailBoost;
+void main() {
+  vec4 c = texture(u_in, v_uv);
+  vec4 b = texture(u_blur, v_uv);
+  float lb = dot(b.rgb, vec3(0.299, 0.587, 0.114));
+  float lift = lb < 0.5 ? (0.5 - lb) * u_shadowLift : 0.0;
+  float recover = lb > 0.5 ? (lb - 0.5) * u_highlightRecover : 0.0;
+  vec3 res = c.rgb + vec3(lift - recover) + (c.rgb - b.rgb) * (u_detailBoost - 1.0);
+  outColor = vec4(clamp(res, 0.0, 1.0), c.a);
+}
+`;
+
+const FS_PREMULTIPLY = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 outColor;
+uniform sampler2D u_in;
+uniform int u_mode; // 0=unpremultiply, 1=premultiply
+uniform float u_alphaFloor;
+void main() {
+  vec4 c = texture(u_in, v_uv);
+  vec3 rgb = c.rgb;
+  if (u_mode == 1) {
+    rgb = clamp(c.rgb * c.a, 0.0, 1.0);
+  } else if (c.a > u_alphaFloor) {
+    rgb = clamp(c.rgb / c.a, 0.0, 1.0);
+  }
+  outColor = vec4(rgb, c.a);
+}
+`;
+
+const FS_EDGE_BLEED = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 outColor;
+uniform sampler2D u_in;
+uniform vec2 u_texel;
+uniform int u_radius;
+uniform float u_threshold;
+void main() {
+  vec4 c = texture(u_in, v_uv);
+  if (c.a >= u_threshold) {
+    outColor = c;
+    return;
+  }
+  int rad = clamp(u_radius, 1, 16);
+  float r2Max = float(rad * rad);
+  float bestD2 = 1e9;
+  vec3 bestRgb = c.rgb;
+  for (int iy = -16; iy <= 16; iy++) {
+    if (iy < -rad || iy > rad) continue;
+    for (int ix = -16; ix <= 16; ix++) {
+      if (ix < -rad || ix > rad) continue;
+      float d2 = float(ix * ix + iy * iy);
+      if (d2 < 0.5 || d2 > r2Max || d2 >= bestD2) continue;
+      vec4 s = texture(u_in, v_uv + vec2(float(ix), float(iy)) * u_texel);
+      if (s.a >= u_threshold) {
+        bestD2 = d2;
+        bestRgb = s.rgb;
+      }
+    }
+  }
+  outColor = vec4(clamp(bestRgb, 0.0, 1.0), c.a);
+}
+`;
+
 const FS_BY_TYPE: Record<string, string> = {
   simplex: FS_SIMPLEX,
   voronoi: FS_VORONOI,
@@ -2256,18 +3693,37 @@ const FS_BY_TYPE: Record<string, string> = {
   brick: FS_BRICK,
   musgrave: FS_MUSGRAVE,
   weave: FS_WEAVE,
+  leaf_blade: FS_LEAF_BLADE,
+  veins: FS_VEINS,
+  splatter: FS_SPLATTER,
+  cellular_fbm: FS_CELLULAR_FBM,
   image: FS_IMAGE,
   levels: FS_LEVELS,
   colorize: FS_COLORIZE,
   blend: FS_BLEND,
+  height_blend: FS_HEIGHT_BLEND,
+  rgba_pack: FS_RGBA_PACK,
+  rgba_split: FS_RGBA_SPLIT,
   warp: FS_WARP,
   blur: FS_BLUR,
   invert: FS_INVERT,
   transform: FS_TRANSFORM,
+  slope_blur: FS_SLOPE_BLUR,
+  dir_blur: FS_DIR_BLUR,
+  bevel: FS_BEVEL,
+  color_ramp: FS_COLOR_RAMP,
+  hsl: FS_HSL,
+  alpha_cutout: FS_ALPHA_CUTOUT,
+  high_pass: FS_HIGH_PASS,
+  exposure: FS_EXPOSURE,
+  delight: FS_DELIGHT,
+  premultiply: FS_PREMULTIPLY,
+  edge_bleed: FS_EDGE_BLEED,
   tile_sampler: FS_TILE_SAMPLER,
   make_tileable: FS_MAKE_TILEABLE,
   hex_tile: FS_HEX_TILE,
   mirror_tile: FS_MIRROR_TILE,
+  sprite_frame: FS_SPRITE_FRAME,
   normal: FS_NORMAL,
   ao: FS_AO,
   curvature: FS_CURVATURE,
@@ -2476,6 +3932,7 @@ function evaluateTextureGraphWebGL2(
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     let blurPing: { tex: WebGLTexture; fbo: WebGLFramebuffer } | null = null;
+    let hpBlurRT: { tex: WebGLTexture; fbo: WebGLFramebuffer } | null = null;
     let outputNode: TextureGraphNode | null = null;
 
     for (const node of ordered) {
@@ -2843,6 +4300,314 @@ function evaluateTextureGraphWebGL2(
         gl.uniform1i(gl.getUniformLocation(prog, 'u_fit'), fit);
         gl.uniform1i(gl.getUniformLocation(prog, 'u_channel'), ch);
         gl.uniform1f(gl.getUniformLocation(prog, 'u_repeat'), numParam(params, 'repeat', 1));
+        gl.uniform4f(
+          gl.getUniformLocation(prog, 'u_crop'),
+          numParam(params, 'cropX', 0),
+          numParam(params, 'cropY', 0),
+          numParam(params, 'cropW', 1),
+          numParam(params, 'cropH', 1)
+        );
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else if (nt === 'leaf_blade') {
+        const prog = getProgram(st, 'leaf_blade');
+        gl.useProgram(prog);
+        const kindStr = strParam(params, 'kind', 'leaf');
+        const kind = kindStr === 'blade' ? 1 : kindStr === 'fern' ? 2 : 0;
+        const cA = parseHexRGB(params.colorA ?? '#2e591d');
+        const cB = parseHexRGB(params.colorB ?? '#70a83b');
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_kind'), kind);
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_length'), numParam(params, 'length', 0.8));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_width'), numParam(params, 'width', 0.36));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_taper'), numParam(params, 'taper', 0.65));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_curve'), numParam(params, 'curve', 0.08));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_serration'), numParam(params, 'serration', 0.06));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_veins'), numParam(params, 'veins', 0.5));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_stem'), numParam(params, 'stem', 0.12));
+        gl.uniform3f(gl.getUniformLocation(prog, 'u_colorA'), cA[0], cA[1], cA[2]);
+        gl.uniform3f(gl.getUniformLocation(prog, 'u_colorB'), cB[0], cB[1], cB[2]);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else if (nt === 'veins') {
+        const prog = getProgram(st, 'veins');
+        gl.useProgram(prog);
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_scale'), numParam(params, 'scale', 5));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_jitter'), numParam(params, 'jitter', 0.85));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_thickness'), numParam(params, 'thickness', 0.06));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_warp'), numParam(params, 'warp', 0.12));
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_branches'), Math.round(numParam(params, 'branches', 2)));
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_seed'), Math.round(numParam(params, 'seed', 1)));
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else if (nt === 'splatter') {
+        const prog = getProgram(st, 'splatter');
+        gl.useProgram(prog);
+        const shStr = strParam(params, 'shape', 'leaf');
+        const sh = shStr === 'circle' ? 0 : shStr === 'needle' ? 1 : shStr === 'diamond' ? 2 : 3;
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_shape'), sh);
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_count'), numParam(params, 'count', 18));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_size'), numParam(params, 'size', 0.16));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_sizeRand'), numParam(params, 'sizeRand', 0.35));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_rotRand'), numParam(params, 'rotRand', 1));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_opacity'), numParam(params, 'opacity', 0.9));
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_alphaOut'), strParam(params, 'alphaOut', 'yes') === 'no' ? 0 : 1);
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_seed'), Math.round(numParam(params, 'seed', 1)));
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else if (nt === 'cellular_fbm') {
+        const prog = getProgram(st, 'cellular_fbm');
+        gl.useProgram(prog);
+        const modeStr = strParam(params, 'mode', 'worley_fbm');
+        const mode = modeStr === 'curl' ? 1 : modeStr === 'billow' ? 2 : 0;
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_mode'), mode);
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_scale'), numParam(params, 'scale', 4));
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_octaves'), Math.round(numParam(params, 'octaves', 4)));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_gain'), numParam(params, 'gain', 0.5));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_curlAmt'), numParam(params, 'curlAmt', 0.8));
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_seed'), Math.round(numParam(params, 'seed', 1)));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_size'), size);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else if (nt === 'sprite_frame') {
+        const prog = getProgram(st, 'sprite_frame');
+        gl.useProgram(prog);
+        bindTex(gl, 0, getInTex('in') || neutralRT.tex, gl.getUniformLocation(prog, 'u_in'));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_margin'), numParam(params, 'margin', 0.1));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_scale'), numParam(params, 'scale', 1));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_offsetX'), numParam(params, 'offsetX', 0));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_offsetY'), numParam(params, 'offsetY', 0));
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_bgOpaque'), strParam(params, 'bgAlpha', 'transparent') === 'opaque' ? 1 : 0);
+        gl.uniform2f(gl.getUniformLocation(prog, 'u_texel'), 1 / size, 1 / size);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else if (nt === 'height_blend') {
+        const prog = getProgram(st, 'height_blend');
+        gl.useProgram(prog);
+        const texA = getInTex('a');
+        const texB = getInTex('b');
+        const texHA = getInTex('hA');
+        const texHB = getInTex('hB');
+        bindTex(gl, 0, texA || neutralRT.tex, gl.getUniformLocation(prog, 'u_a'));
+        bindTex(gl, 1, texB || neutralRT.tex, gl.getUniformLocation(prog, 'u_b'));
+        bindTex(gl, 2, texHA || neutralRT.tex, gl.getUniformLocation(prog, 'u_hA'));
+        bindTex(gl, 3, texHB || neutralRT.tex, gl.getUniformLocation(prog, 'u_hB'));
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_hasA'), texA ? 1 : 0);
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_hasB'), texB ? 1 : 0);
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_hasHA'), texHA ? 1 : 0);
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_hasHB'), texHB ? 1 : 0);
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_offset'), numParam(params, 'offset', 0));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_contrast'), numParam(params, 'contrast', 0.12));
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else if (nt === 'rgba_pack') {
+        const prog = getProgram(st, 'rgba_pack');
+        gl.useProgram(prog);
+        const texR = getInTex('r');
+        const texG = getInTex('g');
+        const texB = getInTex('b');
+        const texA = getInTex('a');
+        bindTex(gl, 0, texR || neutralRT.tex, gl.getUniformLocation(prog, 'u_r'));
+        bindTex(gl, 1, texG || neutralRT.tex, gl.getUniformLocation(prog, 'u_g'));
+        bindTex(gl, 2, texB || neutralRT.tex, gl.getUniformLocation(prog, 'u_b'));
+        bindTex(gl, 3, texA || neutralRT.tex, gl.getUniformLocation(prog, 'u_a'));
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_hasR'), texR ? 1 : 0);
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_hasG'), texG ? 1 : 0);
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_hasB'), texB ? 1 : 0);
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_hasA'), texA ? 1 : 0);
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_mode'), strParam(params, 'mode', 'rgb_alpha') === 'channels' ? 1 : 0);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else if (nt === 'rgba_split') {
+        const prog = getProgram(st, 'rgba_split');
+        gl.useProgram(prog);
+        bindTex(gl, 0, getInTex('in') || neutralRT.tex, gl.getUniformLocation(prog, 'u_in'));
+        const chStr = strParam(params, 'channel', 'a');
+        const ch = chStr === 'r' ? 0 : chStr === 'g' ? 1 : chStr === 'b' ? 2 : chStr === 'luma' ? 4 : chStr === 'rgb' ? 5 : 3;
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_channel'), ch);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else if (nt === 'slope_blur') {
+        const prog = getProgram(st, 'slope_blur');
+        gl.useProgram(prog);
+        const texIn = getInTex('in');
+        const texSlope = getInTex('slope');
+        const modeStr = strParam(params, 'mode', 'blur');
+        const mode = modeStr === 'min' ? 1 : modeStr === 'max' ? 2 : 0;
+        bindTex(gl, 0, texIn || neutralRT.tex, gl.getUniformLocation(prog, 'u_in'));
+        bindTex(gl, 1, texSlope || neutralRT.tex, gl.getUniformLocation(prog, 'u_slope'));
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_hasSlope'), texSlope ? 1 : 0);
+        gl.uniform2f(gl.getUniformLocation(prog, 'u_texel'), 1 / size, 1 / size);
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_resScale'), size / 256);
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_intensity'), numParam(params, 'intensity', 0.06));
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_samples'), Math.round(numParam(params, 'samples', 8)));
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_mode'), mode);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else if (nt === 'dir_blur') {
+        const prog = getProgram(st, 'dir_blur');
+        gl.useProgram(prog);
+        bindTex(gl, 0, getInTex('in') || neutralRT.tex, gl.getUniformLocation(prog, 'u_in'));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_angle'), numParam(params, 'angle', 0));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_length'), numParam(params, 'length', 0.06));
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_samples'), Math.round(numParam(params, 'samples', 10)));
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else if (nt === 'bevel') {
+        const prog = getProgram(st, 'bevel');
+        gl.useProgram(prog);
+        bindTex(gl, 0, getInTex('in') || neutralRT.tex, gl.getUniformLocation(prog, 'u_in'));
+        gl.uniform2f(gl.getUniformLocation(prog, 'u_texel'), 1 / size, 1 / size);
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_radius'), numParam(params, 'radius', 6));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_curve'), numParam(params, 'curve', 1.0));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_threshold'), numParam(params, 'threshold', 0.5));
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_source'), strParam(params, 'source', 'luma') === 'alpha' ? 1 : 0);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else if (nt === 'color_ramp') {
+        const prog = getProgram(st, 'color_ramp');
+        gl.useProgram(prog);
+        bindTex(gl, 0, getInTex('in') || neutralRT.tex, gl.getUniformLocation(prog, 'u_in'));
+        const c0 = parseHexRGB(params.c0 ?? '#161914');
+        const c1 = parseHexRGB(params.c1 ?? '#3d5c28');
+        const c2 = parseHexRGB(params.c2 ?? '#71993e');
+        const c3 = parseHexRGB(params.c3 ?? '#bed47b');
+        const interpStr = strParam(params, 'interpolation', 'smooth');
+        const interp = interpStr === 'linear' ? 0 : interpStr === 'step' ? 2 : 1;
+        gl.uniform3f(gl.getUniformLocation(prog, 'u_c0'), c0[0], c0[1], c0[2]);
+        gl.uniform3f(gl.getUniformLocation(prog, 'u_c1'), c1[0], c1[1], c1[2]);
+        gl.uniform3f(gl.getUniformLocation(prog, 'u_c2'), c2[0], c2[1], c2[2]);
+        gl.uniform3f(gl.getUniformLocation(prog, 'u_c3'), c3[0], c3[1], c3[2]);
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_p1'), numParam(params, 'p1', 0.33));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_p2'), numParam(params, 'p2', 0.67));
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_interp'), interp);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else if (nt === 'hsl') {
+        const prog = getProgram(st, 'hsl');
+        gl.useProgram(prog);
+        bindTex(gl, 0, getInTex('in') || neutralRT.tex, gl.getUniformLocation(prog, 'u_in'));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_hue'), numParam(params, 'hue', 0));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_saturation'), numParam(params, 'saturation', 1));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_lightness'), numParam(params, 'lightness', 0));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_contrast'), numParam(params, 'contrast', 1));
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else if (nt === 'alpha_cutout') {
+        const prog = getProgram(st, 'alpha_cutout');
+        gl.useProgram(prog);
+        bindTex(gl, 0, getInTex('in') || neutralRT.tex, gl.getUniformLocation(prog, 'u_in'));
+        const modeStr = strParam(params, 'mode', 'key');
+        const mode = modeStr === 'alpha' ? 2 : modeStr === 'luma' ? 1 : modeStr === 'auto_key' ? 3 : 0;
+        const kc = parseHexRGB(params.keyColor ?? '#000000');
+        gl.uniform2f(gl.getUniformLocation(prog, 'u_texel'), 1 / size, 1 / size);
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_mode'), mode);
+        gl.uniform3f(gl.getUniformLocation(prog, 'u_keyColor'), kc[0], kc[1], kc[2]);
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_threshold'), numParam(params, 'threshold', 0.14));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_softness'), numParam(params, 'softness', 0.06));
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_erode'), Math.round(numParam(params, 'erode', 0)));
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_invert'), strParam(params, 'invert', 'no') === 'yes' ? 1 : 0);
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_bleed'), strParam(params, 'bleed', 'yes') === 'no' ? 0 : 1);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else if (nt === 'high_pass') {
+        const blurProg = getProgram(st, 'blur');
+        gl.useProgram(blurProg);
+        const radPx = (numParam(params, 'radius', 8) * size) / 256;
+        const inTex = getInTex('in') || neutralRT.tex;
+        const uInLoc = gl.getUniformLocation(blurProg, 'u_in');
+        const uDirLoc = gl.getUniformLocation(blurProg, 'u_dir');
+        if (!blurPing) blurPing = getScratch();
+        if (!hpBlurRT) hpBlurRT = getScratch();
+        if (radPx <= 0.01) {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, hpBlurRT.fbo);
+          bindTex(gl, 0, inTex, uInLoc);
+          gl.uniform2f(uDirLoc, 1 / size, 0);
+          gl.uniform1f(gl.getUniformLocation(blurProg, 'u_step'), 1);
+          gl.uniform1i(gl.getUniformLocation(blurProg, 'u_taps'), 0);
+          gl.uniform1f(gl.getUniformLocation(blurProg, 'u_sigma'), 1);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        } else {
+          const passes = radPx > 64 ? 2 : 1;
+          const passRad = passes === 2 ? radPx / Math.SQRT2 : radPx;
+          const taps = Math.min(32, Math.max(1, Math.ceil(passRad)));
+          const step = passRad / taps;
+          const sigma = Math.max(0.5, passRad * 0.45);
+          gl.uniform1f(gl.getUniformLocation(blurProg, 'u_step'), step);
+          gl.uniform1i(gl.getUniformLocation(blurProg, 'u_taps'), taps);
+          gl.uniform1f(gl.getUniformLocation(blurProg, 'u_sigma'), sigma);
+          for (let pass = 0; pass < passes; pass++) {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, blurPing.fbo);
+            bindTex(gl, 0, pass === 0 ? inTex : hpBlurRT.tex, uInLoc);
+            gl.uniform2f(uDirLoc, 1 / size, 0);
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, hpBlurRT.fbo);
+            bindTex(gl, 0, blurPing.tex, uInLoc);
+            gl.uniform2f(uDirLoc, 0, 1 / size);
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+          }
+        }
+        const hpProg = getProgram(st, 'high_pass');
+        gl.useProgram(hpProg);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fbo);
+        bindTex(gl, 0, inTex, gl.getUniformLocation(hpProg, 'u_in'));
+        bindTex(gl, 1, hpBlurRT.tex, gl.getUniformLocation(hpProg, 'u_blur'));
+        gl.uniform1f(gl.getUniformLocation(hpProg, 'u_strength'), numParam(params, 'strength', 1.2));
+        gl.uniform1i(gl.getUniformLocation(hpProg, 'u_mode'), strParam(params, 'mode', 'delight') === 'neutral' ? 1 : 0);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else if (nt === 'exposure') {
+        const prog = getProgram(st, 'exposure');
+        gl.useProgram(prog);
+        bindTex(gl, 0, getInTex('in') || neutralRT.tex, gl.getUniformLocation(prog, 'u_in'));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_exposure'), numParam(params, 'exposure', 0));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_gamma'), numParam(params, 'gamma', 1));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_offset'), numParam(params, 'offset', 0));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_desaturate'), numParam(params, 'desaturate', 0));
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else if (nt === 'delight') {
+        const blurProg = getProgram(st, 'blur');
+        gl.useProgram(blurProg);
+        const radPx = (numParam(params, 'radius', 14) * size) / 256;
+        const inTex = getInTex('in') || neutralRT.tex;
+        const uInLoc = gl.getUniformLocation(blurProg, 'u_in');
+        const uDirLoc = gl.getUniformLocation(blurProg, 'u_dir');
+        if (!blurPing) blurPing = getScratch();
+        if (!hpBlurRT) hpBlurRT = getScratch();
+        if (radPx <= 0.01) {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, hpBlurRT.fbo);
+          bindTex(gl, 0, inTex, uInLoc);
+          gl.uniform2f(uDirLoc, 1 / size, 0);
+          gl.uniform1f(gl.getUniformLocation(blurProg, 'u_step'), 1);
+          gl.uniform1i(gl.getUniformLocation(blurProg, 'u_taps'), 0);
+          gl.uniform1f(gl.getUniformLocation(blurProg, 'u_sigma'), 1);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        } else {
+          const passes = radPx > 64 ? 2 : 1;
+          const passRad = passes === 2 ? radPx / Math.SQRT2 : radPx;
+          const taps = Math.min(32, Math.max(1, Math.ceil(passRad)));
+          const step = passRad / taps;
+          const sigma = Math.max(0.5, passRad * 0.45);
+          gl.uniform1f(gl.getUniformLocation(blurProg, 'u_step'), step);
+          gl.uniform1i(gl.getUniformLocation(blurProg, 'u_taps'), taps);
+          gl.uniform1f(gl.getUniformLocation(blurProg, 'u_sigma'), sigma);
+          for (let pass = 0; pass < passes; pass++) {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, blurPing.fbo);
+            bindTex(gl, 0, pass === 0 ? inTex : hpBlurRT.tex, uInLoc);
+            gl.uniform2f(uDirLoc, 1 / size, 0);
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, hpBlurRT.fbo);
+            bindTex(gl, 0, blurPing.tex, uInLoc);
+            gl.uniform2f(uDirLoc, 0, 1 / size);
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+          }
+        }
+        const dlProg = getProgram(st, 'delight');
+        gl.useProgram(dlProg);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fbo);
+        bindTex(gl, 0, inTex, gl.getUniformLocation(dlProg, 'u_in'));
+        bindTex(gl, 1, hpBlurRT.tex, gl.getUniformLocation(dlProg, 'u_blur'));
+        gl.uniform1f(gl.getUniformLocation(dlProg, 'u_shadowLift'), numParam(params, 'shadowLift', 0.65));
+        gl.uniform1f(gl.getUniformLocation(dlProg, 'u_highlightRecover'), numParam(params, 'highlightRecover', 0.5));
+        gl.uniform1f(gl.getUniformLocation(dlProg, 'u_detailBoost'), numParam(params, 'detailBoost', 1));
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else if (nt === 'premultiply') {
+        const prog = getProgram(st, 'premultiply');
+        gl.useProgram(prog);
+        bindTex(gl, 0, getInTex('in') || neutralRT.tex, gl.getUniformLocation(prog, 'u_in'));
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_mode'), strParam(params, 'mode', 'unpremultiply') === 'premultiply' ? 1 : 0);
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_alphaFloor'), numParam(params, 'alphaFloor', 0.01));
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else if (nt === 'edge_bleed') {
+        const prog = getProgram(st, 'edge_bleed');
+        gl.useProgram(prog);
+        bindTex(gl, 0, getInTex('in') || neutralRT.tex, gl.getUniformLocation(prog, 'u_in'));
+        gl.uniform2f(gl.getUniformLocation(prog, 'u_texel'), 1 / size, 1 / size);
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_radius'), Math.min(16, Math.max(1, Math.round(numParam(params, 'radius', 6)))));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_threshold'), numParam(params, 'threshold', 0.1));
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
 
@@ -3151,6 +4916,61 @@ function evaluateTextureGraphFallback(
       const src = getIn('in') || neutral;
       const radPx = (numParam(params, 'radius', 2) * size) / 256;
       cpuGaussianBlur(src, out, size, radPx);
+    } else if (nt === 'high_pass') {
+      const src = getIn('in') || neutral;
+      const radPx = (numParam(params, 'radius', 8) * size) / 256;
+      const strength = numParam(params, 'strength', 1.2);
+      const mode = strParam(params, 'mode', 'delight');
+      const blurBuf = new Float32Array(size * size * 4);
+      cpuGaussianBlur(src, blurBuf, size, radPx);
+      const total = size * size * 4;
+      for (let i = 0; i < total; i += 4) {
+        const cr = src[i];
+        const cg = src[i + 1];
+        const cb = src[i + 2];
+        const br = blurBuf[i];
+        const bg = blurBuf[i + 1];
+        const bb = blurBuf[i + 2];
+        if (mode === 'neutral') {
+          out[i] = clamp01(0.5 + (cr - br) * strength);
+          out[i + 1] = clamp01(0.5 + (cg - bg) * strength);
+          out[i + 2] = clamp01(0.5 + (cb - bb) * strength);
+        } else {
+          const lc = cr * 0.299 + cg * 0.587 + cb * 0.114;
+          const lb = br * 0.299 + bg * 0.587 + bb * 0.114;
+          const delta = (lc - lb) * (strength - 1) - (lb - 0.5);
+          out[i] = clamp01(cr + delta);
+          out[i + 1] = clamp01(cg + delta);
+          out[i + 2] = clamp01(cb + delta);
+        }
+        out[i + 3] = clamp01(src[i + 3]);
+      }
+    } else if (nt === 'delight') {
+      const src = getIn('in') || neutral;
+      const radPx = (numParam(params, 'radius', 14) * size) / 256;
+      const shadowLift = numParam(params, 'shadowLift', 0.65);
+      const highlightRecover = numParam(params, 'highlightRecover', 0.5);
+      const detailBoost = numParam(params, 'detailBoost', 1);
+      const blurBuf = new Float32Array(size * size * 4);
+      cpuGaussianBlur(src, blurBuf, size, radPx);
+      const total = size * size * 4;
+      for (let i = 0; i < total; i += 4) {
+        const cr = src[i];
+        const cg = src[i + 1];
+        const cb = src[i + 2];
+        const br = blurBuf[i];
+        const bg = blurBuf[i + 1];
+        const bb = blurBuf[i + 2];
+        const lb = br * 0.299 + bg * 0.587 + bb * 0.114;
+        const lift = lb < 0.5 ? (0.5 - lb) * shadowLift : 0;
+        const recover = lb > 0.5 ? (lb - 0.5) * highlightRecover : 0;
+        const shift = lift - recover;
+        const dbMul = detailBoost - 1;
+        out[i] = clamp01(cr + shift + (cr - br) * dbMul);
+        out[i + 1] = clamp01(cg + shift + (cg - bg) * dbMul);
+        out[i + 2] = clamp01(cb + shift + (cb - bb) * dbMul);
+        out[i + 3] = clamp01(src[i + 3]);
+      }
     } else if (nt === 'image') {
       const src = strParam(params, 'src', '');
       const cached = getCachedImage(src, onImageReady);
@@ -3158,19 +4978,23 @@ function evaluateTextureGraphFallback(
       const fitStr = strParam(params, 'fit', 'cover');
       const chStr = strParam(params, 'channel', 'rgb');
       const rep = Math.max(1, Math.round(numParam(params, 'repeat', 1)));
+      const cx = Math.min(0.95, Math.max(0, numParam(params, 'cropX', 0)));
+      const cy = Math.min(0.95, Math.max(0, numParam(params, 'cropY', 0)));
+      const cw = Math.min(1 - cx, Math.max(0.01, numParam(params, 'cropW', 1)));
+      const ch = Math.min(1 - cy, Math.max(0.01, numParam(params, 'cropH', 1)));
       const imgW = hasTex && cached ? cached.width : 1;
       const imgH = hasTex && cached ? cached.height : 1;
       const rgba = hasTex && cached ? cached.rgba! : null;
-      const aspect = imgW / Math.max(1, imgH);
+      const aspect = (imgW * cw) / Math.max(1, imgH * ch);
       for (let py = 0; py < size; py++) {
         const v = 1 - (py + 0.5) / size;
         for (let px = 0; px < size; px++) {
           const u = (px + 0.5) / size;
           const idx = (py * size + px) * 4;
           if (!rgba) {
-            const cx = Math.floor(u * 8);
-            const cy = Math.floor(v * 8);
-            const chk = ((cx + cy) % 2 + 2) % 2;
+            const ckx = Math.floor(u * 8);
+            const cky = Math.floor(v * 8);
+            const chk = ((ckx + cky) % 2 + 2) % 2;
             const val = chk === 1 ? 0.18 : 0.13;
             out[idx] = val;
             out[idx + 1] = val;
@@ -3198,8 +5022,10 @@ function evaluateTextureGraphFallback(
           }
           const csuvx = clamp01(suvx);
           const csuvy = clamp01(suvy);
-          const gx = csuvx * imgW - 0.5;
-          const gy = (1 - csuvy) * imgH - 0.5;
+          const tuvX = cx + csuvx * cw;
+          const tuvYTop = cy + (1 - csuvy) * ch;
+          const gx = tuvX * imgW - 0.5;
+          const gy = tuvYTop * imgH - 0.5;
           const ix = Math.floor(gx);
           const iy = Math.floor(gy);
           const tx = gx - ix;
@@ -4123,6 +5949,725 @@ function evaluateTextureGraphFallback(
               sampleLum(src, size, u - d, v - d);
             const avg = (axial * 2 + diag) / 12;
             r = g = b = clamp01(0.5 + (h0 - avg) * numParam(params, 'contrast', 2.5) * 4);
+          } else if (nt === 'leaf_blade') {
+            const kind = strParam(params, 'kind', 'leaf');
+            const len = Math.max(0.01, numParam(params, 'length', 0.8));
+            const width = numParam(params, 'width', 0.36);
+            const taper = numParam(params, 'taper', 0.65);
+            const curve = numParam(params, 'curve', 0.08);
+            const serration = numParam(params, 'serration', 0.06);
+            const veinsAmt = numParam(params, 'veins', 0.5);
+            const stem = numParam(params, 'stem', 0.12);
+            const cA = parseHexRGB(params.colorA ?? '#2e591d');
+            const cB = parseHexRGB(params.colorB ?? '#70a83b');
+            const pxCentered = u - 0.5;
+            const pyCentered = v - 0.5;
+            const tNorm = (pyCentered + len * 0.5) / len;
+            const cx = curve * tNorm * tNorm;
+            const dx = Math.abs(pxCentered - cx);
+            const tn = clamp01(tNorm);
+            let profile = 0;
+            if (kind === 'blade') {
+              const inv = 1 - tn;
+              const tipP = inv <= 0.0001 ? 0 : Math.pow(inv, taper);
+              profile = tipP * Math.sqrt(clamp01(tn * 6));
+            } else if (kind === 'fern') {
+              profile = Math.abs(Math.sin(tn * 22)) * (1 - 0.55 * tn);
+            } else {
+              const s = Math.sin(tn * Math.PI);
+              const baseP = s <= 0.0001 ? 0 : Math.pow(s, taper);
+              profile = baseP * (1 - serration * Math.abs(Math.sin(tn * 24)));
+            }
+            const halfW = width * 0.5 * profile;
+            const aa = 0.0075;
+            const yDist = tNorm * len;
+            const yMask = cpuSmoothstep(-0.012, 0.004, yDist) * (1 - cpuSmoothstep(len - 0.004, len + 0.012, yDist));
+            const laminaAlpha = halfW > 0.0005 ? (1 - cpuSmoothstep(halfW - aa, halfW + aa, dx)) * yMask : 0;
+            const stemW = Math.min(0.016, Math.max(0.004, width * 0.055));
+            const stemTop = kind === 'fern' ? len * 0.96 : len * 0.06;
+            const stemWLocal = kind === 'fern' ? stemW * (1 - 0.7 * tn) : stemW;
+            let stemAlpha = 0;
+            if (stem > 0.001 || kind === 'fern') {
+              const stemBot = -stem * len;
+              const sY = cpuSmoothstep(stemBot - aa, stemBot + aa, yDist) * (1 - cpuSmoothstep(stemTop - aa, stemTop + aa, yDist));
+              stemAlpha = (1 - cpuSmoothstep(stemWLocal - aa, stemWLocal + aa, dx)) * sY;
+            }
+            alpha = clamp01(Math.max(laminaAlpha, stemAlpha));
+            if (alpha <= 0.0001) {
+              r = g = b = alpha = 0;
+            } else {
+              const normDx = halfW > 0.001 ? clamp01(dx / halfW) : 0;
+              const gradT = clamp01(tn * 0.75 + normDx * 0.25);
+              let cr = cA[0] + (cB[0] - cA[0]) * gradT;
+              let cg = cA[1] + (cB[1] - cA[1]) * gradT;
+              let cb = cA[2] + (cB[2] - cA[2]) * gradT;
+              const midrib = (1 - cpuSmoothstep(0.002, 0.012, dx)) * (1 - cpuSmoothstep(0.84, 1, tn)) * yMask;
+              const veinCoord = tn * 14 - (dx / Math.max(0.04, width * 0.5)) * 2.2;
+              const veinWave = Math.abs(Math.sin(veinCoord * Math.PI));
+              const latVein = (1 - cpuSmoothstep(0, 0.14, veinWave)) * cpuSmoothstep(0.004, 0.025, dx) * (1 - cpuSmoothstep(0.65, 1, normDx)) * yMask;
+              const veinAmt = clamp01(Math.max(midrib * 0.9, latVein * 0.7) * veinsAmt);
+              const vr = cA[0] * 0.68 + (cB[0] * 1.15 - cA[0] * 0.68) * (midrib * 0.45);
+              const vg = cA[1] * 0.68 + (cB[1] * 1.15 - cA[1] * 0.68) * (midrib * 0.45);
+              const vb = cA[2] * 0.68 + (cB[2] * 1.15 - cA[2] * 0.68) * (midrib * 0.45);
+              const mixV = veinAmt * 0.7;
+              cr += (vr - cr) * mixV;
+              cg += (vg - cg) * mixV;
+              cb += (vb - cb) * mixV;
+              if (stemAlpha > laminaAlpha && tNorm < 0.02) {
+                const stMix = clamp01(laminaAlpha / Math.max(0.001, alpha));
+                cr = cA[0] * 0.85 + (cr - cA[0] * 0.85) * stMix;
+                cg = cA[1] * 0.85 + (cg - cA[1] * 0.85) * stMix;
+                cb = cA[2] * 0.85 + (cb - cA[2] * 0.85) * stMix;
+              }
+              r = clamp01(cr);
+              g = clamp01(cg);
+              b = clamp01(cb);
+            }
+          } else if (nt === 'veins') {
+            const baseP = Math.max(2, Math.round(numParam(params, 'scale', 5)));
+            const jitter = numParam(params, 'jitter', 0.85);
+            const thickness = numParam(params, 'thickness', 0.06);
+            const warp = numParam(params, 'warp', 0.12);
+            const branches = Math.round(numParam(params, 'branches', 2));
+            const seed = Math.round(numParam(params, 'seed', 1));
+            const wx = cpuPeriodicNoise(u, v, baseP, baseP, seed + 17) - 0.5;
+            const wy = cpuPeriodicNoise(u, v, baseP, baseP, seed + 53) - 0.5;
+            const wu = u + wx * warp - Math.floor(u + wx * warp);
+            const wv = v + wy * warp - Math.floor(v + wy * warp);
+            let acc = 0;
+            let amp = 1;
+            let p = baseP;
+            for (let o = 0; o < branches; o++) {
+              const xu = wu * p;
+              const yv = wv * p;
+              const nx = Math.floor(xu);
+              const ny = Math.floor(yv);
+              const fx = xu - nx;
+              const fy = yv - ny;
+              let md1 = 8;
+              let mrx = 0;
+              let mry = 0;
+              let bestGx = 0;
+              let bestGy = 0;
+              for (let j = -2; j <= 2; j++) {
+                for (let i = -2; i <= 2; i++) {
+                  const rnd = cpuHash(nx + i, ny + j, p, p, seed + o * 97);
+                  const rx = i - fx + 0.5 + (rnd[0] - 0.5) * jitter;
+                  const ry = j - fy + 0.5 + (rnd[1] - 0.5) * jitter;
+                  const d = rx * rx + ry * ry;
+                  if (d < md1) {
+                    md1 = d;
+                    mrx = rx;
+                    mry = ry;
+                    bestGx = i;
+                    bestGy = j;
+                  }
+                }
+              }
+              let md = 8;
+              for (let j = -2; j <= 2; j++) {
+                for (let i = -2; i <= 2; i++) {
+                  const gx = bestGx + i;
+                  const gy = bestGy + j;
+                  const rnd = cpuHash(nx + gx, ny + gy, p, p, seed + o * 97);
+                  const rx = gx - fx + 0.5 + (rnd[0] - 0.5) * jitter;
+                  const ry = gy - fy + 0.5 + (rnd[1] - 0.5) * jitter;
+                  const dx = rx - mrx;
+                  const dy = ry - mry;
+                  const d2 = dx * dx + dy * dy;
+                  if (d2 > 1e-5) {
+                    const dist = (0.5 * ((mrx + rx) * dx + (mry + ry) * dy)) / Math.sqrt(d2);
+                    if (dist < md) md = dist;
+                  }
+                }
+              }
+              const ed = Math.max(0, md);
+              const thick = Math.max(0.002, thickness * (1 + o * 0.35));
+              const ridge = 1 - cpuSmoothstep(0, thick, ed);
+              acc = Math.max(acc, ridge * amp);
+              amp *= 0.65;
+              p = Math.min(64, p * 2);
+            }
+            r = g = b = clamp01(acc);
+          } else if (nt === 'splatter') {
+            const shape = strParam(params, 'shape', 'leaf');
+            const count = numParam(params, 'count', 18);
+            const sz = numParam(params, 'size', 0.16);
+            const sizeRand = numParam(params, 'sizeRand', 0.35);
+            const rotRand = numParam(params, 'rotRand', 1);
+            const opacity = numParam(params, 'opacity', 0.9);
+            const alphaOut = strParam(params, 'alphaOut', 'yes') !== 'no';
+            const seed = Math.round(numParam(params, 'seed', 1));
+            const gN = Math.max(2, Math.ceil(Math.sqrt(count)));
+            const keepProb = clamp01(count / (gN * gN));
+            const pX = (u - Math.floor(u)) * gN;
+            const pY = (v - Math.floor(v)) * gN;
+            const baseX = Math.floor(pX);
+            const baseY = Math.floor(pY);
+            let accR = 0;
+            let accG = 0;
+            let accB = 0;
+            let accA = 0;
+            let hAcc = 0;
+            for (let j = -2; j <= 2; j++) {
+              for (let i = -2; i <= 2; i++) {
+                const cx = baseX + i;
+                const cy = baseY + j;
+                const rnd1 = cpuHash(cx, cy, gN, gN, seed);
+                const rnd2 = cpuHash(cx, cy, gN, gN, seed + 137);
+                const rnd3 = cpuHash(cx, cy, gN, gN, seed + 271);
+                if (rnd3[0] > keepProb) continue;
+                const centerX = cx + 0.15 + rnd1[0] * 0.7;
+                const centerY = cy + 0.15 + rnd1[1] * 0.7;
+                const dx = pX - centerX;
+                const dy = pY - centerY;
+                const rad = Math.max(0.02, sz * 0.5 * gN * (1 + (rnd2[0] - 0.5) * 2 * sizeRand));
+                if (dx * dx + dy * dy > rad * rad * 1.4) continue;
+                const ang = (rnd2[1] - 0.5) * Math.PI * 2 * rotRand;
+                const ca = Math.cos(ang);
+                const sa = Math.sin(ang);
+                const lpx = (dx * ca + dy * sa) / rad;
+                const lpy = (-dx * sa + dy * ca) / rad;
+                let sd = 0;
+                if (shape === 'circle') {
+                  sd = Math.hypot(lpx, lpy) - 1;
+                } else if (shape === 'needle') {
+                  sd = (Math.hypot(lpx / 0.26, lpy) - 1) * 0.26;
+                } else if (shape === 'diamond') {
+                  sd = (Math.abs(lpx) / 0.62 + Math.abs(lpy) - 1) * 0.52;
+                } else {
+                  const a = 0.5;
+                  const vr = (a * a + 1) / (2 * a);
+                  const vd = vr - a;
+                  sd = Math.hypot(Math.abs(lpx) + vd, lpy) - vr;
+                }
+                const aa = Math.min(0.08, Math.max(0.005, 0.03 / Math.max(0.05, rad)));
+                const mask = 1 - cpuSmoothstep(-aa, aa, sd);
+                if (mask <= 0.001) continue;
+                const lum = 0.5 + 0.5 * rnd3[1];
+                const saAlpha = mask * opacity;
+                if (alphaOut) {
+                  accR = lum * saAlpha + accR * (1 - saAlpha);
+                  accG = lum * saAlpha + accG * (1 - saAlpha);
+                  accB = lum * saAlpha + accB * (1 - saAlpha);
+                  accA = saAlpha + accA * (1 - saAlpha);
+                } else {
+                  if (lum * saAlpha > hAcc) hAcc = lum * saAlpha;
+                }
+              }
+            }
+            if (alphaOut) {
+              if (accA > 1e-4) {
+                r = clamp01(accR / accA);
+                g = clamp01(accG / accA);
+                b = clamp01(accB / accA);
+              } else {
+                r = g = b = 0;
+              }
+              alpha = clamp01(accA);
+            } else {
+              r = g = b = clamp01(hAcc);
+              alpha = 1;
+            }
+          } else if (nt === 'cellular_fbm') {
+            const mode = strParam(params, 'mode', 'worley_fbm');
+            const baseP = Math.max(1, Math.round(numParam(params, 'scale', 4)));
+            const octs = Math.round(numParam(params, 'octaves', 4));
+            const gain = numParam(params, 'gain', 0.5);
+            const curlAmt = numParam(params, 'curlAmt', 0.8);
+            const seed = Math.round(numParam(params, 'seed', 1));
+            let su = u;
+            let sv = v;
+            if (mode === 'curl' && curlAmt > 0.001) {
+              const eps = 0.004;
+              const pL = cpuPeriodicNoise(u - eps, v, baseP, baseP, seed + 19);
+              const pR = cpuPeriodicNoise(u + eps, v, baseP, baseP, seed + 19);
+              const pD = cpuPeriodicNoise(u, v - eps, baseP, baseP, seed + 19);
+              const pU = cpuPeriodicNoise(u, v + eps, baseP, baseP, seed + 19);
+              const cu = ((pU - pD) / (2 * eps)) / baseP;
+              const cv = (-(pR - pL) / (2 * eps)) / baseP;
+              su = u + cu * curlAmt * 0.12 - Math.floor(u + cu * curlAmt * 0.12);
+              sv = v + cv * curlAmt * 0.12 - Math.floor(v + cv * curlAmt * 0.12);
+            }
+            let sum = 0;
+            let amp = 1;
+            let norm = 0;
+            let p = baseP;
+            for (let o = 0; o < octs; o++) {
+              const nyq = o === 0 ? 1 : clamp01(1 - (p / (size * 0.5) - 0.5) * 2);
+              if (o > 0 && nyq <= 0) break;
+              let n = 0;
+              if (mode === 'worley_fbm') {
+                const xu = (su - Math.floor(su)) * p;
+                const yv = (sv - Math.floor(sv)) * p;
+                const nx = Math.floor(xu);
+                const ny = Math.floor(yv);
+                const fx = xu - nx;
+                const fy = yv - ny;
+                let md1 = 8;
+                for (let j = -1; j <= 1; j++) {
+                  for (let i = -1; i <= 1; i++) {
+                    const rnd = cpuHash(nx + i, ny + j, p, p, seed + o * 97);
+                    const rx = i - fx + 0.1 + 0.8 * rnd[0];
+                    const ry = j - fy + 0.1 + 0.8 * rnd[1];
+                    const d = rx * rx + ry * ry;
+                    if (d < md1) md1 = d;
+                  }
+                }
+                n = 1 - clamp01(Math.sqrt(md1));
+              } else if (mode === 'billow') {
+                n = Math.abs(cpuPeriodicNoise(su, sv, p, p, seed + o * 97) * 2 - 1);
+              } else {
+                n = cpuPeriodicNoise(su, sv, p, p, seed + o * 97);
+              }
+              const w = amp * nyq;
+              sum += n * w;
+              norm += w;
+              amp *= gain;
+              p = Math.min(1024, p * 2);
+            }
+            r = g = b = clamp01(sum / Math.max(norm, 1e-4));
+          } else if (nt === 'sprite_frame') {
+            const src = getIn('in') || neutral;
+            const margin = numParam(params, 'margin', 0.1);
+            const sc = Math.max(0.05, numParam(params, 'scale', 1));
+            const ox = numParam(params, 'offsetX', 0);
+            const oy = numParam(params, 'offsetY', 0);
+            const bgOpaque = strParam(params, 'bgAlpha', 'transparent') === 'opaque';
+            const inner = Math.max(0.001, 1 - 2 * margin);
+            const fu = (u - margin) / inner;
+            const fv = (v - margin) / inner;
+            const su = (fu - 0.5 - ox) / sc + 0.5;
+            const sv = (fv - 0.5 - oy) / sc + 0.5;
+            if (fu < 0 || fu > 1 || fv < 0 || fv > 1 || su < 0 || su > 1 || sv < 0 || sv > 1) {
+              r = g = b = 0;
+              alpha = bgOpaque ? 1 : 0;
+            } else {
+              const halfTexel = 0.5 / size;
+              const cu = Math.min(1 - halfTexel, Math.max(halfTexel, su));
+              const cv = Math.min(1 - halfTexel, Math.max(halfTexel, sv));
+              const s = sampleBuf(src, size, cu, cv);
+              r = s[0];
+              g = s[1];
+              b = s[2];
+              alpha = s[3];
+            }
+          } else if (nt === 'height_blend') {
+            const aBuf = getIn('a');
+            const bBuf = getIn('b');
+            const hABuf = getIn('hA');
+            const hBBuf = getIn('hB');
+            if (!aBuf && !bBuf) {
+              r = g = b = 0.5;
+              alpha = 1;
+            } else if (aBuf && !bBuf) {
+              r = aBuf[idx];
+              g = aBuf[idx + 1];
+              b = aBuf[idx + 2];
+              alpha = aBuf[idx + 3];
+            } else if (!aBuf && bBuf) {
+              r = bBuf[idx];
+              g = bBuf[idx + 1];
+              b = bBuf[idx + 2];
+              alpha = bBuf[idx + 3];
+            } else if (aBuf && bBuf) {
+              const ha = hABuf
+                ? hABuf[idx] * 0.299 + hABuf[idx + 1] * 0.587 + hABuf[idx + 2] * 0.114
+                : aBuf[idx] * 0.299 + aBuf[idx + 1] * 0.587 + aBuf[idx + 2] * 0.114;
+              const hb = hBBuf
+                ? hBBuf[idx] * 0.299 + hBBuf[idx + 1] * 0.587 + hBBuf[idx + 2] * 0.114
+                : bBuf[idx] * 0.299 + bBuf[idx + 1] * 0.587 + bBuf[idx + 2] * 0.114;
+              const diff = hb + numParam(params, 'offset', 0) - ha;
+              const c = Math.max(0.001, numParam(params, 'contrast', 0.12));
+              const aa = aBuf[idx + 3];
+              const ba = bBuf[idx + 3];
+              const w = cpuSmoothstep(-c, c, diff) * ba;
+              alpha = clamp01(aa + (Math.max(aa, ba) - aa) * w);
+              if (aa < 0.001 && ba > 0.001) {
+                r = bBuf[idx];
+                g = bBuf[idx + 1];
+                b = bBuf[idx + 2];
+              } else {
+                r = aBuf[idx] + (bBuf[idx] - aBuf[idx]) * w;
+                g = aBuf[idx + 1] + (bBuf[idx + 1] - aBuf[idx + 1]) * w;
+                b = aBuf[idx + 2] + (bBuf[idx + 2] - aBuf[idx + 2]) * w;
+              }
+            }
+          } else if (nt === 'rgba_pack') {
+            const bufR = getIn('r');
+            const bufG = getIn('g');
+            const bufB = getIn('b');
+            const bufA = getIn('a');
+            const mode = strParam(params, 'mode', 'rgb_alpha');
+            if (mode === 'channels') {
+              r = bufR ? bufR[idx] * 0.299 + bufR[idx + 1] * 0.587 + bufR[idx + 2] * 0.114 : 0;
+              g = bufG ? bufG[idx] * 0.299 + bufG[idx + 1] * 0.587 + bufG[idx + 2] * 0.114 : 0;
+              b = bufB ? bufB[idx] * 0.299 + bufB[idx + 1] * 0.587 + bufB[idx + 2] * 0.114 : 0;
+              alpha = bufA ? bufA[idx] * 0.299 + bufA[idx + 1] * 0.587 + bufA[idx + 2] * 0.114 : 1;
+            } else {
+              r = bufR ? bufR[idx] : 0.5;
+              g = bufR ? bufR[idx + 1] : 0.5;
+              b = bufR ? bufR[idx + 2] : 0.5;
+              alpha = bufA
+                ? bufA[idx] * 0.299 + bufA[idx + 1] * 0.587 + bufA[idx + 2] * 0.114
+                : bufR
+                ? bufR[idx + 3]
+                : 1;
+            }
+          } else if (nt === 'rgba_split') {
+            const src = getIn('in') || neutral;
+            const ch = strParam(params, 'channel', 'a');
+            if (ch === 'rgb') {
+              r = src[idx];
+              g = src[idx + 1];
+              b = src[idx + 2];
+              alpha = 1;
+            } else {
+              let vOut = src[idx + 3];
+              if (ch === 'r') vOut = src[idx];
+              else if (ch === 'g') vOut = src[idx + 1];
+              else if (ch === 'b') vOut = src[idx + 2];
+              else if (ch === 'luma') vOut = src[idx] * 0.299 + src[idx + 1] * 0.587 + src[idx + 2] * 0.114;
+              r = g = b = vOut;
+              alpha = 1;
+            }
+          } else if (nt === 'slope_blur') {
+            const src = getIn('in') || neutral;
+            const slopeBuf = getIn('slope') || src;
+            const intensity = numParam(params, 'intensity', 0.06);
+            const samples = Math.min(16, Math.max(2, Math.round(numParam(params, 'samples', 8))));
+            const mode = strParam(params, 'mode', 'blur');
+            const eps = 1 / size;
+            const hL = sampleLum(slopeBuf, size, u - eps, v);
+            const hR = sampleLum(slopeBuf, size, u + eps, v);
+            const hD = sampleLum(slopeBuf, size, u, v - eps);
+            const hU = sampleLum(slopeBuf, size, u, v + eps);
+            const scale = intensity * 8 * (size / 256);
+            const stepU = (hR - hL) * scale;
+            const stepV = (hU - hD) * scale;
+            const denom = Math.max(1, samples - 1);
+            if (mode === 'blur') {
+              let ar = 0;
+              let ag = 0;
+              let ab = 0;
+              let aa = 0;
+              for (let i = 0; i < samples; i++) {
+                const t = (i / denom) * 2 - 1;
+                const s = sampleBuf(src, size, u + stepU * t, v + stepV * t);
+                ar += s[0];
+                ag += s[1];
+                ab += s[2];
+                aa += s[3];
+              }
+              r = ar / samples;
+              g = ag / samples;
+              b = ab / samples;
+              alpha = aa / samples;
+            } else {
+              let bestLum = mode === 'min' ? 1e9 : -1e9;
+              let br = 0;
+              let bg = 0;
+              let bb = 0;
+              let ba = 1;
+              for (let i = 0; i < samples; i++) {
+                const t = (i / denom) * 2 - 1;
+                const s = sampleBuf(src, size, u + stepU * t, v + stepV * t);
+                const lum = s[0] * 0.299 + s[1] * 0.587 + s[2] * 0.114;
+                if ((mode === 'min' && lum < bestLum) || (mode === 'max' && lum > bestLum)) {
+                  bestLum = lum;
+                  br = s[0];
+                  bg = s[1];
+                  bb = s[2];
+                  ba = s[3];
+                }
+              }
+              r = br;
+              g = bg;
+              b = bb;
+              alpha = ba;
+            }
+          } else if (nt === 'dir_blur') {
+            const src = getIn('in') || neutral;
+            const rad = (numParam(params, 'angle', 0) * Math.PI) / 180;
+            const dx = Math.cos(rad);
+            const dy = Math.sin(rad);
+            const len = numParam(params, 'length', 0.06);
+            const samples = Math.min(16, Math.max(2, Math.round(numParam(params, 'samples', 10))));
+            const denom = Math.max(1, samples - 1);
+            let ar = 0;
+            let ag = 0;
+            let ab = 0;
+            let aa = 0;
+            let wsum = 0;
+            for (let i = 0; i < samples; i++) {
+              const t = (i / denom) * 2 - 1;
+              const w = 1 - Math.abs(t) * 0.6;
+              const s = sampleBuf(src, size, u + dx * t * len, v + dy * t * len);
+              ar += s[0] * w;
+              ag += s[1] * w;
+              ab += s[2] * w;
+              aa += s[3] * w;
+              wsum += w;
+            }
+            const invW = 1 / Math.max(wsum, 1e-4);
+            r = ar * invW;
+            g = ag * invW;
+            b = ab * invW;
+            alpha = aa * invW;
+          } else if (nt === 'bevel') {
+            const src = getIn('in') || neutral;
+            const rad = Math.min(16, Math.max(1, Math.round(numParam(params, 'radius', 6))));
+            const curve = Math.max(0.2, numParam(params, 'curve', 1.0));
+            const threshold = numParam(params, 'threshold', 0.5);
+            const useAlpha = strParam(params, 'source', 'luma') === 'alpha';
+            const evalVal = (x: number, y: number) => {
+              const wx = ((x % size) + size) % size;
+              const wy = ((y % size) + size) % size;
+              const k = (wy * size + wx) * 4;
+              return useAlpha ? src[k + 3] : src[k] * 0.299 + src[k + 1] * 0.587 + src[k + 2] * 0.114;
+            };
+            const centerVal = evalVal(px, py);
+            if (centerVal < threshold) {
+              r = g = b = 0;
+              alpha = 1;
+            } else {
+              const r2 = rad * rad;
+              let minD2 = r2;
+              for (let iy = -rad; iy <= rad; iy++) {
+                for (let ix = -rad; ix <= rad; ix++) {
+                  const d2 = ix * ix + iy * iy;
+                  if (d2 > r2 || d2 >= minD2) continue;
+                  if (evalVal(px + ix, py + iy) < threshold) {
+                    minD2 = d2;
+                  }
+                }
+              }
+              const d = clamp01(Math.sqrt(minD2) / Math.max(1, rad));
+              const val = d <= 0 ? 0 : Math.pow(d, 1 / curve);
+              r = g = b = clamp01(val);
+              alpha = 1;
+            }
+          } else if (nt === 'color_ramp') {
+            const src = getIn('in') || neutral;
+            const lum = clamp01(src[idx] * 0.299 + src[idx + 1] * 0.587 + src[idx + 2] * 0.114);
+            const c0 = parseHexRGB(params.c0 ?? '#161914');
+            const c1 = parseHexRGB(params.c1 ?? '#3d5c28');
+            const c2 = parseHexRGB(params.c2 ?? '#71993e');
+            const c3 = parseHexRGB(params.c3 ?? '#bed47b');
+            const p1 = Math.min(0.98, Math.max(0.01, numParam(params, 'p1', 0.33)));
+            const p2 = Math.min(0.99, Math.max(p1 + 0.01, numParam(params, 'p2', 0.67)));
+            const interp = strParam(params, 'interpolation', 'smooth');
+            let ca = c0;
+            let cb = c1;
+            let t = 0;
+            if (lum < p1) {
+              ca = c0;
+              cb = c1;
+              t = lum / p1;
+            } else if (lum < p2) {
+              ca = c1;
+              cb = c2;
+              t = (lum - p1) / (p2 - p1);
+            } else {
+              ca = c2;
+              cb = c3;
+              t = (lum - p2) / (1 - p2);
+            }
+            t = clamp01(t);
+            let f = t;
+            if (interp === 'smooth') f = t * t * (3 - 2 * t);
+            else if (interp === 'step') f = t < 0.5 ? 0 : 1;
+            r = ca[0] + (cb[0] - ca[0]) * f;
+            g = ca[1] + (cb[1] - ca[1]) * f;
+            b = ca[2] + (cb[2] - ca[2]) * f;
+            alpha = src[idx + 3];
+          } else if (nt === 'hsl') {
+            const src = getIn('in') || neutral;
+            const cr = clamp01(src[idx]);
+            const cg = clamp01(src[idx + 1]);
+            const cb = clamp01(src[idx + 2]);
+            const maxC = Math.max(cr, cg, cb);
+            const minC = Math.min(cr, cg, cb);
+            let l = 0.5 * (maxC + minC);
+            const d = maxC - minC;
+            let h = 0;
+            let s = 0;
+            if (d >= 1e-5) {
+              s = l > 0.5 ? d / Math.max(1e-5, 2 - maxC - minC) : d / Math.max(1e-5, maxC + minC);
+              if (maxC === cr) h = (cg - cb) / d + (cg < cb ? 6 : 0);
+              else if (maxC === cg) h = (cb - cr) / d + 2;
+              else h = (cr - cg) / d + 4;
+              h /= 6;
+            }
+            h = h + numParam(params, 'hue', 0) / 360;
+            h = h - Math.floor(h);
+            s = clamp01(s * numParam(params, 'saturation', 1));
+            l = clamp01(l + numParam(params, 'lightness', 0));
+            let rr = l;
+            let gg = l;
+            let bb = l;
+            if (s > 1e-5) {
+              const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+              const p = 2 * l - q;
+              const hue2rgb = (tIn: number) => {
+                const tt = tIn - Math.floor(tIn);
+                if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+                if (tt < 0.5) return q;
+                if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+                return p;
+              };
+              rr = hue2rgb(h + 1 / 3);
+              gg = hue2rgb(h);
+              bb = hue2rgb(h - 1 / 3);
+            }
+            const contrast = numParam(params, 'contrast', 1);
+            r = clamp01((rr - 0.5) * contrast + 0.5);
+            g = clamp01((gg - 0.5) * contrast + 0.5);
+            b = clamp01((bb - 0.5) * contrast + 0.5);
+            alpha = src[idx + 3];
+          } else if (nt === 'alpha_cutout') {
+            const src = getIn('in') || neutral;
+            const mode = strParam(params, 'mode', 'key');
+            let kc = parseHexRGB(params.keyColor ?? '#000000');
+            if (mode === 'auto_key') {
+              const cLo = Math.max(0, Math.min(size - 1, Math.floor(0.01 * size)));
+              const cHi = Math.max(0, Math.min(size - 1, Math.floor(0.99 * size)));
+              const k00 = (cLo * size + cLo) * 4;
+              const k10 = (cLo * size + cHi) * 4;
+              const k01 = (cHi * size + cLo) * 4;
+              const k11 = (cHi * size + cHi) * 4;
+              kc = [
+                0.25 * (src[k00] + src[k10] + src[k01] + src[k11]),
+                0.25 * (src[k00 + 1] + src[k10 + 1] + src[k01 + 1] + src[k11 + 1]),
+                0.25 * (src[k00 + 2] + src[k10 + 2] + src[k01 + 2] + src[k11 + 2]),
+              ];
+            }
+            const threshold = numParam(params, 'threshold', 0.14);
+            const softness = numParam(params, 'softness', 0.06);
+            const er = Math.min(4, Math.max(-4, Math.round(numParam(params, 'erode', 0))));
+            const invert = strParam(params, 'invert', 'no') === 'yes';
+            const bleed = strParam(params, 'bleed', 'yes') !== 'no';
+            const evalMaskAt = (x: number, y: number) => {
+              const wx = ((x % size) + size) % size;
+              const wy = ((y % size) + size) % size;
+              const k = (wy * size + wx) * 4;
+              if (mode === 'alpha') return src[k + 3];
+              if (mode === 'luma') return src[k] * 0.299 + src[k + 1] * 0.587 + src[k + 2] * 0.114;
+              const dr = src[k] - kc[0];
+              const dg = src[k + 1] - kc[1];
+              const db = src[k + 2] - kc[2];
+              return Math.hypot(dr, dg, db) / 1.7320508;
+            };
+            let mask = evalMaskAt(px, py);
+            if (er > 0) {
+              const r2 = er * er;
+              for (let iy = -er; iy <= er; iy++) {
+                for (let ix = -er; ix <= er; ix++) {
+                  if (ix * ix + iy * iy > r2) continue;
+                  const m = evalMaskAt(px + ix, py + iy);
+                  if (m < mask) mask = m;
+                }
+              }
+            } else if (er < 0) {
+              const rad = -er;
+              const r2 = rad * rad;
+              for (let iy = -rad; iy <= rad; iy++) {
+                for (let ix = -rad; ix <= rad; ix++) {
+                  if (ix * ix + iy * iy > r2) continue;
+                  const m = evalMaskAt(px + ix, py + iy);
+                  if (m > mask) mask = m;
+                }
+              }
+            }
+            let outA = cpuSmoothstep(threshold, threshold + Math.max(0.001, softness), mask);
+            if (invert) outA = 1 - outA;
+            r = src[idx];
+            g = src[idx + 1];
+            b = src[idx + 2];
+            if (bleed && outA < 0.1) {
+              let bestD2 = 1e9;
+              for (let iy = -4; iy <= 4; iy++) {
+                for (let ix = -4; ix <= 4; ix++) {
+                  const d2 = ix * ix + iy * iy;
+                  if (d2 < 0.5 || d2 > 16 || d2 >= bestD2) continue;
+                  const sm = evalMaskAt(px + ix, py + iy);
+                  if (invert ? sm <= threshold : sm > threshold) {
+                    bestD2 = d2;
+                    const wx = ((px + ix) % size + size) % size;
+                    const wy = ((py + iy) % size + size) % size;
+                    const k = (wy * size + wx) * 4;
+                    r = src[k];
+                    g = src[k + 1];
+                    b = src[k + 2];
+                  }
+                }
+              }
+            }
+            alpha = outA;
+          } else if (nt === 'exposure') {
+            const src = getIn('in') || neutral;
+            const mul = Math.pow(2, numParam(params, 'exposure', 0));
+            const invG = 1 / Math.max(0.05, numParam(params, 'gamma', 1));
+            const offset = numParam(params, 'offset', 0);
+            const desat = clamp01(numParam(params, 'desaturate', 0));
+            let er = clamp01(src[idx] * mul + offset);
+            let eg = clamp01(src[idx + 1] * mul + offset);
+            let eb = clamp01(src[idx + 2] * mul + offset);
+            er = er <= 0 ? 0 : Math.pow(er, invG);
+            eg = eg <= 0 ? 0 : Math.pow(eg, invG);
+            eb = eb <= 0 ? 0 : Math.pow(eb, invG);
+            const luma = er * 0.299 + eg * 0.587 + eb * 0.114;
+            r = er + (luma - er) * desat;
+            g = eg + (luma - eg) * desat;
+            b = eb + (luma - eb) * desat;
+            alpha = src[idx + 3];
+          } else if (nt === 'premultiply') {
+            const src = getIn('in') || neutral;
+            const mode = strParam(params, 'mode', 'unpremultiply');
+            const alphaFloor = numParam(params, 'alphaFloor', 0.01);
+            const sa = src[idx + 3];
+            if (mode === 'premultiply') {
+              r = src[idx] * sa;
+              g = src[idx + 1] * sa;
+              b = src[idx + 2] * sa;
+            } else if (sa > alphaFloor) {
+              r = clamp01(src[idx] / sa);
+              g = clamp01(src[idx + 1] / sa);
+              b = clamp01(src[idx + 2] / sa);
+            } else {
+              r = src[idx];
+              g = src[idx + 1];
+              b = src[idx + 2];
+            }
+            alpha = sa;
+          } else if (nt === 'edge_bleed') {
+            const src = getIn('in') || neutral;
+            const rad = Math.min(16, Math.max(1, Math.round(numParam(params, 'radius', 6))));
+            const threshold = numParam(params, 'threshold', 0.1);
+            const sa = src[idx + 3];
+            r = src[idx];
+            g = src[idx + 1];
+            b = src[idx + 2];
+            alpha = sa;
+            if (sa < threshold) {
+              const r2Max = rad * rad;
+              let bestD2 = 1e9;
+              for (let iy = -rad; iy <= rad; iy++) {
+                for (let ix = -rad; ix <= rad; ix++) {
+                  const d2 = ix * ix + iy * iy;
+                  if (d2 < 0.5 || d2 > r2Max || d2 >= bestD2) continue;
+                  const wx = ((px + ix) % size + size) % size;
+                  const wy = ((py + iy) % size + size) % size;
+                  const k = (wy * size + wx) * 4;
+                  if (src[k + 3] >= threshold) {
+                    bestD2 = d2;
+                    r = src[k];
+                    g = src[k + 1];
+                    b = src[k + 2];
+                  }
+                }
+              }
+            }
           }
 
           out[idx] = clamp01(r);
