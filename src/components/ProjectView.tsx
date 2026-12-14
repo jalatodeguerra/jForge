@@ -4,7 +4,9 @@ import {
   createGroup,
   deleteAsset,
   deleteGroup,
+  deleteTexture,
   duplicateAsset,
+  duplicateTexture,
   ed,
   groupOfAsset,
   keepDraft,
@@ -14,15 +16,17 @@ import {
   renameAsset,
   renameGroup,
   renameProject,
+  renameTexture,
   STYLE_LABEL,
 } from '../engine/forgeEngine';
-import type { AssetRecord, GroupRecord } from '../engine/types';
+import type { AssetRecord, GroupRecord, TextureGraphRecord } from '../engine/types';
 import { useForgeStore } from '../store/useForgeStore';
 
 type RenameTarget =
   | { kind: 'project'; id: string }
   | { kind: 'group'; id: string }
   | { kind: 'asset'; id: string }
+  | { kind: 'texture'; id: string }
   | null;
 
 interface AssetMenuState {
@@ -33,6 +37,13 @@ interface AssetMenuState {
   confirmDelete: boolean;
   showMoveSub: boolean;
   moveSubPinned: boolean;
+}
+
+interface TextureMenuState {
+  textureId: string;
+  x: number;
+  y: number;
+  confirmDelete: boolean;
 }
 
 interface InlineRenameInputProps {
@@ -99,9 +110,12 @@ function hasAssetDragType(e: React.DragEvent): boolean {
 export const ProjectView: React.FC = () => {
   useForgeStore((s) => s.version);
   const setScreen = useForgeStore((s) => s.setScreen);
+  const activeTextureId = useForgeStore((s) => s.activeTextureId);
   const openAssetInStudio = useForgeStore((s) => s.openAssetInStudio);
   const openNewAssetInStudio = useForgeStore((s) => s.openNewAssetInStudio);
   const openGroupInStudio = useForgeStore((s) => s.openGroupInStudio);
+  const openTextureMaker = useForgeStore((s) => s.openTextureMaker);
+  const openNewTextureInMaker = useForgeStore((s) => s.openNewTextureInMaker);
 
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<'all' | 'drafts'>('all');
@@ -109,6 +123,7 @@ export const ProjectView: React.FC = () => {
   const [confirmDeleteGroupId, setConfirmDeleteGroupId] = useState<string | null>(null);
   const [dragOverTarget, setDragOverTarget] = useState<string | null>(null); // group id or '__ungrouped__'
   const [assetMenu, setAssetMenu] = useState<AssetMenuState | null>(null);
+  const [textureMenu, setTextureMenu] = useState<TextureMenuState | null>(null);
   const [menuPos, setMenuPos] = useState<{
     left: number;
     top: number;
@@ -120,14 +135,15 @@ export const ProjectView: React.FC = () => {
   const subMenuRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
-    if (!assetMenu || !menuRef.current) {
+    const coords = assetMenu ?? textureMenu;
+    if (!coords || !menuRef.current) {
       setMenuPos(null);
       return;
     }
     const rect = menuRef.current.getBoundingClientRect();
     const pad = 8;
-    const left = Math.max(pad, Math.min(window.innerWidth - rect.width - pad, assetMenu.x));
-    const top = Math.max(pad, Math.min(window.innerHeight - rect.height - pad, assetMenu.y));
+    const left = Math.max(pad, Math.min(window.innerWidth - rect.width - pad, coords.x));
+    const top = Math.max(pad, Math.min(window.innerHeight - rect.height - pad, coords.y));
     const fitsRight = left + rect.width + 180 <= window.innerWidth - pad;
     const fitsLeft = left - 180 >= pad;
     const flipSub = !fitsRight && fitsLeft;
@@ -148,6 +164,10 @@ export const ProjectView: React.FC = () => {
     assetMenu?.y,
     assetMenu?.confirmDelete,
     assetMenu?.showMoveSub,
+    textureMenu?.textureId,
+    textureMenu?.x,
+    textureMenu?.y,
+    textureMenu?.confirmDelete,
   ]);
 
   useLayoutEffect(() => {
@@ -170,20 +190,23 @@ export const ProjectView: React.FC = () => {
   }, [assetMenu?.showMoveSub, menuPos, assetMenu?.assetId, assetMenu?.groupId]);
 
   useEffect(() => {
-    if (!assetMenu) return;
+    if (!assetMenu && !textureMenu) return;
     const onPointerDown = (e: PointerEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setAssetMenu(null);
+        setTextureMenu(null);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setAssetMenu(null);
+        setTextureMenu(null);
       }
     };
     const onScroll = (e: Event) => {
       if (menuRef.current && menuRef.current.contains(e.target as Node)) return;
       setAssetMenu(null);
+      setTextureMenu(null);
     };
     window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('keydown', onKeyDown, true);
@@ -193,7 +216,7 @@ export const ProjectView: React.FC = () => {
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('scroll', onScroll, true);
     };
-  }, [assetMenu]);
+  }, [assetMenu, textureMenu]);
 
   const project = lib.projects.get(lib.projectId) ?? [...lib.projects.values()][0];
   const projectId = project ? project.id : 'default';
@@ -246,8 +269,17 @@ export const ProjectView: React.FC = () => {
 
   const visibleUngrouped = allUngrouped.filter(matchesAsset);
 
+  const allProjectTextures: TextureGraphRecord[] = [...lib.textures.values()]
+    .filter((t) => (t.projectId || 'default') === projectId)
+    .sort((a, b) => (b.updated || b.created || 0) - (a.updated || a.created || 0));
+
+  const visibleTextures = q
+    ? allProjectTextures.filter((t) => `${t.name} material`.toLowerCase().includes(q))
+    : allProjectTextures;
+
   const handleNewGroup = () => {
     setAssetMenu(null);
+    setTextureMenu(null);
     const gid = createGroup('New group');
     setRenaming({ kind: 'group', id: gid });
   };
@@ -259,6 +291,7 @@ export const ProjectView: React.FC = () => {
     fromContext = false
   ) => {
     e.stopPropagation();
+    setTextureMenu(null);
     if (fromContext) {
       e.preventDefault();
       setAssetMenu({
@@ -280,6 +313,32 @@ export const ProjectView: React.FC = () => {
         confirmDelete: false,
         showMoveSub: false,
         moveSubPinned: false,
+      });
+    }
+  };
+
+  const openTextureMenu = (
+    e: React.MouseEvent<HTMLElement>,
+    textureId: string,
+    fromContext = false
+  ) => {
+    e.stopPropagation();
+    setAssetMenu(null);
+    if (fromContext) {
+      e.preventDefault();
+      setTextureMenu({
+        textureId,
+        x: e.clientX,
+        y: e.clientY,
+        confirmDelete: false,
+      });
+    } else {
+      const rect = e.currentTarget.getBoundingClientRect();
+      setTextureMenu({
+        textureId,
+        x: rect.left,
+        y: rect.bottom + 4,
+        confirmDelete: false,
       });
     }
   };
@@ -390,7 +449,92 @@ export const ProjectView: React.FC = () => {
     );
   };
 
+  const renderTextureCard = (tex: TextureGraphRecord) => {
+    const isRenamingTex = renaming?.kind === 'texture' && renaming.id === tex.id;
+    const isMenuOpen = textureMenu?.textureId === tex.id;
+
+    return (
+      <div
+        key={tex.id}
+        className={`asset-card-lg${tex.id === activeTextureId ? ' sel' : ''}`}
+        role="button"
+        tabIndex={0}
+        title={tex.name}
+        onClick={() => {
+          if (!isRenamingTex) openTextureMaker(tex.id);
+        }}
+        onKeyDown={(e) => {
+          if (!isRenamingTex && (e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+            e.preventDefault();
+            openTextureMaker(tex.id);
+          }
+        }}
+        onContextMenu={(e) => openTextureMenu(e, tex.id, true)}
+      >
+        <div className="th">
+          {tex.thumb ? (
+            <img src={tex.thumb} alt={tex.name} draggable={false} />
+          ) : (
+            <span className="ph" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 20 20">
+                <rect
+                  x="3"
+                  y="3"
+                  width="14"
+                  height="14"
+                  rx="2"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                />
+                <path
+                  d="M3 10 H17 M10 3 V17"
+                  stroke="currentColor"
+                  strokeWidth="1.2"
+                />
+              </svg>
+            </span>
+          )}
+        </div>
+
+        <button
+          type="button"
+          className={`iconbtn more${isMenuOpen ? ' open' : ''}`}
+          aria-label={`Options for ${tex.name}`}
+          aria-haspopup="menu"
+          aria-expanded={isMenuOpen}
+          onClick={(e) => openTextureMenu(e, tex.id, false)}
+        >
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+            <circle cx="3" cy="7" r="1.2" fill="currentColor" />
+            <circle cx="7" cy="7" r="1.2" fill="currentColor" />
+            <circle cx="11" cy="7" r="1.2" fill="currentColor" />
+          </svg>
+        </button>
+
+        {isRenamingTex ? (
+          <InlineRenameInput
+            initialValue={tex.name}
+            ariaLabel="Rename texture"
+            onCommit={(nextName) => {
+              setRenaming(null);
+              renameTexture(tex.id, nextName);
+            }}
+            onCancel={() => setRenaming(null)}
+          />
+        ) : (
+          <div className="nm">{tex.name}</div>
+        )}
+
+        <div className="sub">
+          {tex.nodes.length} nodes · Material
+        </div>
+      </div>
+    );
+  };
+
   const menuAsset = assetMenu ? lib.assets.get(assetMenu.assetId) : undefined;
+  const menuTexture = textureMenu ? lib.textures.get(textureMenu.textureId) : undefined;
   const moveTargets = assetMenu
     ? projGroups.filter((g) => g.id !== assetMenu.groupId)
     : [];
@@ -451,8 +595,8 @@ export const ProjectView: React.FC = () => {
           </svg>
           <input
             type="search"
-            placeholder="Search groups & assets"
-            aria-label="Search groups & assets"
+            placeholder="Search groups, assets & textures"
+            aria-label="Search groups, assets & textures"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -460,6 +604,17 @@ export const ProjectView: React.FC = () => {
 
         <button type="button" className="btn sm" onClick={handleNewGroup}>
           + New Group
+        </button>
+        <button
+          type="button"
+          className="btn sm"
+          onClick={() => {
+            setAssetMenu(null);
+            setTextureMenu(null);
+            openNewTextureInMaker('Oak Bark');
+          }}
+        >
+          + New Texture
         </button>
         <button type="button" className="btn sm accent" onClick={() => openNewAssetInStudio()}>
           + New Asset
@@ -659,6 +814,41 @@ export const ProjectView: React.FC = () => {
             ) : (
               <div className="asset-grid-lg">
                 {visibleUngrouped.map((a) => renderAssetCard(a, null))}
+              </div>
+            )}
+          </section>
+
+          {/* Textures */}
+          <section className="group-section">
+            <div className="gs-hdr">
+              <div className="gs-title">
+                <span>Textures</span>
+                <span className="gs-count">{allProjectTextures.length}</span>
+              </div>
+              <div className="gs-actions">
+                <button
+                  type="button"
+                  className="btn sm"
+                  onClick={() => {
+                    setAssetMenu(null);
+                    setTextureMenu(null);
+                    openNewTextureInMaker('Oak Bark');
+                  }}
+                >
+                  + New Texture
+                </button>
+              </div>
+            </div>
+
+            {allProjectTextures.length === 0 ? (
+              <div className="empty">
+                No procedural textures yet. Create a texture to build bark or rock PBR materials.
+              </div>
+            ) : visibleTextures.length === 0 ? (
+              <div className="empty">No textures match your current search.</div>
+            ) : (
+              <div className="asset-grid-lg">
+                {visibleTextures.map((tex) => renderTextureCard(tex))}
               </div>
             )}
           </section>
@@ -867,6 +1057,98 @@ export const ProjectView: React.FC = () => {
                       ? { ...prev, confirmDelete: true, showMoveSub: false, moveSubPinned: false }
                       : null
                   )
+                }
+              >
+                Delete
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {textureMenu && menuTexture && (
+        <div
+          ref={menuRef}
+          className="menu floating"
+          role="menu"
+          style={{
+            left: menuPos ? `${menuPos.left}px` : `${textureMenu.x}px`,
+            top: menuPos ? `${menuPos.top}px` : `${textureMenu.y}px`,
+            visibility: menuPos ? 'visible' : 'hidden',
+          }}
+        >
+          {textureMenu.confirmDelete ? (
+            <div className="confirm">
+              <span>Delete &ldquo;{menuTexture.name}&rdquo; from the library?</span>
+              <div>
+                <button
+                  type="button"
+                  className="btn sm danger-outline"
+                  onClick={() => {
+                    const tid = menuTexture.id;
+                    setTextureMenu(null);
+                    void deleteTexture(tid);
+                  }}
+                >
+                  Delete
+                </button>
+                <button
+                  type="button"
+                  className="btn sm"
+                  onClick={() =>
+                    setTextureMenu((prev) => (prev ? { ...prev, confirmDelete: false } : null))
+                  }
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const tid = menuTexture.id;
+                  setTextureMenu(null);
+                  openTextureMaker(tid);
+                }}
+              >
+                Open in Texture Maker
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const tid = menuTexture.id;
+                  setTextureMenu(null);
+                  setRenaming({ kind: 'texture', id: tid });
+                }}
+              >
+                Rename
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const tid = menuTexture.id;
+                  setTextureMenu(null);
+                  duplicateTexture(tid);
+                }}
+              >
+                Duplicate
+              </button>
+
+              <hr />
+
+              <button
+                type="button"
+                role="menuitem"
+                className="danger"
+                onClick={() =>
+                  setTextureMenu((prev) => (prev ? { ...prev, confirmDelete: true } : null))
                 }
               >
                 Delete

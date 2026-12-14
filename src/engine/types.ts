@@ -456,6 +456,7 @@ export interface LibraryState {
   projectId: string;
   assets: Map<string, AssetRecord>;
   groups: Map<string, GroupRecord>;
+  textures: Map<string, TextureGraphRecord>;
   ready: boolean;
   pending: Promise<any>;
 }
@@ -601,3 +602,98 @@ export interface InfoMessage {
   html: string;
   id: number;
 }
+
+export type ScreenName = 'welcome' | 'project' | 'studio' | 'texture';
+
+export type TextureNodeType =
+  | 'simplex'
+  | 'voronoi'
+  | 'fibers'
+  | 'gradient'
+  | 'shape'
+  | 'levels'
+  | 'colorize'
+  | 'blend'
+  | 'warp'
+  | 'blur'
+  | 'invert'
+  | 'transform'
+  | 'normal'
+  | 'ao'
+  | 'curvature'
+  | 'output';
+
+export type TextureNodeCategory = 'Generator' | 'Filter' | 'PBR' | 'Output';
+
+export interface TexturePortDef {
+  id: string;
+  label: string;
+}
+
+export interface TextureParamOption {
+  value: string;
+  label: string;
+}
+
+export interface TextureParamDef {
+  key: string;
+  label: string;
+  type: 'range' | 'select' | 'color';
+  min?: number;
+  max?: number;
+  step?: number;
+  options?: TextureParamOption[];
+  default: number | string;
+}
+
+export interface TextureNodeDef {
+  type: TextureNodeType;
+  label: string;
+  category: TextureNodeCategory;
+  inputs: TexturePortDef[];
+  outputs: TexturePortDef[];
+  params: TextureParamDef[];
+}
+
+export interface TextureNodeData extends Record<string, unknown> {
+  nodeType: TextureNodeType;
+  label?: string;
+  params: Record<string, number | string>;
+}
+
+export interface TextureGraphNode {
+  id: string;
+  type?: string;
+  position: { x: number; y: number };
+  data: TextureNodeData;
+}
+
+export interface TextureGraphEdge {
+  id: string;
+  source: string;
+  sourceHandle?: string | null;
+  target: string;
+  targetHandle?: string | null;
+}
+
+export interface TextureGraphRecord {
+  id: string;
+  projectId: string;
+  name: string;
+  nodes: TextureGraphNode[];
+  edges: TextureGraphEdge[];
+  thumb: string | null;
+  created: number;
+  updated: number;
+}
+
+export type TextureOutputChannel = 'albedo' | 'normal' | 'roughness' | 'ao' | 'height';
+
+export interface TextureEvalResult {
+  size: number;
+  nodeThumbs: Record<string, string>;
+  channels: Record<TextureOutputChannel, HTMLCanvasElement>;
+  channelDataUrls: Record<TextureOutputChannel, string>;
+  usedFallback?: boolean;
+}
+

@@ -5,7 +5,7 @@ import {
   lib,
   renameProject,
 } from '../engine/forgeEngine';
-import type { AssetRecord, ProjectRecord } from '../engine/types';
+import type { AssetRecord, ProjectRecord, TextureGraphRecord } from '../engine/types';
 import { useForgeStore } from '../store/useForgeStore';
 
 interface ProjectMenuState {
@@ -158,6 +158,17 @@ export const WelcomeScreen: React.FC = () => {
     groupCountByProject.set(pid, (groupCountByProject.get(pid) || 0) + 1);
   }
 
+  const texturesByProject = new Map<string, TextureGraphRecord[]>();
+  for (const t of lib.textures.values()) {
+    const pid = t.projectId || 'default';
+    let list = texturesByProject.get(pid);
+    if (!list) {
+      list = [];
+      texturesByProject.set(pid, list);
+    }
+    list.push(t);
+  }
+
   const handleNewProject = () => {
     setMenu(null);
     const id = createProject('New project');
@@ -224,16 +235,26 @@ export const WelcomeScreen: React.FC = () => {
         <div className="proj-grid">
           {filteredProjects.map((p) => {
             const pAssets = assetsByProject.get(p.id) || [];
+            const pTextures = texturesByProject.get(p.id) || [];
             const nGroups = groupCountByProject.get(p.id) || 0;
             const nAssets = pAssets.length;
-            const lastUpdated = pAssets.reduce(
-              (mx, a) => Math.max(mx, a.updated || a.created || 0),
-              p.created || 0
+            const nTextures = pTextures.length;
+            const lastUpdated = Math.max(
+              pAssets.reduce((mx, a) => Math.max(mx, a.updated || a.created || 0), p.created || 0),
+              pTextures.reduce((mx, t) => Math.max(mx, t.updated || t.created || 0), 0)
             );
-            const sortedForCollage = [...pAssets].sort(
-              (a, b) => (a.thumb ? 0 : 1) - (b.thumb ? 0 : 1) || (b.updated || b.created || 0) - (a.updated || a.created || 0)
-            );
-            const collageItems = sortedForCollage.slice(0, 4);
+            const assetThumbs = pAssets
+              .filter((a): a is AssetRecord & { thumb: string } => Boolean(a.thumb))
+              .sort((a, b) => (b.updated || b.created || 0) - (a.updated || a.created || 0))
+              .map((a) => ({ id: `asset-${a.id}`, name: a.name, thumb: a.thumb }));
+            const textureThumbs =
+              assetThumbs.length < 4
+                ? pTextures
+                    .filter((t): t is TextureGraphRecord & { thumb: string } => Boolean(t.thumb))
+                    .sort((a, b) => (b.updated || b.created || 0) - (a.updated || a.created || 0))
+                    .map((t) => ({ id: `tex-${t.id}`, name: t.name, thumb: t.thumb }))
+                : [];
+            const collageItems = [...assetThumbs, ...textureThumbs].slice(0, 4);
             const isRenaming = renamingId === p.id;
             const isMenuOpen = menu?.projectId === p.id;
 
@@ -260,7 +281,7 @@ export const WelcomeScreen: React.FC = () => {
                 <div className="proj-collage">
                   {[0, 1, 2, 3].map((idx) => {
                     const item = collageItems[idx];
-                    if (item && item.thumb) {
+                    if (item) {
                       return (
                         <div key={item.id} className="cell">
                           <img src={item.thumb} alt={item.name} draggable={false} />
@@ -310,7 +331,7 @@ export const WelcomeScreen: React.FC = () => {
 
                 <div className="meta-sub">
                   <span className="counts">
-                    {nGroups} {nGroups === 1 ? 'group' : 'groups'} · {nAssets} {nAssets === 1 ? 'asset' : 'assets'}
+                    {nGroups} {nGroups === 1 ? 'group' : 'groups'} · {nAssets} {nAssets === 1 ? 'asset' : 'assets'} · {nTextures} {nTextures === 1 ? 'texture' : 'textures'}
                   </span>
                   <span className="updated" title={new Date(lastUpdated).toLocaleString()}>
                     {formatRelativeDate(lastUpdated)}
@@ -335,7 +356,7 @@ export const WelcomeScreen: React.FC = () => {
         >
           {menu.confirmDelete ? (
             <div className="confirm">
-              <span>Delete &ldquo;{menuProject.name}&rdquo; and all its groups &amp; assets?</span>
+              <span>Delete &ldquo;{menuProject.name}&rdquo; and all its groups, assets &amp; textures?</span>
               <div>
                 <button
                   type="button"

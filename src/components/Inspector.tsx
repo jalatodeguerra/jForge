@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   applyBushPreset,
   applyGrassPreset,
   applyRockPreset,
+  applyTextureToAsset,
   applyTreePreset,
   BUSH_PRESETS,
   ed,
@@ -20,6 +21,7 @@ import {
   STYLE_LABEL,
   uiState,
 } from '../engine/forgeEngine';
+import { useForgeStore } from '../store/useForgeStore';
 import { ControlRow } from './InspectorControl';
 import { ScatterPanel } from './ScatterPanel';
 
@@ -45,7 +47,14 @@ export const Inspector: React.FC = () => {
     return initial;
   });
 
+  const openTextureMaker = useForgeStore((s) => s.openTextureMaker);
+  const openNewTextureInMaker = useForgeStore((s) => s.openNewTextureInMaker);
   const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const [selectedTexId, setSelectedTexId] = useState<string>('');
+
+  useEffect(() => {
+    setSelectedTexId('');
+  }, [ed.id, P.mode]);
 
   const presetInfo = useMemo(() => {
     const map = {
@@ -75,6 +84,16 @@ export const Inspector: React.FC = () => {
 
   const saveState = getSaveState();
   const displayName = nameDraft !== null ? nameDraft : P.name;
+
+  const projectId = lib.projectId || 'default';
+  const projectTextures = [...lib.textures.values()]
+    .filter((t) => (t.projectId || 'default') === projectId)
+    .sort((a, b) => (b.updated || b.created || 0) - (a.updated || a.created || 0));
+  const showTextureRow =
+    projectTextures.length > 0 && (P.mode === 'tree' || P.mode === 'rock');
+  const validSelectedTexId = projectTextures.some((t) => t.id === selectedTexId)
+    ? selectedTexId
+    : '';
 
   const handlePresetChange = (v: string) => {
     if (P.mode === 'tree') applyTreePreset(v);
@@ -168,6 +187,61 @@ export const Inspector: React.FC = () => {
           </select>
         </div>
       </div>
+
+      {showTextureRow && (
+        <div className="presetrow" id="textureWrap">
+          <span className="lbl">Texture</span>
+          <div className="sel-wrap">
+            <select
+              id="textureSel"
+              aria-label="Project texture"
+              value={validSelectedTexId}
+              onChange={(e) => {
+                const texId = e.target.value;
+                setSelectedTexId(texId);
+                if (texId) {
+                  void applyTextureToAsset(texId, P.mode === 'rock' ? 'rock' : 'bark');
+                }
+              }}
+            >
+              <option value="">Apply project texture…</option>
+              {projectTextures.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 'none' }}>
+            {validSelectedTexId && (
+              <button
+                type="button"
+                className="btn sm"
+                title="Open selected texture in Texture Maker"
+                onClick={() => openTextureMaker(validSelectedTexId)}
+              >
+                Edit
+              </button>
+            )}
+            <button
+              type="button"
+              className="iconbtn"
+              aria-label="New texture"
+              title="Create new texture"
+              onClick={() => openNewTextureInMaker(P.mode === 'rock' ? 'Granite Rock' : 'Oak Bark')}
+            >
+              <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                <path
+                  d="M6 2 V10 M2 6 H10"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
+          </div>
+        </div>
+      )}
 
       <div id="secs">
         {SECTIONS.map((sec, idx) => {
