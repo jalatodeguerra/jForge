@@ -1,0 +1,865 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Background,
+  BackgroundVariant,
+  Controls,
+  MiniMap,
+  ReactFlow,
+  ReactFlowProvider,
+  addEdge,
+  useReactFlow,
+  type Connection,
+  type Edge,
+  type NodeTypes,
+  type OnBeforeDelete,
+  type OnEdgesChange,
+  type OnNodesChange,
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
+import {
+  applyTextureToAsset,
+  clamp,
+  createTextureNode,
+  evaluateTextureGraph,
+  exportTexturePack,
+  lib,
+  NODE_DEFS,
+  renameTexture,
+  saveTexture,
+  TEXTURE_TEMPLATES,
+} from '../engine/forgeEngine';
+import type {
+  TextureEvalResult,
+  TextureGraphEdge,
+  TextureGraphNode,
+  TextureGraphRecord,
+  TextureNodeCategory,
+  TextureNodeType,
+  TextureParamDef,
+} from '../engine/types';
+import { useForgeStore } from '../store/useForgeStore';
+import { TextureNode, type TextureFlowNode } from './TextureNode';
+import { TexturePreview3D } from './TexturePreview3D';
+
+const nodeTypes: NodeTypes = {
+  textureNode: TextureNode,
+};
+
+const PALETTE_CATEGORIES: TextureNodeCategory[] = ['Generator', 'Filter', 'PBR', 'Output'];
+const TEMPLATE_NAMES = Object.keys(TEXTURE_TEMPLATES);
+
+function decimalsOf(step = 0.01): number {
+  const s = String(step);
+  const dot = s.indexOf('.');
+  return dot >= 0 ? s.length - dot - 1 : 0;
+}
+
+function toGraphNodes(nodes: TextureFlowNode[]): TextureGraphNode[] {
+  return nodes.map((n) => ({
+    id: n.id,
+    type: n.type || 'textureNode',
+    position: { x: n.position.x, y: n.position.y },
+    data: {
+      nodeType: n.data.nodeType,
+      label: n.data.label,
+      params: { ...n.data.params },
+    },
+  }));
+}
+
+function toGraphEdges(edges: Edge[]): TextureGraphEdge[] {
+  return edges.map((e) => ({
+    id: e.id,
+    source: e.source,
+    sourceHandle: e.sourceHandle ?? null,
+    target: e.target,
+    targetHandle: e.targetHandle ?? null,
+  }));
+}
+
+function fromRecordNodes(nodes: TextureGraphNode[]): TextureFlowNode[] {
+  return nodes.map((n) => ({
+    id: n.id,
+    type: n.type || 'textureNode',
+    position: { x: n.position.x, y: n.position.y },
+    data: {
+      nodeType: n.data.nodeType,
+      label: n.data.label,
+      params: { ...n.data.params },
+    },
+  }));
+}
+
+const TextureMakerInner: React.FC = () => {
+  useForgeStore((s) => s.version);
+  const activeTextureId = useForgeStore((s) => s.activeTextureId);
+  const setScreen = useForgeStore((s) => s.setScreen);
+  const openNewTextureInMaker = useForgeStore((s) => s.openNewTextureInMaker);
+
+  const { screenToFlowPosition, fitView } = useReactFlow<TextureFlowNode, Edge>();
+  const flowWrapRef = useRef<HTMLDivElement>(null);
+
+  const record: TextureGraphRecord | undefined = useMemo(() => {
+    if (activeTextureId && lib.textures.has(activeTextureId)) {
+      return lib.textures.get(activeTextureId);
+    }
+    const first = [...lib.textures.values()].find(
+      (t) => (t.projectId || 'default') === lib.projectId
+    );
+    return first;
+  }, [activeTextureId, lib.textures.size]);
+
+  const [nodes, setNodes] = useState<TextureFlowNode[]>([]);
+  const [edges, setEdges] = useState<Edge[]>([]);
+  const [nodeThumbs, setNodeThumbs] = useState<Record<string, string>>({});
+  const [evalResult, setEvalResult] = useState<TextureEvalResult | null>(null);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+
+  const [nameDraft, setNameDraft] = useState('');
+  const [exportRes, setExportRes] = useState<number>(1024);
+  const [exporting, setExporting] = useState(false);
+  const [applyMenuOpen, setApplyMenuOpen] = useState(false);
+  const [statusText, setStatusText] = useState<string | null>(null);
+
+  // Revision counters to decouple graph evaluation/saving from UI selection/drag updates
+  const [evalTick, setEvalTick] = useState(0);
+  const [saveOnlyTick, setSaveOnlyTick] = useState(0);
+
+  const nodesRef = useRef<TextureFlowNode[]>(nodes);
+  nodesRef.current = nodes;
+  const edgesRef = useRef<Edge[]>(edges);
+  edgesRef.current = edges;
+  const recordRef = useRef<TextureGraphRecord | undefined>(record);
+  recordRef.current = record;
+
+  const evalTimerRef = useRef<number>(0);
+  const statusTimerRef = useRef<number>(0);
+  const applyMenuRef = useRef<HTMLDivElement>(null);
+  const loadedIdRef = useRef<string | null>(null);
+  const addStaggerRef = useRef(0);
+
+  const flashStatus = useCallback((msg: string) => {
+    window.clearTimeout(statusTimerRef.current);
+    setStatusText(msg);
+    statusTimerRef.current = window.setTimeout(() => {
+      setStatusText(null);
+    }, 2600);
+  }, []);
+
+  // Close Apply dropdown on outside click / Escape
+  useEffect(() => {
+    if (!applyMenuOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (applyMenuRef.current && !applyMenuRef.current.contains(e.target as Node)) {
+        setApplyMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setApplyMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [applyMenuOpen]);
+
+  // Run evaluation + persist helper
+  const evaluateAndSaveNow = useCallback(
+    (nextNodes: TextureFlowNode[], nextEdges: Edge[], rec: TextureGraphRecord | undefined, persist: boolean) => {
+      const gNodes = toGraphNodes(nextNodes);
+      const gEdges = toGraphEdges(nextEdges);
+      const res = evaluateTextureGraph(gNodes, gEdges, 256, { thumbs: true });
+      setNodeThumbs(res.nodeThumbs);
+      setEvalResult(res);
+
+      if (persist && rec) {
+        const thumb = res.channelDataUrls.albedo || res.channelDataUrls.normal || null;
+        saveTexture({
+          ...rec,
+          nodes: gNodes,
+          edges: gEdges,
+          thumb,
+        });
+      }
+    },
+    []
+  );
+
+  // Load texture record when active record changes
+  useEffect(() => {
+    if (!record) {
+      loadedIdRef.current = null;
+      setNodes([]);
+      setEdges([]);
+      setEvalResult(null);
+      setNodeThumbs({});
+      setNameDraft('');
+      setSelectedNodeId(null);
+      return;
+    }
+
+    if (loadedIdRef.current === record.id) {
+      return;
+    }
+
+    loadedIdRef.current = record.id;
+    const initialNodes = fromRecordNodes(record.nodes || []);
+    const initialEdges: Edge[] = (record.edges || []).map((e) => ({ ...e }));
+    setNodes(initialNodes);
+    setEdges(initialEdges);
+    setNameDraft(record.name);
+    const outNode = initialNodes.find((n) => n.data.nodeType === 'output');
+    setSelectedNodeId(outNode?.id || initialNodes[0]?.id || null);
+
+    evaluateAndSaveNow(initialNodes, initialEdges, record, false);
+    window.requestAnimationFrame(() => {
+      void fitView({ padding: 0.16, duration: 200 });
+    });
+  }, [record, evaluateAndSaveNow, fitView]);
+
+  // Keep nameDraft synced if renamed externally
+  useEffect(() => {
+    if (record) {
+      setNameDraft(record.name);
+    }
+  }, [record?.name]);
+
+  // Debounced graph evaluation & auto-save on structural / param edits
+  useEffect(() => {
+    if (evalTick === 0) return;
+    window.clearTimeout(evalTimerRef.current);
+    evalTimerRef.current = window.setTimeout(() => {
+      evaluateAndSaveNow(nodesRef.current, edgesRef.current, recordRef.current, true);
+    }, 120);
+    return () => {
+      window.clearTimeout(evalTimerRef.current);
+    };
+  }, [evalTick, evaluateAndSaveNow]);
+
+  // Auto-save node positions after drag completes without re-evaluating shaders
+  useEffect(() => {
+    if (saveOnlyTick === 0) return;
+    const rec = recordRef.current;
+    if (!rec) return;
+    const gNodes = toGraphNodes(nodesRef.current);
+    const gEdges = toGraphEdges(edgesRef.current);
+    saveTexture({
+      ...rec,
+      nodes: gNodes,
+      edges: gEdges,
+    });
+  }, [saveOnlyTick]);
+
+  // Flush pending timer on unmount
+  useEffect(() => {
+    return () => {
+      window.clearTimeout(evalTimerRef.current);
+      window.clearTimeout(statusTimerRef.current);
+    };
+  }, []);
+
+  const commitName = useCallback(() => {
+    const rec = recordRef.current;
+    if (!rec) return;
+    const trimmed = nameDraft.trim();
+    if (!trimmed) {
+      setNameDraft(rec.name);
+      return;
+    }
+    if (trimmed !== rec.name) {
+      renameTexture(rec.id, trimmed);
+    }
+  }, [nameDraft]);
+
+  const onNodesChange: OnNodesChange<TextureFlowNode> = useCallback((changes) => {
+    // Protect output node from removal
+    const outputIds = new Set(
+      nodesRef.current.filter((n) => n.data.nodeType === 'output').map((n) => n.id)
+    );
+    for (const id of outputIds) {
+      const nodeChanges = changes.getForNode(id);
+      if (nodeChanges.some((c) => c.type === 'remove')) {
+        const filtered = nodeChanges.filter((c) => c.type !== 'remove');
+        changes.removeForNode(id);
+        for (const c of filtered) changes.add(c);
+      }
+    }
+
+    const hasStructural =
+      changes.getByType('remove').length > 0 || changes.getByType('add').length > 0;
+    const hasDragEnd = changes.getByType('position').some((p) => p.dragging === false);
+
+    setNodes((nds) => changes.applyTo(nds));
+
+    if (hasStructural) {
+      setEvalTick((t) => t + 1);
+    } else if (hasDragEnd) {
+      setSaveOnlyTick((t) => t + 1);
+    }
+  }, []);
+
+  const onEdgesChange: OnEdgesChange<Edge> = useCallback((changes) => {
+    const hasStructural =
+      changes.getByType('remove').length > 0 ||
+      changes.getByType('add').length > 0 ||
+      changes.getByType('replace').length > 0;
+    setEdges((eds) => changes.applyTo(eds));
+    if (hasStructural) {
+      setEvalTick((t) => t + 1);
+    }
+  }, []);
+
+  const onConnect = useCallback((connection: Connection) => {
+    if (!connection.source || !connection.target || connection.source === connection.target) {
+      return;
+    }
+    setEdges((eds) => {
+      const targetHandle = connection.targetHandle || 'in';
+      const cleaned = eds.filter(
+        (e) => !(e.target === connection.target && (e.targetHandle || 'in') === targetHandle)
+      );
+      return addEdge(connection, cleaned);
+    });
+    setEvalTick((t) => t + 1);
+  }, []);
+
+  const onBeforeDelete: OnBeforeDelete<TextureFlowNode, Edge> = useCallback(
+    async ({ nodes: delNodes, edges: delEdges }) => {
+      const allowedNodes = delNodes.filter((n) => n.data.nodeType !== 'output');
+      if (allowedNodes.length === 0 && delEdges.length === 0) return false;
+      return { nodes: allowedNodes, edges: delEdges };
+    },
+    []
+  );
+
+  const hasOutputNode = useMemo(
+    () => nodes.some((n) => n.data.nodeType === 'output'),
+    [nodes]
+  );
+
+  const addNodeAt = useCallback(
+    (nodeType: TextureNodeType, flowPos?: { x: number; y: number }) => {
+      if (nodeType === 'output' && nodesRef.current.some((n) => n.data.nodeType === 'output')) {
+        flashStatus('PBR Output node is already in the graph');
+        return;
+      }
+
+      let pos = flowPos;
+      if (!pos) {
+        const rect = flowWrapRef.current?.getBoundingClientRect();
+        if (rect) {
+          const offset = (addStaggerRef.current % 6) * 22;
+          addStaggerRef.current += 1;
+          pos = screenToFlowPosition({
+            x: rect.left + rect.width * 0.5 - 80 + offset,
+            y: rect.top + rect.height * 0.5 - 60 + offset,
+          });
+        } else {
+          pos = { x: 240, y: 180 };
+        }
+      }
+
+      const created = createTextureNode(nodeType, pos);
+      const flowNode: TextureFlowNode = {
+        id: created.id,
+        type: 'textureNode',
+        position: created.position,
+        data: { ...created.data },
+        selected: true,
+      };
+      setNodes((nds) => [...nds.map((n) => ({ ...n, selected: false })), flowNode]);
+      setSelectedNodeId(flowNode.id);
+      setEvalTick((t) => t + 1);
+    },
+    [screenToFlowPosition, flashStatus]
+  );
+
+  const handleLoadTemplate = useCallback(
+    (templateKey: string) => {
+      const tpl = TEXTURE_TEMPLATES[templateKey];
+      const rec = recordRef.current;
+      if (!tpl || !rec) return;
+      const { nodes: tplNodes, edges: tplEdges } = tpl();
+      const nextNodes = fromRecordNodes(tplNodes);
+      const nextEdges: Edge[] = tplEdges.map((e) => ({ ...e }));
+
+      window.clearTimeout(evalTimerRef.current);
+      setNodes(nextNodes);
+      setEdges(nextEdges);
+      const outNode = nextNodes.find((n) => n.data.nodeType === 'output');
+      setSelectedNodeId(outNode?.id || nextNodes[0]?.id || null);
+      evaluateAndSaveNow(nextNodes, nextEdges, rec, true);
+      flashStatus(`Loaded "${templateKey}" template`);
+      window.requestAnimationFrame(() => {
+        void fitView({ padding: 0.16, duration: 240 });
+      });
+    },
+    [evaluateAndSaveNow, fitView, flashStatus]
+  );
+
+  const handleParamChange = useCallback(
+    (nodeId: string, key: string, value: number | string) => {
+      setNodes((nds) =>
+        nds.map((n) =>
+          n.id === nodeId
+            ? {
+                ...n,
+                data: {
+                  ...n.data,
+                  params: {
+                    ...n.data.params,
+                    [key]: value,
+                  },
+                },
+              }
+            : n
+        )
+      );
+      setEvalTick((t) => t + 1);
+    },
+    []
+  );
+
+  const handleApplyToAsset = useCallback(
+    async (target: 'bark' | 'rock') => {
+      setApplyMenuOpen(false);
+      const rec = recordRef.current;
+      if (!rec) return;
+      window.clearTimeout(evalTimerRef.current);
+      evaluateAndSaveNow(nodesRef.current, edgesRef.current, rec, true);
+      const ok = await applyTextureToAsset(rec.id, target);
+      if (ok) {
+        flashStatus(`Applied as ${target === 'bark' ? 'Bark' : 'Rock'} to active asset`);
+      }
+    },
+    [evaluateAndSaveNow, flashStatus]
+  );
+
+  const handleExport = useCallback(async () => {
+    const rec = recordRef.current;
+    if (!rec || exporting) return;
+    setExporting(true);
+    try {
+      window.clearTimeout(evalTimerRef.current);
+      const gNodes = toGraphNodes(nodesRef.current);
+      const gEdges = toGraphEdges(edgesRef.current);
+      const updatedRec = saveTexture({ ...rec, nodes: gNodes, edges: gEdges });
+      await exportTexturePack(updatedRec, exportRes);
+      flashStatus(`Exported ${exportRes}px PBR pack`);
+    } finally {
+      setExporting(false);
+    }
+  }, [exporting, exportRes, flashStatus]);
+
+  const handleBackToProject = useCallback(() => {
+    const rec = recordRef.current;
+    if (rec) {
+      window.clearTimeout(evalTimerRef.current);
+      evaluateAndSaveNow(nodesRef.current, edgesRef.current, rec, true);
+    }
+    setScreen('project');
+  }, [evaluateAndSaveNow, setScreen]);
+
+  const displayNodes = useMemo(
+    () =>
+      nodes.map((n) => ({
+        ...n,
+        data: {
+          ...n.data,
+          thumb: nodeThumbs[n.id],
+        },
+      })),
+    [nodes, nodeThumbs]
+  );
+
+  const selectedNode = useMemo(
+    () => nodes.find((n) => n.id === selectedNodeId) || null,
+    [nodes, selectedNodeId]
+  );
+
+  const nodesByCategory = useMemo(() => {
+    const grouped: Record<TextureNodeCategory, typeof NODE_DEFS[TextureNodeType][]> = {
+      Generator: [],
+      Filter: [],
+      PBR: [],
+      Output: [],
+    };
+    for (const def of Object.values(NODE_DEFS)) {
+      grouped[def.category].push(def);
+    }
+    return grouped;
+  }, []);
+
+  if (!record) {
+    return (
+      <div className="screen-texture-empty">
+        <div className="empty">
+          <p>No texture graph selected.</p>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 12 }}>
+            <button type="button" className="btn sm" onClick={() => setScreen('project')}>
+              ← Project
+            </button>
+            <button
+              type="button"
+              className="btn sm accent"
+              onClick={() => openNewTextureInMaker('Oak Bark')}
+            >
+              + New Texture
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="screen-texture">
+      <header className="tex-top">
+        <button type="button" className="btn sm ghost" onClick={handleBackToProject}>
+          ← Project
+        </button>
+
+        <input
+          type="text"
+          className="tex-name-input"
+          aria-label="Texture name"
+          value={nameDraft}
+          spellCheck={false}
+          onChange={(e) => setNameDraft(e.target.value)}
+          onBlur={commitName}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.currentTarget.blur();
+            } else if (e.key === 'Escape') {
+              setNameDraft(record.name);
+              e.currentTarget.blur();
+            }
+          }}
+        />
+
+        {statusText && <span className="tex-status">{statusText}</span>}
+
+        <div className="grow" />
+
+        <div className="tex-top-group">
+          <label className="tex-top-lbl" htmlFor="tex-template-select">
+            Template
+          </label>
+          <div className="sel-wrap tex-sel-wrap">
+            <select
+              id="tex-template-select"
+              value=""
+              aria-label="Load texture template"
+              onChange={(e) => {
+                if (e.target.value) {
+                  handleLoadTemplate(e.target.value);
+                }
+              }}
+            >
+              <option value="" disabled>
+                Load template…
+              </option>
+              {TEMPLATE_NAMES.map((tpl) => (
+                <option key={tpl} value={tpl}>
+                  {tpl}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="tex-apply-wrap" ref={applyMenuRef}>
+          <button
+            type="button"
+            className="btn sm"
+            aria-haspopup="menu"
+            aria-expanded={applyMenuOpen}
+            onClick={() => setApplyMenuOpen((v) => !v)}
+          >
+            Apply to Asset ▾
+          </button>
+          {applyMenuOpen && (
+            <div className="menu tex-apply-menu" role="menu">
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => void handleApplyToAsset('bark')}
+              >
+                Apply as Bark
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => void handleApplyToAsset('rock')}
+              >
+                Apply as Rock
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="tex-top-group">
+          <div className="sel-wrap tex-res-wrap">
+            <select
+              aria-label="Export resolution"
+              value={exportRes}
+              onChange={(e) => setExportRes(Number(e.target.value))}
+            >
+              <option value={512}>512 px</option>
+              <option value={1024}>1024 px</option>
+              <option value={2048}>2048 px</option>
+            </select>
+          </div>
+          <button
+            type="button"
+            className="btn sm accent"
+            disabled={exporting}
+            onClick={() => void handleExport()}
+          >
+            {exporting ? 'Exporting…' : 'Export PBR (.zip)'}
+          </button>
+        </div>
+      </header>
+
+      <div className="tex-main">
+        <aside className="tex-palette" aria-label="Node palette">
+          <div className="sechd">Nodes</div>
+          {PALETTE_CATEGORIES.map((cat) => (
+            <div key={cat} className="tex-pal-cat">
+              <div className="tex-pal-cat-hdr" data-cat={cat}>
+                <span>{cat}</span>
+              </div>
+              <div className="tex-pal-list">
+                {nodesByCategory[cat].map((def) => {
+                  const disabled = def.type === 'output' && hasOutputNode;
+                  return (
+                    <button
+                      key={def.type}
+                      type="button"
+                      className="tex-pal-btn"
+                      data-cat={cat}
+                      disabled={disabled}
+                      draggable={!disabled}
+                      title={
+                        disabled
+                          ? 'Output node already exists in graph'
+                          : `Add ${def.label} node (click or drag)`
+                      }
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData('application/jforge-node', def.type);
+                        e.dataTransfer.effectAllowed = 'copy';
+                      }}
+                      onClick={() => addNodeAt(def.type)}
+                    >
+                      <span className="tex-pal-dot" />
+                      <span className="tex-pal-lbl">{def.label}</span>
+                      <span className="tex-pal-plus">+</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </aside>
+
+        <div
+          ref={flowWrapRef}
+          className="tex-canvas-wrap"
+          onDragOver={(e) => {
+            if (e.dataTransfer.types.includes('application/jforge-node')) {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'copy';
+            }
+          }}
+          onDrop={(e) => {
+            const nodeType = e.dataTransfer.getData('application/jforge-node') as TextureNodeType;
+            if (!nodeType || !NODE_DEFS[nodeType]) return;
+            e.preventDefault();
+            const pos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+            addNodeAt(nodeType, pos);
+          }}
+        >
+          <ReactFlow
+            nodes={displayNodes}
+            edges={edges}
+            nodeTypes={nodeTypes}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onConnect={onConnect}
+            onBeforeDelete={onBeforeDelete}
+            onNodeClick={(_, node) => setSelectedNodeId(node.id)}
+            onPaneClick={() => setSelectedNodeId(null)}
+            className="dark"
+            fitView
+            fitViewOptions={{ padding: 0.16 }}
+            deleteKeyCode={['Backspace', 'Delete']}
+            defaultEdgeOptions={{
+              style: { stroke: '#7c8490', strokeWidth: 2 },
+            }}
+          >
+            <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#282c32" />
+            <Controls showInteractive={false} />
+            <MiniMap
+              pannable
+              zoomable
+              nodeColor={(n) => {
+                const nt = (n as TextureFlowNode).data?.nodeType;
+                const cat = nt ? NODE_DEFS[nt]?.category : undefined;
+                if (cat === 'Generator') return '#6BC2F3';
+                if (cat === 'Filter') return '#F3B66B';
+                if (cat === 'PBR') return '#C084FC';
+                return '#B6F36B';
+              }}
+              maskColor="rgba(14, 15, 17, 0.72)"
+            />
+          </ReactFlow>
+        </div>
+
+        <aside className="tex-sidebar" aria-label="Texture preview and node inspector">
+          <TexturePreview3D evalResult={evalResult} />
+
+          <div className="tex-node-insp">
+            <div className="sechd">Node Inspector</div>
+            {selectedNode ? (
+              <NodeInspectorPanel
+                node={selectedNode}
+                onChange={(key, val) => handleParamChange(selectedNode.id, key, val)}
+              />
+            ) : (
+              <div className="empty">
+                Select a node in the graph to inspect and edit its parameters.
+              </div>
+            )}
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+};
+
+interface NodeInspectorPanelProps {
+  node: TextureFlowNode;
+  onChange: (key: string, value: number | string) => void;
+}
+
+const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({ node, onChange }) => {
+  const def = NODE_DEFS[node.data.nodeType];
+  if (!def) return null;
+
+  return (
+    <div className="tex-insp-body">
+      <div className="tex-insp-hdr">
+        <span className="tex-insp-cat" data-cat={def.category}>
+          {def.category}
+        </span>
+        <span className="tex-insp-title">{node.data.label || def.label}</span>
+      </div>
+
+      {def.params.length === 0 ? (
+        <div className="empty">This node has no editable parameters.</div>
+      ) : (
+        <div className="tex-insp-params">
+          {def.params.map((p) => (
+            <TextureParamControl
+              key={`${node.id}-${p.key}`}
+              param={p}
+              value={node.data.params?.[p.key] ?? p.default}
+              onChange={(v) => onChange(p.key, v)}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+interface TextureParamControlProps {
+  param: TextureParamDef;
+  value: number | string;
+  onChange: (value: number | string) => void;
+}
+
+const TextureParamControl: React.FC<TextureParamControlProps> = ({ param, value, onChange }) => {
+  if (param.type === 'range') {
+    const min = param.min ?? 0;
+    const max = param.max ?? 1;
+    const step = param.step ?? 0.01;
+    const dec = decimalsOf(step);
+    const num = typeof value === 'number' ? value : Number(value);
+    const safeVal = Number.isFinite(num) ? num : Number(param.default);
+    const pct = max > min ? ((clamp(safeVal, min, max) - min) / (max - min)) * 100 : 0;
+
+    return (
+      <div className="row">
+        <div className="lbl">
+          <span>{param.label}</span>
+          <span className="val">{safeVal.toFixed(dec)}</span>
+        </div>
+        <input
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={safeVal}
+          aria-label={param.label}
+          style={{ '--p': `${pct}%` } as React.CSSProperties}
+          onChange={(e) => {
+            const v = Number(Number(e.target.value).toFixed(dec));
+            onChange(v);
+          }}
+        />
+      </div>
+    );
+  }
+
+  if (param.type === 'select') {
+    const strVal = String(value ?? param.default);
+    return (
+      <div className="row">
+        <div className="lbl">
+          <span>{param.label}</span>
+        </div>
+        <div className="sel-wrap">
+          <select
+            aria-label={param.label}
+            value={strVal}
+            onChange={(e) => onChange(e.target.value)}
+          >
+            {(param.options || []).map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+    );
+  }
+
+  // color
+  const colorVal = String(value ?? param.default);
+  return (
+    <div className="row inl">
+      <div className="lbl">{param.label}</div>
+      <div className="sw">
+        <label style={{ background: colorVal }}>
+          <input
+            type="color"
+            aria-label={param.label}
+            value={colorVal}
+            onChange={(e) => onChange(e.target.value)}
+          />
+        </label>
+        <span className="hex">{colorVal}</span>
+      </div>
+    </div>
+  );
+};
+
+export const TextureMakerView: React.FC = () => (
+  <ReactFlowProvider>
+    <TextureMakerInner />
+  </ReactFlowProvider>
+);

@@ -31,6 +31,10 @@ import {
   VIEWS,
   VIEW_MODES,
 } from './presets';
+import {
+  evaluateTextureGraph,
+  TEXTURE_TEMPLATES,
+} from './textureGraph';
 import type {
   ArrangeMode,
   AssetRecord,
@@ -66,12 +70,16 @@ import type {
   SectionDef,
   StatsSnapshot,
   StripView,
+  TextureGraphRecord,
   UIState,
   ViewMode,
 } from './types';
+import { crc32, makeZip } from './zip';
 
 export * from './types';
 export * from './presets';
+export * from './textureGraph';
+export { makeZip };
 
 /* --------------------------------------------------------- subscriptions */
 const listeners = new Set<() => void>();
@@ -964,22 +972,6 @@ export function splitImage(
 }
 
 /* ------------------------------------------------- PNG / GLB / ZIP */
-const CRC = (() => {
-  const t = new Uint32Array(256);
-  for (let n = 0; n < 256; n++) {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    t[n] = c >>> 0;
-  }
-  return t;
-})();
-
-function crc32(buf: Uint8Array) {
-  let c = 0xffffffff;
-  for (let i = 0; i < buf.length; i++) c = CRC[(c ^ buf[i]) & 255] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-}
-
 async function encodePNG(W: number, H: number, rgba: Uint8Array) {
   const stride = W * 4 + 1;
   const raw = new Uint8Array(stride * H);
@@ -1159,55 +1151,6 @@ export async function patchGLB(buf: ArrayBuffer, lod = 0) {
     p += part.length;
   }
   return out.buffer;
-}
-
-export function makeZip(files: { name: string; data: Uint8Array }[]) {
-  const parts: BlobPart[] = [];
-  const cd: BlobPart[] = [];
-  let off = 0;
-  const enc = new TextEncoder();
-  for (const f of files) {
-    const nm = enc.encode(f.name);
-    const crc = crc32(f.data);
-    const n = f.data.length;
-    const h = new Uint8Array(30 + nm.length);
-    const v = new DataView(h.buffer);
-    v.setUint32(0, 0x04034b50, true);
-    v.setUint16(4, 20, true);
-    v.setUint16(6, 0x0800, true);
-    v.setUint16(12, 0x21, true);
-    v.setUint32(14, crc, true);
-    v.setUint32(18, n, true);
-    v.setUint32(22, n, true);
-    v.setUint16(26, nm.length, true);
-    h.set(nm, 30);
-    parts.push(h, f.data as Uint8Array<ArrayBuffer>);
-    const c = new Uint8Array(46 + nm.length);
-    const w = new DataView(c.buffer);
-    w.setUint32(0, 0x02014b50, true);
-    w.setUint16(4, 20, true);
-    w.setUint16(6, 20, true);
-    w.setUint16(8, 0x0800, true);
-    w.setUint16(14, 0x21, true);
-    w.setUint32(16, crc, true);
-    w.setUint32(20, n, true);
-    w.setUint32(24, n, true);
-    w.setUint16(28, nm.length, true);
-    w.setUint32(42, off, true);
-    c.set(nm, 46);
-    cd.push(c);
-    off += h.length + n;
-  }
-  let cdLen = 0;
-  for (const c of cd) cdLen += (c as Uint8Array).length;
-  const e = new Uint8Array(22);
-  const ev = new DataView(e.buffer);
-  ev.setUint32(0, 0x06054b50, true);
-  ev.setUint16(8, files.length, true);
-  ev.setUint16(10, files.length, true);
-  ev.setUint32(12, cdLen, true);
-  ev.setUint32(16, off, true);
-  return new Blob([...parts, ...cd, e], { type: 'application/zip' });
 }
 
 /* --------------------------------------------------------- parameters & state */
@@ -5183,6 +5126,7 @@ export const lib: LibraryState = {
   projectId: 'default',
   assets: new Map(),
   groups: new Map(),
+  textures: new Map(),
   ready: false,
   pending: Promise.resolve(),
 };
@@ -5198,12 +5142,13 @@ export const IDB = {
   open(): Promise<boolean> {
     return new Promise((res) => {
       try {
-        const r = indexedDB.open('foliage-forge', 2);
+        const r = indexedDB.open('foliage-forge', 3);
         r.onupgradeneeded = () => {
           const d = r.result;
           if (!d.objectStoreNames.contains('assets')) d.createObjectStore('assets', { keyPath: 'id' });
           if (!d.objectStoreNames.contains('groups')) d.createObjectStore('groups', { keyPath: 'id' });
           if (!d.objectStoreNames.contains('projects')) d.createObjectStore('projects', { keyPath: 'id' });
+          if (!d.objectStoreNames.contains('textures')) d.createObjectStore('textures', { keyPath: 'id' });
         };
         r.onsuccess = () => {
           this.db = r.result;
@@ -5828,6 +5773,9 @@ export async function deleteProject(id: string) {
   for (const a of [...lib.assets.values()]) {
     if (a.projectId === id) await deleteAsset(a.id);
   }
+  for (const t of [...lib.textures.values()]) {
+    if (t.projectId === id) await deleteTexture(t.id);
+  }
   lib.projects.delete(id);
   unpersist('projects', id);
   if (lib.projectId === id) {
@@ -5836,6 +5784,94 @@ export async function deleteProject(id: string) {
   } else {
     notify();
   }
+  return true;
+}
+
+/* ---- procedural textures */
+export function createTexture(templateKey = 'Oak Bark', name?: string): TextureGraphRecord {
+  const tpl = TEXTURE_TEMPLATES[templateKey] || TEXTURE_TEMPLATES['Blank Graph'];
+  const { nodes, edges } = tpl();
+  const now = Date.now();
+  let thumb: string | null = null;
+  try {
+    const res = evaluateTextureGraph(nodes, edges, 128, { thumbs: false });
+    thumb = res.channelDataUrls.albedo;
+  } catch {}
+  const rec: TextureGraphRecord = {
+    id: uid(),
+    projectId: lib.projectId,
+    name: (name && String(name).trim()) || (templateKey !== 'Blank Graph' ? templateKey : 'New texture'),
+    nodes,
+    edges,
+    thumb,
+    created: now,
+    updated: now,
+  };
+  lib.textures.set(rec.id, rec);
+  persist('textures', rec);
+  notify();
+  return rec;
+}
+
+export function saveTexture(rec: TextureGraphRecord): TextureGraphRecord {
+  const next: TextureGraphRecord = {
+    ...rec,
+    projectId: rec.projectId || lib.projectId,
+    updated: Date.now(),
+  };
+  lib.textures.set(next.id, next);
+  persist('textures', next);
+  notify();
+  return next;
+}
+
+export function renameTexture(id: string, name: string) {
+  name = String(name).trim();
+  const t = lib.textures.get(id);
+  if (!t || !name) return;
+  t.name = name;
+  t.updated = Date.now();
+  persist('textures', t);
+  notify();
+}
+
+export function duplicateTexture(id: string) {
+  const t = lib.textures.get(id);
+  if (!t) return null;
+  const now = Date.now();
+  const c: TextureGraphRecord = JSON.parse(JSON.stringify(t));
+  c.id = uid();
+  c.name = t.name + ' copy';
+  c.created = c.updated = now;
+  lib.textures.set(c.id, c);
+  persist('textures', c);
+  notify();
+  return c.id;
+}
+
+export async function deleteTexture(id: string) {
+  if (!lib.textures.has(id)) return;
+  lib.textures.delete(id);
+  unpersist('textures', id);
+  notify();
+}
+
+export async function applyTextureToAsset(texId: string, target: 'bark' | 'rock'): Promise<boolean> {
+  const rec = lib.textures.get(texId);
+  if (!rec) return false;
+  const res = evaluateTextureGraph(rec.nodes, rec.edges, 512, { thumbs: false });
+  const albedoUrl = res.channelDataUrls.albedo || res.channels.albedo.toDataURL('image/png');
+  const img = await loadDataImage(albedoUrl);
+  if (target === 'bark') {
+    await setBark(img);
+    ed.images.bark = albedoUrl;
+  } else {
+    setRockImage(img);
+    ed.images.rock = albedoUrl;
+  }
+  syncMaterials();
+  rebuild();
+  onEdited();
   return true;
 }
 
@@ -8097,6 +8133,10 @@ export const ready = (async () => {
       if (!g.projectId) g.projectId = 'default';
       lib.groups.set(g.id, g);
     }
+    for (const t of await IDB.all('textures')) {
+      if (!t.projectId) t.projectId = 'default';
+      lib.textures.set(t.id, t);
+    }
   }
   if (!lib.projects.size) {
     const def: ProjectRecord = { id: 'default', name: 'Default project', created: Date.now() };
@@ -8277,6 +8317,20 @@ if (typeof window !== 'undefined') {
       duplicateAsset,
       renameAsset,
       deleteAsset,
+      createTexture,
+      saveTexture,
+      renameTexture,
+      duplicateTexture,
+      deleteTexture,
+      applyTextureToAsset,
+      listTextures: () =>
+        [...lib.textures.values()].map((t) => ({
+          id: t.id,
+          projectId: t.projectId,
+          name: t.name,
+          hasThumb: !!t.thumb,
+          updated: t.updated,
+        })),
       exportGroup,
       exportGroupFiles,
       flush: () => {
@@ -8291,6 +8345,9 @@ if (typeof window !== 'undefined') {
       },
       get projects() {
         return lib.projects;
+      },
+      get textures() {
+        return lib.textures;
       },
       get runtimes() {
         return runtimes;

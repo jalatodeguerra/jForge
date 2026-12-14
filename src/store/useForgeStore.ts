@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import {
+  createTexture,
   enterScatter,
   loadAsset,
   newAsset,
@@ -7,22 +8,28 @@ import {
   selectProject,
   subscribeEngine,
 } from '../engine/forgeEngine';
+import type { ScreenName } from '../engine/types';
 
-export type ScreenName = 'welcome' | 'project' | 'studio';
+export type { ScreenName };
+export type Screen = ScreenName;
 
 export interface ForgeStoreState {
   screen: ScreenName;
   version: number;
+  activeTextureId: string | null;
   setScreen: (s: ScreenName) => void;
   openProjectView: (projectId: string) => void;
   openAssetInStudio: (assetId: string) => Promise<boolean>;
   openNewAssetInStudio: () => void;
   openGroupInStudio: (groupId: string, scatter?: boolean) => Promise<boolean>;
+  openTextureMaker: (id: string) => void;
+  openNewTextureInMaker: (templateKey?: string) => string;
 }
 
 export const useForgeStore = create<ForgeStoreState>((set) => ({
   screen: 'welcome',
   version: 0,
+  activeTextureId: null,
   setScreen: (s) => set({ screen: s }),
   openProjectView: (projectId) => {
     selectProject(projectId);
@@ -42,6 +49,14 @@ export const useForgeStore = create<ForgeStoreState>((set) => ({
     if (!ok) return false;
     if (scatter) return enterScatter(groupId);
     return true;
+  },
+  openTextureMaker: (id) => {
+    set({ screen: 'texture', activeTextureId: id });
+  },
+  openNewTextureInMaker: (templateKey) => {
+    const rec = createTexture(templateKey);
+    set({ screen: 'texture', activeTextureId: rec.id });
+    return rec.id;
   },
 }));
 

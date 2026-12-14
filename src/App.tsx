@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { onToast } from './engine/forgeEngine';
 import { ProjectView } from './components/ProjectView';
 import { StudioView } from './components/StudioView';
+import { TextureMakerView } from './components/TextureMakerView';
 import { WelcomeScreen } from './components/WelcomeScreen';
 import { useForgeStore } from './store/useForgeStore';
 
@@ -30,6 +31,7 @@ export const App: React.FC = () => {
       {screen === 'welcome' && <WelcomeScreen />}
       {screen === 'project' && <ProjectView />}
       {screen === 'studio' && <StudioView />}
+      {screen === 'texture' && <TextureMakerView />}
 
       {toasts.length > 0 && (
         <div className="toast-stack" role="status" aria-live="polite">
