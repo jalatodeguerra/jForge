@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { TextureEvalResult, TextureOutputChannel } from '../engine/types';
+import { NODE_DEFS } from '../engine/textureGraph';
+import { CATEGORY_COLORS, type TextureFlowNode } from './TextureNode';
 
 type PreviewTab = '3d' | '2d';
 type PreviewShape = 'sphere' | 'cylinder' | 'plane';
@@ -16,6 +18,7 @@ const CHANNELS: { key: TextureOutputChannel; label: string }[] = [
 
 interface TexturePreview3DProps {
   evalResult: TextureEvalResult | null;
+  selectedNode: TextureFlowNode | null;
 }
 
 interface ThreeBundle {
@@ -41,7 +44,10 @@ function withUv2(geo: THREE.BufferGeometry): THREE.BufferGeometry {
   return geo;
 }
 
-export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({ evalResult }) => {
+export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
+  evalResult,
+  selectedNode,
+}) => {
   const [tab, setTab] = useState<PreviewTab>('3d');
   const [shape, setShape] = useState<PreviewShape>('sphere');
   const [channel, setChannel] = useState<TextureOutputChannel>('albedo');
@@ -191,7 +197,18 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({ evalResult }
     }
   }, [shape, tab]);
 
-  // Apply evaluated PBR channels to material
+  const selectedNodeId = selectedNode?.id ?? null;
+  const selectedNodeType = selectedNode?.data.nodeType ?? null;
+  const isOutputPreview = !selectedNode || selectedNode.data.nodeType === 'output';
+  const selectedDef = selectedNode ? NODE_DEFS[selectedNode.data.nodeType] : null;
+  const previewLabel = isOutputPreview
+    ? 'PBR Output'
+    : selectedNode.data.label || selectedDef?.label || 'Node';
+  const targetColor = isOutputPreview
+    ? CATEGORY_COLORS.Output
+    : (selectedDef ? CATEGORY_COLORS[selectedDef.category] : undefined) || '#B6F36B';
+
+  // Apply evaluated PBR channels or selected node canvas to material
   useEffect(() => {
     const b = bundleRef.current;
     if (!b || !evalResult) return;
@@ -208,34 +225,79 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({ evalResult }
       return tex;
     };
 
-    const nextMap = makeTex(evalResult.channels.albedo, true);
-    const nextNormal = makeTex(evalResult.channels.normal, false);
-    const nextRoughness = makeTex(evalResult.channels.roughness, false);
-    const nextAo = makeTex(evalResult.channels.ao, false);
+    const mat = b.mesh.material;
 
+    // Dispose old textures cleanly before setting new ones
     b.textures.map?.dispose();
     b.textures.normalMap?.dispose();
     b.textures.roughnessMap?.dispose();
     b.textures.aoMap?.dispose();
+    b.textures.map = null;
+    b.textures.normalMap = null;
+    b.textures.roughnessMap = null;
+    b.textures.aoMap = null;
 
-    b.textures.map = nextMap;
-    b.textures.normalMap = nextNormal;
-    b.textures.roughnessMap = nextRoughness;
-    b.textures.aoMap = nextAo;
+    if (isOutputPreview) {
+      const nextMap = makeTex(evalResult.channels.albedo, true);
+      const nextNormal = makeTex(evalResult.channels.normal, false);
+      const nextRoughness = makeTex(evalResult.channels.roughness, false);
+      const nextAo = makeTex(evalResult.channels.ao, false);
 
-    const mat = b.mesh.material;
-    mat.map = nextMap;
-    mat.normalMap = nextNormal;
-    mat.roughnessMap = nextRoughness;
-    mat.aoMap = nextAo;
-    mat.needsUpdate = true;
+      b.textures.map = nextMap;
+      b.textures.normalMap = nextNormal;
+      b.textures.roughnessMap = nextRoughness;
+      b.textures.aoMap = nextAo;
+
+      mat.map = nextMap;
+      mat.normalMap = nextNormal;
+      mat.roughnessMap = nextRoughness;
+      mat.aoMap = nextAo;
+      mat.color.set('#ffffff');
+      mat.roughness = 1.0;
+      mat.normalScale.set(1, 1);
+      mat.needsUpdate = true;
+    } else {
+      const nodeCanvas = selectedNodeId ? evalResult.nodeCanvases?.[selectedNodeId] : undefined;
+      if (selectedNodeType === 'normal' && nodeCanvas) {
+        const normalTex = makeTex(nodeCanvas, false);
+        b.textures.normalMap = normalTex;
+        mat.map = null;
+        mat.normalMap = normalTex;
+        mat.roughnessMap = null;
+        mat.aoMap = null;
+        mat.color.set('#9a9d9f');
+        mat.roughness = 0.55;
+        mat.normalScale.set(1, 1);
+        mat.needsUpdate = true;
+      } else if (nodeCanvas) {
+        const colorTex = makeTex(nodeCanvas, true);
+        b.textures.map = colorTex;
+        mat.map = colorTex;
+        mat.normalMap = null;
+        mat.roughnessMap = null;
+        mat.aoMap = null;
+        mat.color.set('#ffffff');
+        mat.roughness = 0.85;
+        mat.needsUpdate = true;
+      } else {
+        mat.map = null;
+        mat.normalMap = null;
+        mat.roughnessMap = null;
+        mat.aoMap = null;
+        mat.color.set('#ffffff');
+        mat.roughness = 0.85;
+        mat.needsUpdate = true;
+      }
+    }
 
     if (tabRef.current === '3d') {
       b.renderer.render(b.scene, b.camera);
     }
-  }, [evalResult, shape]);
+  }, [evalResult, shape, selectedNodeId, selectedNodeType, isOutputPreview]);
 
-  const activeDataUrl = evalResult?.channelDataUrls[channel] || '';
+  const activeDataUrl = isOutputPreview
+    ? evalResult?.channelDataUrls[channel] || ''
+    : evalResult?.nodeDataUrls?.[selectedNode.id] || '';
 
   return (
     <div className="tex-preview-card">
@@ -292,6 +354,11 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({ evalResult }
         )}
       </div>
 
+      <div className="tex-preview-target">
+        <span className="dot" style={{ background: targetColor }} />
+        <span>Preview: {previewLabel}</span>
+      </div>
+
       <div ref={stageRef} className="tex-preview-stage">
         <canvas
           ref={canvasRef}
@@ -302,7 +369,11 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({ evalResult }
         {tab === '2d' && (
           <div className="tex-preview-2d">
             {activeDataUrl ? (
-              <img src={activeDataUrl} alt={`${channel} channel`} draggable={false} />
+              <img
+                src={activeDataUrl}
+                alt={isOutputPreview ? `${channel} channel` : `${previewLabel} output`}
+                draggable={false}
+              />
             ) : (
               <div className="tex-preview-empty">Evaluating…</div>
             )}
@@ -310,22 +381,25 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({ evalResult }
         )}
       </div>
 
-      {tab === '2d' && (
-        <div className="tex-ch-tabs" role="tablist" aria-label="2D output channel">
-          {CHANNELS.map((ch) => (
-            <button
-              key={ch.key}
-              type="button"
-              role="tab"
-              aria-selected={channel === ch.key}
-              className={channel === ch.key ? 'on' : ''}
-              onClick={() => setChannel(ch.key)}
-            >
-              {ch.label}
-            </button>
-          ))}
-        </div>
-      )}
+      {tab === '2d' &&
+        (isOutputPreview ? (
+          <div className="tex-ch-tabs" role="tablist" aria-label="2D output channel">
+            {CHANNELS.map((ch) => (
+              <button
+                key={ch.key}
+                type="button"
+                role="tab"
+                aria-selected={channel === ch.key}
+                className={channel === ch.key ? 'on' : ''}
+                onClick={() => setChannel(ch.key)}
+              >
+                {ch.label}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="tex-preview-node-note">Single node output • {previewLabel}</div>
+        ))}
     </div>
   );
 };

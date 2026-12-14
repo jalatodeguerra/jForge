@@ -634,6 +634,12 @@ export type TextureNodeType =
   | 'fibers'
   | 'gradient'
   | 'shape'
+  | 'wave'
+  | 'checker'
+  | 'brick'
+  | 'musgrave'
+  | 'weave'
+  | 'image'
   | 'levels'
   | 'colorize'
   | 'blend'
@@ -641,12 +647,16 @@ export type TextureNodeType =
   | 'blur'
   | 'invert'
   | 'transform'
+  | 'tile_sampler'
+  | 'make_tileable'
+  | 'hex_tile'
+  | 'mirror_tile'
   | 'normal'
   | 'ao'
   | 'curvature'
   | 'output';
 
-export type TextureNodeCategory = 'Generator' | 'Filter' | 'PBR' | 'Output';
+export type TextureNodeCategory = 'Generator' | 'Filter' | 'Tiling' | 'PBR' | 'Output';
 
 export interface TexturePortDef {
   id: string;
@@ -661,7 +671,7 @@ export interface TextureParamOption {
 export interface TextureParamDef {
   key: string;
   label: string;
-  type: 'range' | 'select' | 'color';
+  type: 'range' | 'select' | 'color' | 'image';
   min?: number;
   max?: number;
   step?: number;
@@ -715,8 +725,17 @@ export type TextureOutputChannel = 'albedo' | 'normal' | 'roughness' | 'ao' | 'h
 export interface TextureEvalResult {
   size: number;
   nodeThumbs: Record<string, string>;
+  nodeCanvases: Record<string, HTMLCanvasElement>;
+  nodeDataUrls: Record<string, string>;
   channels: Record<TextureOutputChannel, HTMLCanvasElement>;
   channelDataUrls: Record<TextureOutputChannel, string>;
   usedFallback?: boolean;
 }
 
+export interface StudioImageItem {
+  id: string;
+  label: string;
+  category: 'Studio Live' | 'Asset Render' | 'Asset Map';
+  sublabel?: string;
+  dataUrl: string;
+}

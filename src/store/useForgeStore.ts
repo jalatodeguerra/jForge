@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import {
   createTexture,
+  createTextureFromImage,
   enterScatter,
   loadAsset,
   newAsset,
@@ -24,6 +25,7 @@ export interface ForgeStoreState {
   openGroupInStudio: (groupId: string, scatter?: boolean) => Promise<boolean>;
   openTextureMaker: (id: string) => void;
   openNewTextureInMaker: (templateKey?: string) => string;
+  openNewTextureFromImage: (name: string, dataUrl: string) => string;
 }
 
 export const useForgeStore = create<ForgeStoreState>((set) => ({
@@ -55,6 +57,11 @@ export const useForgeStore = create<ForgeStoreState>((set) => ({
   },
   openNewTextureInMaker: (templateKey) => {
     const rec = createTexture(templateKey);
+    set({ screen: 'texture', activeTextureId: rec.id });
+    return rec.id;
+  },
+  openNewTextureFromImage: (name, dataUrl) => {
+    const rec = createTextureFromImage(name, dataUrl);
     set({ screen: 'texture', activeTextureId: rec.id });
     return rec.id;
   },

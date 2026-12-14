@@ -20,6 +20,7 @@ import '@xyflow/react/dist/style.css';
 import {
   applyTextureToAsset,
   clamp,
+  collectStudioImages,
   createTextureNode,
   evaluateTextureGraph,
   exportTexturePack,
@@ -31,6 +32,7 @@ import {
   TEXTURE_TEMPLATES,
 } from '../engine/forgeEngine';
 import type {
+  StudioImageItem,
   TextureEvalResult,
   TextureGraphEdge,
   TextureGraphNode,
@@ -40,20 +42,64 @@ import type {
   TextureParamDef,
 } from '../engine/types';
 import { useForgeStore } from '../store/useForgeStore';
-import { TextureNode, type TextureFlowNode } from './TextureNode';
+import { TextureNode, TextureNodeActionsContext, type TextureFlowNode } from './TextureNode';
 import { TexturePreview3D } from './TexturePreview3D';
 
 const nodeTypes: NodeTypes = {
   textureNode: TextureNode,
 };
 
-const PALETTE_CATEGORIES: TextureNodeCategory[] = ['Generator', 'Filter', 'PBR', 'Output'];
+const PALETTE_CATEGORIES: TextureNodeCategory[] = [
+  'Generator',
+  'Filter',
+  'Tiling',
+  'PBR',
+  'Output',
+];
 const TEMPLATE_NAMES = Object.keys(TEXTURE_TEMPLATES);
 
 function decimalsOf(step = 0.01): number {
   const s = String(step);
   const dot = s.indexOf('.');
   return dot >= 0 ? s.length - dot - 1 : 0;
+}
+
+function readImageFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Failed to read image file'));
+    reader.onload = () => {
+      const rawUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!rawUrl) {
+        reject(new Error('Empty image data'));
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => reject(new Error('Failed to decode image'));
+      img.onload = () => {
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        const maxDim = Math.max(w, h);
+        if (maxDim > 2048) {
+          const scale = 2048 / maxDim;
+          const cw = Math.max(1, Math.round(w * scale));
+          const ch = Math.max(1, Math.round(h * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = cw;
+          canvas.height = ch;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, cw, ch);
+            resolve(canvas.toDataURL('image/png'));
+            return;
+          }
+        }
+        resolve(rawUrl);
+      };
+      img.src = rawUrl;
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 function toGraphNodes(nodes: TextureFlowNode[]): TextureGraphNode[] {
@@ -142,7 +188,6 @@ const TextureMakerInner: React.FC = () => {
 
   const [nodes, setNodes] = useState<TextureFlowNode[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
-  const [nodeThumbs, setNodeThumbs] = useState<Record<string, string>>({});
   const [evalResult, setEvalResult] = useState<TextureEvalResult | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
 
@@ -151,6 +196,11 @@ const TextureMakerInner: React.FC = () => {
   const [exporting, setExporting] = useState(false);
   const [applyMenuOpen, setApplyMenuOpen] = useState(false);
   const [statusText, setStatusText] = useState<string | null>(null);
+  const [studioPickerTarget, setStudioPickerTarget] = useState<{
+    nodeId: string;
+    key: string;
+  } | 'new' | null>(null);
+  const [studioImages, setStudioImages] = useState<StudioImageItem[]>([]);
 
   // Revision counters to decouple graph evaluation/saving from UI selection/drag updates
   const [evalTick, setEvalTick] = useState(0);
@@ -196,13 +246,25 @@ const TextureMakerInner: React.FC = () => {
     };
   }, [applyMenuOpen]);
 
+  // Close Studio Image Picker on Escape
+  useEffect(() => {
+    if (!studioPickerTarget) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setStudioPickerTarget(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [studioPickerTarget]);
+
   // Run evaluation + persist helper
   const evaluateAndSaveNow = useCallback(
     (nextNodes: TextureFlowNode[], nextEdges: Edge[], rec: TextureGraphRecord | undefined, persist: boolean) => {
       const gNodes = toGraphNodes(nextNodes);
       const gEdges = toGraphEdges(nextEdges);
-      const res = evaluateTextureGraph(gNodes, gEdges, 256, { thumbs: true });
-      setNodeThumbs(res.nodeThumbs);
+      const res = evaluateTextureGraph(gNodes, gEdges, 256, {
+        thumbs: true,
+        onImageReady: () => setEvalTick((t) => t + 1),
+      });
       setEvalResult(res);
 
       if (persist && rec) {
@@ -235,7 +297,6 @@ const TextureMakerInner: React.FC = () => {
       setNodes([]);
       setEdges([]);
       setEvalResult(null);
-      setNodeThumbs({});
       setNameDraft('');
       setSelectedNodeId(null);
       return;
@@ -392,7 +453,11 @@ const TextureMakerInner: React.FC = () => {
   );
 
   const addNodeAt = useCallback(
-    (nodeType: TextureNodeType, flowPos?: { x: number; y: number }) => {
+    (
+      nodeType: TextureNodeType,
+      flowPos?: { x: number; y: number },
+      paramOverrides?: Record<string, number | string>
+    ) => {
       if (nodeType === 'output' && nodesRef.current.some((n) => n.data.nodeType === 'output')) {
         flashStatus('PBR Output node is already in the graph');
         return;
@@ -413,7 +478,7 @@ const TextureMakerInner: React.FC = () => {
         }
       }
 
-      const created = createTextureNode(nodeType, pos);
+      const created = createTextureNode(nodeType, pos, paramOverrides);
       const flowNode: TextureFlowNode = {
         id: created.id,
         type: 'textureNode',
@@ -493,6 +558,57 @@ const TextureMakerInner: React.FC = () => {
     []
   );
 
+  const handleUploadImage = useCallback(
+    async (nodeId: string, key: string, file: File) => {
+      try {
+        const dataUrl = await readImageFileAsDataUrl(file);
+        handleParamChange(nodeId, key, dataUrl);
+        flashStatus(`Loaded "${file.name}"`);
+      } catch {
+        flashStatus('Failed to load image file');
+      }
+    },
+    [handleParamChange, flashStatus]
+  );
+
+  const openStudioPicker = useCallback((target: { nodeId: string; key: string } | 'new') => {
+    setStudioImages(collectStudioImages({ includeRender: true }));
+    setStudioPickerTarget(target);
+  }, []);
+
+  const handlePickStudioImage = useCallback(
+    (item: StudioImageItem) => {
+      if (!studioPickerTarget) return;
+      if (studioPickerTarget === 'new') {
+        addNodeAt('image', undefined, { src: item.dataUrl });
+        flashStatus(`Added Image node from "${item.label}"`);
+      } else {
+        handleParamChange(studioPickerTarget.nodeId, studioPickerTarget.key, item.dataUrl);
+        flashStatus(`Loaded "${item.label}"`);
+      }
+      setStudioPickerTarget(null);
+    },
+    [studioPickerTarget, addNodeAt, handleParamChange, flashStatus]
+  );
+
+  const openStudioPickerForNode = useCallback(
+    (nodeId: string, key: string) => {
+      openStudioPicker({ nodeId, key });
+    },
+    [openStudioPicker]
+  );
+
+  const nodeActions = useMemo(
+    () => ({
+      onParamChange: handleParamChange,
+      onUploadImage: (nodeId: string, key: string, file: File) => {
+        void handleUploadImage(nodeId, key, file);
+      },
+      onOpenStudioImagePicker: openStudioPickerForNode,
+    }),
+    [handleParamChange, handleUploadImage, openStudioPickerForNode]
+  );
+
   const handleApplyToAsset = useCallback(
     async (target: 'bark' | 'rock' | 'ground') => {
       setApplyMenuOpen(false);
@@ -541,12 +657,9 @@ const TextureMakerInner: React.FC = () => {
     () =>
       nodes.map((n) => ({
         ...n,
-        data: {
-          ...n.data,
-          thumb: nodeThumbs[n.id],
-        },
+        data: { ...n.data, thumb: evalResult?.nodeThumbs?.[n.id] },
       })),
-    [nodes, nodeThumbs]
+    [nodes, evalResult]
   );
 
   const selectedNode = useMemo(
@@ -558,6 +671,7 @@ const TextureMakerInner: React.FC = () => {
     const grouped: Record<TextureNodeCategory, typeof NODE_DEFS[TextureNodeType][]> = {
       Generator: [],
       Filter: [],
+      Tiling: [],
       PBR: [],
       Output: [],
     };
@@ -617,6 +731,15 @@ const TextureMakerInner: React.FC = () => {
         {statusText && <span className="tex-status">{statusText}</span>}
 
         <div className="grow" />
+
+        <button
+          type="button"
+          className="btn sm"
+          title="Import a Studio render or asset map into a new Image node"
+          onClick={() => openStudioPicker('new')}
+        >
+          From Studio
+        </button>
 
         <div className="tex-top-group">
           <label className="tex-top-lbl" htmlFor="tex-template-select">
@@ -752,62 +875,89 @@ const TextureMakerInner: React.FC = () => {
           ref={flowWrapRef}
           className="tex-canvas-wrap"
           onDragOver={(e) => {
-            if (e.dataTransfer.types.includes('application/jforge-node')) {
+            if (
+              e.dataTransfer.types.includes('application/jforge-node') ||
+              e.dataTransfer.types.includes('Files')
+            ) {
               e.preventDefault();
               e.dataTransfer.dropEffect = 'copy';
             }
           }}
           onDrop={(e) => {
             const nodeType = e.dataTransfer.getData('application/jforge-node') as TextureNodeType;
-            if (!nodeType || !NODE_DEFS[nodeType]) return;
-            e.preventDefault();
-            const pos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
-            addNodeAt(nodeType, pos);
+            if (nodeType && NODE_DEFS[nodeType]) {
+              e.preventDefault();
+              const pos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+              addNodeAt(nodeType, pos);
+              return;
+            }
+            if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+              const imgFile = Array.from(e.dataTransfer.files).find(
+                (f) =>
+                  f.type.startsWith('image/') ||
+                  (!f.type && /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(f.name))
+              );
+              if (imgFile) {
+                e.preventDefault();
+                const pos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+                void readImageFileAsDataUrl(imgFile)
+                  .then((dataUrl) => {
+                    addNodeAt('image', pos, { src: dataUrl });
+                    flashStatus(`Added Image node from "${imgFile.name}"`);
+                  })
+                  .catch(() => {
+                    flashStatus('Failed to load dropped image');
+                  });
+              }
+            }
           }}
         >
-          <ReactFlow
-            nodes={displayNodes}
-            edges={edges}
-            nodeTypes={nodeTypes}
-            onInit={(instance) => {
-              rfInstanceRef.current = instance;
-            }}
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
-            onConnect={onConnect}
-            isValidConnection={isValidConnection}
-            onBeforeDelete={onBeforeDelete}
-            onNodeClick={(_, node) => setSelectedNodeId(node.id)}
-            onPaneClick={() => setSelectedNodeId(null)}
-            className="dark"
-            minZoom={0.2}
-            fitView
-            fitViewOptions={{ padding: 0.22 }}
-            deleteKeyCode={['Backspace', 'Delete']}
-            defaultEdgeOptions={{
-              style: { stroke: '#7c8490', strokeWidth: 2 },
-            }}
-          >
-            <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#282c32" />
-            <Controls showInteractive={false} />
-            <MiniMap
-              pannable
-              zoomable
-              nodeColor={(n) => {
-                const nt = (n as TextureFlowNode).data?.nodeType;
-                const cat = nt ? NODE_DEFS[nt]?.category : undefined;
-                if (cat === 'Generator') return '#6BC2F3';
-                if (cat === 'Filter') return '#F3B66B';
-                if (cat === 'PBR') return '#C084FC';
-                return '#B6F36B';
+          <TextureNodeActionsContext.Provider value={nodeActions}>
+            <ReactFlow
+              nodes={displayNodes}
+              edges={edges}
+              nodeTypes={nodeTypes}
+              onInit={(instance) => {
+                rfInstanceRef.current = instance;
               }}
-              maskColor="rgba(14, 15, 17, 0.72)"
-            />
-          </ReactFlow>
+              onNodesChange={onNodesChange}
+              onEdgesChange={onEdgesChange}
+              onConnect={onConnect}
+              isValidConnection={isValidConnection}
+              onBeforeDelete={onBeforeDelete}
+              onNodeClick={(_, node) => setSelectedNodeId(node.id)}
+              onPaneClick={() => setSelectedNodeId(null)}
+              className="dark"
+              minZoom={0.2}
+              fitView
+              fitViewOptions={{ padding: 0.22 }}
+              deleteKeyCode={['Backspace', 'Delete']}
+              defaultEdgeOptions={{
+                style: { stroke: '#7c8490', strokeWidth: 2 },
+              }}
+            >
+              <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#282c32" />
+              <Controls showInteractive={false} />
+              <MiniMap
+                pannable
+                zoomable
+                nodeColor={(n) => {
+                  const nt = (n as TextureFlowNode).data?.nodeType;
+                  const cat = nt ? NODE_DEFS[nt]?.category : undefined;
+                  if (cat === 'Generator') return '#6BC2F3';
+                  if (cat === 'Filter') return '#F3B66B';
+                  if (cat === 'Tiling') return '#4FD1C5';
+                  if (cat === 'PBR') return '#C084FC';
+                  return '#B6F36B';
+                }}
+                maskColor="rgba(14, 15, 17, 0.72)"
+              />
+            </ReactFlow>
+          </TextureNodeActionsContext.Provider>
         </div>
 
         <aside className="tex-sidebar" aria-label="Texture preview and node inspector">
-          <TexturePreview3D evalResult={evalResult} />
+          <TexturePreview3D evalResult={evalResult} selectedNode={selectedNode} />
 
           <div className="tex-node-insp">
             <div className="sechd">Node Inspector</div>
@@ -815,6 +965,8 @@ const TextureMakerInner: React.FC = () => {
               <NodeInspectorPanel
                 node={selectedNode}
                 onChange={(key, val) => handleParamChange(selectedNode.id, key, val)}
+                onUploadImage={(key, file) => void handleUploadImage(selectedNode.id, key, file)}
+                onOpenStudioPicker={(key) => openStudioPicker({ nodeId: selectedNode.id, key })}
               />
             ) : (
               <div className="empty">
@@ -824,6 +976,71 @@ const TextureMakerInner: React.FC = () => {
           </div>
         </aside>
       </div>
+
+      {studioPickerTarget && (
+        <div
+          className="tex-studio-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Pick Studio Image"
+          onClick={() => setStudioPickerTarget(null)}
+        >
+          <div className="tex-studio-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="tex-studio-modal-hdr">
+              <span>Pick Image from Studio</span>
+              <button
+                type="button"
+                className="btn sm"
+                onClick={() => setStudioImages(collectStudioImages({ includeRender: true }))}
+              >
+                Refresh
+              </button>
+              <button
+                type="button"
+                className="btn sm"
+                onClick={() => setStudioPickerTarget(null)}
+              >
+                Close
+              </button>
+            </div>
+            <div className="tex-studio-modal-body">
+              {studioImages.length === 0 ? (
+                <div className="empty">
+                  No Studio images or asset maps available yet. Build or save an asset in Studio first, or upload an image file directly.
+                </div>
+              ) : (
+                (['Studio Live', 'Asset Render', 'Asset Map'] as const).map((cat) => {
+                  const items = studioImages.filter((it) => it.category === cat);
+                  if (items.length === 0) return null;
+                  return (
+                    <section key={cat}>
+                      <div className="tex-studio-sec-hdr">{cat}</div>
+                      <div className="tex-studio-grid">
+                        {items.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className="tex-studio-item"
+                            onClick={() => handlePickStudioImage(item)}
+                          >
+                            <div className="tex-studio-thumb">
+                              <img src={item.dataUrl} alt={item.label} draggable={false} />
+                            </div>
+                            <div className="tex-studio-meta">
+                              <span title={item.label}>{item.label}</span>
+                              {item.sublabel && <small>{item.sublabel}</small>}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
@@ -831,9 +1048,16 @@ const TextureMakerInner: React.FC = () => {
 interface NodeInspectorPanelProps {
   node: TextureFlowNode;
   onChange: (key: string, value: number | string) => void;
+  onUploadImage: (key: string, file: File) => void;
+  onOpenStudioPicker: (key: string) => void;
 }
 
-const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({ node, onChange }) => {
+const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
+  node,
+  onChange,
+  onUploadImage,
+  onOpenStudioPicker,
+}) => {
   const def = NODE_DEFS[node.data.nodeType];
   if (!def) return null;
 
@@ -856,6 +1080,8 @@ const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({ node, onChange 
               param={p}
               value={node.data.params?.[p.key] ?? p.default}
               onChange={(v) => onChange(p.key, v)}
+              onUploadImage={(file) => onUploadImage(p.key, file)}
+              onOpenStudioPicker={() => onOpenStudioPicker(p.key)}
             />
           ))}
         </div>
@@ -868,9 +1094,17 @@ interface TextureParamControlProps {
   param: TextureParamDef;
   value: number | string;
   onChange: (value: number | string) => void;
+  onUploadImage?: (file: File) => void;
+  onOpenStudioPicker?: () => void;
 }
 
-const TextureParamControl: React.FC<TextureParamControlProps> = ({ param, value, onChange }) => {
+const TextureParamControl: React.FC<TextureParamControlProps> = ({
+  param,
+  value,
+  onChange,
+  onUploadImage,
+  onOpenStudioPicker,
+}) => {
   if (param.type === 'range') {
     const min = param.min ?? 0;
     const max = param.max ?? 1;
@@ -922,6 +1156,50 @@ const TextureParamControl: React.FC<TextureParamControlProps> = ({ param, value,
               </option>
             ))}
           </select>
+        </div>
+      </div>
+    );
+  }
+
+  if (param.type === 'image') {
+    const hasSrc = Boolean(value);
+    return (
+      <div className="row">
+        <div className="lbl">
+          <span>{param.label}</span>
+          <span className="val">{hasSrc ? 'Loaded' : 'Empty'}</span>
+        </div>
+        <div className="tex-insp-img-row">
+          <label className="btn sm">
+            Upload
+            <input
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) onUploadImage?.(f);
+                e.target.value = '';
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            className="btn sm"
+            onClick={() => onOpenStudioPicker?.()}
+          >
+            From Studio
+          </button>
+          {hasSrc && (
+            <button
+              type="button"
+              className="btn sm"
+              title="Clear image"
+              onClick={() => onChange('')}
+            >
+              Clear
+            </button>
+          )}
         </div>
       </div>
     );

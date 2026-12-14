@@ -1,7 +1,7 @@
-import React, { memo } from 'react';
+import React, { memo, useContext } from 'react';
 import { Handle, Position, useReactFlow, type Node, type NodeProps } from '@xyflow/react';
 import { NODE_DEFS } from '../engine/textureGraph';
-import type { TextureNodeCategory, TextureNodeData } from '../engine/types';
+import type { TextureNodeCategory, TextureNodeData, TextureParamDef } from '../engine/types';
 
 export interface TextureFlowNodeData extends TextureNodeData {
   thumb?: string;
@@ -9,16 +9,34 @@ export interface TextureFlowNodeData extends TextureNodeData {
 
 export type TextureFlowNode = Node<TextureFlowNodeData, 'textureNode'>;
 
-const CATEGORY_COLORS: Record<TextureNodeCategory, string> = {
+export const TextureNodeActionsContext = React.createContext<{
+  onParamChange: (nodeId: string, key: string, value: number | string) => void;
+  onUploadImage?: (nodeId: string, key: string, file: File) => void;
+  onOpenStudioImagePicker?: (nodeId: string, key: string) => void;
+} | null>(null);
+
+export const CATEGORY_COLORS: Record<TextureNodeCategory, string> = {
   Generator: '#6BC2F3',
   Filter: '#F3B66B',
+  Tiling: '#4FD1C5',
   PBR: '#C084FC',
   Output: '#B6F36B',
 };
 
+function decimalsOf(step = 0.01): number {
+  const s = String(step);
+  const dot = s.indexOf('.');
+  return dot >= 0 ? s.length - dot - 1 : 0;
+}
+
+function clampVal(v: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, v));
+}
+
 export const TextureNode: React.FC<NodeProps<TextureFlowNode>> = memo(
   ({ id, data, selected }) => {
     const { deleteElements } = useReactFlow();
+    const actions = useContext(TextureNodeActionsContext);
     const def = NODE_DEFS[data.nodeType];
     if (!def) return null;
 
@@ -27,6 +45,122 @@ export const TextureNode: React.FC<NodeProps<TextureFlowNode>> = memo(
     const title = data.label || def.label;
     const hasInputs = def.inputs.length > 0;
     const hasOutputs = !isOutput && def.outputs.length > 0;
+
+    const renderParam = (p: TextureParamDef) => {
+      const rawVal = data.params?.[p.key] ?? p.default;
+
+      if (p.type === 'range') {
+        const min = p.min ?? 0;
+        const max = p.max ?? 1;
+        const step = p.step ?? 0.01;
+        const dec = decimalsOf(step);
+        const num = typeof rawVal === 'number' ? rawVal : Number(rawVal);
+        const safeVal = clampVal(Number.isFinite(num) ? num : Number(p.default), min, max);
+        const pct = max > min ? ((safeVal - min) / (max - min)) * 100 : 0;
+
+        return (
+          <div key={p.key} className="tex-node-slider">
+            <div className="tex-node-slider-fill" style={{ width: `${pct}%` }} />
+            <span className="tex-node-slider-lbl">{p.label}</span>
+            <span className="tex-node-slider-val">{safeVal.toFixed(dec)}</span>
+            <input
+              type="range"
+              className="tex-node-range nodrag nopan"
+              aria-label={p.label}
+              min={min}
+              max={max}
+              step={step}
+              value={safeVal}
+              onChange={(e) => {
+                const v = clampVal(Number(Number(e.target.value).toFixed(dec)), min, max);
+                actions?.onParamChange(id, p.key, v);
+              }}
+            />
+          </div>
+        );
+      }
+
+      if (p.type === 'select') {
+        const strVal = String(rawVal);
+        return (
+          <div key={p.key} className="tex-node-param-row">
+            <span className="tex-node-param-lbl">{p.label}</span>
+            <select
+              className="tex-node-select nodrag nopan"
+              aria-label={p.label}
+              value={strVal}
+              onChange={(e) => actions?.onParamChange(id, p.key, e.target.value)}
+            >
+              {(p.options || []).map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        );
+      }
+
+      if (p.type === 'image') {
+        const hasSrc = Boolean(rawVal);
+        return (
+          <div key={p.key} className="tex-node-img-controls nodrag nopan">
+            <label className="tex-node-img-btn nodrag nopan" title="Upload image file">
+              Upload
+              <input
+                type="file"
+                accept="image/*"
+                className="nodrag nopan"
+                hidden
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) actions?.onUploadImage?.(id, p.key, f);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              className="tex-node-img-btn nodrag nopan"
+              title="Pick image from Studio or Assets"
+              onClick={() => actions?.onOpenStudioImagePicker?.(id, p.key)}
+            >
+              From Studio
+            </button>
+            {hasSrc && (
+              <button
+                type="button"
+                className="tex-node-img-btn clear nodrag nopan"
+                title="Clear image"
+                aria-label="Clear image"
+                onClick={() => actions?.onParamChange(id, p.key, '')}
+              >
+                ×
+              </button>
+            )}
+          </div>
+        );
+      }
+
+      const colorVal = String(rawVal);
+      return (
+        <div key={p.key} className="tex-node-param-row">
+          <span className="tex-node-param-lbl">{p.label}</span>
+          <div className="tex-node-color-wrap">
+            <label className="tex-node-color-swatch nodrag nopan" style={{ background: colorVal }}>
+              <input
+                type="color"
+                className="nodrag nopan"
+                aria-label={p.label}
+                value={colorVal}
+                onChange={(e) => actions?.onParamChange(id, p.key, e.target.value)}
+              />
+            </label>
+            <span className="tex-node-color-hex">{colorVal}</span>
+          </div>
+        </div>
+      );
+    };
 
     return (
       <div
@@ -62,6 +196,21 @@ export const TextureNode: React.FC<NodeProps<TextureFlowNode>> = memo(
           </button>
         </div>
 
+        <div className="tex-node-top-thumb">
+          <div className="tex-node-thumb-box">
+            {data.thumb ? (
+              <img
+                src={data.thumb}
+                alt={`${title} preview`}
+                className="tex-node-thumb"
+                draggable={false}
+              />
+            ) : (
+              <div className="tex-node-thumb-ph">…</div>
+            )}
+          </div>
+        </div>
+
         {(hasInputs || hasOutputs) && (
           <div className="tex-node-ports">
             <div className="tex-ports-col in">
@@ -95,24 +244,9 @@ export const TextureNode: React.FC<NodeProps<TextureFlowNode>> = memo(
           </div>
         )}
 
-        <div className="tex-node-preview">
-          <div className="tex-node-thumb-box">
-            {data.thumb ? (
-              <img
-                src={data.thumb}
-                alt={`${title} preview`}
-                className="tex-node-thumb"
-                draggable={false}
-              />
-            ) : (
-              <div className="tex-node-thumb-ph">…</div>
-            )}
-          </div>
-          <div className="tex-node-out-ind">
-            <span className="dot" />
-            <span>{isOutput ? 'Output (Albedo)' : 'Output'}</span>
-          </div>
-        </div>
+        {def.params.length > 0 && (
+          <div className="tex-node-params">{def.params.map(renderParam)}</div>
+        )}
       </div>
     );
   }

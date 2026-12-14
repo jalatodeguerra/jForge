@@ -32,11 +32,14 @@ import {
   VIEW_MODES,
 } from './presets';
 import {
+  createTextureNode,
   evaluateTextureGraph,
+  preloadGraphImages,
   TEXTURE_TEMPLATES,
 } from './textureGraph';
 import type {
   ArrangeMode,
+  AssetImages,
   AssetRecord,
   Atlas,
   CamAngle,
@@ -70,6 +73,9 @@ import type {
   SectionDef,
   StatsSnapshot,
   StripView,
+  StudioImageItem,
+  TextureGraphEdge,
+  TextureGraphNode,
   TextureGraphRecord,
   UIState,
   ViewMode,
@@ -6005,6 +6011,7 @@ export async function deleteTexture(id: string) {
 export async function applyTextureToAsset(texId: string, target: 'bark' | 'rock' | 'ground'): Promise<boolean> {
   const rec = lib.textures.get(texId);
   if (!rec) return false;
+  await preloadGraphImages(rec.nodes);
   if (target === 'ground') {
     return applyScatterGroundTexture(texId);
   }
@@ -6053,6 +6060,176 @@ export async function applyTextureToAsset(texId: string, target: 'bark' | 'rock'
   onEdited();
   notify();
   return true;
+}
+
+function imgLikeToDataUrl(src: unknown): string {
+  if (!src) return '';
+  if (typeof src === 'string') return src;
+  try {
+    if (typeof HTMLCanvasElement !== 'undefined' && src instanceof HTMLCanvasElement) {
+      return src.width > 0 && src.height > 0 ? src.toDataURL('image/png') : '';
+    }
+    const anyImg = src as { naturalWidth?: number; naturalHeight?: number; width?: number; height?: number };
+    const w = anyImg.naturalWidth || anyImg.width || 0;
+    const h = anyImg.naturalHeight || anyImg.height || 0;
+    if (w > 0 && h > 0 && typeof document !== 'undefined') {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(src as CanvasImageSource, 0, 0, w, h);
+        return c.toDataURL('image/png');
+      }
+    }
+  } catch {}
+  return '';
+}
+
+export function collectStudioImages(opts: { includeRender?: boolean } = {}): StudioImageItem[] {
+  const out: StudioImageItem[] = [];
+  const seen = new Set<string>();
+  const pushItem = (item: StudioImageItem) => {
+    if (!item.dataUrl || seen.has(item.dataUrl)) return;
+    seen.add(item.dataUrl);
+    out.push(item);
+  };
+
+  const grassUrl = imgLikeToDataUrl(state.atlas.grass?.canvas);
+  if (grassUrl) {
+    pushItem({
+      id: 'live:grass',
+      label: 'Grass Atlas',
+      category: 'Studio Live',
+      sublabel: 'Live Atlas',
+      dataUrl: grassUrl,
+    });
+  }
+
+  const leafUrl = imgLikeToDataUrl(state.atlas.leaf?.canvas);
+  if (leafUrl) {
+    pushItem({
+      id: 'live:leaf',
+      label: 'Leaf Atlas',
+      category: 'Studio Live',
+      sublabel: 'Live Atlas',
+      dataUrl: leafUrl,
+    });
+  }
+
+  const barkUrl = ed.images.bark || imgLikeToDataUrl(state.bark?.image);
+  if (barkUrl) {
+    pushItem({
+      id: 'live:bark',
+      label: 'Active Bark',
+      category: 'Studio Live',
+      sublabel: ed.images.bark ? 'Custom Bark' : P.tBarkStyle,
+      dataUrl: barkUrl,
+    });
+  }
+
+  const rockUrl = ed.images.rock || imgLikeToDataUrl(state.rockTex?.image);
+  if (rockUrl) {
+    pushItem({
+      id: 'live:rock',
+      label: 'Active Rock',
+      category: 'Studio Live',
+      sublabel: ed.images.rock ? 'Custom Rock' : 'Procedural Rock',
+      dataUrl: rockUrl,
+    });
+  }
+
+  if (opts.includeRender) {
+    try {
+      const renderUrl = makeThumb();
+      if (renderUrl) {
+        pushItem({
+          id: 'live:render',
+          label: 'Studio 3D Render',
+          category: 'Studio Live',
+          sublabel: P.name || P.mode,
+          dataUrl: renderUrl,
+        });
+      }
+    } catch {}
+  }
+
+  const mapLabels: [keyof AssetImages, string][] = [
+    ['grass', 'Grass Atlas'],
+    ['leaf', 'Leaf Atlas'],
+    ['bark', 'Bark Albedo'],
+    ['barkNormal', 'Bark Normal'],
+    ['barkRoughness', 'Bark Roughness'],
+    ['barkAo', 'Bark AO'],
+    ['rock', 'Rock Albedo'],
+    ['rockNormal', 'Rock Normal'],
+    ['rockRoughness', 'Rock Roughness'],
+    ['rockAo', 'Rock AO'],
+  ];
+
+  for (const a of lib.assets.values()) {
+    if ((a.projectId || 'default') !== lib.projectId) continue;
+    if (a.thumb) {
+      pushItem({
+        id: `asset-render:${a.id}`,
+        label: a.name || 'Asset',
+        category: 'Asset Render',
+        sublabel: a.mode,
+        dataUrl: a.thumb,
+      });
+    }
+    if (a.images) {
+      for (const [key, mapLabel] of mapLabels) {
+        const url = a.images[key];
+        if (url) {
+          pushItem({
+            id: `asset-map:${a.id}:${String(key)}`,
+            label: `${a.name || 'Asset'} — ${mapLabel}`,
+            category: 'Asset Map',
+            sublabel: mapLabel,
+            dataUrl: url,
+          });
+        }
+      }
+    }
+  }
+
+  return out;
+}
+
+export function createTextureFromImage(name: string, dataUrl: string): TextureGraphRecord {
+  const nodes: TextureGraphNode[] = [
+    createTextureNode('image', { x: 40, y: 200 }, { src: dataUrl, fit: 'cover', channel: 'rgb', repeat: 1 }, 'n_img'),
+    createTextureNode('make_tileable', { x: 340, y: 200 }, { mode: 'blend', blendWidth: 0.25, offset: 0.5 }, 'n_tile'),
+    createTextureNode('normal', { x: 640, y: 180 }, { strength: 4.5, invertY: 'no' }, 'n_normal'),
+    createTextureNode('levels', { x: 640, y: 400 }, { inMin: 0.05, inMax: 0.95, gamma: 1.0, outMin: 0.45, outMax: 0.9 }, 'n_rough'),
+    createTextureNode('ao', { x: 640, y: 620 }, { radius: 8, strength: 1.2 }, 'n_ao'),
+    createTextureNode('output', { x: 960, y: 220 }, {}, 'n_out'),
+  ];
+  const edges: TextureGraphEdge[] = [
+    { id: 'e_n_img_out__n_tile_in', source: 'n_img', sourceHandle: 'out', target: 'n_tile', targetHandle: 'in' },
+    { id: 'e_n_tile_out__n_out_albedo', source: 'n_tile', sourceHandle: 'out', target: 'n_out', targetHandle: 'albedo' },
+    { id: 'e_n_tile_out__n_normal_in', source: 'n_tile', sourceHandle: 'out', target: 'n_normal', targetHandle: 'in' },
+    { id: 'e_n_tile_out__n_rough_in', source: 'n_tile', sourceHandle: 'out', target: 'n_rough', targetHandle: 'in' },
+    { id: 'e_n_tile_out__n_ao_in', source: 'n_tile', sourceHandle: 'out', target: 'n_ao', targetHandle: 'in' },
+    { id: 'e_n_tile_out__n_out_height', source: 'n_tile', sourceHandle: 'out', target: 'n_out', targetHandle: 'height' },
+    { id: 'e_n_normal_out__n_out_normal', source: 'n_normal', sourceHandle: 'out', target: 'n_out', targetHandle: 'normal' },
+    { id: 'e_n_rough_out__n_out_roughness', source: 'n_rough', sourceHandle: 'out', target: 'n_out', targetHandle: 'roughness' },
+    { id: 'e_n_ao_out__n_out_ao', source: 'n_ao', sourceHandle: 'out', target: 'n_out', targetHandle: 'ao' },
+  ];
+  const now = Date.now();
+  const rec: TextureGraphRecord = {
+    id: uid(),
+    projectId: lib.projectId,
+    name: (name && String(name).trim()) || 'Image Texture',
+    nodes,
+    edges,
+    thumb: dataUrl || null,
+    created: now,
+    updated: now,
+  };
+  void preloadGraphImages(nodes);
+  return saveTexture(rec);
 }
 
 export const groupOfAsset = (assetId: string): GroupRecord | null => {

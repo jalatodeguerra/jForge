@@ -4,6 +4,7 @@ import {
   applyScatterGroundTexture,
   applyTextureToAsset,
   clickAsset,
+  collectStudioImages,
   createGroup,
   deleteAsset,
   deleteGroup,
@@ -16,6 +17,7 @@ import {
   keepDraft,
   lib,
   loadAsset,
+  makeThumb,
   NAMES,
   newAsset,
   openGroup,
@@ -156,6 +158,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
   const activeTextureId = useForgeStore((s) => s.activeTextureId);
   const openTextureMaker = useForgeStore((s) => s.openTextureMaker);
   const openNewTextureInMaker = useForgeStore((s) => s.openNewTextureInMaker);
+  const openNewTextureFromImage = useForgeStore((s) => s.openNewTextureFromImage);
 
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<SidebarTab>('all');
@@ -988,13 +991,58 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
         <section className="lib-sec" aria-label="Textures">
           <div className="sechd">
             <span>Textures ({allProjectTextures.length})</span>
-            <button
-              type="button"
-              className="lib-add-btn"
-              onClick={() => openNewTextureInMaker('Oak Bark')}
-            >
-              + New Texture
-            </button>
+            <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+              <button
+                type="button"
+                className="lib-add-btn"
+                title="Create a tileable texture from the current asset's texture or render"
+                onClick={() => {
+                  const items = collectStudioImages({ includeRender: false });
+                  const byId = new Map(items.map((it) => [it.id, it.dataUrl]));
+                  let dataUrl = '';
+                  if (P.mode === 'tree') {
+                    dataUrl =
+                      ed.images.bark ||
+                      byId.get('live:bark') ||
+                      ed.images.leaf ||
+                      byId.get('live:leaf') ||
+                      '';
+                  } else if (P.mode === 'rock') {
+                    dataUrl = ed.images.rock || byId.get('live:rock') || '';
+                  } else if (P.mode === 'bush') {
+                    dataUrl =
+                      ed.images.bark ||
+                      ed.images.leaf ||
+                      byId.get('live:leaf') ||
+                      byId.get('live:bark') ||
+                      '';
+                  } else if (P.mode === 'grass') {
+                    dataUrl = ed.images.grass || byId.get('live:grass') || '';
+                  }
+                  if (!dataUrl) {
+                    try {
+                      dataUrl = makeThumb() || '';
+                    } catch {
+                      dataUrl = '';
+                    }
+                  }
+                  if (!dataUrl) {
+                    showInfo('No active asset texture or render available');
+                    return;
+                  }
+                  openNewTextureFromImage(`${P.name || 'Asset'} Tex`, dataUrl);
+                }}
+              >
+                From Asset
+              </button>
+              <button
+                type="button"
+                className="lib-add-btn"
+                onClick={() => openNewTextureInMaker('Oak Bark')}
+              >
+                + New Texture
+              </button>
+            </div>
           </div>
 
           {allProjectTextures.length === 0 ? (
