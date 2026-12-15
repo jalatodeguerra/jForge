@@ -291,7 +291,8 @@ export const NODE_DEFS: Record<TextureNodeType, TextureNodeDef> = {
     type: 'splatter',
     label: 'Splatter',
     category: 'Generator',
-    inputs: [],
+    // Optional stamp: when connected it replaces the built-in Shape.
+    inputs: [{ id: 'stamp', label: 'Stamp' }],
     outputs: [{ id: 'out', label: 'Out' }],
     params: [
       {
@@ -305,6 +306,16 @@ export const NODE_DEFS: Record<TextureNodeType, TextureNodeDef> = {
           { value: 'leaf', label: 'Leaf' },
         ],
         default: 'leaf',
+      },
+      {
+        key: 'stampMask',
+        label: 'Stamp Mask',
+        type: 'select',
+        options: [
+          { value: 'alpha', label: 'Alpha' },
+          { value: 'luma', label: 'Luminance' },
+        ],
+        default: 'alpha',
       },
       { key: 'count', label: 'Count', type: 'range', min: 4, max: 48, step: 2, default: 18 },
       { key: 'size', label: 'Size', type: 'range', min: 0.05, max: 0.4, step: 0.01, default: 0.16 },
@@ -3038,6 +3049,9 @@ uniform float u_rotRand;
 uniform float u_opacity;
 uniform int u_alphaOut; // 1=yes, 0=no
 uniform int u_seed;
+uniform sampler2D u_stamp;
+uniform int u_hasStamp;
+uniform int u_stampLuma;
 ${GLSL_NOISE_COMMON}
 float evalShapeSDF(vec2 lp, int shape) {
   if (shape == 0) {
@@ -3071,19 +3085,32 @@ void main() {
       vec2 center = vec2(cell) + 0.15 + rnd1 * 0.7;
       vec2 d = p - center;
       float rad = max(0.02, (u_size * 0.5) * float(g) * (1.0 + (rnd2.x - 0.5) * 2.0 * u_sizeRand));
-      if (dot(d, d) > rad * rad * 1.4) continue;
+      if (dot(d, d) > rad * rad * (u_hasStamp == 1 ? 2.1 : 1.4)) continue;
       float ang = (rnd2.y - 0.5) * 6.2831853 * u_rotRand;
       float ca = cos(ang);
       float sa = sin(ang);
       vec2 lp = vec2(d.x * ca + d.y * sa, -d.x * sa + d.y * ca) / rad;
-      float sd = evalShapeSDF(lp, u_shape);
-      float aa = clamp(0.03 / max(0.05, rad), 0.005, 0.08);
-      float mask = 1.0 - smoothstep(-aa, aa, sd);
-      if (mask <= 0.001) continue;
+      float mask;
+      vec3 col;
       float lum = 0.5 + 0.5 * rnd3.y;
+      if (u_hasStamp == 1) {
+        vec2 suv = lp * 0.5 + 0.5;
+        if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) continue;
+        vec4 st = textureLod(u_stamp, suv, 0.0);
+        float sl = dot(st.rgb, vec3(0.299, 0.587, 0.114));
+        mask = u_stampLuma == 1 ? sl : st.a;
+        col = (u_alphaOut == 1 ? st.rgb : vec3(sl)) * (0.7 + 0.3 * rnd3.y);
+        lum = col.r;
+      } else {
+        float sd = evalShapeSDF(lp, u_shape);
+        float aa = clamp(0.03 / max(0.05, rad), 0.005, 0.08);
+        mask = 1.0 - smoothstep(-aa, aa, sd);
+        col = vec3(lum);
+      }
+      if (mask <= 0.001) continue;
       float saAlpha = mask * u_opacity;
       if (u_alphaOut == 1) {
-        acc.rgb = vec3(lum) * saAlpha + acc.rgb * (1.0 - saAlpha);
+        acc.rgb = col * saAlpha + acc.rgb * (1.0 - saAlpha);
         acc.a = saAlpha + acc.a * (1.0 - saAlpha);
       } else {
         hAcc = max(hAcc, lum * saAlpha);
@@ -4364,6 +4391,10 @@ function evaluateTextureGraphWebGL2(
         gl.uniform1f(gl.getUniformLocation(prog, 'u_opacity'), numParam(params, 'opacity', 0.9));
         gl.uniform1i(gl.getUniformLocation(prog, 'u_alphaOut'), strParam(params, 'alphaOut', 'yes') === 'no' ? 0 : 1);
         gl.uniform1i(gl.getUniformLocation(prog, 'u_seed'), Math.round(numParam(params, 'seed', 1)));
+        const stampTex = getInTex('stamp');
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_hasStamp'), stampTex ? 1 : 0);
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_stampLuma'), strParam(params, 'stampMask', 'alpha') === 'luma' ? 1 : 0);
+        bindTex(gl, 0, stampTex || neutralRT.tex, gl.getUniformLocation(prog, 'u_stamp'));
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       } else if (nt === 'cellular_fbm') {
         const prog = getProgram(st, 'cellular_fbm');
@@ -6113,6 +6144,8 @@ function evaluateTextureGraphFallback(
             const opacity = numParam(params, 'opacity', 0.9);
             const alphaOut = strParam(params, 'alphaOut', 'yes') !== 'no';
             const seed = Math.round(numParam(params, 'seed', 1));
+            const stampBuf = getIn('stamp');
+            const stampLuma = strParam(params, 'stampMask', 'alpha') === 'luma';
             const gN = Math.max(2, Math.ceil(Math.sqrt(count)));
             const keepProb = clamp01(count / (gN * gN));
             const pX = (u - Math.floor(u)) * gN;
@@ -6137,14 +6170,31 @@ function evaluateTextureGraphFallback(
                 const dx = pX - centerX;
                 const dy = pY - centerY;
                 const rad = Math.max(0.02, sz * 0.5 * gN * (1 + (rnd2[0] - 0.5) * 2 * sizeRand));
-                if (dx * dx + dy * dy > rad * rad * 1.4) continue;
+                if (dx * dx + dy * dy > rad * rad * (stampBuf ? 2.1 : 1.4)) continue;
                 const ang = (rnd2[1] - 0.5) * Math.PI * 2 * rotRand;
                 const ca = Math.cos(ang);
                 const sa = Math.sin(ang);
                 const lpx = (dx * ca + dy * sa) / rad;
                 const lpy = (-dx * sa + dy * ca) / rad;
                 let sd = 0;
-                if (shape === 'circle') {
+                let mask: number;
+                let cr = 0;
+                let cg = 0;
+                let cb = 0;
+                let lum = 0.5 + 0.5 * rnd3[1];
+                if (stampBuf) {
+                  const su = lpx * 0.5 + 0.5;
+                  const sv = lpy * 0.5 + 0.5;
+                  if (su < 0 || su > 1 || sv < 0 || sv > 1) continue;
+                  const sp = sampleBuf(stampBuf, size, su, sv);
+                  const sl = 0.299 * sp[0] + 0.587 * sp[1] + 0.114 * sp[2];
+                  mask = stampLuma ? sl : sp[3];
+                  const k = 0.7 + 0.3 * rnd3[1];
+                  cr = (alphaOut ? sp[0] : sl) * k;
+                  cg = (alphaOut ? sp[1] : sl) * k;
+                  cb = (alphaOut ? sp[2] : sl) * k;
+                  lum = cr;
+                } else if (shape === 'circle') {
                   sd = Math.hypot(lpx, lpy) - 1;
                 } else if (shape === 'needle') {
                   sd = (Math.hypot(lpx / 0.26, lpy) - 1) * 0.26;
@@ -6156,15 +6206,17 @@ function evaluateTextureGraphFallback(
                   const vd = vr - a;
                   sd = Math.hypot(Math.abs(lpx) + vd, lpy) - vr;
                 }
-                const aa = Math.min(0.08, Math.max(0.005, 0.03 / Math.max(0.05, rad)));
-                const mask = 1 - cpuSmoothstep(-aa, aa, sd);
+                if (!stampBuf) {
+                  const aa = Math.min(0.08, Math.max(0.005, 0.03 / Math.max(0.05, rad)));
+                  mask = 1 - cpuSmoothstep(-aa, aa, sd);
+                  cr = cg = cb = lum;
+                }
                 if (mask <= 0.001) continue;
-                const lum = 0.5 + 0.5 * rnd3[1];
                 const saAlpha = mask * opacity;
                 if (alphaOut) {
-                  accR = lum * saAlpha + accR * (1 - saAlpha);
-                  accG = lum * saAlpha + accG * (1 - saAlpha);
-                  accB = lum * saAlpha + accB * (1 - saAlpha);
+                  accR = cr * saAlpha + accR * (1 - saAlpha);
+                  accG = cg * saAlpha + accG * (1 - saAlpha);
+                  accB = cb * saAlpha + accB * (1 - saAlpha);
                   accA = saAlpha + accA * (1 - saAlpha);
                 } else {
                   if (lum * saAlpha > hAcc) hAcc = lum * saAlpha;
