@@ -2847,3 +2847,9 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
 .fxchip .fxsep { width: 1px; height: 16px; background: var(--raised); }
 .fxbtn { background: none; border: 0; color: var(--muted); cursor: pointer; font: inherit; padding: 2px 6px; border-radius: 5px; }
 .fxbtn.on { background: #B6F36B; color: #14180c; }
+
+/* ---- project toolbar menus */
+.tb-menu { position: relative; }
+.tb-pop { top: calc(100% + 6px); right: 0; min-width: 260px; }
+.tb-pop button span { display: flex; flex-direction: column; gap: 2px; text-align: left; }
+.tb-pop button small { color: var(--muted); font-size: 11px; }

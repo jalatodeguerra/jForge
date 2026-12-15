@@ -1,3 +1,4 @@
+import { BIOMES } from './biomes';
 import { historyRecord, historyReset, initHistory } from './history';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -9808,3 +9809,88 @@ if (typeof window !== 'undefined') {
 }
 
 export { MODES, STYLES, VIEWS, SC_DENSITY };
+
+/* ====================================================================
+   BIOME PRESETS AND BATCH EXPORT
+   ==================================================================== */
+export { BIOMES };
+
+/** Creates the biome's assets in the current project, groups them, and sets up the scatter scene. Returns the group id. */
+export async function createBiomeGroup(key: string): Promise<string | null> {
+  const biome = BIOMES.find((b) => b.key === key);
+  if (!biome) return null;
+  if (scatterMode) exitScatter();
+  if (groupMode) closeGroup(true);
+  flushSave();
+  busy(true);
+  try {
+    const g = createGroup(biome.label);
+    const gid = typeof g === 'string' ? g : (g as any).id;
+    const made: { id: string; item: (typeof biome.items)[number] }[] = [];
+    for (const item of biome.items) {
+      newAsset();
+      setType(item.mode);
+      if (item.mode === 'tree') applyTreePreset(item.preset);
+      else if (item.mode === 'bush') applyBushPreset(item.preset);
+      else if (item.mode === 'grass') applyGrassPreset(item.preset);
+      else applyRockPreset(item.preset);
+      P.name = item.name;
+      if (item.seed != null) P.seed = item.seed;
+      rebuild(true);
+      const rec = saveExplicit();
+      made.push({ id: rec.id, item });
+    }
+    const grp = lib.groups.get(gid)!;
+    for (const m of made) await addToGroup(gid, m.id);
+    const cfg = scEnsure(grp);
+    Object.assign(cfg.terrain, biome.terrain || {});
+    if (biome.fog) cfg.scene.fog = biome.fog;
+    for (const m of made) Object.assign(cfg.layers[m.id], m.item.layer || {});
+    if (biome.season != null) grp.season = biome.season;
+    persist('groups', grp);
+    notify();
+    return gid;
+  } finally {
+    busy(false);
+  }
+}
+
+/** One zip for the whole current project. 'glb' gives GLBs per LOD in a folder per group, 'godot' gives the Godot zip. */
+export async function exportProject(kind: 'glb' | 'godot') {
+  if (groupMode) closeGroup(true);
+  flushSave();
+  const pid = lib.projectId;
+  const assets = [...lib.assets.values()].filter((a) => a.projectId === pid && !a.draft);
+  if (!assets.length) {
+    note('This project has no saved assets to export.');
+    return;
+  }
+  const groupOf = (id: string) => [...lib.groups.values()].find((g) => g.members.some((m) => m.assetId === id));
+  const pname = lib.projects.get(pid)?.name || 'project';
+  busy(true);
+  try {
+    if (kind === 'godot') {
+      const inputs: GodotAssetInput[] = [];
+      for (const a of assets) inputs.push(await withAsset(a, () => godotInputForCurrent()));
+      download(makeZip(godotZipFiles(inputs)), safeName(pname) + '_godot.zip');
+      note(`Exported ${inputs.length} assets for Godot. Extract the zip into your project root.`);
+    } else {
+      const all: { name: string; data: Uint8Array }[] = [];
+      const used = new Set<string>();
+      for (const a of assets) {
+        const files = await withAsset(a, () => exportFiles());
+        const folder = safeName(groupOf(a.id)?.name || 'Ungrouped');
+        let base = safeName(a.name);
+        while (used.has(folder + '/' + base)) base += '_';
+        used.add(folder + '/' + base);
+        files.forEach((f) => all.push({ name: `${folder}/${base}/${f.name}`, data: f.data }));
+      }
+      download(makeZip(all), safeName(pname) + '_glb.zip');
+      note(`Exported ${assets.length} assets as GLB.`);
+    }
+  } catch (err: any) {
+    note('Project export failed: ' + (err?.message || err));
+  } finally {
+    busy(false);
+  }
+}
