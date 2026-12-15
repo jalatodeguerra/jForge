@@ -22,6 +22,11 @@ import {
   flushSave,
   fmtK,
   fmtTris,
+  fxSettings,
+  setFxSettings,
+  seasonName,
+  seasonOf,
+  setSeason,
   getCamAngle,
   getCamProj,
   getEnvName,
@@ -617,6 +622,47 @@ export const StudioView: React.FC = () => {
                 </button>
               ))}
             </div>
+
+            {!inScatter && (
+              <div className="glass fxchip" id="ovFx">
+                <button
+                  type="button"
+                  className={'fxbtn' + (fxSettings.windOn ? ' on' : '')}
+                  id="btnWind"
+                  aria-pressed={fxSettings.windOn}
+                  onClick={() => setFxSettings({ windOn: !fxSettings.windOn })}
+                >
+                  Wind
+                </button>
+                <input
+                  type="range"
+                  id="rngWind"
+                  aria-label="Wind strength"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={fxSettings.wind}
+                  onChange={(e) => setFxSettings({ wind: +e.target.value, windOn: true })}
+                />
+                {inGroup && (
+                  <>
+                    <span className="fxsep" />
+                    <label htmlFor="rngSeason">Season</label>
+                    <input
+                      type="range"
+                      id="rngSeason"
+                      aria-label="Season"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      value={seasonOf(activeGroup)}
+                      onChange={(e) => setSeason(+e.target.value)}
+                    />
+                    <span className="fxval" id="seasonName">{seasonName(seasonOf(activeGroup))}</span>
+                  </>
+                )}
+              </div>
+            )}
 
             <button
               type="button"

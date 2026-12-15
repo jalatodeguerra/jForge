@@ -281,6 +281,10 @@ export interface ForgeParams {
   // export / preview
   previewLod: number;
   lodCount: number;
+  /** Use an octahedral impostor as the farthest LOD (scatter preview and Godot export). */
+  impOn: boolean;
+  impFrames: number;
+  impRes: number;
   texMax: number;
   texPOT: boolean;
   texLodScale: boolean;
@@ -350,9 +354,18 @@ export interface AssetImages {
   [key: string]: string | undefined;
 }
 
+export interface TexLink {
+  texId: string;
+  nodeId?: string;
+  /** `updated` stamp of the texture when it was last applied. */
+  applied: number;
+}
+
 export interface EditorState {
   id: string | null;
   images: AssetImages;
+  /** Texture Maker textures kept in sync with this asset's slots (bark, leaf, grass, rock, clump, card). */
+  texLinks?: Record<string, TexLink>;
   created: number;
   draft: boolean;
 }
@@ -388,6 +401,7 @@ export interface AssetRecord {
   style: ForgeStyle;
   params: Partial<ForgeParams>;
   images: AssetImages;
+  texLinks?: Record<string, TexLink>;
   pieces: PiecesSnapshot;
   preset: UIState;
   thumb: string | null;
@@ -444,6 +458,10 @@ export interface ScatterLayerCfg {
   tint: number;
   shadow: boolean;
   seed: number;
+  /** Painted density, a SC_MASK_N x SC_MASK_N grid over the terrain (0-255). When set, only painted cells scatter. */
+  mask?: Uint8Array | null;
+  /** Density (per 100 m2 of fully painted ground) used while a mask is set. */
+  paintDensity?: number;
 }
 
 export interface ScatterConfig {
@@ -460,6 +478,8 @@ export interface GroupRecord {
   arrange: ArrangeMode;
   scatterSeed?: number;
   scatter?: ScatterConfig;
+  /** 0 summer, 0.5 autumn, 1 winter. */
+  season?: number;
 }
 
 export interface ProjectRecord {
@@ -516,6 +536,8 @@ export interface ScatterKit {
   r: number;
   cy: number;
   sizeY: number;
+  /** The last LOD is an octahedral impostor quad. */
+  imp?: boolean;
 }
 
 export interface ScatterPlacement {
@@ -689,6 +711,7 @@ export type TextureNodeType =
   | 'emboss_sharpen'
   | 'pixelate'
   | 'scratches'
+  | 'group'
   | 'solid_color'
   | 'output';
 
@@ -736,10 +759,24 @@ export interface TextureNodeDef {
   params: TextureParamDef[];
 }
 
+/** A reusable subgraph: its inner nodes and the ports it exposes. */
+export interface TextureGroupDef {
+  id: string;
+  name: string;
+  nodes: TextureGraphNode[];
+  edges: TextureGraphEdge[];
+  /** Exposed inputs: connect into `port` of the inner node `nodeId`. */
+  inputs: { label: string; nodeId: string; port: string }[];
+  /** Exposed outputs: read the output `port` of the inner node `nodeId`. */
+  outputs: { label: string; nodeId: string; port: string }[];
+}
+
 export interface TextureNodeData extends Record<string, unknown> {
   nodeType: TextureNodeType;
   label?: string;
   params: Record<string, number | string>;
+  /** Only for nodeType 'group': the subgraph this node stands for (copied in, so the graph stays self-contained). */
+  group?: TextureGroupDef;
 }
 
 export interface TextureGraphNode {

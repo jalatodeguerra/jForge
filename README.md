@@ -14,6 +14,17 @@ Open `index.html` in a modern browser, or serve the folder (`python3 -m http.ser
 
 Export > "Export for Godot (.zip)" gives a scene per asset (`res://jforge/<Asset>/<Asset>.tscn`) with LODs switched by distance, alpha-cutout leaf materials and wind. Texture Maker has "Godot material (.zip)". For one-click delivery, download the editor plugin from Export > "Godot connection…", enable it in Godot, paste its pairing token, then "Send to Godot" (optionally with live sync). Details in [godot/README.md](godot/README.md).
 
+## More tools
+
+- **Undo / redo:** Ctrl+Z, Ctrl+Shift+Z and a History panel in the Studio bar; each burst of edits is one entry.
+- **Wind and seasons:** a Wind toggle in the viewport animates all foliage. In a group, the Season slider (summer, autumn, winter) shifts leaf colour, drops leaves, thins grass in scatter and adds fallen leaves.
+- **Biomes:** Project view > "+ Biome" creates a matching set of assets in a group (forest floor, desert, alpine, meadow, autumn woodland) with scatter settings.
+- **Paint scatter:** in a scatter scene, "Paint scatter" brushes the selected layer onto the terrain (slope and altitude limits still apply). "Export Godot scene" writes the terrain and every instance as a .tscn.
+- **Impostors:** Export section > "Impostor as farthest LOD" bakes an octahedral billboard atlas used by scatter and exported to Godot.
+- **Texture slots:** drag a texture from the Textures list onto a Bark, Leaf, Grass or Rock slot in the Inspector. The slot stays linked and updates when the texture graph changes.
+- **Node groups:** in Texture Maker select nodes and press Group to make one reusable node; save groups to your library and insert them in other textures.
+- **Batch export:** Project view > "Export project" writes every asset as GLB or as a Godot zip.
+
 ## Interface
 
 A dark three-pane "Studio" layout:

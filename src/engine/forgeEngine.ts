@@ -1,3 +1,6 @@
+import { BIOMES } from './biomes';
+import { bakeImpostor, makeImpostorMaterial, type ImpostorBake } from './impostor';
+import { godotSafe, makeScatterTscn, type ScatterLayerOut } from './godotExport';
 import { historyRecord, historyReset, initHistory } from './history';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -83,7 +86,7 @@ import type {
   ViewMode,
 } from './types';
 import { crc32, makeZip } from './zip';
-import { godotZipFiles, sendToGodot, loadGodotSettings, type GodotAssetInput } from './godotExport';
+import { GODOT_DIR, godotZipFiles, sendToGodot, loadGodotSettings, type GodotAssetInput } from './godotExport';
 
 export * from './types';
 export * from './presets';
@@ -4759,6 +4762,7 @@ export function rebuild(sync?: boolean) {
     scene.add(next);
   }
   current = next;
+  fxApply(next);
   applyViewMode(next);
   if (needFrame) {
     frame();
@@ -4823,6 +4827,11 @@ export function mountViewport(viewEl: HTMLElement, bottomEl: HTMLElement | null 
     if (swapLock) return;
     controls.autoRotate = P.turntable && !scatterMode;
     if (scatterMode) scTick();
+    else {
+      scWindU.uTime.value = performance.now() / 1000;
+      scWindU.uWind.value = fxSettings.windOn ? fxSettings.wind : 0;
+      scWindU.uSeason.value = seasonOf(groupMode?.group);
+    }
     controls.update();
     renderer.render(scene, camera);
     if (scatterMode) scAfterRender();
@@ -4860,6 +4869,9 @@ export function mountViewport(viewEl: HTMLElement, bottomEl: HTMLElement | null 
   };
   dom.addEventListener('pointerdown', onPtrDown);
   dom.addEventListener('pointerup', onPtrUp);
+  dom.addEventListener('pointerdown', paintDown);
+  dom.addEventListener('pointermove', paintMove);
+  window.addEventListener('pointerup', paintUp);
 
   const onKeyBlock = (e: KeyboardEvent) => {
     if (busyN > 0 || swapLock) {
@@ -4916,6 +4928,9 @@ export function mountViewport(viewEl: HTMLElement, bottomEl: HTMLElement | null 
     ro.disconnect();
     dom.removeEventListener('pointerdown', onPtrDown);
     dom.removeEventListener('pointerup', onPtrUp);
+    dom.removeEventListener('pointerdown', paintDown);
+    dom.removeEventListener('pointermove', paintMove);
+    window.removeEventListener('pointerup', paintUp);
     window.removeEventListener('keydown', onKeyBlock, true);
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
@@ -5082,13 +5097,16 @@ export async function handleFile(f: File | undefined | null, bark = false) {
     if (bark) {
       await setBark(img);
       ed.images.bark = url;
+      dropTexLink('bark');
     } else if (P.mode === 'rock') {
       setRockImage(img);
       ed.images.rock = url;
+      dropTexLink('rock');
     } else {
       const k = atlasKey();
       await setSheet(img, f.name);
       ed.images[k] = url;
+      dropTexLink(k);
     }
     onEdited();
   } catch (err: any) {
@@ -5151,7 +5169,23 @@ function deliver(files: { name: string; data: Uint8Array }[], zipName: string) {
 export async function godotInputForCurrent(): Promise<GodotAssetInput> {
   const meta = { height: 1, tris: [] as number[] };
   const files = await exportFiles(null, '', meta);
-  return { name: P.name, lods: files, height: meta.height, wind: P.mode !== 'rock', tris: meta.tris };
+  const out: GodotAssetInput = { name: P.name, lods: files, height: meta.height, wind: P.mode !== 'rock', tris: meta.tris };
+  if (P.impOn) {
+    if (!swappedAsset && ed.id) flushSave();
+    const a = swappedAsset || (ed.id ? lib.assets.get(ed.id) : undefined);
+    const bake = a ? impostorBakeFor(a, { ...P } as ForgeParams) : null;
+    if (bake) {
+      const blob: Blob = await new Promise((res) => bake.canvas.toBlob((b) => res(b!), 'image/png'));
+      out.impostor = {
+        png: new Uint8Array(await blob.arrayBuffer()),
+        frames: bake.frames,
+        radius: bake.radius,
+        cy: bake.cy,
+        begin: Math.max(100, Math.round(bake.radius * 90)),
+      };
+    }
+  }
+  return out;
 }
 
 export async function godotInputsForGroup(): Promise<GodotAssetInput[]> {
@@ -5640,6 +5674,7 @@ export function buildAssetObject(asset: AssetRecord, lod: number) {
   return obj;
 }
 
+let swappedAsset: AssetRecord | null = null;
 async function withAsset<T>(asset: AssetRecord, fn: () => Promise<T>): Promise<T> {
   if (asset.id === ed.id) return fn();
   const rt = await ensureRuntime(asset);
@@ -5652,8 +5687,10 @@ async function withAsset<T>(asset: AssetRecord, fn: () => Promise<T>): Promise<T
     P.previewLod = sp.previewLod;
     P.turntable = sp.turntable;
     applyRT(rt);
+    swappedAsset = asset;
     return await fn();
   } finally {
+    swappedAsset = null;
     Object.assign(rt, rtFromState());
     Object.assign(P, sp);
     applyRT(ss);
@@ -5723,6 +5760,15 @@ function renderThumb(obj: THREE.Object3D) {
 }
 
 export function makeThumb() {
+  const fx = [scWindU.uWind.value, scWindU.uSeason.value];
+  scWindU.uWind.value = scWindU.uSeason.value = 0;
+  try {
+    return makeThumbInner();
+  } finally {
+    [scWindU.uWind.value, scWindU.uSeason.value] = fx;
+  }
+}
+function makeThumbInner() {
   syncMaterials();
   let o: THREE.Group;
   const was = [rockDraft, rockPreview];
@@ -5772,6 +5818,7 @@ export function saveCurrent(explicit = false): AssetRecord {
     style: P.style,
     params: snapshotParams(),
     images: { ...ed.images },
+    texLinks: ed.texLinks ? JSON.parse(JSON.stringify(ed.texLinks)) : undefined,
     pieces: snapshotPieces(),
     preset: { ...uiState },
     thumb: makeThumb(),
@@ -5861,7 +5908,7 @@ export async function loadAsset(id: string, o: { keepView?: boolean } = {}) {
     Object.assign(P, P0, a.params, keep);
     if (P.previewLod >= P.lodCount) P.previewLod = P.lodCount - 1;
     applyRT(rt);
-    ed = { id: a.id, images: { ...(a.images || {}) }, created: a.created, draft: !!a.draft };
+    ed = { id: a.id, images: { ...(a.images || {}) }, texLinks: a.texLinks ? JSON.parse(JSON.stringify(a.texLinks)) : undefined, created: a.created, draft: !!a.draft };
     rememberLast(a.id);
     Object.assign(uiState, UIS0, a.preset || {});
     if (!o.keepView) needFrame = true;
@@ -5873,6 +5920,7 @@ export async function loadAsset(id: string, o: { keepView?: boolean } = {}) {
   if (orphan && !groupMode) disposeRT(orphan);
   trimRuntimes();
   setSaveState('saved');
+  void refreshTexLinks();
   return true;
 }
 
@@ -6086,6 +6134,7 @@ export function saveTexture(rec: TextureGraphRecord): TextureGraphRecord {
   };
   lib.textures.set(next.id, next);
   persist('textures', next);
+  texLinkChanged(next.id);
   notify();
   return next;
 }
@@ -6121,14 +6170,79 @@ export async function deleteTexture(id: string) {
   notify();
 }
 
+/* ---- live texture links: a slot keeps following its Texture Maker texture */
+function noteTexLink(slot: string, rec: TextureGraphRecord, opts?: { nodeId?: string; refresh?: boolean; link?: boolean }) {
+  if (opts?.refresh) {
+    if (ed.texLinks?.[slot]) ed.texLinks[slot].applied = rec.updated || Date.now();
+  } else if (opts?.link) recordTexLink(slot, rec, opts.nodeId);
+  else dropTexLink(slot);
+}
+function recordTexLink(slot: string, rec: TextureGraphRecord, nodeId?: string) {
+  if (slot === 'ground') return;
+  ed.texLinks = { ...(ed.texLinks || {}), [slot]: { texId: rec.id, nodeId, applied: rec.updated || Date.now() } };
+}
+function dropTexLink(slot: string) {
+  if (ed.texLinks?.[slot]) {
+    const next = { ...ed.texLinks };
+    delete next[slot];
+    ed.texLinks = Object.keys(next).length ? next : undefined;
+  }
+}
+export function unlinkTexture(slot: string) {
+  if (!ed.texLinks?.[slot]) return;
+  const next = { ...ed.texLinks };
+  delete next[slot];
+  ed.texLinks = Object.keys(next).length ? next : undefined;
+  onEdited();
+  notify();
+}
+export const getTexLinks = () => ed.texLinks || {};
+let texLinkT: any = 0;
+function texLinkChanged(texId: string) {
+  if (!ed.texLinks || !Object.values(ed.texLinks).some((l) => l.texId === texId)) return;
+  clearTimeout(texLinkT);
+  texLinkT = setTimeout(() => void refreshTexLinks(), 500);
+}
+let texLinkBusy = false;
+let texLinkAgain = false;
+/** Re-applies every linked texture that changed since it was last applied. */
+export async function refreshTexLinks(force = false) {
+  if (texLinkBusy) {
+    texLinkAgain = true;
+    return;
+  }
+  if (swapLock || loading || !ed.texLinks) return;
+  texLinkBusy = true;
+  const forId = ed.id;
+  try {
+    for (const [slot, l] of Object.entries({ ...ed.texLinks })) {
+      if (ed.id !== forId) break;
+      const rec = lib.textures.get(l.texId);
+      if (!rec) continue;
+      if (!force && (rec.updated || 0) <= l.applied) continue;
+      await applyTextureToAsset(l.texId, slot as TextureApplyTarget, { nodeId: l.nodeId, refresh: true, forId });
+    }
+  } catch (err) {
+    console.warn('Texture link refresh failed', err);
+  } finally {
+    texLinkBusy = false;
+    if (texLinkAgain) {
+      texLinkAgain = false;
+      setTimeout(() => void refreshTexLinks(), 50);
+    }
+  }
+}
+
 export async function applyTextureToAsset(
   texId: string,
   target: TextureApplyTarget,
-  opts?: { nodeId?: string }
+  opts?: { nodeId?: string; refresh?: boolean; link?: boolean; forId?: string | null }
 ): Promise<boolean> {
   const rec = lib.textures.get(texId);
   if (!rec) return false;
+  const stale = () => !!opts?.refresh && (ed.id !== opts.forId || swapLock || loading);
   await preloadGraphImages(rec.nodes);
+  if (stale()) return false;
   if (target === 'ground') {
     if (!opts?.nodeId) return applyScatterGroundTexture(texId);
     const S = scatterMode;
@@ -6174,6 +6288,7 @@ export async function applyTextureToAsset(
       loadDataImage(roughnessUrl),
       loadDataImage(aoUrl),
     ]);
+    if (stale()) return false;
     if (target === 'bark') {
       if (state.bark) state.bark.dispose();
       clearBarkPBR();
@@ -6203,6 +6318,7 @@ export async function applyTextureToAsset(
       ed.images.rockRoughness = roughnessUrl;
       ed.images.rockAo = aoUrl;
     }
+    noteTexLink(target, rec, opts);
     syncMaterials();
     rebuild();
     onEdited();
@@ -6211,52 +6327,57 @@ export async function applyTextureToAsset(
   }
 
   const img = await loadDataImage(albedoUrl);
+  if (stale()) return false;
   let modeChanged = false;
+  const R = !!opts?.refresh;
+  const flags = (o: Partial<ForgeParams>) => {
+    if (!R) Object.assign(P, o);
+  };
+  const keepPieces = (k: 'grass' | 'leaf', na: Atlas) => {
+    const old = state.base[k];
+    if (R && old && old.pieces.length === na.pieces.length) applyPieceSettings(na, old.pieces.map(snapPiece));
+  };
   if (target === 'grass') {
-    modeChanged = P.mode !== 'grass';
-    P.mode = 'grass';
-    P.style = 'cards';
-    P.split = true;
-    P.clumpOn = false;
+    modeChanged = !R && P.mode !== 'grass';
+    flags({ mode: 'grass', style: 'cards', split: true, clumpOn: false });
     const r = splitImage(img, P);
     const na = makeAtlas(rec.name, r.W, r.H, r.data, r.pieces, img);
+    keepPieces('grass', na);
     setBase('grass', na);
     ed.images.grass = albedoUrl;
     if (r.pieces.length > 1) P.gUseAspect = true;
   } else if (target === 'leaf') {
-    modeChanged = P.mode === 'grass' || P.mode === 'rock';
+    modeChanged = !R && (P.mode === 'grass' || P.mode === 'rock');
     if (modeChanged) P.mode = 'bush';
-    P.style = 'cards';
-    P.split = true;
-    P.clumpOn = false;
+    flags({ style: 'cards', split: true, clumpOn: false });
     const r = splitImage(img, P);
     const na = makeAtlas(rec.name, r.W, r.H, r.data, r.pieces, img);
+    keepPieces('leaf', na);
     setBase('leaf', na);
     ed.images.leaf = albedoUrl;
   } else if (target === 'clump') {
-    modeChanged = P.mode === 'rock';
+    modeChanged = !R && P.mode === 'rock';
     if (modeChanged) P.mode = 'bush';
     const k = atlasKey();
-    P.style = 'cards';
-    P.split = true;
-    P.clumpOn = true;
+    flags({ style: 'cards', split: true, clumpOn: true });
     const r = splitImage(img, P);
     const na = makeAtlas(rec.name, r.W, r.H, r.data, r.pieces, img);
+    keepPieces(k, na);
     setBase(k, na);
     ed.images[k] = albedoUrl;
   } else if (target === 'card') {
-    modeChanged = P.mode === 'rock';
+    modeChanged = !R && P.mode === 'rock';
     if (modeChanged) P.mode = 'bush';
     const k = atlasKey();
-    P.style = 'cards';
-    P.split = false;
-    P.clumpOn = false;
+    flags({ style: 'cards', split: false, clumpOn: false });
     const r = splitImage(img, P);
     const na = makeAtlas(rec.name, r.W, r.H, r.data, r.pieces, img);
+    keepPieces(k, na);
     setBase(k, na);
     ed.images[k] = albedoUrl;
   }
 
+  noteTexLink(target, rec, opts);
   syncMaterials();
   rebuild(modeChanged);
   onEdited();
@@ -7215,6 +7336,7 @@ export async function composeGroup({ frame: fr = false, relayout = false }: { fr
       obj = buildAssetObject(lib.assets.get(m.assetId)!, P.previewLod);
     }
     if (!obj) continue;
+    fxApply(obj);
     wrap.add(obj);
     groupRoot.add(wrap);
     gm.items.set(m.assetId, { wrap, obj, member: m, tris: stats(obj).tris });
@@ -7290,6 +7412,7 @@ export async function selectMember(id: string) {
     if (nu) {
       prevItem.wrap.remove(old);
       disposeObj(old);
+      fxApply(nu);
       prevItem.wrap.add(nu);
       prevItem.obj = nu;
       applyViewMode(nu);
@@ -7433,12 +7556,14 @@ export const actions = {
   resetCard: () => {
     const k = atlasKey();
     delete ed.images[k];
+    dropTexLink(k);
     setBase(k, k === 'leaf' ? makeLeafAtlas(P.tLeafSheet) : makeGrassAtlas());
     notify();
     schedule();
   },
   resetBark: () => {
     delete ed.images.bark;
+    dropTexLink('bark');
     clearBarkPBR();
     state.barkCustom = false;
     state.barkBuilt = null;
@@ -7474,6 +7599,7 @@ export const actions = {
   },
   resetRock: () => {
     delete ed.images.rock;
+    dropTexLink('rock');
     clearRockPBR();
     if (state.rockTex) state.rockTex.dispose();
     state.rockTex = makeRockTex();
@@ -7574,6 +7700,7 @@ export const SECTIONS: SectionDef[] = [
       OP('tLeafSheet', 'Built-in leaf sheet', SHEETS, {
         onChange: (v) => {
           delete ed.images.leaf;
+          dropTexLink('leaf');
           setLeafBase(makeLeafAtlas(v));
         },
       }),
@@ -7788,6 +7915,7 @@ export const SECTIONS: SectionDef[] = [
         {
           onChange: () => {
             delete ed.images.bark;
+            dropTexLink('bark');
             clearBarkPBR();
             state.barkCustom = false;
             state.barkBuilt = null;
@@ -8188,6 +8316,10 @@ export const SECTIONS: SectionDef[] = [
           if (P.previewLod >= P.lodCount) P.previewLod = P.lodCount - 1;
         },
       }),
+      BO('impOn', 'Impostor as farthest LOD (scatter, Godot)'),
+      SL('impFrames', 'Impostor frames per side', 4, 12, 1, { show: () => P.impOn }),
+      SL('impRes', 'Impostor frame size (px)', 64, 256, 64, { show: () => P.impOn }),
+      AC('exportImp', 'Export impostor atlas (.png)', () => exportImpostorPng(), { show: () => P.impOn }),
       AC('exportGLB', 'Export GLB', actions.exportGLB, { accent: true }),
       AC('exportEach', 'Export one per piece', actions.exportEach, { show: imgShow }),
       BO('turntable', 'Turntable'),
@@ -8266,7 +8398,51 @@ export function scEnsure(g: GroupRecord): ScatterConfig {
 }
 
 const scKits = new Map<string, ScatterKit>();
-const scWindU = { uTime: { value: 0 }, uWind: { value: 0 } };
+/* Shared foliage effect uniforms: wind sway and the season colour shift / leaf drop. */
+const scWindU = { uTime: { value: 0 }, uWind: { value: 0 }, uSeason: { value: 0 } };
+const FX_KEY = 'jforge.fx';
+export const fxSettings: { windOn: boolean; wind: number } = (() => {
+  try {
+    const j = JSON.parse(localStorage.getItem(FX_KEY) || '{}');
+    return { windOn: !!j.windOn, wind: typeof j.wind === 'number' ? clamp(j.wind, 0, 1) : 0.5 };
+  } catch {
+    return { windOn: false, wind: 0.5 };
+  }
+})();
+export function setFxSettings(o: Partial<typeof fxSettings>) {
+  Object.assign(fxSettings, o);
+  try {
+    localStorage.setItem(FX_KEY, JSON.stringify(fxSettings));
+  } catch {}
+  notify();
+}
+/** Season of the open group, 0 = summer, 0.5 = autumn, 1 = winter. */
+export const seasonOf = (g: GroupRecord | null | undefined) => clamp(g?.season ?? 0, 0, 1);
+export function seasonName(v: number) {
+  return v < 0.12 ? 'Summer' : v < 0.4 ? 'Late summer' : v < 0.62 ? 'Autumn' : v < 0.85 ? 'Late autumn' : 'Winter';
+}
+export function setSeason(v: number) {
+  const g = groupMode?.group;
+  if (!g) return;
+  g.season = clamp(v, 0, 1);
+  scWindU.uSeason.value = g.season;
+  if (scatterMode) {
+    scLast.dirty = true;
+    scFallenUpdate();
+  }
+  persistGroupSoon(g);
+  notify();
+}
+let groupSaveT: any = 0;
+function persistGroupSoon(g: GroupRecord) {
+  clearTimeout(groupSaveT);
+  groupSaveT = setTimeout(() => persist('groups', g), 400);
+}
+/* How many of a layer's instances stay in the season: grass thins out most, trees keep all. */
+function seasonDensity(mode: string, season: number) {
+  const w = smooth01(0.5, 1, season);
+  return mode === 'grass' ? 1 - 0.55 * w : mode === 'bush' ? 1 - 0.25 * w : 1;
+}
 export const scRoot = new THREE.Group();
 scRoot.name = 'scatter';
 
@@ -8485,18 +8661,47 @@ function scDisposeKit(k: ScatterKit | undefined) {
   if (!k) return;
   for (const l of k.lods) for (const p of l.parts) {
     p.geo.dispose();
+    const u = (p.mat as THREE.ShaderMaterial).uniforms;
+    if (u && u.uAtlas) u.uAtlas.value.dispose();
     p.mat.dispose();
   }
 }
 
-function scPatchWind(mat: THREE.Material, height: number) {
+/* Not in userData: Material.clone() copies userData but not onBeforeCompile. */
+const fxHeights = new WeakMap<THREE.Material, { value: number }>();
+/** Bakes the impostor atlas for an asset from its second LOD (or the first when there is only one). */
+export function impostorBakeFor(a: AssetRecord, ap?: ForgeParams): ImpostorBake | null {
+  const prm = ap || ({ ...P0, ...a.params } as ForgeParams);
+  const lod = Math.min(1, Math.max(0, (prm.lodCount | 0) - 1));
+  const obj = buildAssetObject(a, lod);
+  if (!obj) return null;
+  try {
+    return bakeImpostor(obj, clamp(prm.impFrames | 0 || 8, 3, 16), clamp(prm.impRes | 0 || 128, 32, 512));
+  } finally {
+    disposeObj(obj);
+  }
+}
+
+const FX_DROP: Record<string, number> = { LeafCard: 0.92, Foliage: 0.6, GrassCard: 0.3 };
+function fxPatch(mat: THREE.Material, height: number) {
+  const have = fxHeights.get(mat);
+  if (have) {
+    have.value = Math.max(0.2, height);
+    return;
+  }
+  const hv = { value: Math.max(0.2, height) };
+  fxHeights.set(mat, hv);
   mat.userData.scatter = true;
+  const drop = FX_DROP[mat.name];
+  const seasonal = drop !== undefined;
   mat.onBeforeCompile = (sh: any) => {
     sh.uniforms.uTime = scWindU.uTime;
     sh.uniforms.uWind = scWindU.uWind;
-    sh.uniforms.uWindH = { value: Math.max(0.2, height) };
+    sh.uniforms.uSeason = scWindU.uSeason;
+    sh.uniforms.uWindH = hv;
+    sh.uniforms.uFxDrop = { value: drop || 0 };
     sh.vertexShader =
-      'uniform float uTime;uniform float uWind;uniform float uWindH;\n' +
+      'uniform float uTime;uniform float uWind;uniform float uWindH;varying vec3 vFxP;\n' +
       sh.vertexShader.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -8505,13 +8710,49 @@ function scPatchWind(mat: THREE.Material, height: number) {
  #else
  vec3 ffIp = vec3(0.0);
  #endif
+ vFxP = ffIp + position;
  float ffK = clamp(position.y/uWindH,0.0,1.0); ffK*=ffK;
  float ffPh = ffIp.x*0.37+ffIp.z*0.29;
  vec2 ffSw = vec2(sin(uTime*1.6+ffPh)+0.45*sin(uTime*3.3+ffPh*1.9), 0.6*cos(uTime*1.25+ffPh*0.8));
  transformed.xz += ffSw*ffK*uWind*uWindH*0.06;`
       );
+    if (seasonal) {
+      sh.fragmentShader =
+        'uniform float uSeason;uniform float uFxDrop;varying vec3 vFxP;\n' +
+        sh.fragmentShader.replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+ if (uSeason > 0.002) {
+  float ffLeaf = smoothstep(-0.03, 0.06, diffuseColor.g - max(diffuseColor.r, diffuseColor.b) * 0.9);
+  vec3 ffCell = floor(vFxP * 3.0);
+  float ffH = fract(sin(dot(ffCell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+  float ffH2 = fract(sin(dot(ffCell + 7.0, vec3(39.346, 11.135, 83.155))) * 24634.6345);
+  float ffLum = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15));
+  vec3 ffAut = ffLum * 3.0 * mix(vec3(1.0, 0.72, 0.12), vec3(0.95, 0.3, 0.08), ffH);
+  vec3 ffWin = ffLum * vec3(1.9, 1.3, 0.85);
+  float ffA = smoothstep(0.0, 0.5, uSeason);
+  float ffW = smoothstep(0.5, 1.0, uSeason);
+  vec3 ffC = mix(mix(diffuseColor.rgb, ffAut, ffA), ffWin, ffW);
+  diffuseColor.rgb = mix(diffuseColor.rgb, ffC, ffLeaf);
+  if (ffLeaf > 0.5 && ffH2 < ffW * uFxDrop) discard;
+ }`
+        );
+    }
   };
-  mat.customProgramCacheKey = () => 'ff-wind';
+  mat.customProgramCacheKey = () => (seasonal ? 'ff-fx-s' : 'ff-fx');
+  mat.needsUpdate = true;
+}
+const scPatchWind = fxPatch;
+
+/** Patches the display materials of an object for wind and season, sized by the object's height. */
+function fxApply(obj: THREE.Object3D | null) {
+  if (!obj) return;
+  const box = new THREE.Box3().setFromObject(obj);
+  const h = box.isEmpty() ? 1 : box.max.y - Math.min(0, box.min.y);
+  obj.traverse((o: any) => {
+    if (!o.isMesh || !o.material || o.material === mats.rock || o.material.name === 'Rock') return;
+    fxPatch(o.material, h);
+  });
 }
 
 export async function scBuildKit(a: AssetRecord): Promise<ScatterKit> {
@@ -8554,6 +8795,19 @@ export async function scBuildKit(a: AssetRecord): Promise<ScatterKit> {
     sizeY: sz.y,
   };
   if (a.mode !== 'rock') for (const l of lods) for (const p of l.parts) scPatchWind(p.mat, kit.height);
+  const ap = { ...P0, ...a.params } as ForgeParams;
+  if (ap.impOn) {
+    try {
+      const bake = impostorBakeFor(a, ap);
+      if (bake) {
+        const q = new THREE.PlaneGeometry(1, 1);
+        lods.push({ parts: [{ geo: q, mat: makeImpostorMaterial(bake, scWindU), rock: false }], tris: 2 });
+        kit.imp = true;
+      }
+    } catch (err) {
+      console.warn('Impostor bake failed', err);
+    }
+  }
   scKits.set(a.id, kit);
   return kit;
 }
@@ -8561,8 +8815,21 @@ export async function scBuildKit(a: AssetRecord): Promise<ScatterKit> {
 function scPlace(L: ScatterLayerCfg, terr: ScatterTerrainRuntime, kit: ScatterKit): ScatterPlacement {
   const rng = new RNG(L.seed * 7919 + 13);
   const half = terr.size / 2 - 1.5;
-  const area = (2 * half) ** 2;
-  const target = Math.min(SC_MAX_LAYER, Math.round((L.density * area) / 100));
+  const mk = L.mask && L.mask.length ? L.mask : null;
+  const MN = mk ? Math.round(Math.sqrt(mk.length)) : 0;
+  const cellW = mk ? terr.size / MN : 0;
+  const cells: number[] = [];
+  let area = (2 * half) ** 2;
+  if (mk) {
+    area = 0;
+    for (let i = 0; i < mk.length; i++) {
+      if (mk[i] > 5) {
+        cells.push(i);
+        area += (mk[i] / 255) * cellW * cellW;
+      }
+    }
+  }
+  const target = Math.min(SC_MAX_LAYER, Math.round(((mk ? L.paintDensity ?? L.density : L.density) * area) / 100));
   const m = new Float32Array(target * 16);
   const col = new Float32Array(target * 3);
   const scl = new Float32Array(target);
@@ -8597,12 +8864,17 @@ function scPlace(L: ScatterLayerCfg, terr: ScatterTerrainRuntime, kit: ScatterKi
   let tries = 0;
   while (n < target && tries < maxT) {
     tries++;
-    const x = (rng.next() * 2 - 1) * half;
-    const z = (rng.next() * 2 - 1) * half;
-    if (L.clump > 0) {
+    let x = (rng.next() * 2 - 1) * half;
+    let z = (rng.next() * 2 - 1) * half;
+    if (mk) {
+      const c = cells[Math.floor(rng.next() * cells.length)];
+      x = -terr.size / 2 + ((c % MN) + rng.next()) * cellW;
+      z = -terr.size / 2 + (Math.floor(c / MN) + rng.next()) * cellW;
+      if (Math.abs(x) > half || Math.abs(z) > half || rng.next() > mk[c] / 255) continue;
+    } else if (L.clump > 0) {
       const v = nz(x / cs, 0.31, z / cs) * 1.25 + 0.5;
-      const mk = smooth01(0.2, 0.75, v);
-      if (rng.next() > 1 - L.clump * (1 - mk)) continue;
+      const mkv = smooth01(0.2, 0.75, v);
+      if (rng.next() > 1 - L.clump * (1 - mkv)) continue;
     }
     const y = terr.h(x, z);
     if (y < L.hmin || y > L.hmax) continue;
@@ -8688,7 +8960,7 @@ function scBuildMeshes(ly: ScatterLayerRuntime) {
         mesh.count = 0;
         mesh.visible = false;
         mesh.frustumCulled = false;
-        mesh.castShadow = !!ly.L.shadow;
+        mesh.castShadow = !!ly.L.shadow && !(ly.kit!.imp && lod === ly.kit!.lods[ly.kit!.lods.length - 1]);
         mesh.receiveShadow = true;
         mesh.userData.layer = ly.id;
         scRoot.add(mesh);
@@ -8719,16 +8991,17 @@ export function scUpdateLOD() {
   const cull = S.cfg.scene.cam === 'top' || isOrtho ? 1e9 : S.cfg.scene.fog * 1.04;
   const T0 = 16 * bias;
   const T1 = 40 * bias;
+  const T2 = 90 * bias;
   let inst = 0;
   let tris = 0;
   let total = 0;
-  const lodTot = [0, 0, 0];
+  const lodTot = [0, 0, 0, 0];
   for (const ly of S.layers.values()) {
     if (!ly.pl || !ly.kit) continue;
     total += ly.pl.n;
     if (!ly.meshes) continue;
     const vis = ly.L.on;
-    const n = ly.pl.n;
+    const n = Math.ceil(ly.pl.n * seasonDensity(ly.asset.mode, seasonOf(S.group)));
     const m = ly.pl.m;
     const col = ly.pl.col;
     const sc = ly.pl.sc;
@@ -8758,8 +9031,10 @@ export function scUpdateLOD() {
         }
         if (!ok) continue;
         const ratio = d / (k.r * s);
+        const nr = k.imp ? nl - 1 : nl;
         let l = ratio < T0 ? 0 : ratio < T1 ? 1 : 2;
-        if (l >= nl) l = nl - 1;
+        if (l >= nr) l = nr - 1;
+        if (k.imp && ratio >= T2) l = nl - 1;
         const a = ly.iMat![l].array as Float32Array;
         const c = ly.iCol![l].array as Float32Array;
         const w = cnt[l]++;
@@ -8926,6 +9201,7 @@ export async function enterScatter(gid?: string) {
     document.body.classList.add('scatter');
     setEnv(cfg.scene.env);
     scApplyScene();
+    scFallenBuild(S);
     scApplyCam(cfg.scene.cam, true);
     scUpdateLOD();
     scUpdateStatChip();
@@ -8941,6 +9217,7 @@ export async function enterScatter(gid?: string) {
 }
 
 function scDisposeScatter(S: ScatterModeState) {
+  scFallenDispose();
   for (const ly of S.layers.values()) scDisposeMeshes(ly);
   if (S.terrMesh) {
     scRoot.remove(S.terrMesh);
@@ -8961,6 +9238,7 @@ export function exitScatter() {
   }
   scBusyTok++;
   scSave(true);
+  setPaint({ on: false });
   scatterMode = null;
   scDisposeScatter(S);
   for (const k of scKits.values()) scDisposeKit(k);
@@ -9040,7 +9318,7 @@ export function scApplyScene() {
   sun.castShadow = !!sc.shadows;
   scWindU.uWind.value = sc.windOn ? sc.wind : 0;
   for (const ly of S.layers.values()) {
-    if (ly.meshes) for (const arr of ly.meshes) for (const m of arr) m.castShadow = sc.shadows && !!ly.L.shadow;
+    if (ly.meshes) ly.meshes.forEach((arr, li) => { const imp = !!ly.kit?.imp && li === ly.meshes!.length - 1; for (const m of arr) m.castShadow = sc.shadows && !!ly.L.shadow && !imp; });
   }
   scLast.dirty = true;
 }
@@ -9073,6 +9351,7 @@ export function scApplyCam(kind: ScatterCam, _fresh?: boolean) {
   const sc = S.cfg.scene;
   const size = S.terr.size;
   sc.cam = kind;
+  if (kind === 'walk' && paintState.on) setPaint({ on: false });
   controls.enableZoom = controls.enablePan = true;
   controls.minDistance = 0.3;
   controls.maxDistance = size * 3;
@@ -9229,6 +9508,89 @@ function scReplace(S: ScatterModeState, ly: ScatterLayerRuntime) {
   ly.pl = scPlace(ly.L, S.terr, ly.kit);
   scBuildMeshes(ly);
   scApplyScene();
+  scFallenBuild(S);
+}
+
+/* Fallen leaves: small tinted quads scattered under trees and bushes, shown more as the season advances. */
+const FALLEN_MAX = 14000;
+let scFallen: THREE.InstancedMesh | null = null;
+let scFallenN = 0;
+function scFallenDispose() {
+  if (!scFallen) return;
+  scRoot.remove(scFallen);
+  scFallen.geometry.dispose();
+  (scFallen.material as THREE.Material).dispose();
+  scFallen.dispose();
+  scFallen = null;
+  scFallenN = 0;
+}
+export function scFallenBuild(S: ScatterModeState | null = scatterMode) {
+  scFallenDispose();
+  if (!S || !S.terr) return;
+  const src: { x: number; z: number; r: number }[] = [];
+  for (const ly of S.layers.values()) {
+    if (!ly.pl || !ly.kit || !ly.L.on || (ly.asset.mode !== 'tree' && ly.asset.mode !== 'bush')) continue;
+    const per = ly.asset.mode === 'tree' ? 70 : 24;
+    const n = Math.min(ly.pl.n, Math.ceil(FALLEN_MAX / per));
+    for (let i = 0; i < n; i++) {
+      const o = i * 16;
+      const s = ly.pl.sc[i];
+      for (let k = 0; k < per; k++) src.push({ x: ly.pl.m[o + 12], z: ly.pl.m[o + 14], r: ly.kit.r * s * (ly.asset.mode === 'tree' ? 0.75 : 0.9) });
+    }
+  }
+  if (!src.length) return;
+  const total = Math.min(FALLEN_MAX, src.length);
+  const rng = new RNG(4242);
+  const geo = new THREE.PlaneGeometry(0.16, 0.1);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshStandardMaterial({ roughness: 1, side: THREE.DoubleSide, vertexColors: false });
+  const mesh = new THREE.InstancedMesh(geo, mat, total);
+  mesh.frustumCulled = false;
+  mesh.name = 'fallen leaves';
+  const mt = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const q2 = new THREE.Quaternion();
+  const pos = V();
+  const sc = V();
+  const nrm = V();
+  const c = new THREE.Color();
+  // shuffle so showing a fraction thins the pile evenly
+  for (let i = src.length - 1; i > 0; i--) {
+    const j = Math.floor(rng.next() * (i + 1));
+    [src[i], src[j]] = [src[j], src[i]];
+  }
+  for (let i = 0; i < total; i++) {
+    const a = src[i];
+    const ang = rng.next() * Math.PI * 2;
+    const d = Math.sqrt(rng.next()) * a.r;
+    const x = clamp(a.x + Math.cos(ang) * d, -S.terr.half, S.terr.half);
+    const z = clamp(a.z + Math.sin(ang) * d, -S.terr.half, S.terr.half);
+    S.terr.normal(x, z, nrm);
+    q.setFromUnitVectors(UP, nrm);
+    q2.setFromAxisAngle(UP, rng.next() * Math.PI * 2);
+    q.multiply(q2);
+    const s = 0.7 + rng.next() * 0.9;
+    pos.set(x, S.terr.h(x, z) + 0.012, z);
+    sc.set(s, s, s);
+    mt.compose(pos, q, sc);
+    mesh.setMatrixAt(i, mt);
+    const t = rng.next();
+    c.setHSL(0.02 + t * 0.1, 0.65 - t * 0.2, 0.28 + rng.next() * 0.14);
+    mesh.setColorAt(i, c);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  scFallen = mesh;
+  scFallenN = total;
+  scRoot.add(mesh);
+  scFallenUpdate();
+}
+export function scFallenUpdate() {
+  if (!scFallen) return;
+  const season = seasonOf(scatterMode?.group);
+  const amt = smooth01(0.18, 0.7, season);
+  scFallen.count = Math.floor(scFallenN * amt);
+  scFallen.visible = scFallen.count > 0;
 }
 
 export async function scRebuildLayer(assetId: string) {
@@ -9621,3 +9983,321 @@ if (typeof window !== 'undefined') {
 }
 
 export { MODES, STYLES, VIEWS, SC_DENSITY };
+
+/* ====================================================================
+   BIOME PRESETS AND BATCH EXPORT
+   ==================================================================== */
+export { BIOMES };
+
+/** Creates the biome's assets in the current project, groups them, and sets up the scatter scene. Returns the group id. */
+export async function createBiomeGroup(key: string): Promise<string | null> {
+  const biome = BIOMES.find((b) => b.key === key);
+  if (!biome) return null;
+  if (scatterMode) exitScatter();
+  if (groupMode) closeGroup(true);
+  flushSave();
+  busy(true);
+  try {
+    const g = createGroup(biome.label);
+    const gid = typeof g === 'string' ? g : (g as any).id;
+    const made: { id: string; item: (typeof biome.items)[number] }[] = [];
+    for (const item of biome.items) {
+      newAsset();
+      setType(item.mode);
+      if (item.mode === 'tree') applyTreePreset(item.preset);
+      else if (item.mode === 'bush') applyBushPreset(item.preset);
+      else if (item.mode === 'grass') applyGrassPreset(item.preset);
+      else applyRockPreset(item.preset);
+      P.name = item.name;
+      if (item.seed != null) P.seed = item.seed;
+      rebuild(true);
+      const rec = saveExplicit();
+      made.push({ id: rec.id, item });
+    }
+    const grp = lib.groups.get(gid)!;
+    for (const m of made) await addToGroup(gid, m.id);
+    const cfg = scEnsure(grp);
+    Object.assign(cfg.terrain, biome.terrain || {});
+    if (biome.fog) cfg.scene.fog = biome.fog;
+    for (const m of made) Object.assign(cfg.layers[m.id], m.item.layer || {});
+    if (biome.season != null) grp.season = biome.season;
+    persist('groups', grp);
+    notify();
+    return gid;
+  } finally {
+    busy(false);
+  }
+}
+
+/** One zip for the whole current project. 'glb' gives GLBs per LOD in a folder per group, 'godot' gives the Godot zip. */
+/** Gives assets with the same (safe) name distinct names so their Godot folders do not overwrite each other. */
+function uniqueGodotNames(inputs: GodotAssetInput[]) {
+  const seen = new Set<string>();
+  for (const i of inputs) {
+    let n = i.name;
+    let k = 2;
+    while (seen.has(godotSafe(n))) n = `${i.name}_${k++}`;
+    i.name = n;
+    seen.add(godotSafe(n));
+  }
+}
+
+export async function exportProject(kind: 'glb' | 'godot') {
+  flushSave();
+  const pid = lib.projectId;
+  const assets = [...lib.assets.values()].filter((a) => a.projectId === pid && !a.draft);
+  if (!assets.length) {
+    note('This project has no saved assets to export.');
+    return;
+  }
+  const groupOf = (id: string) => [...lib.groups.values()].find((g) => g.members.some((m) => m.assetId === id));
+  const pname = lib.projects.get(pid)?.name || 'project';
+  busy(true);
+  try {
+    if (kind === 'godot') {
+      const inputs: GodotAssetInput[] = [];
+      for (const a of assets) inputs.push(await withAsset(a, () => godotInputForCurrent()));
+      uniqueGodotNames(inputs);
+      download(makeZip(godotZipFiles(inputs)), safeName(pname) + '_godot.zip');
+      note(`Exported ${inputs.length} assets for Godot. Extract the zip into your project root.`);
+    } else {
+      const all: { name: string; data: Uint8Array }[] = [];
+      const used = new Set<string>();
+      for (const a of assets) {
+        const files = await withAsset(a, () => exportFiles());
+        const folder = safeName(groupOf(a.id)?.name || 'Ungrouped');
+        let base = safeName(a.name);
+        while (used.has(folder + '/' + base)) base += '_';
+        used.add(folder + '/' + base);
+        files.forEach((f) => all.push({ name: `${folder}/${base}/${f.name}`, data: f.data }));
+      }
+      download(makeZip(all), safeName(pname) + '_glb.zip');
+      note(`Exported ${assets.length} assets as GLB.`);
+    }
+  } catch (err: any) {
+    note('Project export failed: ' + (err?.message || err));
+  } finally {
+    busy(false);
+  }
+}
+
+/* ====================================================================
+   PAINT SCATTER: brush plants onto the terrain; slope and altitude rules of the layer still apply
+   ==================================================================== */
+export const SC_MASK_N = 96;
+const PAINT_DENSITY: Record<string, number> = { tree: 4, bush: 8, grass: 300, rock: 5 };
+export const paintState = { on: false, erase: false, radius: 6, strength: 0.5 };
+const paintCursor = (() => {
+  const pts: THREE.Vector3[] = [];
+  for (let i = 0; i < 64; i++) pts.push(V(Math.cos((i / 64) * Math.PI * 2), 0, Math.sin((i / 64) * Math.PI * 2)));
+  const l = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: '#B6F36B', depthTest: false, transparent: true }));
+  l.renderOrder = 20;
+  l.frustumCulled = false;
+  l.visible = false;
+  l.name = 'paint brush';
+  return { line: l, pts };
+})();
+let paintDrag: { lastX: number; lastZ: number; t: number } | null = null;
+let paintT: any = 0;
+const paintRay = new THREE.Raycaster();
+
+export function setPaint(o: Partial<typeof paintState>) {
+  Object.assign(paintState, o);
+  if (o.on !== undefined) {
+    const S = scatterMode;
+    if (o.on && (!S || S.cfg.scene.cam === 'walk')) paintState.on = false;
+    // Left button paints while the tool is on; right button still orbits
+    controls.mouseButtons.LEFT = (paintState.on ? -1 : THREE.MOUSE.ROTATE) as any;
+    if (!paintState.on) {
+      paintCursor.line.visible = false;
+      paintDrag = null;
+    } else if (S && !paintCursor.line.parent) {
+      scRoot.add(paintCursor.line);
+    }
+  }
+  notify();
+}
+
+function paintHit(e: PointerEvent): { x: number; z: number } | null {
+  const S = scatterMode;
+  if (!S || !S.terrMesh || !S.terr) return null;
+  const r = renderer.domElement.getBoundingClientRect();
+  paintRay.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+  const hit = paintRay.intersectObject(S.terrMesh, false)[0];
+  return hit ? { x: hit.point.x, z: hit.point.z } : null;
+}
+
+function paintShowCursor(x: number, z: number) {
+  const S = scatterMode;
+  if (!S || !S.terr) return;
+  const r = paintState.radius;
+  const pos = paintCursor.line.geometry.attributes.position as THREE.BufferAttribute;
+  paintCursor.pts.forEach((p, i) => {
+    const px = x + p.x * r;
+    const pz = z + p.z * r;
+    pos.setXYZ(i, px, S.terr!.h(clamp(px, -S.terr!.half, S.terr!.half), clamp(pz, -S.terr!.half, S.terr!.half)) + 0.12, pz);
+  });
+  pos.needsUpdate = true;
+  paintCursor.line.visible = true;
+}
+
+export function scPaintStamp(x: number, z: number) {
+  const S = scatterMode;
+  const ly = S && S.sel ? S.layers.get(S.sel) : null;
+  if (!S || !S.terr || !ly) return;
+  const L = ly.L;
+  if (!L.mask || L.mask.length !== SC_MASK_N * SC_MASK_N) L.mask = new Uint8Array(SC_MASK_N * SC_MASK_N);
+  if (L.paintDensity == null) L.paintDensity = Math.max(L.density, PAINT_DENSITY[ly.asset.mode] || 4);
+  const m = L.mask;
+  const cw = S.terr.size / SC_MASK_N;
+  const rad = paintState.radius;
+  const i0 = Math.max(0, Math.floor((x - rad + S.terr.size / 2) / cw));
+  const i1 = Math.min(SC_MASK_N - 1, Math.floor((x + rad + S.terr.size / 2) / cw));
+  const j0 = Math.max(0, Math.floor((z - rad + S.terr.size / 2) / cw));
+  const j1 = Math.min(SC_MASK_N - 1, Math.floor((z + rad + S.terr.size / 2) / cw));
+  for (let j = j0; j <= j1; j++) {
+    for (let i = i0; i <= i1; i++) {
+      const cx = -S.terr.size / 2 + (i + 0.5) * cw;
+      const cz = -S.terr.size / 2 + (j + 0.5) * cw;
+      const d = Math.hypot(cx - x, cz - z) / rad;
+      if (d >= 1) continue;
+      const f = (1 - d * d) * paintState.strength * 255 * 0.5;
+      const k = j * SC_MASK_N + i;
+      m[k] = clamp(Math.round(m[k] + (paintState.erase ? -f : f)), 0, 255);
+    }
+  }
+  scQ.layers.add(ly.id);
+  if (!paintT) {
+    paintT = setTimeout(() => {
+      paintT = 0;
+      scFlushQ();
+    }, 160);
+  }
+}
+
+function paintDown(e: PointerEvent) {
+  if (!paintState.on || e.button !== 0 || !scatterMode) return;
+  const h = paintHit(e);
+  if (!h) return;
+  e.preventDefault();
+  paintDrag = { lastX: h.x, lastZ: h.z, t: performance.now() };
+  scPaintStamp(h.x, h.z);
+  paintShowCursor(h.x, h.z);
+}
+function paintMove(e: PointerEvent) {
+  if (!paintState.on || !scatterMode) return;
+  const h = paintHit(e);
+  if (!h) {
+    paintCursor.line.visible = false;
+    return;
+  }
+  paintShowCursor(h.x, h.z);
+  if (!paintDrag || !(e.buttons & 1)) return;
+  const dist = Math.hypot(h.x - paintDrag.lastX, h.z - paintDrag.lastZ);
+  if (dist > paintState.radius * 0.25) {
+    paintDrag.lastX = h.x;
+    paintDrag.lastZ = h.z;
+    scPaintStamp(h.x, h.z);
+  }
+}
+function paintUp() {
+  if (paintDrag) {
+    paintDrag = null;
+    clearTimeout(paintT);
+    paintT = 0;
+    scFlushQ();
+    scSave(true);
+  }
+}
+
+/** Removes the painted mask of a layer so it scatters automatically again. */
+export function scClearPaint(assetId: string) {
+  const S = scatterMode;
+  const ly = S?.layers.get(assetId);
+  if (!S || !ly) return;
+  ly.L.mask = null;
+  scQueue({ layer: assetId, now: true });
+}
+/** Starts painting a layer from an empty canvas, or fills the whole terrain so you can erase instead. */
+export function scStartPaint(assetId: string, fill: boolean) {
+  const S = scatterMode;
+  const ly = S?.layers.get(assetId);
+  if (!S || !ly) return;
+  ly.L.mask = new Uint8Array(SC_MASK_N * SC_MASK_N).fill(fill ? 255 : 0);
+  if (ly.L.paintDensity == null) ly.L.paintDensity = Math.max(ly.L.density, PAINT_DENSITY[ly.asset.mode] || 4);
+  scQueue({ layer: assetId, now: true });
+}
+
+/** Godot export of the scatter scene: terrain GLB, the asset scenes, and one scene that places every instance. */
+export async function scExportGodot(cap = 4000) {
+  const S = scatterMode;
+  if (!S || !S.terr || !S.terrMesh) return;
+  busy(true);
+  try {
+    flushSave();
+    const inputs: GodotAssetInput[] = [];
+    const layers: ScatterLayerOut[] = [];
+    let truncated = 0;
+    for (const m of S.group.members) {
+      const a = lib.assets.get(m.assetId);
+      const ly = S.layers.get(m.assetId);
+      if (!a || !ly || !ly.pl) continue;
+      const input = await withAsset(a, () => godotInputForCurrent());
+      inputs.push(input);
+      const base = godotSafe(input.name);
+      const n = ly.L.on ? Math.min(ly.pl.n, cap) : 0;
+      if (ly.L.on && ly.pl.n > cap) truncated += ly.pl.n - cap;
+      const mats: number[][] = [];
+      for (let i = 0; i < n; i++) mats.push(Array.from(ly.pl.m.subarray(i * 16, i * 16 + 16)));
+      layers.push({ name: input.name, scene: `res://jforge/${base}/${base}.tscn`, matrices: mats });
+    }
+    if (!inputs.length) return;
+    uniqueGodotNames(inputs);
+    layers.forEach((l, i) => {
+      const base = godotSafe(inputs[i].name);
+      l.name = inputs[i].name;
+      l.scene = `res://jforge/${base}/${base}.tscn`;
+    });
+    const tm = new THREE.Mesh(S.terr.geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, name: 'Terrain' }));
+    tm.name = 'Terrain';
+    const terrainGlb = new Uint8Array((await exporter.parseAsync(tm, { binary: true })) as ArrayBuffer);
+    const name = godotSafe(S.group.name) + '_scatter';
+    const dir = `${GODOT_DIR}/${name}`;
+    const files = [
+      ...godotZipFiles(inputs),
+      { name: `${dir}/terrain.glb`, data: terrainGlb },
+      { name: `${dir}/${name}.tscn`, data: new TextEncoder().encode(makeScatterTscn(name, `res://${dir}/terrain.glb`, layers)) },
+    ];
+    download(makeZip(files), name + '_godot.zip');
+    const total = layers.reduce((s, l) => s + l.matrices.length, 0);
+    note(
+      `Godot scatter scene exported with ${total.toLocaleString()} instances.` +
+        (truncated ? ` ${truncated.toLocaleString()} more were left out (limit ${cap} per layer); use the layout JSON for the full set.` : '')
+    );
+  } catch (err: any) {
+    note('Godot scatter export failed: ' + (err?.message || err));
+  } finally {
+    busy(false);
+  }
+}
+
+/** Bakes the open asset's impostor and downloads the atlas with a small JSON description. */
+export async function exportImpostorPng() {
+  if (!ed.id) saveCurrent();
+  const a = lib.assets.get(ed.id!);
+  if (!a) return;
+  busy(true);
+  try {
+    const bake = impostorBakeFor(a);
+    if (!bake) return;
+    const blob: Blob = await new Promise((res) => bake.canvas.toBlob((b) => res(b!), 'image/png'));
+    const base = safeName(P.name);
+    download(blob, base + '_impostor.png');
+    download(
+      new Blob([JSON.stringify({ frames: bake.frames, frameSize: bake.res, radius: bake.radius, centerY: bake.cy, mapping: 'hemi-octahedral, u=x+z, v=x-z' }, null, 1)], { type: 'application/json' }),
+      base + '_impostor.json'
+    );
+  } finally {
+    busy(false);
+  }
+}

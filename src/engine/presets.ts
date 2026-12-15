@@ -239,6 +239,9 @@ export const P0: ForgeParams = {
   // export / preview
   previewLod: 0,
   lodCount: 3,
+  impOn: false,
+  impFrames: 8,
+  impRes: 128,
   texMax: 2048,
   texPOT: true,
   texLodScale: true,

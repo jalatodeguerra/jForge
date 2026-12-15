@@ -2838,3 +2838,32 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
 .hist-panel button small { color: var(--muted); }
 .hist-panel button.on { color: var(--accent, #B6F36B); font-weight: 600; }
 .hist-panel button.future { opacity: 0.5; }
+
+/* ---- viewport wind / season */
+.fxchip { display: flex; align-items: center; gap: 8px; padding: 4px 10px; pointer-events: auto; font-size: 12px; color: var(--muted); }
+.fxchip input[type=range] { width: 90px; accent-color: #B6F36B; }
+.fxchip label, .fxchip .fxval { white-space: nowrap; }
+.fxchip .fxval { min-width: 74px; color: var(--text); }
+.fxchip .fxsep { width: 1px; height: 16px; background: var(--raised); }
+.fxbtn { background: none; border: 0; color: var(--muted); cursor: pointer; font: inherit; padding: 2px 6px; border-radius: 5px; }
+.fxbtn.on { background: #B6F36B; color: #14180c; }
+
+/* ---- project toolbar menus */
+.tb-menu { position: relative; }
+.tb-pop { top: calc(100% + 6px); right: 0; min-width: 260px; }
+.tb-pop button span { display: flex; flex-direction: column; gap: 2px; text-align: left; }
+.tb-pop button small { color: var(--muted); font-size: 11px; }
+
+/* ---- paint scatter */
+.paintsec .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.paintsec .hint { font-size: 11px; color: var(--muted); margin: 6px 0; line-height: 1.4; }
+
+/* ---- texture slots */
+.texslots { display: grid; gap: 6px; padding: 0 12px 10px; }
+.texslot { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 8px; border: 1px dashed var(--line2); border-radius: 8px; font-size: 12px; color: var(--muted); }
+.texslot.over { border-color: #B6F36B; background: rgba(182, 243, 107, 0.08); }
+.texslot.linked { border-style: solid; color: var(--text); }
+.texslot .slot-name { min-width: 66px; color: var(--muted); }
+.texslot img { width: 24px; height: 24px; border-radius: 4px; object-fit: cover; }
+.texslot .slot-tex { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.texslot .slot-tex em { font-style: normal; font-size: 10px; color: #14180c; background: #B6F36B; border-radius: 4px; padding: 0 4px; margin-left: 4px; }

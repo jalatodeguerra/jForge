@@ -3,6 +3,7 @@ import type {
   TextureGraphEdge,
   TextureGraphNode,
   TextureGraphRecord,
+  TextureGroupDef,
   TextureNodeDef,
   TextureNodeType,
   TextureOutputChannel,
@@ -1018,8 +1019,11 @@ const BASE_NODE_DEFS = {
   },
 } as unknown as Record<TextureNodeType, TextureNodeDef>;
 
+const GROUP_NODE_DEF: TextureNodeDef = { type: 'group', label: 'Group', category: 'Filter', inputs: [], outputs: [{ id: 'out', label: 'Out' }], params: [] };
+
 export const NODE_DEFS: Record<TextureNodeType, TextureNodeDef> = {
   ...BASE_NODE_DEFS,
+  group: GROUP_NODE_DEF,
   ...(Object.fromEntries(Object.entries(EXTRA_NODES).map(([k, v]) => [k, v!.def])) as Partial<Record<TextureNodeType, TextureNodeDef>>),
 } as Record<TextureNodeType, TextureNodeDef>;
 
@@ -1559,8 +1563,16 @@ function getCachedImage(src: string, onReady?: () => void): CachedImageEntry | n
   return entry;
 }
 
-export function preloadGraphImages(nodes: TextureGraphNode[]): Promise<void> {
+export function preloadGraphImages(rootNodes: TextureGraphNode[]): Promise<void> {
   const pending: Promise<void>[] = [];
+  const nodes: TextureGraphNode[] = [];
+  const collect = (list: TextureGraphNode[], depth: number) => {
+    for (const n of list) {
+      nodes.push(n);
+      if (n.data?.group && depth < 5) collect(n.data.group.nodes, depth + 1);
+    }
+  };
+  collect(rootNodes, 0);
   for (const node of nodes) {
     if (node.data?.nodeType !== 'image') continue;
     const src = strParam(node.data?.params, 'src', '');
@@ -6967,19 +6979,190 @@ function mapMultiOutputResult(res: TextureEvalResult, primary: Map<string, strin
   return res;
 }
 
+
+/* ============================================================================
+   NODE GROUPS: reusable subgraphs. A group node carries a copy of its definition in
+   `data.group`; before evaluating, every group node is replaced by its inner nodes.
+   ============================================================================ */
+const GROUP_SEP = '~';
+export const groupInId = (i: number) => `in${i}`;
+export const groupOutId = (i: number) => `out${i}`;
+
+/** Node def for a group node: ports follow the exposed inputs/outputs of its definition. */
+export function groupNodeDef(g?: TextureGroupDef): TextureNodeDef {
+  if (!g) return GROUP_NODE_DEF;
+  return {
+    ...GROUP_NODE_DEF,
+    label: g.name,
+    inputs: g.inputs.map((p, i) => ({ id: groupInId(i), label: p.label })),
+    outputs: g.outputs.length ? g.outputs.map((p, i) => ({ id: groupOutId(i), label: p.label })) : GROUP_NODE_DEF.outputs,
+  };
+}
+
+/** Replaces group nodes by their inner nodes. `primary` maps a group id to the inner node that previews it. */
+export function expandGroupNodes(
+  nodes: TextureGraphNode[],
+  edges: TextureGraphEdge[],
+  depth = 0
+): { nodes: TextureGraphNode[]; edges: TextureGraphEdge[]; primary: Map<string, string> } {
+  const primary = new Map<string, string>();
+  if (!nodes.some((n) => n.data?.nodeType === 'group' && n.data.group) || depth > 4) return { nodes, edges, primary };
+  const outNodes: TextureGraphNode[] = [];
+  const innerEdgesAll: TextureGraphEdge[] = [];
+  const groups = new Map<string, TextureGroupDef>();
+  for (const n of nodes) {
+    const g = n.data?.nodeType === 'group' ? n.data.group : undefined;
+    if (!g) {
+      outNodes.push(n);
+      continue;
+    }
+    groups.set(n.id, g);
+    const pre = n.id + GROUP_SEP;
+    for (const gn of g.nodes) outNodes.push({ ...gn, id: pre + gn.id, data: { ...gn.data, params: { ...(gn.data.params || {}) } } });
+    for (const ge of g.edges) {
+      innerEdgesAll.push({ ...ge, id: pre + ge.id, source: pre + ge.source, target: pre + ge.target });
+    }
+    const first = g.outputs[0];
+    primary.set(n.id, pre + (first ? first.nodeId : g.nodes[g.nodes.length - 1]?.id));
+  }
+  const outEdges: TextureGraphEdge[] = [...innerEdgesAll];
+  for (const e of edges) {
+    let src = e.source;
+    let srcH = e.sourceHandle;
+    let dst = e.target;
+    let dstH = e.targetHandle;
+    const sg = groups.get(e.source);
+    if (sg) {
+      const i = Math.max(0, parseInt(String(e.sourceHandle || 'out0').replace(/^out/, ''), 10) || 0);
+      const o = sg.outputs[i] || sg.outputs[0];
+      if (!o) continue;
+      src = e.source + GROUP_SEP + o.nodeId;
+      srcH = o.port;
+    }
+    const tg = groups.get(e.target);
+    if (tg) {
+      const i = parseInt(String(e.targetHandle || '').replace(/^in/, ''), 10);
+      const inp = tg.inputs[i];
+      if (!inp) continue;
+      dst = e.target + GROUP_SEP + inp.nodeId;
+      dstH = inp.port;
+    }
+    outEdges.push({ ...e, id: sg || tg ? `${e.id}@g` : e.id, source: src, sourceHandle: srcH, target: dst, targetHandle: dstH });
+  }
+  const again = expandGroupNodes(outNodes, outEdges, depth + 1);
+  for (const [k, v] of primary) primary.set(k, again.primary.get(v) || v);
+  for (const [k, v] of again.primary) primary.set(k, v);
+  return { nodes: again.nodes, edges: again.edges, primary };
+}
+
+/**
+ * Turns the selected nodes into a group definition. Returns the definition plus the edges that crossed the
+ * selection boundary, so the caller can rewire them to the new group node.
+ */
+export function buildGroupFromSelection(
+  nodes: TextureGraphNode[],
+  edges: TextureGraphEdge[],
+  selected: Set<string>,
+  name: string
+): { def: TextureGroupDef; inEdges: (TextureGraphEdge & { slot: number })[]; outEdges: (TextureGraphEdge & { slot: number })[] } | null {
+  const inner = nodes.filter((n) => selected.has(n.id) && n.data.nodeType !== 'output');
+  if (!inner.length) return null;
+  const ids = new Set(inner.map((n) => n.id));
+  const innerEdges = edges.filter((e) => ids.has(e.source) && ids.has(e.target));
+  const labelOf = (nid: string, port: string, kind: 'inputs' | 'outputs') => {
+    const n = inner.find((x) => x.id === nid)!;
+    const d = n.data.nodeType === 'group' ? groupNodeDef(n.data.group) : NODE_DEFS[n.data.nodeType];
+    const pl = d?.[kind].find((p) => p.id === port)?.label || port;
+    return `${n.data.label || d?.label || n.data.nodeType} ${pl}`;
+  };
+  const inputs: TextureGroupDef['inputs'] = [];
+  const outputs: TextureGroupDef['outputs'] = [];
+  const inEdges: (TextureGraphEdge & { slot: number })[] = [];
+  const outEdges: (TextureGraphEdge & { slot: number })[] = [];
+  for (const e of edges) {
+    const sIn = ids.has(e.source);
+    const tIn = ids.has(e.target);
+    if (!sIn && tIn) {
+      const port = e.targetHandle || 'in';
+      let slot = inputs.findIndex((p) => p.nodeId === e.target && p.port === port);
+      if (slot < 0) {
+        slot = inputs.length;
+        inputs.push({ label: labelOf(e.target, port, 'inputs'), nodeId: e.target, port });
+      }
+      inEdges.push({ ...e, slot });
+    } else if (sIn && !tIn) {
+      const port = e.sourceHandle || 'out';
+      let slot = outputs.findIndex((p) => p.nodeId === e.source && p.port === port);
+      if (slot < 0) {
+        slot = outputs.length;
+        outputs.push({ label: labelOf(e.source, port, 'outputs'), nodeId: e.source, port });
+      }
+      outEdges.push({ ...e, slot });
+    }
+  }
+  if (!outputs.length) {
+    const sinks = inner.filter((n) => !innerEdges.some((e) => e.source === n.id));
+    const last = sinks[sinks.length - 1] || inner[inner.length - 1];
+    outputs.push({ label: labelOf(last.id, 'out', 'outputs'), nodeId: last.id, port: 'out' });
+  }
+  const def: TextureGroupDef = {
+    id: 'grp_' + Math.random().toString(36).slice(2, 9),
+    name,
+    nodes: JSON.parse(JSON.stringify(inner)),
+    edges: JSON.parse(JSON.stringify(innerEdges)),
+    inputs,
+    outputs,
+  };
+  return { def, inEdges, outEdges };
+}
+
+const GROUP_LIB_KEY = 'jforge.texgroups';
+export function loadGroupLibrary(): TextureGroupDef[] {
+  try {
+    const j = JSON.parse(localStorage.getItem(GROUP_LIB_KEY) || '[]');
+    return Array.isArray(j) ? j : [];
+  } catch {
+    return [];
+  }
+}
+export function saveGroupToLibrary(def: TextureGroupDef) {
+  const lib = loadGroupLibrary().filter((g) => g.id !== def.id);
+  lib.push(JSON.parse(JSON.stringify(def)));
+  try {
+    localStorage.setItem(GROUP_LIB_KEY, JSON.stringify(lib));
+  } catch {}
+}
+export function removeGroupFromLibrary(id: string) {
+  try {
+    localStorage.setItem(GROUP_LIB_KEY, JSON.stringify(loadGroupLibrary().filter((g) => g.id !== id)));
+  } catch {}
+}
+
+
 export function evaluateTextureGraph(
   rawNodes: TextureGraphNode[],
   rawEdges: TextureGraphEdge[],
   size = 256,
   opts: { thumbs?: boolean; onImageReady?: () => void; targetNodeId?: string } = {}
 ): TextureEvalResult {
-  const ex = expandMultiOutputNodes(rawNodes, rawEdges);
+  const gx = expandGroupNodes(rawNodes, rawEdges);
+  const ex = expandMultiOutputNodes(gx.nodes, gx.edges);
+  // a group previews as the node behind its first output; that node may itself be multi-output
+  const previewOf = (id: string) => {
+    const inner = gx.primary.get(id) ?? id;
+    return ex.primary.get(inner) ?? inner;
+  };
   const nodes = ex.nodes;
   const edges = ex.edges;
-  if (opts.targetNodeId && ex.primary.has(opts.targetNodeId)) {
-    opts = { ...opts, targetNodeId: ex.primary.get(opts.targetNodeId) };
+  if (opts.targetNodeId) opts = { ...opts, targetNodeId: previewOf(opts.targetNodeId) };
+  const res = mapMultiOutputResult(evaluateExpanded(nodes, edges, size, opts), ex.primary);
+  for (const gid of gx.primary.keys()) {
+    const v = previewOf(gid);
+    if (res.nodeThumbs[v]) res.nodeThumbs[gid] = res.nodeThumbs[v];
+    if (res.nodeCanvases[v]) res.nodeCanvases[gid] = res.nodeCanvases[v];
+    if (res.nodeDataUrls[v]) res.nodeDataUrls[gid] = res.nodeDataUrls[v];
   }
-  return mapMultiOutputResult(evaluateExpanded(nodes, edges, size, opts), ex.primary);
+  return res;
 }
 
 function evaluateExpanded(

@@ -25,8 +25,12 @@ import {
   applyTextureToAsset,
   clamp,
   collectStudioImages,
+  buildGroupFromSelection,
   createTextureNode,
   evaluateTextureGraph,
+  loadGroupLibrary,
+  removeGroupFromLibrary,
+  saveGroupToLibrary,
   exportTexturePack,
   exportGodotMaterial,
   getDefaultParams,
@@ -145,6 +149,7 @@ function toGraphNodes(nodes: TextureFlowNode[]): TextureGraphNode[] {
       nodeType: n.data.nodeType,
       label: n.data.label,
       params: { ...n.data.params },
+      ...(n.data.group ? { group: n.data.group } : {}),
     },
   }));
 }
@@ -168,6 +173,7 @@ function fromRecordNodes(nodes: TextureGraphNode[]): TextureFlowNode[] {
       nodeType: n.data.nodeType,
       label: n.data.label,
       params: { ...n.data.params },
+      ...(n.data.group ? { group: n.data.group } : {}),
     },
   }));
 }
@@ -758,6 +764,104 @@ const TextureMakerInner: React.FC = () => {
     [previewWidth]
   );
 
+  /* ---- node groups */
+  const [groupLib, setGroupLib] = useState(loadGroupLibrary);
+  const [groupMenuOpen, setGroupMenuOpen] = useState(false);
+  const selectedGroupNode = nodes.find((n) => n.selected && n.data.nodeType === 'group' && n.data.group);
+  const selectedInnerCount = nodes.filter((n) => n.selected && n.data.nodeType !== 'output').length;
+
+  const commitGraph = useCallback(
+    (nextNodes: TextureFlowNode[], nextEdges: Edge[]) => {
+      window.clearTimeout(evalTimerRef.current);
+      setNodes(nextNodes);
+      setEdges(nextEdges);
+      const rec = recordRef.current;
+      if (rec) evaluateAndSaveNow(nextNodes, nextEdges, rec, true);
+    },
+    [evaluateAndSaveNow]
+  );
+
+  const handleGroupSelected = useCallback(() => {
+    const cur = nodesRef.current;
+    const sel = new Set(cur.filter((n) => n.selected && n.data.nodeType !== 'output').map((n) => n.id));
+    if (!sel.size) return;
+    const built = buildGroupFromSelection(toGraphNodes(cur), toGraphEdges(edgesRef.current), sel, 'Group ' + (cur.filter((n) => n.data.nodeType === 'group').length + 1));
+    if (!built) return;
+    const pts = cur.filter((n) => sel.has(n.id));
+    const cx = pts.reduce((a, n) => a + n.position.x, 0) / pts.length;
+    const cy = pts.reduce((a, n) => a + n.position.y, 0) / pts.length;
+    const gn = createTextureNode('group', { x: cx, y: cy });
+    const flowNode: TextureFlowNode = {
+      id: gn.id,
+      type: 'textureNode',
+      position: gn.position,
+      selected: true,
+      data: { nodeType: 'group', label: built.def.name, params: {}, group: built.def },
+    };
+    const keptEdges = edgesRef.current.filter((e) => !sel.has(e.source) && !sel.has(e.target));
+    const rewired: Edge[] = [
+      ...built.inEdges.map((e) => ({ id: `e_${e.source}_${e.sourceHandle || 'out'}__${gn.id}_in${e.slot}`, source: e.source, sourceHandle: e.sourceHandle ?? null, target: gn.id, targetHandle: `in${e.slot}` })),
+      ...built.outEdges.map((e) => ({ id: `e_${gn.id}_out${e.slot}__${e.target}_${e.targetHandle || 'in'}`, source: gn.id, sourceHandle: `out${e.slot}`, target: e.target, targetHandle: e.targetHandle ?? null })),
+    ];
+    commitGraph([...cur.filter((n) => !sel.has(n.id)).map((n) => ({ ...n, selected: false })), flowNode], [...keptEdges, ...rewired]);
+    setSelectedNodeId(gn.id);
+    flashStatus(`Grouped ${sel.size} nodes`);
+  }, [commitGraph, flashStatus]);
+
+  const handleUngroup = useCallback(() => {
+    const cur = nodesRef.current;
+    const gnode = cur.find((n) => n.selected && n.data.nodeType === 'group' && n.data.group);
+    const g = gnode?.data.group;
+    if (!gnode || !g) return;
+    const pre = gnode.id + '~';
+    const mx = g.nodes.reduce((a, n) => a + n.position.x, 0) / g.nodes.length;
+    const my = g.nodes.reduce((a, n) => a + n.position.y, 0) / g.nodes.length;
+    const inner: TextureFlowNode[] = g.nodes.map((n) => ({
+      id: pre + n.id,
+      type: 'textureNode',
+      position: { x: gnode.position.x + n.position.x - mx, y: gnode.position.y + n.position.y - my },
+      data: { nodeType: n.data.nodeType, label: n.data.label, params: { ...n.data.params }, ...(n.data.group ? { group: n.data.group } : {}) },
+    }));
+    const innerEdges: Edge[] = g.edges.map((e) => ({ ...e, id: pre + e.id, source: pre + e.source, target: pre + e.target }));
+    const outer: Edge[] = [];
+    for (const e of edgesRef.current) {
+      if (e.target === gnode.id) {
+        const inp = g.inputs[parseInt(String(e.targetHandle || '').replace(/^in/, ''), 10)];
+        if (inp) outer.push({ ...e, id: e.id + '@u', target: pre + inp.nodeId, targetHandle: inp.port });
+      } else if (e.source === gnode.id) {
+        const o = g.outputs[parseInt(String(e.sourceHandle || 'out0').replace(/^out/, ''), 10) || 0] || g.outputs[0];
+        if (o) outer.push({ ...e, id: e.id + '@u', source: pre + o.nodeId, sourceHandle: o.port });
+      } else outer.push(e);
+    }
+    commitGraph([...cur.filter((n) => n.id !== gnode.id).map((n) => ({ ...n, selected: false })), ...inner.map((n) => ({ ...n, selected: true }))], [...outer, ...innerEdges]);
+    flashStatus(`Ungrouped "${g.name}"`);
+  }, [commitGraph, flashStatus]);
+
+  const handleSaveGroupToLibrary = useCallback(() => {
+    const g = nodesRef.current.find((n) => n.selected && n.data.nodeType === 'group')?.data.group;
+    if (!g) return;
+    saveGroupToLibrary(g);
+    setGroupLib(loadGroupLibrary());
+    flashStatus(`Saved "${g.name}" to your group library`);
+  }, [flashStatus]);
+
+  const handleInsertGroup = useCallback(
+    (defId: string) => {
+      const def = groupLib.find((g) => g.id === defId);
+      if (!def) return;
+      setGroupMenuOpen(false);
+      const copy = JSON.parse(JSON.stringify(def));
+      copy.id = 'grp_' + Math.random().toString(36).slice(2, 9);
+      const rect = flowWrapRef.current?.getBoundingClientRect();
+      const pos = rect ? screenToFlowPosition({ x: rect.left + rect.width * 0.5 - 80, y: rect.top + rect.height * 0.5 - 60 }) : { x: 240, y: 180 };
+      const gn = createTextureNode('group', pos);
+      const flowNode: TextureFlowNode = { id: gn.id, type: 'textureNode', position: pos, selected: true, data: { nodeType: 'group', label: copy.name, params: {}, group: copy } };
+      commitGraph([...nodesRef.current.map((n) => ({ ...n, selected: false })), flowNode], edgesRef.current);
+      setSelectedNodeId(gn.id);
+    },
+    [groupLib, commitGraph, screenToFlowPosition]
+  );
+
   const handleLoadTemplate = useCallback(
     (templateKey: string) => {
       const tpl = TEXTURE_TEMPLATES[templateKey];
@@ -1166,6 +1270,7 @@ const TextureMakerInner: React.FC = () => {
       Output: [],
     };
     for (const def of Object.values(NODE_DEFS)) {
+      if (def.type === 'group') continue;
       grouped[def.category].push(def);
     }
     return grouped;
@@ -1176,9 +1281,10 @@ const TextureMakerInner: React.FC = () => {
     if (!q) return [];
     return Object.values(NODE_DEFS).filter(
       (def) =>
-        def.label.toLowerCase().includes(q) ||
+        def.type !== 'group' &&
+        (def.label.toLowerCase().includes(q) ||
         def.type.toLowerCase().includes(q) ||
-        def.category.toLowerCase().includes(q)
+        def.category.toLowerCase().includes(q))
     );
   }, [addMenuSearch]);
 
@@ -1366,6 +1472,41 @@ const TextureMakerInner: React.FC = () => {
               )}
             </div>
           )}
+        </div>
+
+        <div className="tex-top-group" id="texGroupTools">
+          <button type="button" className="btn sm" id="btnGroup" disabled={selectedInnerCount < 1} title="Turn the selected nodes into one reusable group node" onClick={handleGroupSelected}>
+            Group
+          </button>
+          <button type="button" className="btn sm" id="btnUngroup" disabled={!selectedGroupNode} onClick={handleUngroup}>
+            Ungroup
+          </button>
+          <div className="tb-menu">
+            <button type="button" className="btn sm" id="btnGroupLib" aria-expanded={groupMenuOpen} onClick={() => setGroupMenuOpen((v) => !v)}>
+              Groups ▾
+            </button>
+            {groupMenuOpen && (
+              <div className="menu tb-pop" id="groupLibMenu" role="menu">
+                <button type="button" role="menuitem" disabled={!selectedGroupNode} onClick={() => { handleSaveGroupToLibrary(); setGroupMenuOpen(false); }}>
+                  <span>Save selected group to library</span>
+                </button>
+                {groupLib.length === 0 && <div className="empty" style={{ padding: 8 }}>No saved groups yet.</div>}
+                {groupLib.map((g) => (
+                  <div key={g.id} style={{ display: 'flex', alignItems: 'center' }}>
+                    <button type="button" role="menuitem" style={{ flex: 1 }} onClick={() => handleInsertGroup(g.id)}>
+                      <span>
+                        Insert "{g.name}"
+                        <small>{g.nodes.length} nodes, {g.inputs.length} in, {g.outputs.length} out</small>
+                      </span>
+                    </button>
+                    <button type="button" className="iconbtn" aria-label={`Remove ${g.name} from library`} onClick={() => { removeGroupFromLibrary(g.id); setGroupLib(loadGroupLibrary()); }}>
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="tex-top-group">
@@ -1731,6 +1872,9 @@ const TextureMakerInner: React.FC = () => {
                   data: {
                     ...created.data,
                     label: customLabel,
+                    ...(ctxNode.data.group
+                      ? { group: { ...JSON.parse(JSON.stringify(ctxNode.data.group)), id: 'grp_' + Math.random().toString(36).slice(2, 9) } }
+                      : {}),
                   },
                   selected: true,
                 };

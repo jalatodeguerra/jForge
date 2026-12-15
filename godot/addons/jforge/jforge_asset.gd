@@ -170,6 +170,8 @@ func _distance(i: int) -> float:
 
 func _apply_shadows() -> void:
 	for m in _meshes(self):
+		if m.name == "Impostor":
+			continue
 		m.cast_shadow = (
 			GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadows
 			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

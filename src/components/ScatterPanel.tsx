@@ -8,6 +8,11 @@ import {
   SC_DENSITY,
   scApplyEnv,
   scApplyScene,
+  scClearPaint,
+  scExportGodot,
+  scStartPaint,
+  paintState,
+  setPaint,
   scExportLayout,
   scLast,
   scQueue,
@@ -18,6 +23,7 @@ import {
   scUpdateLOD,
   selectMember,
   setEnv,
+  setSeason,
 } from '../engine/forgeEngine';
 import type { ControlDef, EnvName } from '../engine/types';
 import { ControlRow } from './InspectorControl';
@@ -154,6 +160,20 @@ export const ScatterPanel: React.FC = () => {
       },
     },
     {
+      t: 's',
+      key: 'season',
+      label: 'Season (summer → autumn → winter)',
+      min: 0,
+      max: 1,
+      step: 0.01,
+      nosched: true,
+      obj: () => {
+        if (g.season == null) g.season = 0;
+        return g;
+      },
+      onChange: (v: number) => setSeason(v),
+    },
+    {
       t: 'b',
       key: 'windOn',
       label: 'Wind sway',
@@ -220,6 +240,59 @@ export const ScatterPanel: React.FC = () => {
         >
           Export layout JSON
         </button>
+        <button type="button" className="abtn" id="btnScGodot" onClick={() => void scExportGodot()}>
+          Export Godot scene (.zip)
+        </button>
+      </div>
+
+      <div className="sec paintsec" id="paintSec">
+        <div className="sb">
+          <div className="row">
+            <button
+              type="button"
+              className={'abtn' + (paintState.on ? ' accent' : '')}
+              id="btnPaint"
+              aria-pressed={paintState.on}
+              disabled={SCN.cam === 'walk' || !S.sel}
+              onClick={() => setPaint({ on: !paintState.on })}
+            >
+              {paintState.on ? 'Painting: on' : 'Paint scatter'}
+            </button>
+            <div className="seg" role="group" aria-label="Brush mode">
+              <button type="button" className={!paintState.erase ? 'on' : ''} onClick={() => setPaint({ erase: false })}>
+                Add
+              </button>
+              <button type="button" className={paintState.erase ? 'on' : ''} onClick={() => setPaint({ erase: true })}>
+                Erase
+              </button>
+            </div>
+          </div>
+          {paintState.on && (
+            <>
+              <ControlRow control={{ t: 's', key: 'radius', label: 'Brush size (m)', min: 1, max: 30, step: 0.5, nosched: true, obj: () => paintState, onChange: () => setPaint({}) }} />
+              <ControlRow control={{ t: 's', key: 'strength', label: 'Brush strength', min: 0.05, max: 1, step: 0.05, nosched: true, obj: () => paintState, onChange: () => setPaint({}) }} />
+              {S.sel && S.layers.get(S.sel)?.L.mask && (
+                <ControlRow
+                  control={{ t: 's', key: 'paintDensity', label: 'Painted density / 100 m²', min: 0.2, max: 600, step: 0.2, nosched: true, obj: () => S.layers.get(S.sel!)!.L, onChange: () => scQueue({ layer: S.sel!, now: true }) }}
+                />
+              )}
+              <div className="hint">
+                Paints the selected layer ({S.layers.get(S.sel || '')?.asset.name || 'none'}). Its slope and altitude limits still apply. Left drag paints, right drag orbits.
+              </div>
+              <div className="row">
+                <button type="button" className="abtn" onClick={() => S.sel && scStartPaint(S.sel, false)}>
+                  Start empty
+                </button>
+                <button type="button" className="abtn" onClick={() => S.sel && scStartPaint(S.sel, true)}>
+                  Fill all
+                </button>
+                <button type="button" className="abtn" disabled={!S.layers.get(S.sel || '')?.L.mask} onClick={() => S.sel && scClearPaint(S.sel)}>
+                  Back to auto
+                </button>
+              </div>
+            </>
+          )}
+        </div>
       </div>
 
       <div className={`sec${terrainOpen ? '' : ' closed'}`}>

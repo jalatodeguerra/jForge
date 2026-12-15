@@ -1,6 +1,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   addToGroup,
+  BIOMES,
+  createBiomeGroup,
   createGroup,
   deleteAsset,
   deleteGroup,
@@ -8,6 +10,7 @@ import {
   duplicateAsset,
   duplicateTexture,
   ed,
+  exportProject,
   groupOfAsset,
   keepDraft,
   lib,
@@ -117,6 +120,7 @@ export const ProjectView: React.FC = () => {
   const openTextureMaker = useForgeStore((s) => s.openTextureMaker);
   const openNewTextureInMaker = useForgeStore((s) => s.openNewTextureInMaker);
 
+  const [biomeMenu, setBiomeMenu] = useState<'biome' | 'export' | null>(null);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<'all' | 'drafts'>('all');
   const [renaming, setRenaming] = useState<RenameTarget>(null);
@@ -602,6 +606,48 @@ export const ProjectView: React.FC = () => {
           />
         </label>
 
+        <div className="tb-menu">
+          <button type="button" className="btn sm" id="btnBiome" onClick={() => setBiomeMenu(biomeMenu === 'biome' ? null : 'biome')}>
+            + Biome
+          </button>
+          {biomeMenu === 'biome' && (
+            <div className="menu tb-pop" id="biomeMenu" role="menu" onMouseLeave={() => setBiomeMenu(null)}>
+              {BIOMES.map((b) => (
+                <button
+                  key={b.key}
+                  type="button"
+                  role="menuitem"
+                  data-biome={b.key}
+                  onClick={async () => {
+                    setBiomeMenu(null);
+                    const gid = await createBiomeGroup(b.key);
+                    if (gid) void openGroupInStudio(gid, true);
+                  }}
+                >
+                  <span>
+                    {b.label}
+                    <small>{b.blurb}</small>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="tb-menu">
+          <button type="button" className="btn sm" id="btnExportProject" onClick={() => setBiomeMenu(biomeMenu === 'export' ? null : 'export')}>
+            Export project
+          </button>
+          {biomeMenu === 'export' && (
+            <div className="menu tb-pop" id="exportProjectMenu" role="menu" onMouseLeave={() => setBiomeMenu(null)}>
+              <button type="button" role="menuitem" onClick={() => { setBiomeMenu(null); void exportProject('glb'); }}>
+                <span>All assets as GLB (.zip)<small>One folder per group, GLB per LOD</small></span>
+              </button>
+              <button type="button" role="menuitem" onClick={() => { setBiomeMenu(null); void exportProject('godot'); }}>
+                <span>All assets for Godot (.zip)<small>Scene per asset, LODs, wind shader</small></span>
+              </button>
+            </div>
+          )}
+        </div>
         <button type="button" className="btn sm" onClick={handleNewGroup}>
           + New Group
         </button>
