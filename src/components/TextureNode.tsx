@@ -1,6 +1,6 @@
 import React, { memo, useContext, useEffect, useState } from 'react';
 import { Handle, Position, useReactFlow, type Node, type NodeProps } from '@xyflow/react';
-import { detectImageCropPieces, NODE_DEFS, type ImageCropPiece } from '../engine/textureGraph';
+import { detectImageCropPieces, groupNodeDef, NODE_DEFS, type ImageCropPiece } from '../engine/textureGraph';
 import type { TextureNodeCategory, TextureNodeData, TextureParamDef } from '../engine/types';
 
 export interface TextureFlowNodeData extends TextureNodeData {
@@ -138,7 +138,7 @@ export const TextureNode: React.FC<NodeProps<TextureFlowNode>> = memo(
   ({ id, data, selected }) => {
     const { deleteElements } = useReactFlow();
     const actions = useContext(TextureNodeActionsContext);
-    const def = NODE_DEFS[data.nodeType];
+    const def = data.nodeType === 'group' ? groupNodeDef(data.group) : NODE_DEFS[data.nodeType];
     if (!def) return null;
 
     const isOutput = data.nodeType === 'output';

@@ -711,6 +711,7 @@ export type TextureNodeType =
   | 'emboss_sharpen'
   | 'pixelate'
   | 'scratches'
+  | 'group'
   | 'output';
 
 export type TextureNodeCategory = 'Generator' | 'Filter' | 'Tiling' | 'PBR' | 'Output';
@@ -757,10 +758,24 @@ export interface TextureNodeDef {
   params: TextureParamDef[];
 }
 
+/** A reusable subgraph: its inner nodes and the ports it exposes. */
+export interface TextureGroupDef {
+  id: string;
+  name: string;
+  nodes: TextureGraphNode[];
+  edges: TextureGraphEdge[];
+  /** Exposed inputs: connect into `port` of the inner node `nodeId`. */
+  inputs: { label: string; nodeId: string; port: string }[];
+  /** Exposed outputs: read the output `port` of the inner node `nodeId`. */
+  outputs: { label: string; nodeId: string; port: string }[];
+}
+
 export interface TextureNodeData extends Record<string, unknown> {
   nodeType: TextureNodeType;
   label?: string;
   params: Record<string, number | string>;
+  /** Only for nodeType 'group': the subgraph this node stands for (copied in, so the graph stays self-contained). */
+  group?: TextureGroupDef;
 }
 
 export interface TextureGraphNode {
