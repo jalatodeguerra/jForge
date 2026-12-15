@@ -48,7 +48,7 @@ import type {
   TextureNodeType,
   TextureParamDef,
 } from '../engine/types';
-import { useForgeStore } from '../store/useForgeStore';
+import { leaveStudioModes, useForgeStore } from '../store/useForgeStore';
 import {
   ImageSliceRow,
   TextureNode,
@@ -56,6 +56,9 @@ import {
   type TextureFlowNode,
 } from './TextureNode';
 import { TexturePreview3D } from './TexturePreview3D';
+
+/** Smallest Image-node crop (fraction of the sheet). Matches the shader and CPU clamps. */
+const IMG_MIN_CROP = 0.002;
 
 const nodeTypes: NodeTypes = {
   textureNode: TextureNode,
@@ -615,9 +618,12 @@ const TextureMakerInner: React.FC = () => {
       connectionState: FinalConnectionState
     ) => {
       const didReconnect = reconnectSucceededRef.current || Boolean(connectionState?.isValid);
+      // isValid is false when the drop landed on a handle that refused the edge (e.g. a cycle):
+      // keep the edge then. Only a drop on empty canvas (isValid null) removes it.
+      const droppedOnRejectedHandle = connectionState?.isValid === false;
       reconnectingEdgeIdRef.current = null;
       reconnectSucceededRef.current = false;
-      if (!didReconnect) {
+      if (!didReconnect && !droppedOnRejectedHandle) {
         setEdges((eds) => eds.filter((e) => e.id !== edge.id));
         setEvalTick((t) => t + 1);
       }
@@ -627,9 +633,20 @@ const TextureMakerInner: React.FC = () => {
 
   const onBeforeDelete: OnBeforeDelete<TextureFlowNode, Edge> = useCallback(
     async ({ nodes: delNodes, edges: delEdges }) => {
-      const allowedNodes = delNodes.filter((n) => n.data.nodeType !== 'output');
-      if (allowedNodes.length === 0 && delEdges.length === 0) return false;
-      return { nodes: allowedNodes, edges: delEdges };
+      const outputIds = new Set(delNodes.filter((n) => n.data.nodeType === 'output').map((n) => n.id));
+      const allowedNodes = delNodes.filter((n) => !outputIds.has(n.id));
+      const goingIds = new Set(allowedNodes.map((n) => n.id));
+      // The output node is never deleted, so React Flow's "connected edges" of it must not go either,
+      // unless the edge itself was selected or its other end is being deleted.
+      const allowedEdges = delEdges.filter((e) => {
+        const toOut = outputIds.has(e.target);
+        const fromOut = outputIds.has(e.source);
+        if (!toOut && !fromOut) return true;
+        if (e.selected) return true;
+        return goingIds.has(toOut ? e.source : e.target);
+      });
+      if (allowedNodes.length === 0 && allowedEdges.length === 0) return false;
+      return { nodes: allowedNodes, edges: allowedEdges };
     },
     []
   );
@@ -822,25 +839,25 @@ const TextureMakerInner: React.FC = () => {
               }
             } else if (typeof value === 'number') {
               if (key === 'cropX') {
-                const cx = clamp(value, 0, 0.95);
+                const cx = clamp(value, 0, 1 - IMG_MIN_CROP);
                 const rawCw = Number(nextParams.cropW ?? 1);
                 nextParams.cropX = cx;
-                nextParams.cropW = clamp(Number.isFinite(rawCw) ? rawCw : 1, 0.05, 1 - cx);
+                nextParams.cropW = clamp(Number.isFinite(rawCw) ? rawCw : 1, IMG_MIN_CROP, 1 - cx);
               } else if (key === 'cropY') {
-                const cy = clamp(value, 0, 0.95);
+                const cy = clamp(value, 0, 1 - IMG_MIN_CROP);
                 const rawCh = Number(nextParams.cropH ?? 1);
                 nextParams.cropY = cy;
-                nextParams.cropH = clamp(Number.isFinite(rawCh) ? rawCh : 1, 0.05, 1 - cy);
+                nextParams.cropH = clamp(Number.isFinite(rawCh) ? rawCh : 1, IMG_MIN_CROP, 1 - cy);
               } else if (key === 'cropW') {
                 const rawCx = Number(nextParams.cropX ?? 0);
-                const cx = clamp(Number.isFinite(rawCx) ? rawCx : 0, 0, 0.95);
+                const cx = clamp(Number.isFinite(rawCx) ? rawCx : 0, 0, 1 - IMG_MIN_CROP);
                 nextParams.cropX = cx;
-                nextParams.cropW = clamp(value, 0.05, 1 - cx);
+                nextParams.cropW = clamp(value, IMG_MIN_CROP, 1 - cx);
               } else if (key === 'cropH') {
                 const rawCy = Number(nextParams.cropY ?? 0);
-                const cy = clamp(Number.isFinite(rawCy) ? rawCy : 0, 0, 0.95);
+                const cy = clamp(Number.isFinite(rawCy) ? rawCy : 0, 0, 1 - IMG_MIN_CROP);
                 nextParams.cropY = cy;
-                nextParams.cropH = clamp(value, 0.05, 1 - cy);
+                nextParams.cropH = clamp(value, IMG_MIN_CROP, 1 - cy);
               }
             }
           }
@@ -872,10 +889,11 @@ const TextureMakerInner: React.FC = () => {
             const rawCy = Number(nextParams.cropY ?? 0);
             const rawCw = Number(nextParams.cropW ?? 1);
             const rawCh = Number(nextParams.cropH ?? 1);
-            const cx = clamp(Number.isFinite(rawCx) ? rawCx : 0, 0, 0.95);
-            const cy = clamp(Number.isFinite(rawCy) ? rawCy : 0, 0, 0.95);
-            const cw = clamp(Number.isFinite(rawCw) ? rawCw : 1, 0.05, 1 - cx);
-            const ch = clamp(Number.isFinite(rawCh) ? rawCh : 1, 0.05, 1 - cy);
+            // Slices can be a few pixels wide on a big sheet; keep them exact so the piece list matches.
+            const cx = clamp(Number.isFinite(rawCx) ? rawCx : 0, 0, 1 - IMG_MIN_CROP);
+            const cy = clamp(Number.isFinite(rawCy) ? rawCy : 0, 0, 1 - IMG_MIN_CROP);
+            const cw = clamp(Number.isFinite(rawCw) ? rawCw : 1, IMG_MIN_CROP, 1 - cx);
+            const ch = clamp(Number.isFinite(rawCh) ? rawCh : 1, IMG_MIN_CROP, 1 - cy);
             nextParams.cropX = cx;
             nextParams.cropY = cy;
             nextParams.cropW = cw;
@@ -1118,6 +1136,9 @@ const TextureMakerInner: React.FC = () => {
       const updatedRec = saveTexture({ ...rec, nodes: gNodes, edges: gEdges });
       await exportTexturePack(updatedRec, exportRes);
       flashStatus(`Exported ${exportRes}px PBR pack`);
+    } catch (err) {
+      console.error('Texture export failed', err);
+      flashStatus(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setExporting(false);
     }
@@ -1129,6 +1150,7 @@ const TextureMakerInner: React.FC = () => {
       window.clearTimeout(evalTimerRef.current);
       evaluateAndSaveNow(nodesRef.current, edgesRef.current, rec, true);
     }
+    leaveStudioModes();
     setScreen('project');
   }, [evaluateAndSaveNow, setScreen]);
 
@@ -1737,12 +1759,17 @@ const TextureMakerInner: React.FC = () => {
               className="tex-ctx-item"
               onClick={() => {
                 const defaults = getDefaultParams(ctxNode.data.nodeType);
+                // An Image node keeps its picture (and crop): resetting should not throw away an upload.
+                const keepKeys = ctxNode.data.nodeType === 'image' ? ['src', 'name', 'cropX', 'cropY', 'cropW', 'cropH'] : [];
                 setNodes((nds) =>
-                  nds.map((n) =>
-                    n.id === ctxNode.id
-                      ? { ...n, data: { ...n.data, params: defaults } }
-                      : n
-                  )
+                  nds.map((n) => {
+                    if (n.id !== ctxNode.id) return n;
+                    const params = { ...defaults };
+                    for (const k of keepKeys) {
+                      if (n.data.params?.[k] !== undefined) params[k] = n.data.params[k];
+                    }
+                    return { ...n, data: { ...n.data, params } };
+                  })
                 );
                 setEvalTick((t) => t + 1);
                 setNodeCtxMenu(null);
@@ -2112,10 +2139,10 @@ const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
   const rawCy = Number(node.data.params?.cropY ?? 0);
   const rawCw = Number(node.data.params?.cropW ?? 1);
   const rawCh = Number(node.data.params?.cropH ?? 1);
-  const cropX = clamp(Number.isFinite(rawCx) ? rawCx : 0, 0, 0.95);
-  const cropY = clamp(Number.isFinite(rawCy) ? rawCy : 0, 0, 0.95);
-  const cropW = clamp(Number.isFinite(rawCw) ? rawCw : 1, 0.05, 1 - cropX);
-  const cropH = clamp(Number.isFinite(rawCh) ? rawCh : 1, 0.05, 1 - cropY);
+  const cropX = clamp(Number.isFinite(rawCx) ? rawCx : 0, 0, 1 - IMG_MIN_CROP);
+  const cropY = clamp(Number.isFinite(rawCy) ? rawCy : 0, 0, 1 - IMG_MIN_CROP);
+  const cropW = clamp(Number.isFinite(rawCw) ? rawCw : 1, IMG_MIN_CROP, 1 - cropX);
+  const cropH = clamp(Number.isFinite(rawCh) ? rawCh : 1, IMG_MIN_CROP, 1 - cropY);
 
   return (
     <div className="tex-insp-body">

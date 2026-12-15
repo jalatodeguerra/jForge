@@ -7,7 +7,7 @@ import type {
   TextureNodeType,
   TextureOutputChannel,
 } from './types';
-import { makeZip } from './zip';
+import { encodePNG, makeZip } from './zip';
 
 /* ============================================================================
    NODE DEFINITIONS
@@ -383,10 +383,10 @@ export const NODE_DEFS: Record<TextureNodeType, TextureNodeDef> = {
         default: 'rgb',
       },
       { key: 'repeat', label: 'Repeat', type: 'range', min: 1, max: 8, step: 1, default: 1 },
-      { key: 'cropX', label: 'Crop X', type: 'range', min: 0, max: 0.95, step: 0.01, default: 0 },
-      { key: 'cropY', label: 'Crop Y', type: 'range', min: 0, max: 0.95, step: 0.01, default: 0 },
-      { key: 'cropW', label: 'Crop W', type: 'range', min: 0.05, max: 1, step: 0.01, default: 1 },
-      { key: 'cropH', label: 'Crop H', type: 'range', min: 0.05, max: 1, step: 0.01, default: 1 },
+      { key: 'cropX', label: 'Crop X', type: 'range', min: 0, max: 0.998, step: 0.001, default: 0 },
+      { key: 'cropY', label: 'Crop Y', type: 'range', min: 0, max: 0.998, step: 0.001, default: 0 },
+      { key: 'cropW', label: 'Crop W', type: 'range', min: 0.002, max: 1, step: 0.001, default: 1 },
+      { key: 'cropH', label: 'Crop H', type: 'range', min: 0.002, max: 1, step: 0.001, default: 1 },
     ],
   },
   levels: {
@@ -1380,10 +1380,39 @@ interface CachedImageEntry {
   rgba: Uint8ClampedArray | null;
   canvas: HTMLCanvasElement | null;
   listeners: Set<() => void>;
+  /** performance.now() of the last lookup; recently used entries are never evicted. */
+  used?: number;
 }
 
 const imageCache = new Map<string, CachedImageEntry>();
 const cropPiecesCache = new Map<string, Promise<ImageCropPiece[]>>();
+
+/* Decoded images are kept for re-evaluation, but bounded: least recently used first, never one that
+   is still loading, has someone waiting on it, or was looked up in the last minute. The last rule
+   keeps every image of the graph being edited (each evaluation looks them all up), so a graph with
+   more images than the budget can't evict its own images and reload them forever; the cache may
+   run over budget while such a graph is open. Each entry holds a canvas plus an RGBA copy. */
+const IMAGE_CACHE_MAX_ENTRIES = 40;
+const IMAGE_CACHE_MAX_BYTES = 256 * 1024 * 1024;
+const IMAGE_CACHE_MIN_IDLE_MS = 60_000;
+const CROP_CACHE_MAX_ENTRIES = 40;
+
+function trimImageCaches() {
+  let bytes = 0;
+  for (const e of imageCache.values()) bytes += e.width * e.height * 8;
+  const now = performance.now();
+  for (const [k, e] of imageCache) {
+    if (imageCache.size <= IMAGE_CACHE_MAX_ENTRIES && bytes <= IMAGE_CACHE_MAX_BYTES) break;
+    if (e.status === 'loading' || e.listeners.size || now - (e.used ?? 0) < IMAGE_CACHE_MIN_IDLE_MS) continue;
+    imageCache.delete(k);
+    cropPiecesCache.delete(k);
+    bytes -= e.width * e.height * 8;
+  }
+  for (const k of cropPiecesCache.keys()) {
+    if (cropPiecesCache.size <= CROP_CACHE_MAX_ENTRIES) break;
+    cropPiecesCache.delete(k);
+  }
+}
 
 export interface ImageCropPiece {
   label: string;
@@ -1406,6 +1435,7 @@ export function registerCachedImageData(
   cropPiecesCache.delete(src);
   const existing = imageCache.get(src);
   const listeners = existing?.listeners || new Set<() => void>();
+  imageCache.delete(src);
   imageCache.set(src, {
     status: 'ready',
     width,
@@ -1413,12 +1443,14 @@ export function registerCachedImageData(
     rgba,
     canvas,
     listeners: new Set(),
+    used: performance.now(),
   });
   for (const fn of listeners) {
     try {
       fn();
     } catch {}
   }
+  trimImageCaches();
 }
 
 function getCachedImage(src: string, onReady?: () => void): CachedImageEntry | null {
@@ -1428,6 +1460,10 @@ function getCachedImage(src: string, onReady?: () => void): CachedImageEntry | n
     if (existing.status === 'loading' && onReady) {
       existing.listeners.add(onReady);
     }
+    // Mark as recently used.
+    existing.used = performance.now();
+    imageCache.delete(src);
+    imageCache.set(src, existing);
     return existing;
   }
 
@@ -1438,6 +1474,7 @@ function getCachedImage(src: string, onReady?: () => void): CachedImageEntry | n
     rgba: null,
     canvas: null,
     listeners: new Set(),
+    used: performance.now(),
   };
   if (onReady) entry.listeners.add(onReady);
   imageCache.set(src, entry);
@@ -1491,6 +1528,7 @@ function getCachedImage(src: string, onReady?: () => void): CachedImageEntry | n
         fn();
       } catch {}
     }
+    trimImageCaches();
   };
   img.onerror = () => {
     entry.status = 'error';
@@ -1709,6 +1747,7 @@ export function detectImageCropPieces(src: string): Promise<ImageCropPiece[]> {
     return detectImageCropPiecesFromRgba(cached.width, cached.height, cached.rgba);
   })();
   cropPiecesCache.set(src, promise);
+  trimImageCaches();
   return promise;
 }
 
@@ -2824,10 +2863,10 @@ void main() {
     outColor = vec4(vec3(v), 1.0);
     return;
   }
-  float cx = clamp(u_crop.x, 0.0, 0.95);
-  float cy = clamp(u_crop.y, 0.0, 0.95);
-  float cw = clamp(u_crop.z, 0.01, 1.0 - cx);
-  float ch = clamp(u_crop.w, 0.01, 1.0 - cy);
+  float cx = clamp(u_crop.x, 0.0, 0.998);
+  float cy = clamp(u_crop.y, 0.0, 0.998);
+  float cw = clamp(u_crop.z, 0.002, 1.0 - cx);
+  float ch = clamp(u_crop.w, 0.002, 1.0 - cy);
   vec2 uv = fract(v_uv * max(1.0, round(u_repeat)));
   vec2 suv = uv;
   float aspect = (u_imgSize.x * cw) / max(1.0, u_imgSize.y * ch);
@@ -3351,6 +3390,7 @@ in vec2 v_uv;
 out vec4 outColor;
 uniform sampler2D u_in;
 uniform vec2 u_texel;
+uniform float u_step; // texel step scale: size / 256, so radii keep their size relative to the texture
 uniform float u_radius;
 uniform float u_curve;
 uniform float u_threshold;
@@ -3368,13 +3408,27 @@ void main() {
   int r = clamp(int(round(u_radius)), 1, 16);
   float r2 = float(r * r);
   float minD2 = r2;
+  // Radii are in 1/256ths of the texture and sampled every u_step texels. Every texel within 16 of
+  // the pixel (or the whole radius, if smaller) is sampled too, so thin features near the pixel are
+  // never stepped over; at 256 and below u_step <= 1 and the strided loop is already dense.
+  float fineK = 1.0 / (u_step * u_step);
+  int S = u_step > 1.0 ? min(16, int(ceil(u_step * float(r)))) : 0;
+  for (int fy = -16; fy <= 16; fy++) {
+    if (fy < -S || fy > S) continue;
+    for (int fx = -16; fx <= 16; fx++) {
+      if (fx < -S || fx > S) continue;
+      float d2 = float(fx * fx + fy * fy) * fineK;
+      if (d2 >= minD2) continue;
+      if (sampleVal(v_uv + vec2(float(fx), float(fy)) * u_texel) < u_threshold) minD2 = d2;
+    }
+  }
   for (int iy = -16; iy <= 16; iy++) {
     if (iy < -r || iy > r) continue;
     for (int ix = -16; ix <= 16; ix++) {
       if (ix < -r || ix > r) continue;
       float d2 = float(ix * ix + iy * iy);
       if (d2 > r2 || d2 >= minD2) continue;
-      float val = sampleVal(v_uv + vec2(float(ix), float(iy)) * u_texel);
+      float val = sampleVal(v_uv + vec2(float(ix), float(iy)) * u_texel * u_step);
       if (val < u_threshold) {
         minD2 = d2;
       }
@@ -3489,6 +3543,7 @@ in vec2 v_uv;
 out vec4 outColor;
 uniform sampler2D u_in;
 uniform vec2 u_texel;
+uniform float u_step; // texel step scale: size / 256, so radii keep their size relative to the texture
 uniform int u_mode; // 0=key, 1=luma, 2=alpha, 3=auto_key
 uniform vec3 u_keyColor;
 uniform float u_threshold;
@@ -3514,6 +3569,22 @@ void main() {
   vec4 center = texture(u_in, v_uv);
   float mask = evalRawMask(center, keyCol);
   int er = clamp(u_erode, -4, 4);
+  // Radii are in 1/256ths of the texture and sampled every u_step texels. Every texel within 16 of
+  // the pixel (or the whole radius, if smaller) is sampled too, so thin features near the pixel are
+  // never stepped over; at 256 and below u_step <= 1 and the strided loop is already dense.
+  float fineK = 1.0 / (u_step * u_step);
+  int S = u_step > 1.0 ? min(16, int(ceil(u_step * float(abs(er))))) : 0;
+  if (er != 0 && S > 0) {
+    float r2 = float(er * er);
+    for (int fy = -16; fy <= 16; fy++) {
+      if (fy < -S || fy > S) continue;
+      for (int fx = -16; fx <= 16; fx++) {
+        if (fx < -S || fx > S || float(fx * fx + fy * fy) * fineK > r2) continue;
+        float m = evalRawMask(texture(u_in, v_uv + vec2(float(fx), float(fy)) * u_texel), keyCol);
+        mask = er > 0 ? min(mask, m) : max(mask, m);
+      }
+    }
+  }
   if (er > 0) {
     float r2 = float(er * er);
     for (int iy = -4; iy <= 4; iy++) {
@@ -3521,7 +3592,7 @@ void main() {
       for (int ix = -4; ix <= 4; ix++) {
         if (ix < -er || ix > er) continue;
         if (float(ix * ix + iy * iy) > r2) continue;
-        float m = evalRawMask(texture(u_in, v_uv + vec2(float(ix), float(iy)) * u_texel), keyCol);
+        float m = evalRawMask(texture(u_in, v_uv + vec2(float(ix), float(iy)) * u_texel * u_step), keyCol);
         mask = min(mask, m);
       }
     }
@@ -3533,7 +3604,7 @@ void main() {
       for (int ix = -4; ix <= 4; ix++) {
         if (ix < -r || ix > r) continue;
         if (float(ix * ix + iy * iy) > r2) continue;
-        float m = evalRawMask(texture(u_in, v_uv + vec2(float(ix), float(iy)) * u_texel), keyCol);
+        float m = evalRawMask(texture(u_in, v_uv + vec2(float(ix), float(iy)) * u_texel * u_step), keyCol);
         mask = max(mask, m);
       }
     }
@@ -3543,11 +3614,26 @@ void main() {
   vec3 outRgb = center.rgb;
   if (u_bleed == 1 && outA < 0.1) {
     float bestD2 = 1e9;
+    int SB = u_step > 1.0 ? min(16, int(ceil(u_step * 4.0))) : 0;
+    for (int fy = -16; fy <= 16; fy++) {
+      if (fy < -SB || fy > SB) continue;
+      for (int fx = -16; fx <= 16; fx++) {
+        if (fx < -SB || fx > SB || (fx == 0 && fy == 0)) continue;
+        float d2 = float(fx * fx + fy * fy) * fineK;
+        if (d2 > 16.0 || d2 >= bestD2) continue;
+        vec4 sc = texture(u_in, v_uv + vec2(float(fx), float(fy)) * u_texel);
+        float sm = evalRawMask(sc, keyCol);
+        if (u_invert == 1 ? (sm <= u_threshold) : (sm > u_threshold)) {
+          bestD2 = d2;
+          outRgb = sc.rgb;
+        }
+      }
+    }
     for (int iy = -4; iy <= 4; iy++) {
       for (int ix = -4; ix <= 4; ix++) {
         float d2 = float(ix * ix + iy * iy);
         if (d2 < 0.5 || d2 > 16.0 || d2 >= bestD2) continue;
-        vec4 sc = texture(u_in, v_uv + vec2(float(ix), float(iy)) * u_texel);
+        vec4 sc = texture(u_in, v_uv + vec2(float(ix), float(iy)) * u_texel * u_step);
         float sm = evalRawMask(sc, keyCol);
         if (u_invert == 1 ? (sm <= u_threshold) : (sm > u_threshold)) {
           bestD2 = d2;
@@ -3653,6 +3739,7 @@ in vec2 v_uv;
 out vec4 outColor;
 uniform sampler2D u_in;
 uniform vec2 u_texel;
+uniform float u_step; // texel step scale: size / 256, so radii keep their size relative to the texture
 uniform int u_radius;
 uniform float u_threshold;
 void main() {
@@ -3665,13 +3752,31 @@ void main() {
   float r2Max = float(rad * rad);
   float bestD2 = 1e9;
   vec3 bestRgb = c.rgb;
+  // Radii are in 1/256ths of the texture and sampled every u_step texels. Every texel within 16 of
+  // the pixel (or the whole radius, if smaller) is sampled too, so thin features near the pixel are
+  // never stepped over; at 256 and below u_step <= 1 and the strided loop is already dense.
+  float fineK = 1.0 / (u_step * u_step);
+  int S = u_step > 1.0 ? min(16, int(ceil(u_step * float(rad)))) : 0;
+  for (int fy = -16; fy <= 16; fy++) {
+    if (fy < -S || fy > S) continue;
+    for (int fx = -16; fx <= 16; fx++) {
+      if (fx < -S || fx > S || (fx == 0 && fy == 0)) continue;
+      float d2 = float(fx * fx + fy * fy) * fineK;
+      if (d2 > r2Max || d2 >= bestD2) continue;
+      vec4 s = texture(u_in, v_uv + vec2(float(fx), float(fy)) * u_texel);
+      if (s.a >= u_threshold) {
+        bestD2 = d2;
+        bestRgb = s.rgb;
+      }
+    }
+  }
   for (int iy = -16; iy <= 16; iy++) {
     if (iy < -rad || iy > rad) continue;
     for (int ix = -16; ix <= 16; ix++) {
       if (ix < -rad || ix > rad) continue;
       float d2 = float(ix * ix + iy * iy);
       if (d2 < 0.5 || d2 > r2Max || d2 >= bestD2) continue;
-      vec4 s = texture(u_in, v_uv + vec2(float(ix), float(iy)) * u_texel);
+      vec4 s = texture(u_in, v_uv + vec2(float(ix), float(iy)) * u_texel * u_step);
       if (s.a >= u_threshold) {
         bestD2 = d2;
         bestRgb = s.rgb;
@@ -3841,7 +3946,9 @@ function createRenderTarget(gl: WebGL2RenderingContext, size: number) {
   return { tex, fbo };
 }
 
-function readFBOToCanvas(gl: WebGL2RenderingContext, fbo: WebGLFramebuffer, size: number): HTMLCanvasElement {
+/** Raw RGBA (straight alpha, top-down) of a framebuffer. Unlike a 2D canvas this keeps the colour
+ *  under fully transparent pixels, which Edge Bleed and alpha cutout bleed rely on. */
+function readFBORaw(gl: WebGL2RenderingContext, fbo: WebGLFramebuffer, size: number): Uint8ClampedArray {
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
   const raw = new Uint8Array(size * size * 4);
   gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, raw);
@@ -3852,11 +3959,39 @@ function readFBOToCanvas(gl: WebGL2RenderingContext, fbo: WebGLFramebuffer, size
   for (let y = 0; y < size; y++) {
     flipped.set(raw.subarray((size - 1 - y) * row, (size - y) * row), y * row);
   }
+  return flipped;
+}
+
+function rawToCanvas(raw: Uint8ClampedArray, size: number): HTMLCanvasElement {
   const c = makeCanvas(size, size);
   const ctx = c.getContext('2d')!;
-  const img = new ImageData(flipped, size, size);
-  ctx.putImageData(img, 0, 0);
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(raw), size, size), 0, 0);
   return c;
+}
+
+function readFBOToCanvas(gl: WebGL2RenderingContext, fbo: WebGLFramebuffer, size: number): HTMLCanvasElement {
+  return rawToCanvas(readFBORaw(gl, fbo, size), size);
+}
+
+/** Normal, roughness, AO and height are data maps: they must be opaque, or a 2D canvas / PNG
+ *  viewer zeroes their values wherever a source image was transparent. */
+const DATA_CHANNELS: TextureOutputChannel[] = ['normal', 'roughness', 'ao', 'height'];
+
+function opaqueRaw(raw: Uint8ClampedArray): Uint8ClampedArray {
+  const o = new Uint8ClampedArray(raw);
+  for (let i = 3; i < o.length; i += 4) o[i] = 255;
+  return o;
+}
+
+function solidRaw(size: number, r: number, g: number, b: number, a = 255): Uint8ClampedArray {
+  const o = new Uint8ClampedArray(size * size * 4);
+  for (let i = 0; i < o.length; i += 4) {
+    o[i] = r;
+    o[i + 1] = g;
+    o[i + 2] = b;
+    o[i + 3] = a;
+  }
+  return o;
 }
 
 function bindTex(gl: WebGL2RenderingContext, unit: number, tex: WebGLTexture | null, uniformLoc: WebGLUniformLocation | null) {
@@ -3876,7 +4011,8 @@ function evaluateTextureGraphWebGL2(
   size: number,
   includeThumbs: boolean,
   onImageReady?: () => void,
-  targetNodeId?: string
+  targetNodeId?: string,
+  wantRaw = false
 ): TextureEvalResult {
   const { gl } = st;
   if (st.canvas.width !== size || st.canvas.height !== size) {
@@ -3909,10 +4045,19 @@ function evaluateTextureGraphWebGL2(
     return rt;
   };
 
+  const readRaws = new Map<string, Uint8ClampedArray>();
+  const getNodeRaw = (nodeId: string, fbo: WebGLFramebuffer): Uint8ClampedArray => {
+    let r = readRaws.get(nodeId);
+    if (!r) {
+      r = readFBORaw(gl, fbo, size);
+      readRaws.set(nodeId, r);
+    }
+    return r;
+  };
   const getNodeCanvas = (nodeId: string, fbo: WebGLFramebuffer): HTMLCanvasElement => {
     let c = readCanvases.get(nodeId);
     if (!c) {
-      c = readFBOToCanvas(gl, fbo, size);
+      c = rawToCanvas(getNodeRaw(nodeId, fbo), size);
       readCanvases.set(nodeId, c);
     }
     return c;
@@ -4444,6 +4589,7 @@ function evaluateTextureGraphWebGL2(
       } else if (nt === 'bevel') {
         const prog = getProgram(st, 'bevel');
         gl.useProgram(prog);
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_step'), size / 256);
         bindTex(gl, 0, getInTex('in') || neutralRT.tex, gl.getUniformLocation(prog, 'u_in'));
         gl.uniform2f(gl.getUniformLocation(prog, 'u_texel'), 1 / size, 1 / size);
         gl.uniform1f(gl.getUniformLocation(prog, 'u_radius'), numParam(params, 'radius', 6));
@@ -4481,6 +4627,7 @@ function evaluateTextureGraphWebGL2(
       } else if (nt === 'alpha_cutout') {
         const prog = getProgram(st, 'alpha_cutout');
         gl.useProgram(prog);
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_step'), size / 256);
         bindTex(gl, 0, getInTex('in') || neutralRT.tex, gl.getUniformLocation(prog, 'u_in'));
         const modeStr = strParam(params, 'mode', 'key');
         const mode = modeStr === 'alpha' ? 2 : modeStr === 'luma' ? 1 : modeStr === 'auto_key' ? 3 : 0;
@@ -4604,6 +4751,7 @@ function evaluateTextureGraphWebGL2(
       } else if (nt === 'edge_bleed') {
         const prog = getProgram(st, 'edge_bleed');
         gl.useProgram(prog);
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_step'), size / 256);
         bindTex(gl, 0, getInTex('in') || neutralRT.tex, gl.getUniformLocation(prog, 'u_in'));
         gl.uniform2f(gl.getUniformLocation(prog, 'u_texel'), 1 / size, 1 / size);
         gl.uniform1i(gl.getUniformLocation(prog, 'u_radius'), Math.min(16, Math.max(1, Math.round(numParam(params, 'radius', 6)))));
@@ -4626,10 +4774,20 @@ function evaluateTextureGraphWebGL2(
     const defRough = Math.round(clamp01(numParam(outParams, 'roughnessDefault', 0.75)) * 255);
     const defAo = Math.round(clamp01(numParam(outParams, 'aoDefault', 1.0)) * 255);
 
+    const channelRaw = {} as Record<TextureOutputChannel, Uint8ClampedArray>;
     const readChannel = (ch: TextureOutputChannel, defR: number, defG: number, defB: number): HTMLCanvasElement => {
       const srcId = outIn?.get(ch);
       const srcTarget = srcId ? targets.get(srcId) : undefined;
-      if (srcId && srcTarget) return getNodeCanvas(srcId, srcTarget.fbo);
+      if (srcId && srcTarget) {
+        if (!DATA_CHANNELS.includes(ch)) {
+          if (wantRaw) channelRaw[ch] = getNodeRaw(srcId, srcTarget.fbo);
+          return getNodeCanvas(srcId, srcTarget.fbo);
+        }
+        const o = opaqueRaw(getNodeRaw(srcId, srcTarget.fbo));
+        if (wantRaw) channelRaw[ch] = o;
+        return rawToCanvas(o, size);
+      }
+      if (wantRaw) channelRaw[ch] = solidRaw(size, defR, defG, defB);
       return makeSolidCanvas(size, defR, defG, defB);
     };
 
@@ -4655,7 +4813,16 @@ function evaluateTextureGraphWebGL2(
       if (includeThumbs) nodeThumbs[outputNode.id] = channelDataUrls.albedo;
     }
 
-    return { size, nodeThumbs, nodeCanvases, nodeDataUrls, channels, channelDataUrls, usedFallback: false };
+    return {
+      size,
+      nodeThumbs,
+      nodeCanvases,
+      nodeDataUrls,
+      channels,
+      channelDataUrls,
+      channelRaw: wantRaw ? channelRaw : undefined,
+      usedFallback: false,
+    };
   } finally {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.bindVertexArray(null);
@@ -4849,19 +5016,14 @@ function cpuGaussianBlur(src: Float32Array, out: Float32Array, size: number, rad
   }
 }
 
+function bufToRaw(buf: Float32Array, size: number): Uint8ClampedArray {
+  const d = new Uint8ClampedArray(size * size * 4);
+  for (let j = 0; j < size * size * 4; j++) d[j] = Math.round(clamp01(buf[j]) * 255);
+  return d;
+}
+
 function bufToCanvas(buf: Float32Array, size: number): HTMLCanvasElement {
-  const c = makeCanvas(size, size);
-  const ctx = c.getContext('2d')!;
-  const img = ctx.createImageData(size, size);
-  const d = img.data;
-  for (let i = 0, j = 0; i < size * size; i++, j += 4) {
-    d[i * 4] = Math.round(clamp01(buf[j]) * 255);
-    d[i * 4 + 1] = Math.round(clamp01(buf[j + 1]) * 255);
-    d[i * 4 + 2] = Math.round(clamp01(buf[j + 2]) * 255);
-    d[i * 4 + 3] = Math.round(clamp01(buf[j + 3]) * 255);
-  }
-  ctx.putImageData(img, 0, 0);
-  return c;
+  return rawToCanvas(bufToRaw(buf, size), size);
 }
 
 function evaluateTextureGraphFallback(
@@ -4870,8 +5032,36 @@ function evaluateTextureGraphFallback(
   size: number,
   includeThumbs: boolean,
   onImageReady?: () => void,
-  targetNodeId?: string
+  targetNodeId?: string,
+  wantRaw = false
 ): TextureEvalResult {
+  /** Neighbourhood step for radius-in-pixels nodes, so they scale like the GPU path (size / 256). */
+  const cpuStep = size / 256;
+  /** Sample offsets for bevel, alpha cutout and edge bleed, nearest first: every cpuStep texels out
+   *  to the radius, plus every texel within 16 (or the radius, if smaller) as the shaders do, so thin
+   *  features near the pixel are never stepped over. d2 is in radius units squared. */
+  const offsetCache = new Map<number, { dx: number; dy: number; d2: number }[]>();
+  const radialOffsets = (rad: number) => {
+    let list = offsetCache.get(rad);
+    if (list) return list;
+    const seen = new Set<string>();
+    list = [];
+    const add = (dx: number, dy: number, d2: number) => {
+      const key = dx + ',' + dy;
+      if (d2 > rad * rad || seen.has(key)) return;
+      seen.add(key);
+      list!.push({ dx, dy, d2 });
+    };
+    for (let iy = -rad; iy <= rad; iy++)
+      for (let ix = -rad; ix <= rad; ix++) add(Math.round(ix * cpuStep), Math.round(iy * cpuStep), ix * ix + iy * iy);
+    const S = cpuStep > 1 ? Math.min(16, Math.ceil(cpuStep * rad)) : 0;
+    if (S > 0)
+      for (let fy = -S; fy <= S; fy++)
+        for (let fx = -S; fx <= S; fx++) add(fx, fy, (fx * fx + fy * fy) / (cpuStep * cpuStep));
+    list.sort((a, b) => a.d2 - b.d2);
+    offsetCache.set(rad, list);
+    return list;
+  };
   const ordered = topoSortNodes(nodes, edges);
   const incoming = new Map<string, Map<string, string>>();
   for (const e of edges) {
@@ -4978,10 +5168,10 @@ function evaluateTextureGraphFallback(
       const fitStr = strParam(params, 'fit', 'cover');
       const chStr = strParam(params, 'channel', 'rgb');
       const rep = Math.max(1, Math.round(numParam(params, 'repeat', 1)));
-      const cx = Math.min(0.95, Math.max(0, numParam(params, 'cropX', 0)));
-      const cy = Math.min(0.95, Math.max(0, numParam(params, 'cropY', 0)));
-      const cw = Math.min(1 - cx, Math.max(0.01, numParam(params, 'cropW', 1)));
-      const ch = Math.min(1 - cy, Math.max(0.01, numParam(params, 'cropH', 1)));
+      const cx = Math.min(0.998, Math.max(0, numParam(params, 'cropX', 0)));
+      const cy = Math.min(0.998, Math.max(0, numParam(params, 'cropY', 0)));
+      const cw = Math.min(1 - cx, Math.max(0.002, numParam(params, 'cropW', 1)));
+      const ch = Math.min(1 - cy, Math.max(0.002, numParam(params, 'cropH', 1)));
       const imgW = hasTex && cached ? cached.width : 1;
       const imgH = hasTex && cached ? cached.height : 1;
       const rgba = hasTex && cached ? cached.rgba! : null;
@@ -6433,13 +6623,11 @@ function evaluateTextureGraphFallback(
             } else {
               const r2 = rad * rad;
               let minD2 = r2;
-              for (let iy = -rad; iy <= rad; iy++) {
-                for (let ix = -rad; ix <= rad; ix++) {
-                  const d2 = ix * ix + iy * iy;
-                  if (d2 > r2 || d2 >= minD2) continue;
-                  if (evalVal(px + ix, py + iy) < threshold) {
-                    minD2 = d2;
-                  }
+              for (const o of radialOffsets(rad)) {
+                if (o.d2 >= minD2) break;
+                if (evalVal(px + o.dx, py + o.dy) < threshold) {
+                  minD2 = o.d2;
+                  break;
                 }
               }
               const d = clamp01(Math.sqrt(minD2) / Math.max(1, rad));
@@ -6560,23 +6748,14 @@ function evaluateTextureGraphFallback(
             };
             let mask = evalMaskAt(px, py);
             if (er > 0) {
-              const r2 = er * er;
-              for (let iy = -er; iy <= er; iy++) {
-                for (let ix = -er; ix <= er; ix++) {
-                  if (ix * ix + iy * iy > r2) continue;
-                  const m = evalMaskAt(px + ix, py + iy);
-                  if (m < mask) mask = m;
-                }
+              for (const o of radialOffsets(er)) {
+                const m = evalMaskAt(px + o.dx, py + o.dy);
+                if (m < mask) mask = m;
               }
             } else if (er < 0) {
-              const rad = -er;
-              const r2 = rad * rad;
-              for (let iy = -rad; iy <= rad; iy++) {
-                for (let ix = -rad; ix <= rad; ix++) {
-                  if (ix * ix + iy * iy > r2) continue;
-                  const m = evalMaskAt(px + ix, py + iy);
-                  if (m > mask) mask = m;
-                }
+              for (const o of radialOffsets(-er)) {
+                const m = evalMaskAt(px + o.dx, py + o.dy);
+                if (m > mask) mask = m;
               }
             }
             let outA = cpuSmoothstep(threshold, threshold + Math.max(0.001, softness), mask);
@@ -6585,21 +6764,17 @@ function evaluateTextureGraphFallback(
             g = src[idx + 1];
             b = src[idx + 2];
             if (bleed && outA < 0.1) {
-              let bestD2 = 1e9;
-              for (let iy = -4; iy <= 4; iy++) {
-                for (let ix = -4; ix <= 4; ix++) {
-                  const d2 = ix * ix + iy * iy;
-                  if (d2 < 0.5 || d2 > 16 || d2 >= bestD2) continue;
-                  const sm = evalMaskAt(px + ix, py + iy);
-                  if (invert ? sm <= threshold : sm > threshold) {
-                    bestD2 = d2;
-                    const wx = ((px + ix) % size + size) % size;
-                    const wy = ((py + iy) % size + size) % size;
-                    const k = (wy * size + wx) * 4;
-                    r = src[k];
-                    g = src[k + 1];
-                    b = src[k + 2];
-                  }
+              for (const o of radialOffsets(4)) {
+                if (o.dx === 0 && o.dy === 0) continue;
+                const sm = evalMaskAt(px + o.dx, py + o.dy);
+                if (invert ? sm <= threshold : sm > threshold) {
+                  const wx = (((px + o.dx) % size) + size) % size;
+                  const wy = (((py + o.dy) % size) + size) % size;
+                  const k = (wy * size + wx) * 4;
+                  r = src[k];
+                  g = src[k + 1];
+                  b = src[k + 2];
+                  break;
                 }
               }
             }
@@ -6650,21 +6825,16 @@ function evaluateTextureGraphFallback(
             b = src[idx + 2];
             alpha = sa;
             if (sa < threshold) {
-              const r2Max = rad * rad;
-              let bestD2 = 1e9;
-              for (let iy = -rad; iy <= rad; iy++) {
-                for (let ix = -rad; ix <= rad; ix++) {
-                  const d2 = ix * ix + iy * iy;
-                  if (d2 < 0.5 || d2 > r2Max || d2 >= bestD2) continue;
-                  const wx = ((px + ix) % size + size) % size;
-                  const wy = ((py + iy) % size + size) % size;
-                  const k = (wy * size + wx) * 4;
-                  if (src[k + 3] >= threshold) {
-                    bestD2 = d2;
-                    r = src[k];
-                    g = src[k + 1];
-                    b = src[k + 2];
-                  }
+              for (const o of radialOffsets(rad)) {
+                if (o.dx === 0 && o.dy === 0) continue;
+                const wx = (((px + o.dx) % size) + size) % size;
+                const wy = (((py + o.dy) % size) + size) % size;
+                const k = (wy * size + wx) * 4;
+                if (src[k + 3] >= threshold) {
+                  r = src[k];
+                  g = src[k + 1];
+                  b = src[k + 2];
+                  break;
                 }
               }
             }
@@ -6693,11 +6863,23 @@ function evaluateTextureGraphFallback(
   const defRough = Math.round(clamp01(numParam(outParams, 'roughnessDefault', 0.75)) * 255);
   const defAo = Math.round(clamp01(numParam(outParams, 'aoDefault', 1.0)) * 255);
 
+  const channelRaw = {} as Record<TextureOutputChannel, Uint8ClampedArray>;
   const readCh = (ch: TextureOutputChannel, dr: number, dg: number, db: number) => {
     const id = outIn?.get(ch);
-    if (id && nodeCanvases[id]) return nodeCanvases[id];
     const buf = id ? buffers.get(id) : undefined;
-    return buf ? bufToCanvas(buf, size) : makeSolidCanvas(size, dr, dg, db);
+    if (!buf) {
+      if (wantRaw) channelRaw[ch] = solidRaw(size, dr, dg, db);
+      return makeSolidCanvas(size, dr, dg, db);
+    }
+    if (DATA_CHANNELS.includes(ch)) {
+      const o = opaqueRaw(bufToRaw(buf, size));
+      if (wantRaw) channelRaw[ch] = o;
+      return rawToCanvas(o, size);
+    }
+    if (!wantRaw && nodeCanvases[id]) return nodeCanvases[id];
+    const raw = bufToRaw(buf, size);
+    if (wantRaw) channelRaw[ch] = raw;
+    return nodeCanvases[id] || rawToCanvas(raw, size);
   };
 
   const channels: Record<TextureOutputChannel, HTMLCanvasElement> = {
@@ -6722,7 +6904,16 @@ function evaluateTextureGraphFallback(
     if (includeThumbs) nodeThumbs[outputNode.id] = channelDataUrls.albedo;
   }
 
-  return { size, nodeThumbs, nodeCanvases, nodeDataUrls, channels, channelDataUrls, usedFallback: true };
+  return {
+    size,
+    nodeThumbs,
+    nodeCanvases,
+    nodeDataUrls,
+    channels,
+    channelDataUrls,
+    channelRaw: wantRaw ? channelRaw : undefined,
+    usedFallback: true,
+  };
 }
 
 /* ============================================================================
@@ -6733,18 +6924,19 @@ export function evaluateTextureGraph(
   nodes: TextureGraphNode[],
   edges: TextureGraphEdge[],
   size = 256,
-  opts: { thumbs?: boolean; onImageReady?: () => void; targetNodeId?: string } = {}
+  /** raw: also return each output channel's straight-alpha bytes (export only; costs a copy per channel). */
+  opts: { thumbs?: boolean; onImageReady?: () => void; targetNodeId?: string; raw?: boolean } = {}
 ): TextureEvalResult {
   const includeThumbs = opts.thumbs !== false;
   const glState = getGLState();
   if (glState) {
     try {
-      return evaluateTextureGraphWebGL2(glState, nodes, edges, size, includeThumbs, opts.onImageReady, opts.targetNodeId);
+      return evaluateTextureGraphWebGL2(glState, nodes, edges, size, includeThumbs, opts.onImageReady, opts.targetNodeId, !!opts.raw);
     } catch (err) {
       console.warn('WebGL2 texture evaluation failed, falling back to 2D canvas:', err);
     }
   }
-  return evaluateTextureGraphFallback(nodes, edges, size, includeThumbs, opts.onImageReady, opts.targetNodeId);
+  return evaluateTextureGraphFallback(nodes, edges, size, includeThumbs, opts.onImageReady, opts.targetNodeId, !!opts.raw);
 }
 
 function canvasToPngBytes(canvas: HTMLCanvasElement): Promise<Uint8Array> {
@@ -6768,13 +6960,19 @@ const safeTexName = (n: string) =>
 
 export async function exportTexturePack(rec: TextureGraphRecord, size = 1024): Promise<Blob> {
   await preloadGraphImages(rec.nodes);
-  const res = evaluateTextureGraph(rec.nodes, rec.edges, size, { thumbs: false });
+  const res = evaluateTextureGraph(rec.nodes, rec.edges, size, { thumbs: false, raw: true });
   const channels: TextureOutputChannel[] = ['albedo', 'normal', 'roughness', 'ao', 'height'];
+  // Encode from the raw bytes, not a 2D canvas: canvases drop the colour under transparent pixels.
   const files = await Promise.all(
-    channels.map(async (ch) => ({
-      name: `${ch}.png`,
-      data: await canvasToPngBytes(res.channels[ch]),
-    }))
+    channels.map(async (ch) => {
+      const raw = res.channelRaw?.[ch];
+      return {
+        name: `${ch}.png`,
+        data: raw
+          ? await encodePNG(size, size, new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength))
+          : await canvasToPngBytes(res.channels[ch]),
+      };
+    })
   );
   const blob = makeZip(files);
   if (typeof document !== 'undefined') {

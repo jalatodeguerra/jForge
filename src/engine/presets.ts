@@ -200,6 +200,10 @@ export const P0: ForgeParams = {
   tBrTipMul: 1,
   tSegPerM: 0,
   tSegPerMDecay: 1,
+  tPathSteps: 10,
+  tPathLegacy: false,
+  tRadialLow: 5,
+  tRadialSty: 7,
   tWeld: 0,
   tRoots: 0,
   tRootLen: 4,
@@ -220,7 +224,9 @@ export const P0: ForgeParams = {
   gCrvBend: [[0, 0], [0.5, 0.5], [1, 1]],
   gCrvWidth: [[0, 1], [0.5, 1], [1, 1]],
   gTaper: 0,
-  tBlobSub: 0,
+  tBlobSub: 1,
+  tBlobAuto: true,
+  triTarget: 0,
   tFacetJit: 0,
   tFoliageShade: 'auto',
   tTrunkShade: 'auto',
@@ -308,7 +314,7 @@ export const PRESETS: Record<string, Partial<ForgeParams>> = {
     tBlobSize: 0.85, tBlobs: 16, tBlobLump: 0.3, tLeafColor: '#5d8a2c', tLeafColor2: '#c3d873',
     tTrunkLen: 2.6, tTrunkRad: 0.26, tFlare: 0.6, tC1: 9, tC2: 7, tAngle: 55, tLenRatio: 0.95, tChildStart: 0.6,
     tUpPull: 0.1, tTwigDroop: 0.38, tGnarl: 0.08, tLeaves: 16, tLeafSize: 0.34, tLeafHang: 0.75, tLeafStart: 0.1,
-    tLeafSheet: 'small', tBarkStyle: 'dark', tSegs: 14,
+    tLeafSheet: 'small', tBarkStyle: 'dark', tSegs: 14, tPathSteps: 14,
   },
   Pine: {
     tBlobSize: 1.0, tBlobs: 9, tLeafColor: '#2c5a2b', tLeafColor2: '#6f9a45', tTrunkColor: '#8a4b2e',
@@ -337,7 +343,7 @@ export const PRESETS: Record<string, Partial<ForgeParams>> = {
   Palm: {
     tBend: 34, tBendDir: 35, tBendAt: 0.6, tWobbleAmt: 0.05, tWobbleFreq: 1.5, tLeafColor: '#3f7d2e',
     tLeafColor2: '#b9d45e', tTrunkColor: '#8a7352', tKind: 'palm', tTrunkLen: 6, tTrunkRad: 0.17, tTaper: 0.7,
-    tFlare: 0.5, tTrunkGnarl: 0.03, tTrunkSpread: 16, tSegs: 14, tRadial: 10, tFronds: 14, tFrondLen: 2.6,
+    tFlare: 0.5, tTrunkGnarl: 0.03, tTrunkSpread: 16, tSegs: 14, tPathSteps: 14, tRadial: 10, tFronds: 14, tFrondLen: 2.6,
     tFrondDroop: 85, tFrondRise: 40, tLeafWidth: 1.5, tLeafSheet: 'frond', tBarkStyle: 'palm', tBarkV: 1.2, tBarkU: 3,
   },
   Sapling: {
@@ -462,6 +468,15 @@ export const TREE_DEFAULTS: Partial<ForgeParams> = Object.fromEntries(
 );
 export const BUSH_DEFAULTS: Partial<ForgeParams> = Object.fromEntries(
   Object.entries(P0).filter(([k]) => /^b[A-Z]/.test(k) || k === 'tLeafColor' || k === 'tLeafColor2' || k === 'tLeafSheet')
+);
+/** Card shape/subdivision and normals settings: reset by tree and bush presets so a preset never
+ *  inherits the topology of the asset it replaces. */
+export const CARD_DEFAULTS: Partial<ForgeParams> = Object.fromEntries(
+  Object.entries(P0).filter(([k]) => /^c[A-Z]/.test(k) || k === 'nMode' || k === 'nAngle')
+);
+/** Canopy clump settings shared by low poly / stylized bushes (tree presets reset them via TREE_DEFAULTS). */
+export const CANOPY_DEFAULTS: Partial<ForgeParams> = Object.fromEntries(
+  Object.entries(P0).filter(([k]) => /^tBlob(Size|Var|Lump|Sub|Auto)$/.test(k) || k === 'tFacetJit' || k === 'tFoliageShade')
 );
 export const GRASS_DEFAULTS: Partial<ForgeParams> = Object.fromEntries(
   Object.entries(P0).filter(([k]) => /^g[A-Z]/.test(k) || k === 'gColor' || k === 'gColor2')
