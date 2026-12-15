@@ -642,6 +642,8 @@ export const StudioView: React.FC = () => {
                     data-v={v}
                     className={camProj === v ? 'on' : ''}
                     aria-pressed={camProj === v}
+                    disabled={v === 'ortho' && scatterMode?.cfg.scene.cam === 'walk'}
+                    title={v === 'ortho' && scatterMode?.cfg.scene.cam === 'walk' ? 'Not available in Walk camera' : undefined}
                     onClick={() => setCamProj(v)}
                   >
                     {label}

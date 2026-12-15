@@ -4421,7 +4421,8 @@ export function disposeObj(o: THREE.Object3D | null) {
 }
 
 export function setCamProj(mode: CamProj) {
-  if (mode === camProj || (scatterMode && mode === 'ortho')) return;
+  if (mode === camProj) return;
+  if (scatterMode && mode === 'ortho' && scatterMode.cfg.scene.cam === 'walk') return;
   const t = controls.target;
   const d = Math.max(0.05, camera.position.distanceTo(t));
   if (mode === 'ortho') {
@@ -4429,8 +4430,8 @@ export function setCamProj(mode: CamProj) {
     orthoCam.zoom = 1;
     orthoCam.position.copy(perspCam.position);
     orthoCam.quaternion.copy(perspCam.quaternion);
-    orthoCam.near = -500;
-    orthoCam.far = 1000;
+    orthoCam.near = scatterMode ? -scatterMode.terr!.size * 3 : -500;
+    orthoCam.far = scatterMode ? scatterMode.terr!.size * 3 : 1000;
     camera = orthoCam;
     camProj = 'ortho';
   } else {
@@ -4445,6 +4446,12 @@ export function setCamProj(mode: CamProj) {
     camProj = 'persp';
   }
   controls.object = camera;
+  if (scatterMode) {
+    perspCam.near = 0.1;
+    perspCam.far = 2500;
+    scApplyEnv();
+    scLast.dirty = true;
+  }
   resize();
   controls.update();
   notify();
@@ -8653,7 +8660,7 @@ function scBuildMeshes(ly: ScatterLayerRuntime) {
 
 const scFrustum = new THREE.Frustum();
 const scPV = new THREE.Matrix4();
-export const scLast = { pos: V(), quat: new THREE.Quaternion(), t: 0, dirty: true };
+export const scLast = { pos: V(), quat: new THREE.Quaternion(), t: 0, dirty: true, zoom: 1 };
 
 export function scUpdateLOD() {
   const S = scatterMode;
@@ -8666,7 +8673,9 @@ export function scUpdateLOD() {
   const cy = camera.position.y;
   const cz = camera.position.z;
   const bias = S.cfg.scene.lodBias;
-  const cull = S.cfg.scene.cam === 'top' ? 1e9 : S.cfg.scene.fog * 1.04;
+  const isOrtho = camProj === 'ortho';
+  const orthoD = isOrtho ? (orthoCam.userData.hh / Math.max(0.05, orthoCam.zoom)) / Math.tan(THREE.MathUtils.degToRad(perspCam.fov / 2)) : -1;
+  const cull = S.cfg.scene.cam === 'top' || isOrtho ? 1e9 : S.cfg.scene.fog * 1.04;
   const T0 = 16 * bias;
   const T1 = 40 * bias;
   let inst = 0;
@@ -8696,7 +8705,7 @@ export function scUpdateLOD() {
         const dx = px - cx;
         const dy = py - cy;
         const dz = pz - cz;
-        const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        const d = orthoD >= 0 ? orthoD : Math.sqrt(dx * dx + dy * dy + dz * dz);
         if (d - r > cull) continue;
         let ok = true;
         for (let p = 0; p < 6; p++) {
@@ -8837,7 +8846,6 @@ export async function enterScatter(gid?: string) {
   const g = lib.groups.get(gid || (groupMode ? groupMode.group.id : ''));
   if (!g) return false;
   const prevProj = camProj;
-  if (camProj === 'ortho') setCamProj('persp');
   if (!groupMode || groupMode.group !== g) await openGroup(g.id);
   if (!groupMode || groupMode.group !== g || scatterMode) return false;
   flushSave();
@@ -8972,7 +8980,8 @@ export function scApplyEnv() {
   const top = S.cfg.scene.cam === 'top';
   const hor = new THREE.Color(e.hor);
   scene.background = hor;
-  scene.fog = new THREE.Fog(hor, top ? 1e6 : fog * 0.22, top ? 2e6 : fog);
+  const flat = top || camProj === 'ortho';
+  scene.fog = new THREE.Fog(hor, flat ? 1e6 : fog * 0.22, flat ? 2e6 : fog);
   skyDome.visible = envName === 'sky';
   skyDome.material.uniforms.hor.value.copy(hor);
   skyDome.material.uniforms.zen.value.set(e.zen);
@@ -9028,7 +9037,9 @@ export function scApplyCam(kind: ScatterCam, _fresh?: boolean) {
   controls.maxDistance = size * 3;
   controls.minPolarAngle = 0;
   controls.maxPolarAngle = Math.PI / 2.02;
-  const pcam = camera as THREE.PerspectiveCamera;
+  if (kind === 'walk' && camProj === 'ortho') setCamProj('persp');
+  const ortho = camProj === 'ortho';
+  const pcam = perspCam;
   pcam.fov = 45;
   pcam.near = 0.1;
   pcam.far = 2500;
@@ -9054,6 +9065,13 @@ export function scApplyCam(kind: ScatterCam, _fresh?: boolean) {
     controls.maxDistance = 0.02;
     controls.minPolarAngle = 0.35;
     controls.maxPolarAngle = Math.PI - 0.25;
+  }
+  if (ortho) {
+    orthoCam.userData.hh = Math.max(0.5, camera.position.distanceTo(controls.target) * Math.tan(THREE.MathUtils.degToRad(pcam.fov / 2)));
+    orthoCam.zoom = 1;
+    orthoCam.near = -size * 3;
+    orthoCam.far = size * 3;
+    resize();
   }
   camera.updateProjectionMatrix();
   controls.update();
@@ -9103,6 +9121,9 @@ export function scTick() {
   scWalk(dt);
   scWindU.uTime.value = now / 1000;
   skyDome.position.copy(camera.position);
+  const zoomed = Math.abs(camera.zoom - scLast.zoom) > 1e-4;
+  scLast.zoom = camera.zoom;
+  if (zoomed) scLast.dirty = true;
   const moved =
     camera.position.distanceToSquared(scLast.pos) > 0.0004 || 1 - Math.abs(camera.quaternion.dot(scLast.quat)) > 2e-6;
   if ((moved || scLast.dirty) && now - scLast.t > 110) scUpdateLOD();
