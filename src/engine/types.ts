@@ -712,6 +712,7 @@ export type TextureNodeType =
   | 'pixelate'
   | 'scratches'
   | 'group'
+  | 'solid_color'
   | 'output';
 
 export type TextureNodeCategory = 'Generator' | 'Filter' | 'Tiling' | 'PBR' | 'Output';
