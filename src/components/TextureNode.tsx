@@ -209,10 +209,10 @@ export const TextureNode: React.FC<NodeProps<TextureFlowNode>> = memo(
         const rawCy = Number(data.params?.cropY ?? 0);
         const rawCw = Number(data.params?.cropW ?? 1);
         const rawCh = Number(data.params?.cropH ?? 1);
-        const cropX = clampVal(Number.isFinite(rawCx) ? rawCx : 0, 0, 0.95);
-        const cropY = clampVal(Number.isFinite(rawCy) ? rawCy : 0, 0, 0.95);
-        const cropW = clampVal(Number.isFinite(rawCw) ? rawCw : 1, 0.05, 1);
-        const cropH = clampVal(Number.isFinite(rawCh) ? rawCh : 1, 0.05, 1);
+        const cropX = clampVal(Number.isFinite(rawCx) ? rawCx : 0, 0, 0.998);
+        const cropY = clampVal(Number.isFinite(rawCy) ? rawCy : 0, 0, 0.998);
+        const cropW = clampVal(Number.isFinite(rawCw) ? rawCw : 1, 0.002, 1);
+        const cropH = clampVal(Number.isFinite(rawCh) ? rawCh : 1, 0.002, 1);
         return (
           <React.Fragment key={p.key}>
             <div className="tex-node-img-controls nodrag nopan">

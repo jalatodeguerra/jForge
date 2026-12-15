@@ -62,3 +62,33 @@ export function makeZip(files: { name: string; data: Uint8Array }[]) {
   ev.setUint32(16, off, true);
   return new Blob([...parts, ...cd, e], { type: 'application/zip' });
 }
+
+/** Minimal RGBA8 PNG encoder (straight alpha, no filtering). */
+export async function encodePNG(W: number, H: number, rgba: Uint8Array) {
+  const stride = W * 4 + 1;
+  const raw = new Uint8Array(stride * H);
+  for (let y = 0; y < H; y++) raw.set(rgba.subarray(y * W * 4, (y + 1) * W * 4), y * stride + 1);
+  const z = new Uint8Array(
+    await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer()
+  );
+  const parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])];
+  const chunk = (type: string, data: Uint8Array) => {
+    const b = new Uint8Array(12 + data.length);
+    const v = new DataView(b.buffer);
+    v.setUint32(0, data.length);
+    for (let i = 0; i < 4; i++) b[4 + i] = type.charCodeAt(i);
+    b.set(data, 8);
+    v.setUint32(8 + data.length, crc32(b.subarray(4, 8 + data.length)));
+    parts.push(b);
+  };
+  const ih = new Uint8Array(13);
+  const v = new DataView(ih.buffer);
+  v.setUint32(0, W);
+  v.setUint32(4, H);
+  ih[8] = 8;
+  ih[9] = 6;
+  chunk('IHDR', ih);
+  chunk('IDAT', z);
+  chunk('IEND', new Uint8Array(0));
+  return new Uint8Array(await new Blob(parts).arrayBuffer());
+}
