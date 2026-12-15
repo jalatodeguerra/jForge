@@ -477,10 +477,34 @@ void main() {
 }
 `;
 
+const FS_SOLID_COLOR = `${HEAD}
+uniform vec3 u_color;
+uniform float u_alpha;
+void main() {
+  outColor = vec4(u_color, u_alpha);
+}
+`;
+
 const out1 = [{ id: 'out', label: 'Out' }];
 const inIn = [{ id: 'in', label: 'In' }];
 
 export const EXTRA_NODES: Partial<Record<TextureNodeType, ExtraNodeSpec>> = {
+  solid_color: {
+    def: {
+      type: 'solid_color',
+      label: 'Solid Color',
+      category: 'Generator',
+      inputs: [],
+      outputs: out1,
+      params: [
+        { key: 'color', label: 'Color', type: 'color', default: '#6b8f3a' },
+        { key: 'alpha', label: 'Alpha', type: 'range', min: 0, max: 1, step: 0.01, default: 1 },
+      ],
+    },
+    fs: FS_SOLID_COLOR,
+    samplers: [],
+    uniforms: (p) => ({ u_color: hex(p.color), u_alpha: num(p, 'alpha', 1) }),
+  },
   outline: {
     def: {
       type: 'outline',
