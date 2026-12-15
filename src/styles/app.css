@@ -869,7 +869,7 @@ body.scatter #ovCam { display: flex; }
 body.scatter #btnScatterExit { display: block; background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
 body.scatter #scpanel { display: block; }
 body.scatter #insp > :not(#scpanel) { display: none !important; }
-body.scatter #ovViews, body.scatter #ovLod, body.scatter #ovProj, body.scatter #ovCamView, body.scatter #seedChip, body.scatter #pieces, body.scatter #dock { display: none !important; }
+body.scatter #ovViews, body.scatter #ovLod, body.scatter #ovCamView, body.scatter #seedChip, body.scatter #pieces, body.scatter #dock { display: none !important; }
 body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: none; }
 #dock .scbtn {
   align-self: stretch;
