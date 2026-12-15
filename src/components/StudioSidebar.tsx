@@ -1070,6 +1070,12 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
                   <div
                     key={tex.id}
                     className={`tex-lib-card${isSel ? ' sel' : ''}`}
+                    draggable={!inScatter}
+                    title="Drag onto a texture slot in the inspector"
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData('application/x-jforge-texture', tex.id);
+                      e.dataTransfer.effectAllowed = 'copy';
+                    }}
                   >
                     <div className="tex-lib-top">
                       <div className="tex-lib-th">

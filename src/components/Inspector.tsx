@@ -8,6 +8,8 @@ import {
   BUSH_PRESETS,
   ed,
   getSaveState,
+  getTexLinks,
+  unlinkTexture,
   GRASS_PRESETS,
   lib,
   NAMES,
@@ -23,7 +25,70 @@ import {
 } from '../engine/forgeEngine';
 import { useForgeStore } from '../store/useForgeStore';
 import { ControlRow } from './InspectorControl';
+import type { TextureApplyTarget } from '../engine/types';
 import { ScatterPanel } from './ScatterPanel';
+
+const SLOT_LABEL: Record<string, string> = { bark: 'Bark', leaf: 'Leaf sheet', grass: 'Grass sheet', rock: 'Rock surface' };
+function slotsFor(mode: string): TextureApplyTarget[] {
+  return mode === 'tree' ? ['bark', 'leaf'] : mode === 'bush' ? ['leaf'] : mode === 'grass' ? ['grass'] : mode === 'rock' ? ['rock'] : [];
+}
+
+/** Slots that accept a texture dragged from the library; a linked texture keeps updating the asset as its graph changes. */
+const TextureSlots: React.FC<{ onEdit: (id: string) => void }> = ({ onEdit }) => {
+  const [over, setOver] = useState<string | null>(null);
+  const links = getTexLinks();
+  const slots = slotsFor(P.mode);
+  if (!slots.length) return null;
+  return (
+    <div className="texslots" id="texSlots" aria-label="Texture slots">
+      {slots.map((slot) => {
+        const l = links[slot];
+        const tex = l ? lib.textures.get(l.texId) : null;
+        return (
+          <div
+            key={slot}
+            className={'texslot' + (over === slot ? ' over' : '') + (tex ? ' linked' : '')}
+            data-slot={slot}
+            onDragOver={(e) => {
+              if (e.dataTransfer.types.includes('application/x-jforge-texture')) {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'copy';
+                setOver(slot);
+              }
+            }}
+            onDragLeave={() => setOver((o) => (o === slot ? null : o))}
+            onDrop={(e) => {
+              const id = e.dataTransfer.getData('application/x-jforge-texture');
+              setOver(null);
+              if (id && lib.textures.has(id)) {
+                e.preventDefault();
+                void applyTextureToAsset(id, slot);
+              }
+            }}
+          >
+            <span className="slot-name">{SLOT_LABEL[slot]}</span>
+            {tex ? (
+              <>
+                {tex.thumb && <img src={tex.thumb} alt="" />}
+                <span className="slot-tex" title={tex.name}>
+                  {tex.name} <em>live</em>
+                </span>
+                <button type="button" className="btn sm" onClick={() => onEdit(tex.id)}>
+                  Edit
+                </button>
+                <button type="button" className="iconbtn" aria-label={`Unlink ${SLOT_LABEL[slot]} texture`} title="Stop following this texture" onClick={() => unlinkTexture(slot)}>
+                  ×
+                </button>
+              </>
+            ) : (
+              <span className="slot-empty">Drop a texture here</span>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
 
 const ChevronSvg = () => (
   <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
@@ -188,6 +253,8 @@ export const Inspector: React.FC = () => {
           </select>
         </div>
       </div>
+
+      {showTextureRow && <TextureSlots onEdit={openTextureMaker} />}
 
       {showTextureRow && (
         <div className="presetrow" id="textureWrap">

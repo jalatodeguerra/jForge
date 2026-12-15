@@ -354,9 +354,18 @@ export interface AssetImages {
   [key: string]: string | undefined;
 }
 
+export interface TexLink {
+  texId: string;
+  nodeId?: string;
+  /** `updated` stamp of the texture when it was last applied. */
+  applied: number;
+}
+
 export interface EditorState {
   id: string | null;
   images: AssetImages;
+  /** Texture Maker textures kept in sync with this asset's slots (bark, leaf, grass, rock, clump, card). */
+  texLinks?: Record<string, TexLink>;
   created: number;
   draft: boolean;
 }
@@ -392,6 +401,7 @@ export interface AssetRecord {
   style: ForgeStyle;
   params: Partial<ForgeParams>;
   images: AssetImages;
+  texLinks?: Record<string, TexLink>;
   pieces: PiecesSnapshot;
   preset: UIState;
   thumb: string | null;

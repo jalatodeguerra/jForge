@@ -5806,6 +5806,7 @@ export function saveCurrent(explicit = false): AssetRecord {
     style: P.style,
     params: snapshotParams(),
     images: { ...ed.images },
+    texLinks: ed.texLinks ? JSON.parse(JSON.stringify(ed.texLinks)) : undefined,
     pieces: snapshotPieces(),
     preset: { ...uiState },
     thumb: makeThumb(),
@@ -5895,7 +5896,7 @@ export async function loadAsset(id: string, o: { keepView?: boolean } = {}) {
     Object.assign(P, P0, a.params, keep);
     if (P.previewLod >= P.lodCount) P.previewLod = P.lodCount - 1;
     applyRT(rt);
-    ed = { id: a.id, images: { ...(a.images || {}) }, created: a.created, draft: !!a.draft };
+    ed = { id: a.id, images: { ...(a.images || {}) }, texLinks: a.texLinks ? JSON.parse(JSON.stringify(a.texLinks)) : undefined, created: a.created, draft: !!a.draft };
     rememberLast(a.id);
     Object.assign(uiState, UIS0, a.preset || {});
     if (!o.keepView) needFrame = true;
@@ -5907,6 +5908,7 @@ export async function loadAsset(id: string, o: { keepView?: boolean } = {}) {
   if (orphan && !groupMode) disposeRT(orphan);
   trimRuntimes();
   setSaveState('saved');
+  void refreshTexLinks();
   return true;
 }
 
@@ -6120,6 +6122,7 @@ export function saveTexture(rec: TextureGraphRecord): TextureGraphRecord {
   };
   lib.textures.set(next.id, next);
   persist('textures', next);
+  texLinkChanged(next.id);
   notify();
   return next;
 }
@@ -6155,10 +6158,49 @@ export async function deleteTexture(id: string) {
   notify();
 }
 
+/* ---- live texture links: a slot keeps following its Texture Maker texture */
+function recordTexLink(slot: string, rec: TextureGraphRecord, nodeId?: string) {
+  if (slot === 'ground') return;
+  ed.texLinks = { ...(ed.texLinks || {}), [slot]: { texId: rec.id, nodeId, applied: rec.updated || Date.now() } };
+}
+export function unlinkTexture(slot: string) {
+  if (!ed.texLinks?.[slot]) return;
+  const next = { ...ed.texLinks };
+  delete next[slot];
+  ed.texLinks = Object.keys(next).length ? next : undefined;
+  onEdited();
+  notify();
+}
+export const getTexLinks = () => ed.texLinks || {};
+let texLinkT: any = 0;
+function texLinkChanged(texId: string) {
+  if (!ed.texLinks || !Object.values(ed.texLinks).some((l) => l.texId === texId)) return;
+  clearTimeout(texLinkT);
+  texLinkT = setTimeout(() => void refreshTexLinks(), 500);
+}
+let texLinkBusy = false;
+/** Re-applies every linked texture that changed since it was last applied. */
+export async function refreshTexLinks(force = false) {
+  if (texLinkBusy || swapLock || loading || !ed.texLinks) return;
+  texLinkBusy = true;
+  try {
+    for (const [slot, l] of Object.entries({ ...ed.texLinks })) {
+      const rec = lib.textures.get(l.texId);
+      if (!rec) continue;
+      if (!force && (rec.updated || 0) <= l.applied) continue;
+      await applyTextureToAsset(l.texId, slot as TextureApplyTarget, { nodeId: l.nodeId, refresh: true });
+    }
+  } catch (err) {
+    console.warn('Texture link refresh failed', err);
+  } finally {
+    texLinkBusy = false;
+  }
+}
+
 export async function applyTextureToAsset(
   texId: string,
   target: TextureApplyTarget,
-  opts?: { nodeId?: string }
+  opts?: { nodeId?: string; refresh?: boolean }
 ): Promise<boolean> {
   const rec = lib.textures.get(texId);
   if (!rec) return false;
@@ -6237,6 +6279,7 @@ export async function applyTextureToAsset(
       ed.images.rockRoughness = roughnessUrl;
       ed.images.rockAo = aoUrl;
     }
+    recordTexLink(target, rec, opts?.nodeId);
     syncMaterials();
     rebuild();
     onEdited();
@@ -6246,51 +6289,55 @@ export async function applyTextureToAsset(
 
   const img = await loadDataImage(albedoUrl);
   let modeChanged = false;
+  const R = !!opts?.refresh;
+  const flags = (o: Partial<ForgeParams>) => {
+    if (!R) Object.assign(P, o);
+  };
+  const keepPieces = (k: 'grass' | 'leaf', na: Atlas) => {
+    const old = state.base[k];
+    if (R && old && old.pieces.length === na.pieces.length) applyPieceSettings(na, old.pieces.map(snapPiece));
+  };
   if (target === 'grass') {
-    modeChanged = P.mode !== 'grass';
-    P.mode = 'grass';
-    P.style = 'cards';
-    P.split = true;
-    P.clumpOn = false;
+    modeChanged = !R && P.mode !== 'grass';
+    flags({ mode: 'grass', style: 'cards', split: true, clumpOn: false });
     const r = splitImage(img, P);
     const na = makeAtlas(rec.name, r.W, r.H, r.data, r.pieces, img);
+    keepPieces('grass', na);
     setBase('grass', na);
     ed.images.grass = albedoUrl;
     if (r.pieces.length > 1) P.gUseAspect = true;
   } else if (target === 'leaf') {
-    modeChanged = P.mode === 'grass' || P.mode === 'rock';
+    modeChanged = !R && (P.mode === 'grass' || P.mode === 'rock');
     if (modeChanged) P.mode = 'bush';
-    P.style = 'cards';
-    P.split = true;
-    P.clumpOn = false;
+    flags({ style: 'cards', split: true, clumpOn: false });
     const r = splitImage(img, P);
     const na = makeAtlas(rec.name, r.W, r.H, r.data, r.pieces, img);
+    keepPieces('leaf', na);
     setBase('leaf', na);
     ed.images.leaf = albedoUrl;
   } else if (target === 'clump') {
-    modeChanged = P.mode === 'rock';
+    modeChanged = !R && P.mode === 'rock';
     if (modeChanged) P.mode = 'bush';
     const k = atlasKey();
-    P.style = 'cards';
-    P.split = true;
-    P.clumpOn = true;
+    flags({ style: 'cards', split: true, clumpOn: true });
     const r = splitImage(img, P);
     const na = makeAtlas(rec.name, r.W, r.H, r.data, r.pieces, img);
+    keepPieces(k, na);
     setBase(k, na);
     ed.images[k] = albedoUrl;
   } else if (target === 'card') {
-    modeChanged = P.mode === 'rock';
+    modeChanged = !R && P.mode === 'rock';
     if (modeChanged) P.mode = 'bush';
     const k = atlasKey();
-    P.style = 'cards';
-    P.split = false;
-    P.clumpOn = false;
+    flags({ style: 'cards', split: false, clumpOn: false });
     const r = splitImage(img, P);
     const na = makeAtlas(rec.name, r.W, r.H, r.data, r.pieces, img);
+    keepPieces(k, na);
     setBase(k, na);
     ed.images[k] = albedoUrl;
   }
 
+  recordTexLink(target, rec, opts?.nodeId);
   syncMaterials();
   rebuild(modeChanged);
   onEdited();
