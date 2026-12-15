@@ -673,6 +673,22 @@ export type TextureNodeType =
   | 'normal'
   | 'ao'
   | 'curvature'
+  | 'outline'
+  | 'dilate_erode'
+  | 'edge_falloff'
+  | 'translucency'
+  | 'color_variation'
+  | 'moss_dirt'
+  | 'pbr_split'
+  | 'gradient_split'
+  | 'threshold_quantize'
+  | 'curves'
+  | 'distance_field'
+  | 'mask_select'
+  | 'vector_warp'
+  | 'emboss_sharpen'
+  | 'pixelate'
+  | 'scratches'
   | 'output';
 
 export type TextureNodeCategory = 'Generator' | 'Filter' | 'Tiling' | 'PBR' | 'Output';
@@ -710,6 +726,12 @@ export interface TextureNodeDef {
    * listed (e.g. a legacy `out`) use the node's own params unchanged.
    */
   portParams?: Record<string, Record<string, number | string>>;
+  /**
+   * Multi-output nodes made of other node types: each output port is expanded
+   * into a node of `type` with `params` plus this node's params renamed via
+   * `map` (this node's param key -> target param key).
+   */
+  portTypes?: Record<string, { type: TextureNodeType; params?: Record<string, number | string>; map?: Record<string, string> }>;
   params: TextureParamDef[];
 }
 
