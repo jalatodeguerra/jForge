@@ -28,6 +28,7 @@ import {
   createTextureNode,
   evaluateTextureGraph,
   exportTexturePack,
+  exportGodotMaterial,
   getDefaultParams,
   lib,
   NODE_DEFS,
@@ -1107,7 +1108,7 @@ const TextureMakerInner: React.FC = () => {
     [applyUseSelected, previewNode, evaluateAndSaveNow, flashStatus]
   );
 
-  const handleExport = useCallback(async () => {
+  const handleExport = useCallback(async (godot = false) => {
     const rec = recordRef.current;
     if (!rec || exporting) return;
     setExporting(true);
@@ -1116,8 +1117,13 @@ const TextureMakerInner: React.FC = () => {
       const gNodes = toGraphNodes(nodesRef.current);
       const gEdges = toGraphEdges(edgesRef.current);
       const updatedRec = saveTexture({ ...rec, nodes: gNodes, edges: gEdges });
-      await exportTexturePack(updatedRec, exportRes);
-      flashStatus(`Exported ${exportRes}px PBR pack`);
+      if (godot) {
+        await exportGodotMaterial(updatedRec, exportRes);
+        flashStatus(`Exported ${exportRes}px Godot material`);
+      } else {
+        await exportTexturePack(updatedRec, exportRes);
+        flashStatus(`Exported ${exportRes}px PBR pack`);
+      }
     } finally {
       setExporting(false);
     }
@@ -1381,6 +1387,15 @@ const TextureMakerInner: React.FC = () => {
             onClick={() => void handleExport()}
           >
             {exporting ? 'Exporting…' : 'Export PBR (.zip)'}
+          </button>
+          <button
+            type="button"
+            className="btn sm"
+            disabled={exporting}
+            title="PNG maps plus a StandardMaterial3D .tres for Godot 4"
+            onClick={() => void handleExport(true)}
+          >
+            Godot material (.zip)
           </button>
         </div>
       </header>

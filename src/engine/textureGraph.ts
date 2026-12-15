@@ -8,6 +8,7 @@ import type {
   TextureOutputChannel,
 } from './types';
 import { makeZip } from './zip';
+import { godotSafe, makeStandardMaterialTres } from './godotExport';
 import { EXTRA_NODES } from './textureNodesExtra';
 
 /* ============================================================================
@@ -7010,6 +7011,28 @@ export async function exportTexturePack(rec: TextureGraphRecord, size = 1024): P
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `${safeTexName(rec.name)}_textures.zip`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+  return blob;
+}
+
+/** Godot 4 material: the PBR PNGs plus a StandardMaterial3D .tres, laid out for res://jforge/materials/<Name>/. */
+export async function exportGodotMaterial(rec: TextureGraphRecord, size = 1024): Promise<Blob> {
+  await preloadGraphImages(rec.nodes);
+  const res = evaluateTextureGraph(rec.nodes, rec.edges, size, { thumbs: false });
+  const channels: TextureOutputChannel[] = ['albedo', 'normal', 'roughness', 'ao', 'height'];
+  const base = godotSafe(rec.name);
+  const dir = `jforge/materials/${base}`;
+  const files = await Promise.all(
+    channels.map(async (ch) => ({ name: `${dir}/${ch}.png`, data: await canvasToPngBytes(res.channels[ch]) }))
+  );
+  files.push({ name: `${dir}/${base}.tres`, data: new TextEncoder().encode(makeStandardMaterialTres(`res://${dir}`)) });
+  const blob = makeZip(files);
+  if (typeof document !== 'undefined') {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${safeTexName(rec.name)}_godot_material.zip`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }

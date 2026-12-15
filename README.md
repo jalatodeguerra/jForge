@@ -10,6 +10,10 @@ A single-file, browser-based generator for game-ready vegetation and rocks: gras
 
 Open `index.html` in a modern browser, or serve the folder (`python3 -m http.server`) and open it. three.js loads from unpkg via an importmap, so it needs an internet connection.
 
+## Godot 4
+
+Export > "Export for Godot (.zip)" gives a scene per asset (`res://jforge/<Asset>/<Asset>.tscn`) with LODs switched by distance, alpha-cutout leaf materials and wind. Texture Maker has "Godot material (.zip)". For one-click delivery, download the editor plugin from Export > "Godot connection…", enable it in Godot, paste its pairing token, then "Send to Godot" (optionally with live sync). Details in [godot/README.md](godot/README.md).
+
 ## Interface
 
 A dark three-pane "Studio" layout:
