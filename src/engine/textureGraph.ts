@@ -1558,8 +1558,16 @@ function getCachedImage(src: string, onReady?: () => void): CachedImageEntry | n
   return entry;
 }
 
-export function preloadGraphImages(nodes: TextureGraphNode[]): Promise<void> {
+export function preloadGraphImages(rootNodes: TextureGraphNode[]): Promise<void> {
   const pending: Promise<void>[] = [];
+  const nodes: TextureGraphNode[] = [];
+  const collect = (list: TextureGraphNode[], depth: number) => {
+    for (const n of list) {
+      nodes.push(n);
+      if (n.data?.group && depth < 5) collect(n.data.group.nodes, depth + 1);
+    }
+  };
+  collect(rootNodes, 0);
   for (const node of nodes) {
     if (node.data?.nodeType !== 'image') continue;
     const src = strParam(node.data?.params, 'src', '');

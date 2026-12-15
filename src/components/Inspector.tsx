@@ -62,7 +62,7 @@ const TextureSlots: React.FC<{ onEdit: (id: string) => void }> = ({ onEdit }) =>
               setOver(null);
               if (id && lib.textures.has(id)) {
                 e.preventDefault();
-                void applyTextureToAsset(id, slot);
+                void applyTextureToAsset(id, slot, { link: true });
               }
             }}
           >
@@ -276,7 +276,7 @@ export const Inspector: React.FC = () => {
                         : P.mode === 'bush'
                           ? 'leaf'
                           : 'bark';
-                  void applyTextureToAsset(texId, target);
+                  void applyTextureToAsset(texId, target, { link: true });
                 }
               }}
             >

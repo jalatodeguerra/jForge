@@ -82,11 +82,11 @@ export function makeImpostorMaterial(bake: ImpostorBake, shared: { uTime: { valu
     uniforms: THREE.UniformsUtils.merge([
       THREE.UniformsLib.fog,
       {
-        uAtlas: { value: tex },
+        uAtlas: { value: null },
         uFrames: { value: bake.frames },
         uSize: { value: bake.radius * 2 },
         uCy: { value: bake.cy },
-        uSeason: shared.uSeason,
+        uSeason: { value: 0 },
       },
     ]),
     vertexShader: /* glsl */ `
@@ -104,7 +104,8 @@ export function makeImpostorMaterial(bake: ImpostorBake, shared: { uTime: { valu
         vec3 up = cross(dir, right);
         vec3 wp = ctr + (right * position.x + up * position.y) * uSize * sc;
         vLocal = vec2(position.x + 0.5, 0.5 - position.y);
-        vDir = dir; vInst = org;
+        vec3 lx = normalize(im[0].xyz), ly = normalize(im[1].xyz), lz = normalize(im[2].xyz);
+        vDir = vec3(dot(dir, lx), dot(dir, ly), dot(dir, lz)); vInst = org;
         #ifdef USE_INSTANCING_COLOR
         vCol = instanceColor;
         #else
@@ -148,5 +149,8 @@ export function makeImpostorMaterial(bake: ImpostorBake, shared: { uTime: { valu
         #include <fog_fragment>
       }`,
   });
+  // merge() clones uniforms, so attach the shared season uniform and the atlas afterwards
+  mat.uniforms.uSeason = shared.uSeason;
+  mat.uniforms.uAtlas = { value: tex };
   return mat;
 }

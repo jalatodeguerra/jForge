@@ -5097,13 +5097,16 @@ export async function handleFile(f: File | undefined | null, bark = false) {
     if (bark) {
       await setBark(img);
       ed.images.bark = url;
+      dropTexLink('bark');
     } else if (P.mode === 'rock') {
       setRockImage(img);
       ed.images.rock = url;
+      dropTexLink('rock');
     } else {
       const k = atlasKey();
       await setSheet(img, f.name);
       ed.images[k] = url;
+      dropTexLink(k);
     }
     onEdited();
   } catch (err: any) {
@@ -5178,7 +5181,7 @@ export async function godotInputForCurrent(): Promise<GodotAssetInput> {
         frames: bake.frames,
         radius: bake.radius,
         cy: bake.cy,
-        begin: Math.round(bake.radius * 90),
+        begin: Math.max(100, Math.round(bake.radius * 90)),
       };
     }
   }
@@ -5757,6 +5760,15 @@ function renderThumb(obj: THREE.Object3D) {
 }
 
 export function makeThumb() {
+  const fx = [scWindU.uWind.value, scWindU.uSeason.value];
+  scWindU.uWind.value = scWindU.uSeason.value = 0;
+  try {
+    return makeThumbInner();
+  } finally {
+    [scWindU.uWind.value, scWindU.uSeason.value] = fx;
+  }
+}
+function makeThumbInner() {
   syncMaterials();
   let o: THREE.Group;
   const was = [rockDraft, rockPreview];
@@ -6159,9 +6171,22 @@ export async function deleteTexture(id: string) {
 }
 
 /* ---- live texture links: a slot keeps following its Texture Maker texture */
+function noteTexLink(slot: string, rec: TextureGraphRecord, opts?: { nodeId?: string; refresh?: boolean; link?: boolean }) {
+  if (opts?.refresh) {
+    if (ed.texLinks?.[slot]) ed.texLinks[slot].applied = rec.updated || Date.now();
+  } else if (opts?.link) recordTexLink(slot, rec, opts.nodeId);
+  else dropTexLink(slot);
+}
 function recordTexLink(slot: string, rec: TextureGraphRecord, nodeId?: string) {
   if (slot === 'ground') return;
   ed.texLinks = { ...(ed.texLinks || {}), [slot]: { texId: rec.id, nodeId, applied: rec.updated || Date.now() } };
+}
+function dropTexLink(slot: string) {
+  if (ed.texLinks?.[slot]) {
+    const next = { ...ed.texLinks };
+    delete next[slot];
+    ed.texLinks = Object.keys(next).length ? next : undefined;
+  }
 }
 export function unlinkTexture(slot: string) {
   if (!ed.texLinks?.[slot]) return;
@@ -6179,32 +6204,45 @@ function texLinkChanged(texId: string) {
   texLinkT = setTimeout(() => void refreshTexLinks(), 500);
 }
 let texLinkBusy = false;
+let texLinkAgain = false;
 /** Re-applies every linked texture that changed since it was last applied. */
 export async function refreshTexLinks(force = false) {
-  if (texLinkBusy || swapLock || loading || !ed.texLinks) return;
+  if (texLinkBusy) {
+    texLinkAgain = true;
+    return;
+  }
+  if (swapLock || loading || !ed.texLinks) return;
   texLinkBusy = true;
+  const forId = ed.id;
   try {
     for (const [slot, l] of Object.entries({ ...ed.texLinks })) {
+      if (ed.id !== forId) break;
       const rec = lib.textures.get(l.texId);
       if (!rec) continue;
       if (!force && (rec.updated || 0) <= l.applied) continue;
-      await applyTextureToAsset(l.texId, slot as TextureApplyTarget, { nodeId: l.nodeId, refresh: true });
+      await applyTextureToAsset(l.texId, slot as TextureApplyTarget, { nodeId: l.nodeId, refresh: true, forId });
     }
   } catch (err) {
     console.warn('Texture link refresh failed', err);
   } finally {
     texLinkBusy = false;
+    if (texLinkAgain) {
+      texLinkAgain = false;
+      setTimeout(() => void refreshTexLinks(), 50);
+    }
   }
 }
 
 export async function applyTextureToAsset(
   texId: string,
   target: TextureApplyTarget,
-  opts?: { nodeId?: string; refresh?: boolean }
+  opts?: { nodeId?: string; refresh?: boolean; link?: boolean; forId?: string | null }
 ): Promise<boolean> {
   const rec = lib.textures.get(texId);
   if (!rec) return false;
+  const stale = () => !!opts?.refresh && (ed.id !== opts.forId || swapLock || loading);
   await preloadGraphImages(rec.nodes);
+  if (stale()) return false;
   if (target === 'ground') {
     if (!opts?.nodeId) return applyScatterGroundTexture(texId);
     const S = scatterMode;
@@ -6250,6 +6288,7 @@ export async function applyTextureToAsset(
       loadDataImage(roughnessUrl),
       loadDataImage(aoUrl),
     ]);
+    if (stale()) return false;
     if (target === 'bark') {
       if (state.bark) state.bark.dispose();
       clearBarkPBR();
@@ -6279,7 +6318,7 @@ export async function applyTextureToAsset(
       ed.images.rockRoughness = roughnessUrl;
       ed.images.rockAo = aoUrl;
     }
-    recordTexLink(target, rec, opts?.nodeId);
+    noteTexLink(target, rec, opts);
     syncMaterials();
     rebuild();
     onEdited();
@@ -6288,6 +6327,7 @@ export async function applyTextureToAsset(
   }
 
   const img = await loadDataImage(albedoUrl);
+  if (stale()) return false;
   let modeChanged = false;
   const R = !!opts?.refresh;
   const flags = (o: Partial<ForgeParams>) => {
@@ -6337,7 +6377,7 @@ export async function applyTextureToAsset(
     ed.images[k] = albedoUrl;
   }
 
-  recordTexLink(target, rec, opts?.nodeId);
+  noteTexLink(target, rec, opts);
   syncMaterials();
   rebuild(modeChanged);
   onEdited();
@@ -7516,12 +7556,14 @@ export const actions = {
   resetCard: () => {
     const k = atlasKey();
     delete ed.images[k];
+    dropTexLink(k);
     setBase(k, k === 'leaf' ? makeLeafAtlas(P.tLeafSheet) : makeGrassAtlas());
     notify();
     schedule();
   },
   resetBark: () => {
     delete ed.images.bark;
+    dropTexLink('bark');
     clearBarkPBR();
     state.barkCustom = false;
     state.barkBuilt = null;
@@ -7557,6 +7599,7 @@ export const actions = {
   },
   resetRock: () => {
     delete ed.images.rock;
+    dropTexLink('rock');
     clearRockPBR();
     if (state.rockTex) state.rockTex.dispose();
     state.rockTex = makeRockTex();
@@ -7657,6 +7700,7 @@ export const SECTIONS: SectionDef[] = [
       OP('tLeafSheet', 'Built-in leaf sheet', SHEETS, {
         onChange: (v) => {
           delete ed.images.leaf;
+          dropTexLink('leaf');
           setLeafBase(makeLeafAtlas(v));
         },
       }),
@@ -7871,6 +7915,7 @@ export const SECTIONS: SectionDef[] = [
         {
           onChange: () => {
             delete ed.images.bark;
+            dropTexLink('bark');
             clearBarkPBR();
             state.barkCustom = false;
             state.barkBuilt = null;
@@ -8915,7 +8960,7 @@ function scBuildMeshes(ly: ScatterLayerRuntime) {
         mesh.count = 0;
         mesh.visible = false;
         mesh.frustumCulled = false;
-        mesh.castShadow = !!ly.L.shadow;
+        mesh.castShadow = !!ly.L.shadow && !(ly.kit!.imp && lod === ly.kit!.lods[ly.kit!.lods.length - 1]);
         mesh.receiveShadow = true;
         mesh.userData.layer = ly.id;
         scRoot.add(mesh);
@@ -9273,7 +9318,7 @@ export function scApplyScene() {
   sun.castShadow = !!sc.shadows;
   scWindU.uWind.value = sc.windOn ? sc.wind : 0;
   for (const ly of S.layers.values()) {
-    if (ly.meshes) for (const arr of ly.meshes) for (const m of arr) m.castShadow = sc.shadows && !!ly.L.shadow;
+    if (ly.meshes) ly.meshes.forEach((arr, li) => { const imp = !!ly.kit?.imp && li === ly.meshes!.length - 1; for (const m of arr) m.castShadow = sc.shadows && !!ly.L.shadow && !imp; });
   }
   scLast.dirty = true;
 }
@@ -9985,8 +10030,19 @@ export async function createBiomeGroup(key: string): Promise<string | null> {
 }
 
 /** One zip for the whole current project. 'glb' gives GLBs per LOD in a folder per group, 'godot' gives the Godot zip. */
+/** Gives assets with the same (safe) name distinct names so their Godot folders do not overwrite each other. */
+function uniqueGodotNames(inputs: GodotAssetInput[]) {
+  const seen = new Set<string>();
+  for (const i of inputs) {
+    let n = i.name;
+    let k = 2;
+    while (seen.has(godotSafe(n))) n = `${i.name}_${k++}`;
+    i.name = n;
+    seen.add(godotSafe(n));
+  }
+}
+
 export async function exportProject(kind: 'glb' | 'godot') {
-  if (groupMode) closeGroup(true);
   flushSave();
   const pid = lib.projectId;
   const assets = [...lib.assets.values()].filter((a) => a.projectId === pid && !a.draft);
@@ -10001,6 +10057,7 @@ export async function exportProject(kind: 'glb' | 'godot') {
     if (kind === 'godot') {
       const inputs: GodotAssetInput[] = [];
       for (const a of assets) inputs.push(await withAsset(a, () => godotInputForCurrent()));
+      uniqueGodotNames(inputs);
       download(makeZip(godotZipFiles(inputs)), safeName(pname) + '_godot.zip');
       note(`Exported ${inputs.length} assets for Godot. Extract the zip into your project root.`);
     } else {
@@ -10195,6 +10252,12 @@ export async function scExportGodot(cap = 4000) {
       layers.push({ name: input.name, scene: `res://jforge/${base}/${base}.tscn`, matrices: mats });
     }
     if (!inputs.length) return;
+    uniqueGodotNames(inputs);
+    layers.forEach((l, i) => {
+      const base = godotSafe(inputs[i].name);
+      l.name = inputs[i].name;
+      l.scene = `res://jforge/${base}/${base}.tscn`;
+    });
     const tm = new THREE.Mesh(S.terr.geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, name: 'Terrain' }));
     tm.name = 'Terrain';
     const terrainGlb = new Uint8Array((await exporter.parseAsync(tm, { binary: true })) as ArrayBuffer);

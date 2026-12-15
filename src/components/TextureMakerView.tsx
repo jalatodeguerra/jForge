@@ -1872,6 +1872,9 @@ const TextureMakerInner: React.FC = () => {
                   data: {
                     ...created.data,
                     label: customLabel,
+                    ...(ctxNode.data.group
+                      ? { group: { ...JSON.parse(JSON.stringify(ctxNode.data.group)), id: 'grp_' + Math.random().toString(36).slice(2, 9) } }
+                      : {}),
                   },
                   selected: true,
                 };

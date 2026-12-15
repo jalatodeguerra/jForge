@@ -32,7 +32,10 @@ void vertex() {
 	vec3 up = cross(dir, right);
 	vec3 wp = ctr + (right * VERTEX.x + up * VERTEX.y) * size * sc;
 	v_local = vec2(VERTEX.x + 0.5, 0.5 - VERTEX.y);
-	v_dir = dir;
+	vec3 lx = normalize(MODEL_MATRIX[0].xyz);
+	vec3 ly = normalize(MODEL_MATRIX[1].xyz);
+	vec3 lz = normalize(MODEL_MATRIX[2].xyz);
+	v_dir = vec3(dot(dir, lx), dot(dir, ly), dot(dir, lz));
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(wp, 1.0);
 }
 
