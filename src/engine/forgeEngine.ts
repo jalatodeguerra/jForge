@@ -1,3 +1,4 @@
+import { historyRecord, historyReset, initHistory } from './history';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
@@ -5352,6 +5353,43 @@ function snapshotParams(): Partial<ForgeParams> {
   return o;
 }
 
+let labelMap: Map<string, string> | null = null;
+function controlLabel(key: string): string {
+  if (!labelMap) {
+    labelMap = new Map();
+    for (const sec of SECTIONS) {
+      let ctl: ControlDef[] = sec.controls || [];
+      if (!ctl.length && sec.build) {
+        try {
+          ctl = sec.build();
+        } catch {
+          ctl = [];
+        }
+      }
+      for (const c of ctl) if (c.key && !labelMap.has(c.key)) labelMap.set(c.key, c.label);
+    }
+  }
+  const l = labelMap.get(key);
+  if (l) return l;
+  if (key === 'name') return 'Rename';
+  return key.replace(/^t(?=[A-Z])/, '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());
+}
+
+/** Puts a history snapshot back into the editor and rebuilds. */
+function restoreParams(snap: Record<string, any>) {
+  const keep = { previewLod: P.previewLod, turntable: P.turntable };
+  Object.assign(P, P0, JSON.parse(JSON.stringify(snap)), keep);
+  if (P.previewLod >= P.lodCount) P.previewLod = P.lodCount - 1;
+  if (ed.id) {
+    const a = lib.assets.get(ed.id);
+    if (a) a.name = P.name;
+  }
+  rebuild(true);
+  onEdited();
+}
+
+initHistory({ snap: snapshotParams as any, apply: restoreParams, labelOf: controlLabel, notify: () => notify() });
+
 function snapshotPieces(): PiecesSnapshot {
   const L = state.atlas.leaf;
   const B = state.base.leaf;
@@ -5777,6 +5815,7 @@ export function saveExplicit() {
 
 export function onEdited() {
   if (loading || swapLock) return;
+  historyRecord();
   setSaveState('dirty');
   clearTimeout(saveTimer);
   const tick = () => {
@@ -5827,6 +5866,7 @@ export async function loadAsset(id: string, o: { keepView?: boolean } = {}) {
     Object.assign(uiState, UIS0, a.preset || {});
     if (!o.keepView) needFrame = true;
     rebuild(true);
+    historyReset();
   } finally {
     loading = false;
   }
@@ -5868,6 +5908,7 @@ export function newAsset() {
     Object.assign(uiState, UIS0);
     needFrame = true;
     rebuild(true);
+    historyReset();
   } finally {
     loading = false;
   }

@@ -70,6 +70,7 @@ import {
   VIEWS,
   viewState,
 } from '../engine/forgeEngine';
+import { getHistory, historyJump, redo, undo } from '../engine/history';
 import type { ArrangeMode, Atlas, CamAngle, CamProj, EnvName, Piece, ScatterCam } from '../engine/types';
 import { useForgeStore } from '../store/useForgeStore';
 import { Inspector } from './Inspector';
@@ -127,6 +128,33 @@ export const StudioView: React.FC = () => {
   const [groupNameDraft, setGroupNameDraft] = useState<string | null>(null);
   const [memFade, setMemFade] = useState<{ fl: boolean; fr: boolean }>({ fl: false, fr: false });
   const seedDoneRef = useRef(false);
+  const [histOpen, setHistOpen] = useState(false);
+  const histRef = useRef<HTMLDivElement>(null);
+
+  // Undo / redo shortcuts (not while typing in a text field)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || (t.tagName === 'INPUT' && !['range', 'checkbox', 'radio'].includes((t as HTMLInputElement).type)))) return;
+      const k = e.key.toLowerCase();
+      if (k === 'z' && !e.shiftKey) undo();
+      else if ((k === 'z' && e.shiftKey) || k === 'y') redo();
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
+    if (!histOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (histRef.current && !histRef.current.contains(e.target as Node)) setHistOpen(false);
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [histOpen]);
 
   // Mount Three.js viewport
   useEffect(() => {
@@ -373,6 +401,37 @@ export const StudioView: React.FC = () => {
         </div>
 
         <div className="grow" />
+
+        <div className="hist" ref={histRef}>
+          <button type="button" className="btn sm ghost" id="btnUndo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!getHistory().canUndo} onClick={() => undo()}>
+            ↶
+          </button>
+          <button type="button" className="btn sm ghost" id="btnRedo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!getHistory().canRedo} onClick={() => redo()}>
+            ↷
+          </button>
+          <button type="button" className="btn sm ghost" id="btnHistory" aria-haspopup="true" aria-expanded={histOpen} onClick={() => setHistOpen((v) => !v)}>
+            History
+          </button>
+          {histOpen && (
+            <div className="menu hist-panel" id="histPanel" role="list">
+              {[...getHistory().entries]
+                .map((en, i) => ({ en, i }))
+                .reverse()
+                .map(({ en, i }) => (
+                  <button
+                    key={i + '-' + en.t}
+                    type="button"
+                    role="listitem"
+                    className={i === getHistory().index ? 'on' : i > getHistory().index ? 'future' : ''}
+                    onClick={() => historyJump(i)}
+                  >
+                    <span>{en.label}</span>
+                    <small>{new Date(en.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</small>
+                  </button>
+                ))}
+            </div>
+          )}
+        </div>
 
         <button
           type="button"
