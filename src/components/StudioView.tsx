@@ -1,3 +1,4 @@
+import { GodotDialog } from './GodotDialog';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   actions,
@@ -16,6 +17,7 @@ import {
   exportFiles,
   exportGLB,
   exportGroup,
+  exportGodot,
   exportPiecesSafe,
   flushSave,
   fmtK,
@@ -115,6 +117,7 @@ export const StudioView: React.FC = () => {
   const seedInputRef = useRef<HTMLInputElement>(null);
 
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [godotOpen, setGodotOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [piecesCollapsed, setPiecesCollapsed] = useState(false);
   const [libCollapsed, setLibCollapsed] = useState(false);
@@ -466,6 +469,27 @@ export const StudioView: React.FC = () => {
             >
               Check export size
             </button>
+            <hr />
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setExportMenuOpen(false);
+                void exportGodot('zip');
+              }}
+            >
+              Export for Godot (.zip)
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setExportMenuOpen(false);
+                setGodotOpen(true);
+              }}
+            >
+              Godot connection…
+            </button>
             {inGroup && (
               <>
                 <hr data-k="groupsep" />
@@ -480,12 +504,23 @@ export const StudioView: React.FC = () => {
                 >
                   Export group (.glb)
                 </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    void exportGodot('zip', true);
+                  }}
+                >
+                  Export group for Godot (.zip)
+                </button>
               </>
             )}
           </div>
         </div>
       </header>
 
+      {godotOpen && <GodotDialog inGroup={inGroup} onClose={() => setGodotOpen(false)} />}
       <main>
         <StudioSidebar
           collapsed={libCollapsed}

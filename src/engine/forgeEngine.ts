@@ -82,6 +82,7 @@ import type {
   ViewMode,
 } from './types';
 import { crc32, makeZip } from './zip';
+import { godotZipFiles, sendToGodot, loadGodotSettings, type GodotAssetInput } from './godotExport';
 
 export * from './types';
 export * from './presets';
@@ -5115,12 +5116,16 @@ function download(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 
-export async function exportFiles(pieceOverride: number | null = null, suffix = '') {
+export async function exportFiles(pieceOverride: number | null = null, suffix = '', meta?: { height: number; tris: number[] }) {
   syncMaterials();
   const files: { name: string; data: Uint8Array }[] = [];
   for (let l = 0; l < P.lodCount; l++) {
     const o = buildObject(l, pieceOverride);
     o.name = safeName(P.name) + suffix + (P.lodCount > 1 ? '_LOD' + l : '');
+    if (meta) {
+      if (l === 0) meta.height = Math.max(0.1, new THREE.Box3().setFromObject(o).max.y);
+      meta.tris.push(stats(o).tris);
+    }
     const buf = (await exporter.parseAsync(o, { binary: true })) as ArrayBuffer;
     const patched = await patchGLB(buf, l);
     files.push({ name: o.name + '.glb', data: new Uint8Array(patched) });
@@ -5132,6 +5137,45 @@ export async function exportFiles(pieceOverride: number | null = null, suffix = 
 function deliver(files: { name: string; data: Uint8Array }[], zipName: string) {
   if (files.length === 1) download(new Blob([files[0].data as BlobPart], { type: 'model/gltf-binary' }), files[0].name);
   else download(makeZip(files), zipName);
+}
+
+/* ---- Godot ---- */
+export async function godotInputForCurrent(): Promise<GodotAssetInput> {
+  const meta = { height: 1, tris: [] as number[] };
+  const files = await exportFiles(null, '', meta);
+  return { name: P.name, lods: files, height: meta.height, wind: P.mode !== 'rock', tris: meta.tris };
+}
+
+export async function godotInputsForGroup(): Promise<GodotAssetInput[]> {
+  if (!groupMode) return [];
+  flushSave();
+  const out: GodotAssetInput[] = [];
+  for (const m of groupMode.group.members) {
+    const a = lib.assets.get(m.assetId);
+    if (a) out.push(await withAsset(a, () => godotInputForCurrent()));
+  }
+  return out;
+}
+
+/** target: 'zip' downloads a zip, 'plugin' sends to the Godot editor plugin. */
+export async function exportGodot(target: 'zip' | 'plugin', wholeGroup = false) {
+  busy(true);
+  try {
+    const inputs = wholeGroup ? await godotInputsForGroup() : [await godotInputForCurrent()];
+    if (!inputs.length) return;
+    if (target === 'zip') {
+      const label = wholeGroup && groupMode ? groupMode.group.name : P.name;
+      download(makeZip(godotZipFiles(inputs)), safeName(label) + '_godot.zip');
+      note('Godot zip exported. Extract it into your project root.');
+    } else {
+      const scene = await sendToGodot(inputs);
+      note('Sent to Godot: ' + scene);
+    }
+  } catch (err: any) {
+    note('Godot export failed: ' + (err?.message || err));
+  } finally {
+    busy(false);
+  }
 }
 
 export async function exportGLB() {
@@ -5695,7 +5739,27 @@ export function saveCurrent(explicit = false): AssetRecord {
   lib.assets.set(rec.id, rec);
   persist('assets', rec);
   setSaveState('saved');
+  liveSyncSoon();
   return rec;
+}
+
+/* Live sync to the Godot plugin: resend the current asset shortly after each autosave. */
+let liveTimer = 0;
+let liveBusy = false;
+function liveSyncSoon() {
+  if (typeof window === 'undefined' || !loadGodotSettings().live || groupMode || scatterMode) return;
+  clearTimeout(liveTimer);
+  liveTimer = window.setTimeout(async () => {
+    if (liveBusy || swapLock) return liveSyncSoon();
+    liveBusy = true;
+    try {
+      await sendToGodot([await godotInputForCurrent()]);
+    } catch {
+      /* Godot not running or token wrong: stay quiet, the dialog shows the status */
+    } finally {
+      liveBusy = false;
+    }
+  }, 1500);
 }
 
 export function saveExplicit() {
@@ -9304,6 +9368,8 @@ if (typeof window !== 'undefined') {
       return current;
     },
     exportGLB,
+    exportGodot,
+    godotInputForCurrent,
     get actions() {
       return actions;
     },

@@ -1,0 +1,200 @@
+@tool
+extends Node
+## Tiny local HTTP server that lets the jForge web app send assets straight into
+## this project. Listens on 127.0.0.1 only, and every import needs the pairing token.
+##
+##   GET  /ping    -> {"ok":true, "name":"jforge-godot", "auth":bool}
+##   POST /import  -> body is a zip; files under "jforge/" are written to res://jforge/
+
+signal imported(scene_path: String, files: PackedStringArray)
+
+const MAX_BODY := 256 * 1024 * 1024
+const ALLOWED_EXT := ["glb", "tscn", "tres", "png", "jpg", "jpeg", "json"]
+const ROOT_DIR := "jforge/"
+const SETTING_PORT := "jforge/port"
+const SETTING_TOKEN := "jforge/token"
+const DEFAULT_PORT := 47653
+
+var port: int = DEFAULT_PORT
+var token: String = ""
+var listening := false
+var last_error := ""
+
+var _server := TCPServer.new()
+var _clients: Array[Dictionary] = []
+
+
+func start() -> void:
+	var es := EditorInterface.get_editor_settings()
+	if es.has_setting(SETTING_PORT):
+		port = int(es.get_setting(SETTING_PORT))
+	else:
+		es.set_setting(SETTING_PORT, DEFAULT_PORT)
+	if es.has_setting(SETTING_TOKEN) and str(es.get_setting(SETTING_TOKEN)) != "":
+		token = str(es.get_setting(SETTING_TOKEN))
+	else:
+		regenerate_token()
+	var err := _server.listen(port, "127.0.0.1")
+	listening = err == OK
+	last_error = "" if listening else "Could not listen on port %d (%s)" % [port, error_string(err)]
+	set_process(listening)
+
+
+func stop() -> void:
+	for c in _clients:
+		(c["peer"] as StreamPeerTCP).disconnect_from_host()
+	_clients.clear()
+	_server.stop()
+	listening = false
+
+
+func regenerate_token() -> void:
+	var chars := "abcdefghijkmnpqrstuvwxyz23456789"
+	var crypto := Crypto.new()
+	var bytes := crypto.generate_random_bytes(12)
+	var t := ""
+	for b in bytes:
+		t += chars[b % chars.length()]
+	token = t
+	EditorInterface.get_editor_settings().set_setting(SETTING_TOKEN, token)
+
+
+func _process(_dt: float) -> void:
+	while _server.is_connection_available():
+		var peer := _server.take_connection()
+		_clients.append({"peer": peer, "buf": PackedByteArray(), "t": Time.get_ticks_msec()})
+	for i in range(_clients.size() - 1, -1, -1):
+		var c := _clients[i]
+		var peer: StreamPeerTCP = c["peer"]
+		peer.poll()
+		var st := peer.get_status()
+		if st == StreamPeerTCP.STATUS_ERROR or st == StreamPeerTCP.STATUS_NONE:
+			_clients.remove_at(i)
+			continue
+		var n := peer.get_available_bytes()
+		if n > 0:
+			var r := peer.get_data(n)
+			if r[0] == OK:
+				var b: PackedByteArray = c["buf"]
+				b.append_array(r[1])
+				c["buf"] = b
+		if _try_handle(c):
+			peer.disconnect_from_host()
+			_clients.remove_at(i)
+		elif Time.get_ticks_msec() - int(c["t"]) > 60000:
+			peer.disconnect_from_host()
+			_clients.remove_at(i)
+
+
+# Returns true once the request has been answered.
+func _try_handle(c: Dictionary) -> bool:
+	var buf: PackedByteArray = c["buf"]
+	var head_end := _find_header_end(buf)
+	if head_end < 0:
+		return false
+	var head := buf.slice(0, head_end).get_string_from_utf8()
+	var lines := head.split("\r\n")
+	var req := lines[0].split(" ")
+	if req.size() < 2:
+		_respond(c, 400, {"ok": false, "error": "bad request"})
+		return true
+	var method := req[0]
+	var path := req[1].split("?")[0]
+	var headers := {}
+	for i in range(1, lines.size()):
+		var kv := lines[i].split(":", true, 1)
+		if kv.size() == 2:
+			headers[kv[0].strip_edges().to_lower()] = kv[1].strip_edges()
+	var length := int(headers.get("content-length", "0"))
+	if length > MAX_BODY:
+		_respond(c, 413, {"ok": false, "error": "too large"})
+		return true
+	if buf.size() - (head_end + 4) < length:
+		return false
+	var body := buf.slice(head_end + 4, head_end + 4 + length)
+
+	if method == "OPTIONS":
+		_respond(c, 204, null)
+	elif method == "GET" and path == "/ping":
+		_respond(c, 200, {"ok": true, "name": "jforge-godot", "version": 1, "auth": headers.get("x-jforge-token", "") == token})
+	elif method == "POST" and path == "/import":
+		if headers.get("x-jforge-token", "") != token:
+			_respond(c, 401, {"ok": false, "error": "wrong or missing pairing token"})
+		else:
+			var res := _import_zip(body)
+			_respond(c, 200 if res.get("ok", false) else 400, res)
+	else:
+		_respond(c, 404, {"ok": false, "error": "not found"})
+	return true
+
+
+func _find_header_end(buf: PackedByteArray) -> int:
+	for i in range(0, buf.size() - 3):
+		if buf[i] == 13 and buf[i + 1] == 10 and buf[i + 2] == 13 and buf[i + 3] == 10:
+			return i
+	return -1
+
+
+func _respond(c: Dictionary, code: int, data: Variant) -> void:
+	var peer: StreamPeerTCP = c["peer"]
+	var body := PackedByteArray()
+	if data != null:
+		body = JSON.stringify(data).to_utf8_buffer()
+	var status := {200: "OK", 204: "No Content", 400: "Bad Request", 401: "Unauthorized", 404: "Not Found", 413: "Payload Too Large"}
+	var h := "HTTP/1.1 %d %s\r\n" % [code, status.get(code, "OK")]
+	h += "Access-Control-Allow-Origin: *\r\n"
+	h += "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
+	h += "Access-Control-Allow-Headers: Content-Type, X-JForge-Token\r\n"
+	h += "Access-Control-Allow-Private-Network: true\r\n"
+	h += "Access-Control-Max-Age: 600\r\n"
+	h += "Content-Type: application/json\r\n"
+	h += "Content-Length: %d\r\nConnection: close\r\n\r\n" % body.size()
+	peer.put_data(h.to_utf8_buffer())
+	if body.size() > 0:
+		peer.put_data(body)
+
+
+func _import_zip(data: PackedByteArray) -> Dictionary:
+	var tmp := "user://jforge_incoming.zip"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		return {"ok": false, "error": "cannot write temp file"}
+	f.store_buffer(data)
+	f.close()
+	var zip := ZIPReader.new()
+	if zip.open(tmp) != OK:
+		return {"ok": false, "error": "not a valid zip"}
+	var written := PackedStringArray()
+	var scene := ""
+	for name in zip.get_files():
+		var rel := _clean_path(name)
+		if rel == "":
+			continue
+		var abs_path := "res://" + rel
+		DirAccess.make_dir_recursive_absolute(abs_path.get_base_dir())
+		var out := FileAccess.open(abs_path, FileAccess.WRITE)
+		if out == null:
+			continue
+		out.store_buffer(zip.read_file(name))
+		out.close()
+		written.append(abs_path)
+		if abs_path.ends_with(".tscn") and scene == "":
+			scene = abs_path
+	zip.close()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
+	if written.is_empty():
+		return {"ok": false, "error": "zip had no importable files under jforge/"}
+	imported.emit(scene, written)
+	return {"ok": true, "scene": scene, "files": Array(written)}
+
+
+# Only plain relative paths under jforge/ with a known extension are accepted.
+func _clean_path(p: String) -> String:
+	p = p.replace("\\", "/")
+	if p.ends_with("/") or p.begins_with("/") or p.contains("..") or p.contains(":"):
+		return ""
+	if not p.begins_with(ROOT_DIR):
+		return ""
+	if not ALLOWED_EXT.has(p.get_extension().to_lower()):
+		return ""
+	return p
