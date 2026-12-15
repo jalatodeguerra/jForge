@@ -492,7 +492,22 @@ export const NODE_DEFS: Record<TextureNodeType, TextureNodeDef> = {
     label: 'Channel Split',
     category: 'Filter',
     inputs: [{ id: 'in', label: 'In' }],
-    outputs: [{ id: 'out', label: 'Out' }],
+    // 'out' follows the Channel param (kept for older graphs); the rest are fixed channels.
+    outputs: [
+      { id: 'out', label: 'Selected' },
+      { id: 'r', label: 'R' },
+      { id: 'g', label: 'G' },
+      { id: 'b', label: 'B' },
+      { id: 'a', label: 'A' },
+      { id: 'luma', label: 'Luma' },
+    ],
+    portParams: {
+      r: { channel: 'r' },
+      g: { channel: 'g' },
+      b: { channel: 'b' },
+      a: { channel: 'a' },
+      luma: { channel: 'luma' },
+    },
     params: [
       {
         key: 'channel',
@@ -6729,11 +6744,98 @@ function evaluateTextureGraphFallback(
    PUBLIC EVALUATOR & EXPORT
    ============================================================================ */
 
-export function evaluateTextureGraph(
+const PORT_SEP = '::';
+
+/**
+ * Multi-output support: a node whose def has `portParams` is expanded into one
+ * virtual node per used output port (id `<node>::<port>`), each with that
+ * port's param overrides and a copy of the node's input edges. Edges leaving
+ * the port are rewired to the virtual node, so the evaluators stay
+ * single-output. Returns the expanded graph and a map original id -> the
+ * virtual id that represents the node (its preview/thumbnail).
+ */
+export function expandMultiOutputNodes(
   nodes: TextureGraphNode[],
-  edges: TextureGraphEdge[],
+  edges: TextureGraphEdge[]
+): { nodes: TextureGraphNode[]; edges: TextureGraphEdge[]; primary: Map<string, string> } {
+  const primary = new Map<string, string>();
+  const multi = new Map<string, string[]>(); // node id -> ports to instantiate
+  for (const n of nodes) {
+    const def = n.data?.nodeType ? NODE_DEFS[n.data.nodeType] : undefined;
+    if (!def?.portParams) continue;
+    const used = new Set<string>();
+    for (const e of edges) if (e.source === n.id) used.add(e.sourceHandle || 'out');
+    const ports = def.outputs.map((o) => o.id).filter((id) => used.has(id));
+    if (ports.length === 0) ports.push(def.outputs[0].id);
+    multi.set(n.id, ports);
+    primary.set(n.id, n.id + PORT_SEP + ports[0]);
+  }
+  if (multi.size === 0) return { nodes, edges, primary };
+
+  const outNodes: TextureGraphNode[] = [];
+  for (const n of nodes) {
+    const ports = multi.get(n.id);
+    if (!ports) {
+      outNodes.push(n);
+      continue;
+    }
+    const over = NODE_DEFS[n.data.nodeType].portParams!;
+    for (const port of ports) {
+      outNodes.push({
+        ...n,
+        id: n.id + PORT_SEP + port,
+        data: { ...n.data, params: { ...(n.data.params || {}), ...(over[port] || {}) } },
+      });
+    }
+  }
+
+  const outEdges: TextureGraphEdge[] = [];
+  for (const e of edges) {
+    const srcPorts = multi.get(e.source);
+    const dstPorts = multi.get(e.target);
+    const srcs = srcPorts
+      ? [e.source + PORT_SEP + (e.sourceHandle || 'out')]
+      : [e.source];
+    const dsts = dstPorts ? dstPorts.map((p) => e.target + PORT_SEP + p) : [e.target];
+    for (const s of srcs) {
+      for (const d of dsts) {
+        outEdges.push({ ...e, id: srcPorts || dstPorts ? `${e.id}@${s}>${d}` : e.id, source: s, target: d });
+      }
+    }
+  }
+  return { nodes: outNodes, edges: outEdges, primary };
+}
+
+function mapMultiOutputResult(res: TextureEvalResult, primary: Map<string, string>): TextureEvalResult {
+  if (primary.size === 0) return res;
+  for (const [orig, virt] of primary) {
+    if (res.nodeThumbs[virt]) res.nodeThumbs[orig] = res.nodeThumbs[virt];
+    if (res.nodeCanvases[virt]) res.nodeCanvases[orig] = res.nodeCanvases[virt];
+    if (res.nodeDataUrls[virt]) res.nodeDataUrls[orig] = res.nodeDataUrls[virt];
+  }
+  return res;
+}
+
+export function evaluateTextureGraph(
+  rawNodes: TextureGraphNode[],
+  rawEdges: TextureGraphEdge[],
   size = 256,
   opts: { thumbs?: boolean; onImageReady?: () => void; targetNodeId?: string } = {}
+): TextureEvalResult {
+  const ex = expandMultiOutputNodes(rawNodes, rawEdges);
+  const nodes = ex.nodes;
+  const edges = ex.edges;
+  if (opts.targetNodeId && ex.primary.has(opts.targetNodeId)) {
+    opts = { ...opts, targetNodeId: ex.primary.get(opts.targetNodeId) };
+  }
+  return mapMultiOutputResult(evaluateExpanded(nodes, edges, size, opts), ex.primary);
+}
+
+function evaluateExpanded(
+  nodes: TextureGraphNode[],
+  edges: TextureGraphEdge[],
+  size: number,
+  opts: { thumbs?: boolean; onImageReady?: () => void; targetNodeId?: string }
 ): TextureEvalResult {
   const includeThumbs = opts.thumbs !== false;
   const glState = getGLState();

@@ -704,6 +704,12 @@ export interface TextureNodeDef {
   category: TextureNodeCategory;
   inputs: TexturePortDef[];
   outputs: TexturePortDef[];
+  /**
+   * Multi-output nodes: per-output-port param overrides. Each listed port is
+   * evaluated as its own copy of the node with these params applied. Ports not
+   * listed (e.g. a legacy `out`) use the node's own params unchanged.
+   */
+  portParams?: Record<string, Record<string, number | string>>;
   params: TextureParamDef[];
 }
 
