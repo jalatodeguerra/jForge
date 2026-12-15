@@ -8,12 +8,13 @@ import type {
   TextureOutputChannel,
 } from './types';
 import { makeZip } from './zip';
+import { EXTRA_NODES } from './textureNodesExtra';
 
 /* ============================================================================
    NODE DEFINITIONS
    ============================================================================ */
 
-export const NODE_DEFS: Record<TextureNodeType, TextureNodeDef> = {
+const BASE_NODE_DEFS = {
   simplex: {
     type: 'simplex',
     label: 'Simplex Noise',
@@ -293,7 +294,12 @@ export const NODE_DEFS: Record<TextureNodeType, TextureNodeDef> = {
     category: 'Generator',
     // Optional stamp: when connected it replaces the built-in Shape.
     inputs: [{ id: 'stamp', label: 'Stamp' }],
-    outputs: [{ id: 'out', label: 'Out' }],
+    // 'id' output: same layout, each stamp filled with a random gray value (feeds Color Variation).
+    outputs: [
+      { id: 'out', label: 'Out' },
+      { id: 'id', label: 'ID' },
+    ],
+    portParams: { id: { output: 'id' } },
     params: [
       {
         key: 'shape',
@@ -333,6 +339,16 @@ export const NODE_DEFS: Record<TextureNodeType, TextureNodeDef> = {
         default: 'yes',
       },
       { key: 'seed', label: 'Seed', type: 'range', min: 0, max: 999, step: 1, default: 1 },
+      {
+        key: 'output',
+        label: 'Output',
+        type: 'select',
+        options: [
+          { value: 'image', label: 'Image' },
+          { value: 'id', label: 'Stamp ID' },
+        ],
+        default: 'image',
+      },
     ],
   },
   cellular_fbm: {
@@ -994,7 +1010,12 @@ export const NODE_DEFS: Record<TextureNodeType, TextureNodeDef> = {
       { key: 'aoDefault', label: 'Default AO', type: 'range', min: 0, max: 1, step: 0.05, default: 1.0 },
     ],
   },
-};
+} as unknown as Record<TextureNodeType, TextureNodeDef>;
+
+export const NODE_DEFS: Record<TextureNodeType, TextureNodeDef> = {
+  ...BASE_NODE_DEFS,
+  ...(Object.fromEntries(Object.entries(EXTRA_NODES).map(([k, v]) => [k, v!.def])) as Partial<Record<TextureNodeType, TextureNodeDef>>),
+} as Record<TextureNodeType, TextureNodeDef>;
 
 export function getDefaultParams(nodeType: TextureNodeType): Record<string, number | string> {
   const def = NODE_DEFS[nodeType];
@@ -3048,6 +3069,7 @@ uniform float u_sizeRand;
 uniform float u_rotRand;
 uniform float u_opacity;
 uniform int u_alphaOut; // 1=yes, 0=no
+uniform int u_idOut; // 1 = per-stamp random ID instead of colour
 uniform int u_seed;
 uniform sampler2D u_stamp;
 uniform int u_hasStamp;
@@ -3099,7 +3121,7 @@ void main() {
         vec4 st = textureLod(u_stamp, suv, 0.0);
         float sl = dot(st.rgb, vec3(0.299, 0.587, 0.114));
         mask = u_stampLuma == 1 ? sl : st.a;
-        col = (u_alphaOut == 1 ? st.rgb : vec3(sl)) * (0.7 + 0.3 * rnd3.y);
+        col = ((u_alphaOut == 1 || u_idOut == 1) ? st.rgb : vec3(sl)) * (0.7 + 0.3 * rnd3.y);
         lum = col.r;
       } else {
         float sd = evalShapeSDF(lp, u_shape);
@@ -3107,9 +3129,10 @@ void main() {
         mask = 1.0 - smoothstep(-aa, aa, sd);
         col = vec3(lum);
       }
+      if (u_idOut == 1) col = vec3(fract(rnd1.x * 13.37 + rnd2.x * 7.1 + 0.05));
       if (mask <= 0.001) continue;
       float saAlpha = mask * u_opacity;
-      if (u_alphaOut == 1) {
+      if ((u_alphaOut == 1 || u_idOut == 1)) {
         acc.rgb = col * saAlpha + acc.rgb * (1.0 - saAlpha);
         acc.a = saAlpha + acc.a * (1.0 - saAlpha);
       } else {
@@ -3117,7 +3140,7 @@ void main() {
       }
     }
   }
-  if (u_alphaOut == 1) {
+  if ((u_alphaOut == 1 || u_idOut == 1)) {
     vec3 outRgb = acc.a > 0.0001 ? acc.rgb / acc.a : vec3(0.0);
     outColor = vec4(clamp(outRgb, 0.0, 1.0), clamp(acc.a, 0.0, 1.0));
   } else {
@@ -3771,6 +3794,7 @@ const FS_BY_TYPE: Record<string, string> = {
   curvature: FS_CURVATURE,
   solid: FS_SOLID,
 };
+for (const [k, spec] of Object.entries(EXTRA_NODES)) if (spec?.fs) FS_BY_TYPE[k] = spec.fs;
 
 /* ============================================================================
    LAZY WEBGL2 GPU CONTEXT
@@ -4390,6 +4414,7 @@ function evaluateTextureGraphWebGL2(
         gl.uniform1f(gl.getUniformLocation(prog, 'u_rotRand'), numParam(params, 'rotRand', 1));
         gl.uniform1f(gl.getUniformLocation(prog, 'u_opacity'), numParam(params, 'opacity', 0.9));
         gl.uniform1i(gl.getUniformLocation(prog, 'u_alphaOut'), strParam(params, 'alphaOut', 'yes') === 'no' ? 0 : 1);
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_idOut'), strParam(params, 'output', 'image') === 'id' ? 1 : 0);
         gl.uniform1i(gl.getUniformLocation(prog, 'u_seed'), Math.round(numParam(params, 'seed', 1)));
         const stampTex = getInTex('stamp');
         gl.uniform1i(gl.getUniformLocation(prog, 'u_hasStamp'), stampTex ? 1 : 0);
@@ -4646,6 +4671,29 @@ function evaluateTextureGraphWebGL2(
         bindTex(gl, 0, getInTex('in') || neutralRT.tex, gl.getUniformLocation(prog, 'u_in'));
         gl.uniform1i(gl.getUniformLocation(prog, 'u_mode'), strParam(params, 'mode', 'unpremultiply') === 'premultiply' ? 1 : 0);
         gl.uniform1f(gl.getUniformLocation(prog, 'u_alphaFloor'), numParam(params, 'alphaFloor', 0.01));
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else if (EXTRA_NODES[nt]?.fs) {
+        const spec = EXTRA_NODES[nt]!;
+        const prog = getProgram(st, nt);
+        gl.useProgram(prog);
+        let unit = 0;
+        for (const [uName, port] of spec.samplers || []) {
+          const t = getInTex(port);
+          bindTex(gl, unit++, t || neutralRT.tex, gl.getUniformLocation(prog, uName));
+          gl.uniform1i(gl.getUniformLocation(prog, 'u_has_' + port), t ? 1 : 0);
+        }
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_size'), size);
+        const uv = spec.uniforms ? spec.uniforms(params) : {};
+        for (const [name, val] of Object.entries(uv)) {
+          const loc = gl.getUniformLocation(prog, name);
+          if (!loc) continue;
+          if (typeof val === 'number') gl.uniform1f(loc, val);
+          else if (Array.isArray(val)) {
+            if (val.length === 2) gl.uniform2f(loc, val[0], val[1]);
+            else if (val.length === 3) gl.uniform3f(loc, val[0], val[1], val[2]);
+            else gl.uniform4f(loc, val[0], val[1], val[2], val[3]);
+          } else gl.uniform1i(loc, val.i);
+        }
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       } else if (nt === 'edge_bleed') {
         const prog = getProgram(st, 'edge_bleed');
@@ -6142,7 +6190,8 @@ function evaluateTextureGraphFallback(
             const sizeRand = numParam(params, 'sizeRand', 0.35);
             const rotRand = numParam(params, 'rotRand', 1);
             const opacity = numParam(params, 'opacity', 0.9);
-            const alphaOut = strParam(params, 'alphaOut', 'yes') !== 'no';
+            const idOut = strParam(params, 'output', 'image') === 'id';
+            const alphaOut = idOut || strParam(params, 'alphaOut', 'yes') !== 'no';
             const seed = Math.round(numParam(params, 'seed', 1));
             const stampBuf = getIn('stamp');
             const stampLuma = strParam(params, 'stampMask', 'alpha') === 'luma';
@@ -6211,6 +6260,7 @@ function evaluateTextureGraphFallback(
                   mask = 1 - cpuSmoothstep(-aa, aa, sd);
                   cr = cg = cb = lum;
                 }
+                if (idOut) cr = cg = cb = (rnd1[0] * 13.37 + rnd2[0] * 7.1 + 0.05) % 1;
                 if (mask <= 0.001) continue;
                 const saAlpha = mask * opacity;
                 if (alphaOut) {
@@ -6735,6 +6785,14 @@ function evaluateTextureGraphFallback(
                 }
               }
             }
+          } else if (EXTRA_NODES[nt]?.fs) {
+            // New (GPU-only) nodes: the CPU fallback passes the first connected input through.
+            const first = (EXTRA_NODES[nt]!.samplers || []).map(([, port]) => getIn(port)).find(Boolean);
+            const src = first || neutral;
+            r = src[idx];
+            g = src[idx + 1];
+            b = src[idx + 2];
+            alpha = src[idx + 3];
           }
 
           out[idx] = clamp01(r);
@@ -6814,7 +6872,7 @@ export function expandMultiOutputNodes(
   const multi = new Map<string, string[]>(); // node id -> ports to instantiate
   for (const n of nodes) {
     const def = n.data?.nodeType ? NODE_DEFS[n.data.nodeType] : undefined;
-    if (!def?.portParams) continue;
+    if (!def?.portParams && !def?.portTypes) continue;
     const used = new Set<string>();
     for (const e of edges) if (e.source === n.id) used.add(e.sourceHandle || 'out');
     const ports = def.outputs.map((o) => o.id).filter((id) => used.has(id));
@@ -6831,8 +6889,25 @@ export function expandMultiOutputNodes(
       outNodes.push(n);
       continue;
     }
-    const over = NODE_DEFS[n.data.nodeType].portParams!;
+    const ndef = NODE_DEFS[n.data.nodeType];
+    const over = ndef.portParams || {};
     for (const port of ports) {
+      const pt = ndef.portTypes?.[port];
+      if (pt) {
+        const own = { ...getDefaultParams(n.data.nodeType), ...(n.data.params || {}) };
+        const mapped: Record<string, number | string> = {};
+        for (const [from, to] of Object.entries(pt.map || {})) if (own[from] !== undefined) mapped[to] = own[from];
+        outNodes.push({
+          ...n,
+          id: n.id + PORT_SEP + port,
+          data: {
+            ...n.data,
+            nodeType: pt.type,
+            params: { ...getDefaultParams(pt.type), ...(pt.params || {}), ...mapped },
+          },
+        });
+        continue;
+      }
       outNodes.push({
         ...n,
         id: n.id + PORT_SEP + port,
