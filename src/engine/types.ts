@@ -281,6 +281,10 @@ export interface ForgeParams {
   // export / preview
   previewLod: number;
   lodCount: number;
+  /** Use an octahedral impostor as the farthest LOD (scatter preview and Godot export). */
+  impOn: boolean;
+  impFrames: number;
+  impRes: number;
   texMax: number;
   texPOT: boolean;
   texLodScale: boolean;
@@ -522,6 +526,8 @@ export interface ScatterKit {
   r: number;
   cy: number;
   sizeY: number;
+  /** The last LOD is an octahedral impostor quad. */
+  imp?: boolean;
 }
 
 export interface ScatterPlacement {

@@ -2,6 +2,7 @@
 import { makeZip } from './zip';
 import assetGd from '../../godot/addons/jforge/jforge_asset.gd?raw';
 import shaderSrc from '../../godot/addons/jforge/jforge_foliage.gdshader?raw';
+import impostorShaderSrc from '../../godot/addons/jforge/jforge_impostor.gdshader?raw';
 import pluginCfg from '../../godot/addons/jforge/plugin.cfg?raw';
 import pluginGd from '../../godot/addons/jforge/plugin.gd?raw';
 import receiverGd from '../../godot/addons/jforge/jforge_receiver.gd?raw';
@@ -18,6 +19,8 @@ export interface GodotAssetInput {
   height: number;
   wind: boolean;
   tris?: number[];
+  /** Octahedral impostor shown beyond `begin` metres (replaces the last LOD far away). */
+  impostor?: { png: Uint8Array; frames: number; radius: number; cy: number; begin: number };
 }
 
 const SCRIPT_PATH = 'res://addons/jforge/jforge_asset.gd';
@@ -34,17 +37,36 @@ export const godotSafe = (n: string) =>
 const num = (v: number) => String(Math.round(v * 1000) / 1000);
 
 /** Builds the .tscn text for one asset. glbPaths are res:// paths in LOD order. */
-export function makeTscn(name: string, glbPaths: string[], height: number, wind: boolean): string {
+export function makeTscn(
+  name: string,
+  glbPaths: string[],
+  height: number,
+  wind: boolean,
+  imp?: { pngPath: string; frames: number; radius: number; cy: number; begin: number }
+): string {
   const lines: string[] = [];
-  lines.push(`[gd_scene load_steps=${glbPaths.length + 2} format=3]`, '');
+  lines.push(`[gd_scene load_steps=${glbPaths.length + 2 + (imp ? 4 : 0)} format=3]`, '');
   lines.push(`[ext_resource type="Script" path="${SCRIPT_PATH}" id="1_script"]`);
   glbPaths.forEach((p, i) => lines.push(`[ext_resource type="PackedScene" path="${p}" id="${i + 2}_lod"]`));
+  if (imp) {
+    lines.push('[ext_resource type="Shader" path="res://addons/jforge/jforge_impostor.gdshader" id="imp_shader"]');
+    lines.push(`[ext_resource type="Texture2D" path="${imp.pngPath}" id="imp_atlas"]`, '');
+    lines.push('[sub_resource type="ShaderMaterial" id="ShaderMaterial_imp"]', 'shader = ExtResource("imp_shader")');
+    lines.push('shader_parameter/atlas = ExtResource("imp_atlas")', `shader_parameter/frames = ${imp.frames}`);
+    lines.push(`shader_parameter/size = ${num(imp.radius * 2)}`, `shader_parameter/center_y = ${num(imp.cy)}`, '');
+    lines.push('[sub_resource type="QuadMesh" id="QuadMesh_imp"]', 'material = SubResource("ShaderMaterial_imp")', '');
+  }
   lines.push('', `[node name="${name}" type="Node3D"]`, 'script = ExtResource("1_script")');
   lines.push(`wind_height = ${num(Math.max(0.1, height))}`);
   if (!wind) lines.push('wind_enabled = false');
+  if (imp) lines.push(`cull_distance = ${num(imp.begin)}`);
   glbPaths.forEach((_, i) => {
     lines.push('', `[node name="LOD${i}" parent="." instance=ExtResource("${i + 2}_lod")]`);
   });
+  if (imp) {
+    lines.push('', '[node name="Impostor" type="MeshInstance3D" parent="."]', 'mesh = SubResource("QuadMesh_imp")');
+    lines.push(`extra_cull_margin = ${num(imp.radius * 4)}`, `visibility_range_begin = ${num(imp.begin)}`, 'cast_shadow = 0');
+  }
   return lines.join('\n') + '\n';
 }
 
@@ -82,6 +104,7 @@ export function godotRuntimeFiles(): GodotFile[] {
   return [
     { name: 'addons/jforge/jforge_asset.gd', data: enc(assetGd) },
     { name: 'addons/jforge/jforge_foliage.gdshader', data: enc(shaderSrc) },
+    { name: 'addons/jforge/jforge_impostor.gdshader', data: enc(impostorShaderSrc) },
   ];
 }
 
@@ -96,7 +119,13 @@ export function godotAssetFiles(a: GodotAssetInput): GodotFile[] {
     out.push({ name: `${dir}/${fn}`, data: f.data });
     paths.push(`res://${dir}/${fn}`);
   });
-  out.push({ name: `${dir}/${base}.tscn`, data: enc(makeTscn(base, paths, a.height, a.wind)) });
+  let impArg;
+  if (a.impostor) {
+    const pn = `${base}_impostor.png`;
+    out.push({ name: `${dir}/${pn}`, data: a.impostor.png });
+    impArg = { pngPath: `res://${dir}/${pn}`, frames: a.impostor.frames, radius: a.impostor.radius, cy: a.impostor.cy, begin: a.impostor.begin };
+  }
+  out.push({ name: `${dir}/${base}.tscn`, data: enc(makeTscn(base, paths, a.height, a.wind, impArg)) });
   out.push({
     name: `${dir}/${base}.jforge.json`,
     data: enc(JSON.stringify({ name: a.name, lods: a.lods.length, tris: a.tris || [], height: a.height, wind: a.wind, exported: new Date().toISOString() }, null, 1)),
@@ -119,6 +148,7 @@ export function godotPluginZip(): Blob {
     f('jforge_receiver.gd', receiverGd),
     f('jforge_asset.gd', assetGd),
     f('jforge_foliage.gdshader', shaderSrc),
+    f('jforge_impostor.gdshader', impostorShaderSrc),
     { name: 'addons/jforge/README.txt', data: enc(godotReadme) },
   ]);
 }

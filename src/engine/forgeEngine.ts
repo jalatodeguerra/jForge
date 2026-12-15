@@ -1,4 +1,5 @@
 import { BIOMES } from './biomes';
+import { bakeImpostor, makeImpostorMaterial, type ImpostorBake } from './impostor';
 import { godotSafe, makeScatterTscn, type ScatterLayerOut } from './godotExport';
 import { historyRecord, historyReset, initHistory } from './history';
 import * as THREE from 'three';
@@ -5165,7 +5166,23 @@ function deliver(files: { name: string; data: Uint8Array }[], zipName: string) {
 export async function godotInputForCurrent(): Promise<GodotAssetInput> {
   const meta = { height: 1, tris: [] as number[] };
   const files = await exportFiles(null, '', meta);
-  return { name: P.name, lods: files, height: meta.height, wind: P.mode !== 'rock', tris: meta.tris };
+  const out: GodotAssetInput = { name: P.name, lods: files, height: meta.height, wind: P.mode !== 'rock', tris: meta.tris };
+  if (P.impOn) {
+    if (!swappedAsset && ed.id) flushSave();
+    const a = swappedAsset || (ed.id ? lib.assets.get(ed.id) : undefined);
+    const bake = a ? impostorBakeFor(a, { ...P } as ForgeParams) : null;
+    if (bake) {
+      const blob: Blob = await new Promise((res) => bake.canvas.toBlob((b) => res(b!), 'image/png'));
+      out.impostor = {
+        png: new Uint8Array(await blob.arrayBuffer()),
+        frames: bake.frames,
+        radius: bake.radius,
+        cy: bake.cy,
+        begin: Math.round(bake.radius * 90),
+      };
+    }
+  }
+  return out;
 }
 
 export async function godotInputsForGroup(): Promise<GodotAssetInput[]> {
@@ -5654,6 +5671,7 @@ export function buildAssetObject(asset: AssetRecord, lod: number) {
   return obj;
 }
 
+let swappedAsset: AssetRecord | null = null;
 async function withAsset<T>(asset: AssetRecord, fn: () => Promise<T>): Promise<T> {
   if (asset.id === ed.id) return fn();
   const rt = await ensureRuntime(asset);
@@ -5666,8 +5684,10 @@ async function withAsset<T>(asset: AssetRecord, fn: () => Promise<T>): Promise<T
     P.previewLod = sp.previewLod;
     P.turntable = sp.turntable;
     applyRT(rt);
+    swappedAsset = asset;
     return await fn();
   } finally {
+    swappedAsset = null;
     Object.assign(rt, rtFromState());
     Object.assign(P, sp);
     applyRT(ss);
@@ -8204,6 +8224,10 @@ export const SECTIONS: SectionDef[] = [
           if (P.previewLod >= P.lodCount) P.previewLod = P.lodCount - 1;
         },
       }),
+      BO('impOn', 'Impostor as farthest LOD (scatter, Godot)'),
+      SL('impFrames', 'Impostor frames per side', 4, 12, 1, { show: () => P.impOn }),
+      SL('impRes', 'Impostor frame size (px)', 64, 256, 64, { show: () => P.impOn }),
+      AC('exportImp', 'Export impostor atlas (.png)', () => exportImpostorPng(), { show: () => P.impOn }),
       AC('exportGLB', 'Export GLB', actions.exportGLB, { accent: true }),
       AC('exportEach', 'Export one per piece', actions.exportEach, { show: imgShow }),
       BO('turntable', 'Turntable'),
@@ -8545,12 +8569,27 @@ function scDisposeKit(k: ScatterKit | undefined) {
   if (!k) return;
   for (const l of k.lods) for (const p of l.parts) {
     p.geo.dispose();
+    const u = (p.mat as THREE.ShaderMaterial).uniforms;
+    if (u && u.uAtlas) u.uAtlas.value.dispose();
     p.mat.dispose();
   }
 }
 
 /* Not in userData: Material.clone() copies userData but not onBeforeCompile. */
 const fxHeights = new WeakMap<THREE.Material, { value: number }>();
+/** Bakes the impostor atlas for an asset from its second LOD (or the first when there is only one). */
+export function impostorBakeFor(a: AssetRecord, ap?: ForgeParams): ImpostorBake | null {
+  const prm = ap || ({ ...P0, ...a.params } as ForgeParams);
+  const lod = Math.min(1, Math.max(0, (prm.lodCount | 0) - 1));
+  const obj = buildAssetObject(a, lod);
+  if (!obj) return null;
+  try {
+    return bakeImpostor(obj, clamp(prm.impFrames | 0 || 8, 3, 16), clamp(prm.impRes | 0 || 128, 32, 512));
+  } finally {
+    disposeObj(obj);
+  }
+}
+
 const FX_DROP: Record<string, number> = { LeafCard: 0.92, Foliage: 0.6, GrassCard: 0.3 };
 function fxPatch(mat: THREE.Material, height: number) {
   const have = fxHeights.get(mat);
@@ -8664,6 +8703,19 @@ export async function scBuildKit(a: AssetRecord): Promise<ScatterKit> {
     sizeY: sz.y,
   };
   if (a.mode !== 'rock') for (const l of lods) for (const p of l.parts) scPatchWind(p.mat, kit.height);
+  const ap = { ...P0, ...a.params } as ForgeParams;
+  if (ap.impOn) {
+    try {
+      const bake = impostorBakeFor(a, ap);
+      if (bake) {
+        const q = new THREE.PlaneGeometry(1, 1);
+        lods.push({ parts: [{ geo: q, mat: makeImpostorMaterial(bake, scWindU), rock: false }], tris: 2 });
+        kit.imp = true;
+      }
+    } catch (err) {
+      console.warn('Impostor bake failed', err);
+    }
+  }
   scKits.set(a.id, kit);
   return kit;
 }
@@ -8847,10 +8899,11 @@ export function scUpdateLOD() {
   const cull = S.cfg.scene.cam === 'top' || isOrtho ? 1e9 : S.cfg.scene.fog * 1.04;
   const T0 = 16 * bias;
   const T1 = 40 * bias;
+  const T2 = 90 * bias;
   let inst = 0;
   let tris = 0;
   let total = 0;
-  const lodTot = [0, 0, 0];
+  const lodTot = [0, 0, 0, 0];
   for (const ly of S.layers.values()) {
     if (!ly.pl || !ly.kit) continue;
     total += ly.pl.n;
@@ -8886,8 +8939,10 @@ export function scUpdateLOD() {
         }
         if (!ok) continue;
         const ratio = d / (k.r * s);
+        const nr = k.imp ? nl - 1 : nl;
         let l = ratio < T0 ? 0 : ratio < T1 ? 1 : 2;
-        if (l >= nl) l = nl - 1;
+        if (l >= nr) l = nr - 1;
+        if (k.imp && ratio >= T2) l = nl - 1;
         const a = ly.iMat![l].array as Float32Array;
         const c = ly.iCol![l].array as Float32Array;
         const w = cnt[l]++;
@@ -10111,6 +10166,27 @@ export async function scExportGodot(cap = 4000) {
     );
   } catch (err: any) {
     note('Godot scatter export failed: ' + (err?.message || err));
+  } finally {
+    busy(false);
+  }
+}
+
+/** Bakes the open asset's impostor and downloads the atlas with a small JSON description. */
+export async function exportImpostorPng() {
+  if (!ed.id) saveCurrent();
+  const a = lib.assets.get(ed.id!);
+  if (!a) return;
+  busy(true);
+  try {
+    const bake = impostorBakeFor(a);
+    if (!bake) return;
+    const blob: Blob = await new Promise((res) => bake.canvas.toBlob((b) => res(b!), 'image/png'));
+    const base = safeName(P.name);
+    download(blob, base + '_impostor.png');
+    download(
+      new Blob([JSON.stringify({ frames: bake.frames, frameSize: bake.res, radius: bake.radius, centerY: bake.cy, mapping: 'hemi-octahedral, u=x+z, v=x-z' }, null, 1)], { type: 'application/json' }),
+      base + '_impostor.json'
+    );
   } finally {
     busy(false);
   }
