@@ -1,4 +1,5 @@
 import { BIOMES } from './biomes';
+import { godotSafe, makeScatterTscn, type ScatterLayerOut } from './godotExport';
 import { historyRecord, historyReset, initHistory } from './history';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -84,7 +85,7 @@ import type {
   ViewMode,
 } from './types';
 import { crc32, makeZip } from './zip';
-import { godotZipFiles, sendToGodot, loadGodotSettings, type GodotAssetInput } from './godotExport';
+import { GODOT_DIR, godotZipFiles, sendToGodot, loadGodotSettings, type GodotAssetInput } from './godotExport';
 
 export * from './types';
 export * from './presets';
@@ -4867,6 +4868,9 @@ export function mountViewport(viewEl: HTMLElement, bottomEl: HTMLElement | null 
   };
   dom.addEventListener('pointerdown', onPtrDown);
   dom.addEventListener('pointerup', onPtrUp);
+  dom.addEventListener('pointerdown', paintDown);
+  dom.addEventListener('pointermove', paintMove);
+  window.addEventListener('pointerup', paintUp);
 
   const onKeyBlock = (e: KeyboardEvent) => {
     if (busyN > 0 || swapLock) {
@@ -4923,6 +4927,9 @@ export function mountViewport(viewEl: HTMLElement, bottomEl: HTMLElement | null 
     ro.disconnect();
     dom.removeEventListener('pointerdown', onPtrDown);
     dom.removeEventListener('pointerup', onPtrUp);
+    dom.removeEventListener('pointerdown', paintDown);
+    dom.removeEventListener('pointermove', paintMove);
+    window.removeEventListener('pointerup', paintUp);
     window.removeEventListener('keydown', onKeyBlock, true);
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
@@ -8664,8 +8671,21 @@ export async function scBuildKit(a: AssetRecord): Promise<ScatterKit> {
 function scPlace(L: ScatterLayerCfg, terr: ScatterTerrainRuntime, kit: ScatterKit): ScatterPlacement {
   const rng = new RNG(L.seed * 7919 + 13);
   const half = terr.size / 2 - 1.5;
-  const area = (2 * half) ** 2;
-  const target = Math.min(SC_MAX_LAYER, Math.round((L.density * area) / 100));
+  const mk = L.mask && L.mask.length ? L.mask : null;
+  const MN = mk ? Math.round(Math.sqrt(mk.length)) : 0;
+  const cellW = mk ? terr.size / MN : 0;
+  const cells: number[] = [];
+  let area = (2 * half) ** 2;
+  if (mk) {
+    area = 0;
+    for (let i = 0; i < mk.length; i++) {
+      if (mk[i] > 5) {
+        cells.push(i);
+        area += (mk[i] / 255) * cellW * cellW;
+      }
+    }
+  }
+  const target = Math.min(SC_MAX_LAYER, Math.round(((mk ? L.paintDensity ?? L.density : L.density) * area) / 100));
   const m = new Float32Array(target * 16);
   const col = new Float32Array(target * 3);
   const scl = new Float32Array(target);
@@ -8700,12 +8720,17 @@ function scPlace(L: ScatterLayerCfg, terr: ScatterTerrainRuntime, kit: ScatterKi
   let tries = 0;
   while (n < target && tries < maxT) {
     tries++;
-    const x = (rng.next() * 2 - 1) * half;
-    const z = (rng.next() * 2 - 1) * half;
-    if (L.clump > 0) {
+    let x = (rng.next() * 2 - 1) * half;
+    let z = (rng.next() * 2 - 1) * half;
+    if (mk) {
+      const c = cells[Math.floor(rng.next() * cells.length)];
+      x = -terr.size / 2 + ((c % MN) + rng.next()) * cellW;
+      z = -terr.size / 2 + (Math.floor(c / MN) + rng.next()) * cellW;
+      if (Math.abs(x) > half || Math.abs(z) > half || rng.next() > mk[c] / 255) continue;
+    } else if (L.clump > 0) {
       const v = nz(x / cs, 0.31, z / cs) * 1.25 + 0.5;
-      const mk = smooth01(0.2, 0.75, v);
-      if (rng.next() > 1 - L.clump * (1 - mk)) continue;
+      const mkv = smooth01(0.2, 0.75, v);
+      if (rng.next() > 1 - L.clump * (1 - mkv)) continue;
     }
     const y = terr.h(x, z);
     if (y < L.hmin || y > L.hmax) continue;
@@ -9066,6 +9091,7 @@ export function exitScatter() {
   }
   scBusyTok++;
   scSave(true);
+  setPaint({ on: false });
   scatterMode = null;
   scDisposeScatter(S);
   for (const k of scKits.values()) scDisposeKit(k);
@@ -9178,6 +9204,7 @@ export function scApplyCam(kind: ScatterCam, _fresh?: boolean) {
   const sc = S.cfg.scene;
   const size = S.terr.size;
   sc.cam = kind;
+  if (kind === 'walk' && paintState.on) setPaint({ on: false });
   controls.enableZoom = controls.enablePan = true;
   controls.minDistance = 0.3;
   controls.maxDistance = size * 3;
@@ -9890,6 +9917,200 @@ export async function exportProject(kind: 'glb' | 'godot') {
     }
   } catch (err: any) {
     note('Project export failed: ' + (err?.message || err));
+  } finally {
+    busy(false);
+  }
+}
+
+/* ====================================================================
+   PAINT SCATTER: brush plants onto the terrain; slope and altitude rules of the layer still apply
+   ==================================================================== */
+export const SC_MASK_N = 96;
+const PAINT_DENSITY: Record<string, number> = { tree: 4, bush: 8, grass: 300, rock: 5 };
+export const paintState = { on: false, erase: false, radius: 6, strength: 0.5 };
+const paintCursor = (() => {
+  const pts: THREE.Vector3[] = [];
+  for (let i = 0; i < 64; i++) pts.push(V(Math.cos((i / 64) * Math.PI * 2), 0, Math.sin((i / 64) * Math.PI * 2)));
+  const l = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: '#B6F36B', depthTest: false, transparent: true }));
+  l.renderOrder = 20;
+  l.frustumCulled = false;
+  l.visible = false;
+  l.name = 'paint brush';
+  return { line: l, pts };
+})();
+let paintDrag: { lastX: number; lastZ: number; t: number } | null = null;
+let paintT: any = 0;
+const paintRay = new THREE.Raycaster();
+
+export function setPaint(o: Partial<typeof paintState>) {
+  Object.assign(paintState, o);
+  if (o.on !== undefined) {
+    const S = scatterMode;
+    if (o.on && (!S || S.cfg.scene.cam === 'walk')) paintState.on = false;
+    // Left button paints while the tool is on; right button still orbits
+    controls.mouseButtons.LEFT = (paintState.on ? -1 : THREE.MOUSE.ROTATE) as any;
+    if (!paintState.on) {
+      paintCursor.line.visible = false;
+      paintDrag = null;
+    } else if (S && !paintCursor.line.parent) {
+      scRoot.add(paintCursor.line);
+    }
+  }
+  notify();
+}
+
+function paintHit(e: PointerEvent): { x: number; z: number } | null {
+  const S = scatterMode;
+  if (!S || !S.terrMesh || !S.terr) return null;
+  const r = renderer.domElement.getBoundingClientRect();
+  paintRay.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+  const hit = paintRay.intersectObject(S.terrMesh, false)[0];
+  return hit ? { x: hit.point.x, z: hit.point.z } : null;
+}
+
+function paintShowCursor(x: number, z: number) {
+  const S = scatterMode;
+  if (!S || !S.terr) return;
+  const r = paintState.radius;
+  const pos = paintCursor.line.geometry.attributes.position as THREE.BufferAttribute;
+  paintCursor.pts.forEach((p, i) => {
+    const px = x + p.x * r;
+    const pz = z + p.z * r;
+    pos.setXYZ(i, px, S.terr!.h(clamp(px, -S.terr!.half, S.terr!.half), clamp(pz, -S.terr!.half, S.terr!.half)) + 0.12, pz);
+  });
+  pos.needsUpdate = true;
+  paintCursor.line.visible = true;
+}
+
+export function scPaintStamp(x: number, z: number) {
+  const S = scatterMode;
+  const ly = S && S.sel ? S.layers.get(S.sel) : null;
+  if (!S || !S.terr || !ly) return;
+  const L = ly.L;
+  if (!L.mask || L.mask.length !== SC_MASK_N * SC_MASK_N) L.mask = new Uint8Array(SC_MASK_N * SC_MASK_N);
+  if (L.paintDensity == null) L.paintDensity = Math.max(L.density, PAINT_DENSITY[ly.asset.mode] || 4);
+  const m = L.mask;
+  const cw = S.terr.size / SC_MASK_N;
+  const rad = paintState.radius;
+  const i0 = Math.max(0, Math.floor((x - rad + S.terr.size / 2) / cw));
+  const i1 = Math.min(SC_MASK_N - 1, Math.floor((x + rad + S.terr.size / 2) / cw));
+  const j0 = Math.max(0, Math.floor((z - rad + S.terr.size / 2) / cw));
+  const j1 = Math.min(SC_MASK_N - 1, Math.floor((z + rad + S.terr.size / 2) / cw));
+  for (let j = j0; j <= j1; j++) {
+    for (let i = i0; i <= i1; i++) {
+      const cx = -S.terr.size / 2 + (i + 0.5) * cw;
+      const cz = -S.terr.size / 2 + (j + 0.5) * cw;
+      const d = Math.hypot(cx - x, cz - z) / rad;
+      if (d >= 1) continue;
+      const f = (1 - d * d) * paintState.strength * 255 * 0.5;
+      const k = j * SC_MASK_N + i;
+      m[k] = clamp(Math.round(m[k] + (paintState.erase ? -f : f)), 0, 255);
+    }
+  }
+  scQ.layers.add(ly.id);
+  if (!paintT) {
+    paintT = setTimeout(() => {
+      paintT = 0;
+      scFlushQ();
+    }, 160);
+  }
+}
+
+function paintDown(e: PointerEvent) {
+  if (!paintState.on || e.button !== 0 || !scatterMode) return;
+  const h = paintHit(e);
+  if (!h) return;
+  e.preventDefault();
+  paintDrag = { lastX: h.x, lastZ: h.z, t: performance.now() };
+  scPaintStamp(h.x, h.z);
+  paintShowCursor(h.x, h.z);
+}
+function paintMove(e: PointerEvent) {
+  if (!paintState.on || !scatterMode) return;
+  const h = paintHit(e);
+  if (!h) {
+    paintCursor.line.visible = false;
+    return;
+  }
+  paintShowCursor(h.x, h.z);
+  if (!paintDrag || !(e.buttons & 1)) return;
+  const dist = Math.hypot(h.x - paintDrag.lastX, h.z - paintDrag.lastZ);
+  if (dist > paintState.radius * 0.25) {
+    paintDrag.lastX = h.x;
+    paintDrag.lastZ = h.z;
+    scPaintStamp(h.x, h.z);
+  }
+}
+function paintUp() {
+  if (paintDrag) {
+    paintDrag = null;
+    clearTimeout(paintT);
+    paintT = 0;
+    scFlushQ();
+    scSave(true);
+  }
+}
+
+/** Removes the painted mask of a layer so it scatters automatically again. */
+export function scClearPaint(assetId: string) {
+  const S = scatterMode;
+  const ly = S?.layers.get(assetId);
+  if (!S || !ly) return;
+  ly.L.mask = null;
+  scQueue({ layer: assetId, now: true });
+}
+/** Starts painting a layer from an empty canvas, or fills the whole terrain so you can erase instead. */
+export function scStartPaint(assetId: string, fill: boolean) {
+  const S = scatterMode;
+  const ly = S?.layers.get(assetId);
+  if (!S || !ly) return;
+  ly.L.mask = new Uint8Array(SC_MASK_N * SC_MASK_N).fill(fill ? 255 : 0);
+  if (ly.L.paintDensity == null) ly.L.paintDensity = Math.max(ly.L.density, PAINT_DENSITY[ly.asset.mode] || 4);
+  scQueue({ layer: assetId, now: true });
+}
+
+/** Godot export of the scatter scene: terrain GLB, the asset scenes, and one scene that places every instance. */
+export async function scExportGodot(cap = 4000) {
+  const S = scatterMode;
+  if (!S || !S.terr || !S.terrMesh) return;
+  busy(true);
+  try {
+    flushSave();
+    const inputs: GodotAssetInput[] = [];
+    const layers: ScatterLayerOut[] = [];
+    let truncated = 0;
+    for (const m of S.group.members) {
+      const a = lib.assets.get(m.assetId);
+      const ly = S.layers.get(m.assetId);
+      if (!a || !ly || !ly.pl) continue;
+      const input = await withAsset(a, () => godotInputForCurrent());
+      inputs.push(input);
+      const base = godotSafe(input.name);
+      const n = ly.L.on ? Math.min(ly.pl.n, cap) : 0;
+      if (ly.L.on && ly.pl.n > cap) truncated += ly.pl.n - cap;
+      const mats: number[][] = [];
+      for (let i = 0; i < n; i++) mats.push(Array.from(ly.pl.m.subarray(i * 16, i * 16 + 16)));
+      layers.push({ name: input.name, scene: `res://jforge/${base}/${base}.tscn`, matrices: mats });
+    }
+    if (!inputs.length) return;
+    const tm = new THREE.Mesh(S.terr.geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, name: 'Terrain' }));
+    tm.name = 'Terrain';
+    const terrainGlb = new Uint8Array((await exporter.parseAsync(tm, { binary: true })) as ArrayBuffer);
+    const name = godotSafe(S.group.name) + '_scatter';
+    const dir = `${GODOT_DIR}/${name}`;
+    const files = [
+      ...godotZipFiles(inputs),
+      { name: `${dir}/terrain.glb`, data: terrainGlb },
+      { name: `${dir}/${name}.tscn`, data: new TextEncoder().encode(makeScatterTscn(name, `res://${dir}/terrain.glb`, layers)) },
+    ];
+    download(makeZip(files), name + '_godot.zip');
+    const total = layers.reduce((s, l) => s + l.matrices.length, 0);
+    note(
+      `Godot scatter scene exported with ${total.toLocaleString()} instances.` +
+        (truncated ? ` ${truncated.toLocaleString()} more were left out (limit ${cap} per layer); use the layout JSON for the full set.` : '')
+    );
+  } catch (err: any) {
+    note('Godot scatter export failed: ' + (err?.message || err));
   } finally {
     busy(false);
   }

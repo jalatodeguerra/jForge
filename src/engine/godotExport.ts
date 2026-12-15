@@ -48,6 +48,33 @@ export function makeTscn(name: string, glbPaths: string[], height: number, wind:
   return lines.join('\n') + '\n';
 }
 
+export interface ScatterLayerOut {
+  name: string;
+  /** res:// path of the asset scene */
+  scene: string;
+  /** Transforms: Three.js column-major 4x4 matrices, 16 numbers each */
+  matrices: number[][];
+}
+
+/** A scene with the terrain and every painted/scattered instance as an instance of the asset scenes. */
+export function makeScatterTscn(name: string, terrainPath: string, layers: ScatterLayerOut[]): string {
+  const L: string[] = [];
+  L.push(`[gd_scene load_steps=${layers.length + 2} format=3]`, '');
+  L.push(`[ext_resource type="PackedScene" path="${terrainPath}" id="1_terrain"]`);
+  layers.forEach((l, i) => L.push(`[ext_resource type="PackedScene" path="${l.scene}" id="${i + 2}_asset"]`));
+  L.push('', `[node name="${name}" type="Node3D"]`, '', '[node name="Terrain" parent="." instance=ExtResource("1_terrain")]');
+  layers.forEach((l, i) => {
+    const grp = godotSafe(l.name) + '_' + (i + 1);
+    L.push('', `[node name="${grp}" type="Node3D" parent="."]`);
+    l.matrices.forEach((m, k) => {
+      // Godot's Transform3D lists the basis row by row, then the origin
+      const t = [m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10], m[12], m[13], m[14]].map(num).join(', ');
+      L.push('', `[node name="i${k}" parent="${grp}" instance=ExtResource("${i + 2}_asset")]`, `transform = Transform3D(${t})`);
+    });
+  });
+  return L.join('\n') + '\n';
+}
+
 const enc = (s: string) => new TextEncoder().encode(s);
 
 /** Runtime files shared by every exported asset (the plugin ships the same ones). */

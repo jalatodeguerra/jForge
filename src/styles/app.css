@@ -2853,3 +2853,7 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
 .tb-pop { top: calc(100% + 6px); right: 0; min-width: 260px; }
 .tb-pop button span { display: flex; flex-direction: column; gap: 2px; text-align: left; }
 .tb-pop button small { color: var(--muted); font-size: 11px; }
+
+/* ---- paint scatter */
+.paintsec .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.paintsec .hint { font-size: 11px; color: var(--muted); margin: 6px 0; line-height: 1.4; }

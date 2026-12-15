@@ -444,6 +444,10 @@ export interface ScatterLayerCfg {
   tint: number;
   shadow: boolean;
   seed: number;
+  /** Painted density, a SC_MASK_N x SC_MASK_N grid over the terrain (0-255). When set, only painted cells scatter. */
+  mask?: Uint8Array | null;
+  /** Density (per 100 m2 of fully painted ground) used while a mask is set. */
+  paintDensity?: number;
 }
 
 export interface ScatterConfig {
