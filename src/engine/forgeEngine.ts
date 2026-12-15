@@ -4759,6 +4759,7 @@ export function rebuild(sync?: boolean) {
     scene.add(next);
   }
   current = next;
+  fxApply(next);
   applyViewMode(next);
   if (needFrame) {
     frame();
@@ -4823,6 +4824,11 @@ export function mountViewport(viewEl: HTMLElement, bottomEl: HTMLElement | null 
     if (swapLock) return;
     controls.autoRotate = P.turntable && !scatterMode;
     if (scatterMode) scTick();
+    else {
+      scWindU.uTime.value = performance.now() / 1000;
+      scWindU.uWind.value = fxSettings.windOn ? fxSettings.wind : 0;
+      scWindU.uSeason.value = seasonOf(groupMode?.group);
+    }
     controls.update();
     renderer.render(scene, camera);
     if (scatterMode) scAfterRender();
@@ -7215,6 +7221,7 @@ export async function composeGroup({ frame: fr = false, relayout = false }: { fr
       obj = buildAssetObject(lib.assets.get(m.assetId)!, P.previewLod);
     }
     if (!obj) continue;
+    fxApply(obj);
     wrap.add(obj);
     groupRoot.add(wrap);
     gm.items.set(m.assetId, { wrap, obj, member: m, tris: stats(obj).tris });
@@ -7290,6 +7297,7 @@ export async function selectMember(id: string) {
     if (nu) {
       prevItem.wrap.remove(old);
       disposeObj(old);
+      fxApply(nu);
       prevItem.wrap.add(nu);
       prevItem.obj = nu;
       applyViewMode(nu);
@@ -8266,7 +8274,51 @@ export function scEnsure(g: GroupRecord): ScatterConfig {
 }
 
 const scKits = new Map<string, ScatterKit>();
-const scWindU = { uTime: { value: 0 }, uWind: { value: 0 } };
+/* Shared foliage effect uniforms: wind sway and the season colour shift / leaf drop. */
+const scWindU = { uTime: { value: 0 }, uWind: { value: 0 }, uSeason: { value: 0 } };
+const FX_KEY = 'jforge.fx';
+export const fxSettings: { windOn: boolean; wind: number } = (() => {
+  try {
+    const j = JSON.parse(localStorage.getItem(FX_KEY) || '{}');
+    return { windOn: !!j.windOn, wind: typeof j.wind === 'number' ? clamp(j.wind, 0, 1) : 0.5 };
+  } catch {
+    return { windOn: false, wind: 0.5 };
+  }
+})();
+export function setFxSettings(o: Partial<typeof fxSettings>) {
+  Object.assign(fxSettings, o);
+  try {
+    localStorage.setItem(FX_KEY, JSON.stringify(fxSettings));
+  } catch {}
+  notify();
+}
+/** Season of the open group, 0 = summer, 0.5 = autumn, 1 = winter. */
+export const seasonOf = (g: GroupRecord | null | undefined) => clamp(g?.season ?? 0, 0, 1);
+export function seasonName(v: number) {
+  return v < 0.12 ? 'Summer' : v < 0.4 ? 'Late summer' : v < 0.62 ? 'Autumn' : v < 0.85 ? 'Late autumn' : 'Winter';
+}
+export function setSeason(v: number) {
+  const g = groupMode?.group;
+  if (!g) return;
+  g.season = clamp(v, 0, 1);
+  scWindU.uSeason.value = g.season;
+  if (scatterMode) {
+    scLast.dirty = true;
+    scFallenUpdate();
+  }
+  persistGroupSoon(g);
+  notify();
+}
+let groupSaveT: any = 0;
+function persistGroupSoon(g: GroupRecord) {
+  clearTimeout(groupSaveT);
+  groupSaveT = setTimeout(() => persist('groups', g), 400);
+}
+/* How many of a layer's instances stay in the season: grass thins out most, trees keep all. */
+function seasonDensity(mode: string, season: number) {
+  const w = smooth01(0.5, 1, season);
+  return mode === 'grass' ? 1 - 0.55 * w : mode === 'bush' ? 1 - 0.25 * w : 1;
+}
 export const scRoot = new THREE.Group();
 scRoot.name = 'scatter';
 
@@ -8489,14 +8541,28 @@ function scDisposeKit(k: ScatterKit | undefined) {
   }
 }
 
-function scPatchWind(mat: THREE.Material, height: number) {
+/* Not in userData: Material.clone() copies userData but not onBeforeCompile. */
+const fxHeights = new WeakMap<THREE.Material, { value: number }>();
+const FX_DROP: Record<string, number> = { LeafCard: 0.92, Foliage: 0.6, GrassCard: 0.3 };
+function fxPatch(mat: THREE.Material, height: number) {
+  const have = fxHeights.get(mat);
+  if (have) {
+    have.value = Math.max(0.2, height);
+    return;
+  }
+  const hv = { value: Math.max(0.2, height) };
+  fxHeights.set(mat, hv);
   mat.userData.scatter = true;
+  const drop = FX_DROP[mat.name];
+  const seasonal = drop !== undefined;
   mat.onBeforeCompile = (sh: any) => {
     sh.uniforms.uTime = scWindU.uTime;
     sh.uniforms.uWind = scWindU.uWind;
-    sh.uniforms.uWindH = { value: Math.max(0.2, height) };
+    sh.uniforms.uSeason = scWindU.uSeason;
+    sh.uniforms.uWindH = hv;
+    sh.uniforms.uFxDrop = { value: drop || 0 };
     sh.vertexShader =
-      'uniform float uTime;uniform float uWind;uniform float uWindH;\n' +
+      'uniform float uTime;uniform float uWind;uniform float uWindH;varying vec3 vFxP;\n' +
       sh.vertexShader.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -8505,13 +8571,49 @@ function scPatchWind(mat: THREE.Material, height: number) {
  #else
  vec3 ffIp = vec3(0.0);
  #endif
+ vFxP = ffIp + position;
  float ffK = clamp(position.y/uWindH,0.0,1.0); ffK*=ffK;
  float ffPh = ffIp.x*0.37+ffIp.z*0.29;
  vec2 ffSw = vec2(sin(uTime*1.6+ffPh)+0.45*sin(uTime*3.3+ffPh*1.9), 0.6*cos(uTime*1.25+ffPh*0.8));
  transformed.xz += ffSw*ffK*uWind*uWindH*0.06;`
       );
+    if (seasonal) {
+      sh.fragmentShader =
+        'uniform float uSeason;uniform float uFxDrop;varying vec3 vFxP;\n' +
+        sh.fragmentShader.replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+ if (uSeason > 0.002) {
+  float ffLeaf = smoothstep(-0.03, 0.06, diffuseColor.g - max(diffuseColor.r, diffuseColor.b) * 0.9);
+  vec3 ffCell = floor(vFxP * 3.0);
+  float ffH = fract(sin(dot(ffCell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+  float ffH2 = fract(sin(dot(ffCell + 7.0, vec3(39.346, 11.135, 83.155))) * 24634.6345);
+  float ffLum = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15));
+  vec3 ffAut = ffLum * 3.0 * mix(vec3(1.0, 0.72, 0.12), vec3(0.95, 0.3, 0.08), ffH);
+  vec3 ffWin = ffLum * vec3(1.9, 1.3, 0.85);
+  float ffA = smoothstep(0.0, 0.5, uSeason);
+  float ffW = smoothstep(0.5, 1.0, uSeason);
+  vec3 ffC = mix(mix(diffuseColor.rgb, ffAut, ffA), ffWin, ffW);
+  diffuseColor.rgb = mix(diffuseColor.rgb, ffC, ffLeaf);
+  if (ffLeaf > 0.5 && ffH2 < ffW * uFxDrop) discard;
+ }`
+        );
+    }
   };
-  mat.customProgramCacheKey = () => 'ff-wind';
+  mat.customProgramCacheKey = () => (seasonal ? 'ff-fx-s' : 'ff-fx');
+  mat.needsUpdate = true;
+}
+const scPatchWind = fxPatch;
+
+/** Patches the display materials of an object for wind and season, sized by the object's height. */
+function fxApply(obj: THREE.Object3D | null) {
+  if (!obj) return;
+  const box = new THREE.Box3().setFromObject(obj);
+  const h = box.isEmpty() ? 1 : box.max.y - Math.min(0, box.min.y);
+  obj.traverse((o: any) => {
+    if (!o.isMesh || !o.material || o.material === mats.rock || o.material.name === 'Rock') return;
+    fxPatch(o.material, h);
+  });
 }
 
 export async function scBuildKit(a: AssetRecord): Promise<ScatterKit> {
@@ -8728,7 +8830,7 @@ export function scUpdateLOD() {
     total += ly.pl.n;
     if (!ly.meshes) continue;
     const vis = ly.L.on;
-    const n = ly.pl.n;
+    const n = Math.ceil(ly.pl.n * seasonDensity(ly.asset.mode, seasonOf(S.group)));
     const m = ly.pl.m;
     const col = ly.pl.col;
     const sc = ly.pl.sc;
@@ -8926,6 +9028,7 @@ export async function enterScatter(gid?: string) {
     document.body.classList.add('scatter');
     setEnv(cfg.scene.env);
     scApplyScene();
+    scFallenBuild(S);
     scApplyCam(cfg.scene.cam, true);
     scUpdateLOD();
     scUpdateStatChip();
@@ -8941,6 +9044,7 @@ export async function enterScatter(gid?: string) {
 }
 
 function scDisposeScatter(S: ScatterModeState) {
+  scFallenDispose();
   for (const ly of S.layers.values()) scDisposeMeshes(ly);
   if (S.terrMesh) {
     scRoot.remove(S.terrMesh);
@@ -9229,6 +9333,89 @@ function scReplace(S: ScatterModeState, ly: ScatterLayerRuntime) {
   ly.pl = scPlace(ly.L, S.terr, ly.kit);
   scBuildMeshes(ly);
   scApplyScene();
+  scFallenBuild(S);
+}
+
+/* Fallen leaves: small tinted quads scattered under trees and bushes, shown more as the season advances. */
+const FALLEN_MAX = 14000;
+let scFallen: THREE.InstancedMesh | null = null;
+let scFallenN = 0;
+function scFallenDispose() {
+  if (!scFallen) return;
+  scRoot.remove(scFallen);
+  scFallen.geometry.dispose();
+  (scFallen.material as THREE.Material).dispose();
+  scFallen.dispose();
+  scFallen = null;
+  scFallenN = 0;
+}
+export function scFallenBuild(S: ScatterModeState | null = scatterMode) {
+  scFallenDispose();
+  if (!S || !S.terr) return;
+  const src: { x: number; z: number; r: number }[] = [];
+  for (const ly of S.layers.values()) {
+    if (!ly.pl || !ly.kit || !ly.L.on || (ly.asset.mode !== 'tree' && ly.asset.mode !== 'bush')) continue;
+    const per = ly.asset.mode === 'tree' ? 70 : 24;
+    const n = Math.min(ly.pl.n, Math.ceil(FALLEN_MAX / per));
+    for (let i = 0; i < n; i++) {
+      const o = i * 16;
+      const s = ly.pl.sc[i];
+      for (let k = 0; k < per; k++) src.push({ x: ly.pl.m[o + 12], z: ly.pl.m[o + 14], r: ly.kit.r * s * (ly.asset.mode === 'tree' ? 0.75 : 0.9) });
+    }
+  }
+  if (!src.length) return;
+  const total = Math.min(FALLEN_MAX, src.length);
+  const rng = new RNG(4242);
+  const geo = new THREE.PlaneGeometry(0.16, 0.1);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshStandardMaterial({ roughness: 1, side: THREE.DoubleSide, vertexColors: false });
+  const mesh = new THREE.InstancedMesh(geo, mat, total);
+  mesh.frustumCulled = false;
+  mesh.name = 'fallen leaves';
+  const mt = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const q2 = new THREE.Quaternion();
+  const pos = V();
+  const sc = V();
+  const nrm = V();
+  const c = new THREE.Color();
+  // shuffle so showing a fraction thins the pile evenly
+  for (let i = src.length - 1; i > 0; i--) {
+    const j = Math.floor(rng.next() * (i + 1));
+    [src[i], src[j]] = [src[j], src[i]];
+  }
+  for (let i = 0; i < total; i++) {
+    const a = src[i];
+    const ang = rng.next() * Math.PI * 2;
+    const d = Math.sqrt(rng.next()) * a.r;
+    const x = clamp(a.x + Math.cos(ang) * d, -S.terr.half, S.terr.half);
+    const z = clamp(a.z + Math.sin(ang) * d, -S.terr.half, S.terr.half);
+    S.terr.normal(x, z, nrm);
+    q.setFromUnitVectors(UP, nrm);
+    q2.setFromAxisAngle(UP, rng.next() * Math.PI * 2);
+    q.multiply(q2);
+    const s = 0.7 + rng.next() * 0.9;
+    pos.set(x, S.terr.h(x, z) + 0.012, z);
+    sc.set(s, s, s);
+    mt.compose(pos, q, sc);
+    mesh.setMatrixAt(i, mt);
+    const t = rng.next();
+    c.setHSL(0.02 + t * 0.1, 0.65 - t * 0.2, 0.28 + rng.next() * 0.14);
+    mesh.setColorAt(i, c);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  scFallen = mesh;
+  scFallenN = total;
+  scRoot.add(mesh);
+  scFallenUpdate();
+}
+export function scFallenUpdate() {
+  if (!scFallen) return;
+  const season = seasonOf(scatterMode?.group);
+  const amt = smooth01(0.18, 0.7, season);
+  scFallen.count = Math.floor(scFallenN * amt);
+  scFallen.visible = scFallen.count > 0;
 }
 
 export async function scRebuildLayer(assetId: string) {

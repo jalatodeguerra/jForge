@@ -18,6 +18,7 @@ import {
   scUpdateLOD,
   selectMember,
   setEnv,
+  setSeason,
 } from '../engine/forgeEngine';
 import type { ControlDef, EnvName } from '../engine/types';
 import { ControlRow } from './InspectorControl';
@@ -152,6 +153,20 @@ export const ScatterPanel: React.FC = () => {
         scApplyScene();
         scSave();
       },
+    },
+    {
+      t: 's',
+      key: 'season',
+      label: 'Season (summer → autumn → winter)',
+      min: 0,
+      max: 1,
+      step: 0.01,
+      nosched: true,
+      obj: () => {
+        if (g.season == null) g.season = 0;
+        return g;
+      },
+      onChange: (v: number) => setSeason(v),
     },
     {
       t: 'b',

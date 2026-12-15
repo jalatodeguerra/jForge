@@ -460,6 +460,8 @@ export interface GroupRecord {
   arrange: ArrangeMode;
   scatterSeed?: number;
   scatter?: ScatterConfig;
+  /** 0 summer, 0.5 autumn, 1 winter. */
+  season?: number;
 }
 
 export interface ProjectRecord {

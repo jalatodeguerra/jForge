@@ -2838,3 +2838,12 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
 .hist-panel button small { color: var(--muted); }
 .hist-panel button.on { color: var(--accent, #B6F36B); font-weight: 600; }
 .hist-panel button.future { opacity: 0.5; }
+
+/* ---- viewport wind / season */
+.fxchip { display: flex; align-items: center; gap: 8px; padding: 4px 10px; pointer-events: auto; font-size: 12px; color: var(--muted); }
+.fxchip input[type=range] { width: 90px; accent-color: #B6F36B; }
+.fxchip label, .fxchip .fxval { white-space: nowrap; }
+.fxchip .fxval { min-width: 74px; color: var(--text); }
+.fxchip .fxsep { width: 1px; height: 16px; background: var(--raised); }
+.fxbtn { background: none; border: 0; color: var(--muted); cursor: pointer; font: inherit; padding: 2px 6px; border-radius: 5px; }
+.fxbtn.on { background: #B6F36B; color: #14180c; }
