@@ -293,8 +293,13 @@ const BASE_NODE_DEFS = {
     type: 'splatter',
     label: 'Splatter',
     category: 'Generator',
-    // Optional stamp: when connected it replaces the built-in Shape.
-    inputs: [{ id: 'stamp', label: 'Stamp' }],
+    // Optional stamps: when any are connected one is picked at random per scatter and replaces the built-in Shape.
+    inputs: [
+      { id: 'stamp', label: 'Stamp' },
+      { id: 'stamp2', label: 'Stamp 2' },
+      { id: 'stamp3', label: 'Stamp 3' },
+      { id: 'stamp4', label: 'Stamp 4' },
+    ],
     // 'id' output: same layout, each stamp filled with a random gray value (feeds Color Variation).
     outputs: [
       { id: 'out', label: 'Out' },
@@ -3073,6 +3078,10 @@ uniform int u_alphaOut; // 1=yes, 0=no
 uniform int u_idOut; // 1 = per-stamp random ID instead of colour
 uniform int u_seed;
 uniform sampler2D u_stamp;
+uniform sampler2D u_stamp2;
+uniform sampler2D u_stamp3;
+uniform sampler2D u_stamp4;
+uniform int u_nStamps; // connected stamp inputs (packed into slots 1..n)
 uniform int u_hasStamp;
 uniform int u_stampLuma;
 ${GLSL_NOISE_COMMON}
@@ -3119,7 +3128,11 @@ void main() {
       if (u_hasStamp == 1) {
         vec2 suv = lp * 0.5 + 0.5;
         if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) continue;
-        vec4 st = textureLod(u_stamp, suv, 0.0);
+        int pick = min(u_nStamps - 1, int(fract(rnd2.x * 5.77 + rnd1.y * 3.31) * float(u_nStamps)));
+        vec4 st = pick == 0 ? textureLod(u_stamp, suv, 0.0)
+                : pick == 1 ? textureLod(u_stamp2, suv, 0.0)
+                : pick == 2 ? textureLod(u_stamp3, suv, 0.0)
+                : textureLod(u_stamp4, suv, 0.0);
         float sl = dot(st.rgb, vec3(0.299, 0.587, 0.114));
         mask = u_stampLuma == 1 ? sl : st.a;
         col = ((u_alphaOut == 1 || u_idOut == 1) ? st.rgb : vec3(sl)) * (0.7 + 0.3 * rnd3.y);
@@ -4417,10 +4430,16 @@ function evaluateTextureGraphWebGL2(
         gl.uniform1i(gl.getUniformLocation(prog, 'u_alphaOut'), strParam(params, 'alphaOut', 'yes') === 'no' ? 0 : 1);
         gl.uniform1i(gl.getUniformLocation(prog, 'u_idOut'), strParam(params, 'output', 'image') === 'id' ? 1 : 0);
         gl.uniform1i(gl.getUniformLocation(prog, 'u_seed'), Math.round(numParam(params, 'seed', 1)));
-        const stampTex = getInTex('stamp');
-        gl.uniform1i(gl.getUniformLocation(prog, 'u_hasStamp'), stampTex ? 1 : 0);
+        // Connected stamp inputs are packed into slots 1..n so a gap (e.g. only Stamp 3) still works.
+        const stampTexes = ['stamp', 'stamp2', 'stamp3', 'stamp4']
+          .map((pid) => getInTex(pid))
+          .filter((t): t is WebGLTexture => !!t);
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_hasStamp'), stampTexes.length ? 1 : 0);
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_nStamps'), Math.max(1, stampTexes.length));
         gl.uniform1i(gl.getUniformLocation(prog, 'u_stampLuma'), strParam(params, 'stampMask', 'alpha') === 'luma' ? 1 : 0);
-        bindTex(gl, 0, stampTex || neutralRT.tex, gl.getUniformLocation(prog, 'u_stamp'));
+        ['u_stamp', 'u_stamp2', 'u_stamp3', 'u_stamp4'].forEach((un, i) =>
+          bindTex(gl, i, stampTexes[i] || stampTexes[0] || neutralRT.tex, gl.getUniformLocation(prog, un))
+        );
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       } else if (nt === 'cellular_fbm') {
         const prog = getProgram(st, 'cellular_fbm');
@@ -6194,7 +6213,10 @@ function evaluateTextureGraphFallback(
             const idOut = strParam(params, 'output', 'image') === 'id';
             const alphaOut = idOut || strParam(params, 'alphaOut', 'yes') !== 'no';
             const seed = Math.round(numParam(params, 'seed', 1));
-            const stampBuf = getIn('stamp');
+            const stampBufs = ['stamp', 'stamp2', 'stamp3', 'stamp4']
+              .map((pid) => getIn(pid))
+              .filter((b): b is Float32Array => !!b);
+            const stampBuf = stampBufs.length ? stampBufs[0] : null;
             const stampLuma = strParam(params, 'stampMask', 'alpha') === 'luma';
             const gN = Math.max(2, Math.ceil(Math.sqrt(count)));
             const keepProb = clamp01(count / (gN * gN));
@@ -6236,7 +6258,8 @@ function evaluateTextureGraphFallback(
                   const su = lpx * 0.5 + 0.5;
                   const sv = lpy * 0.5 + 0.5;
                   if (su < 0 || su > 1 || sv < 0 || sv > 1) continue;
-                  const sp = sampleBuf(stampBuf, size, su, sv);
+                  const pick = Math.min(stampBufs.length - 1, Math.floor((((rnd2[0] * 5.77 + rnd1[1] * 3.31) % 1) + 1) % 1 * stampBufs.length));
+                  const sp = sampleBuf(stampBufs[pick], size, su, sv);
                   const sl = 0.299 * sp[0] + 0.587 * sp[1] + 0.114 * sp[2];
                   mask = stampLuma ? sl : sp[3];
                   const k = 0.7 + 0.3 * rnd3[1];

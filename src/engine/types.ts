@@ -689,6 +689,7 @@ export type TextureNodeType =
   | 'emboss_sharpen'
   | 'pixelate'
   | 'scratches'
+  | 'solid_color'
   | 'output';
 
 export type TextureNodeCategory = 'Generator' | 'Filter' | 'Tiling' | 'PBR' | 'Output';
