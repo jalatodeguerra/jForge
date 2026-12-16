@@ -274,6 +274,14 @@ export interface ForgeParams {
   /** Cut the core texture's gaps out with the alpha cutoff, for a ragged edge. */
   cCoreCut: boolean;
   cShellVar: number;
+  /** Darken each card vertex by its own depth, not one value per card. */
+  cAOVert: boolean;
+  /** Depth for inner darkening: distance in the fitted ellipsoid, or below the canopy hull surface. */
+  cAODepth: 'ellipsoid' | 'hull';
+  /** Extra darkening toward the trunk axis. */
+  cAOTrunk: number;
+  /** Tree leaves: push interior cards out toward the canopy shell. */
+  tShellBias: number;
   /** Large cards laid on the canopy surface, facing out. */
   cShell: number;
   cShellSize: number;
@@ -344,6 +352,8 @@ export interface ForgeParams {
   clumpTint: number;
   clumpDepth: number;
   clumpAO: number;
+  /** Darker, larger copy of every leaf drawn behind the clump to close gaps. */
+  clumpBackFill: number;
   clumpPick: 'weight' | 'single' | 'cycle';
   clumpMix: number;
   clumpTwig: boolean;

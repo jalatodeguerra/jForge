@@ -388,6 +388,7 @@ uniform float u_twig;
 uniform vec3 u_twigCol;
 uniform float u_shade;
 uniform float u_colorVar;
+uniform float u_backFill;
 const float PI = 3.14159265;
 const int MAXN = 96;
 // built-in leaf when nothing is plugged in: base at (0.5, 0), tip at (0.5, 1)
@@ -443,6 +444,11 @@ void main() {
     }
   }
 
+  // pass 0 (Back Fill): a larger, darker copy of every leaf behind the clump closes the gaps
+  for (int pass = 0; pass < 2; pass++) {
+  if (pass == 0 && u_backFill < 0.001) continue;
+  float gs = pass == 0 ? 1.0 + 0.45 * u_backFill : 1.0;
+  float dk = pass == 0 ? 1.0 - 0.55 * u_backFill : 1.0;
   for (int i = 0; i < MAXN; i++) {
     if (i >= N) break;
     vec2 r1 = rnd(i, 1);
@@ -450,7 +456,7 @@ void main() {
     vec2 r3 = rnd(i, 3);
     float fi = (float(i) + 0.5) / float(N);
     float depth = fi; // later leaves are drawn on top
-    float len = u_leafSize * (1.0 - u_sizeRand * r1.x);
+    float len = u_leafSize * (1.0 - u_sizeRand * r1.x) * gs;
     vec2 base;
     float ang; // 0 = up, positive = clockwise (to the right)
     if (u_layout == 0) {
@@ -501,11 +507,12 @@ void main() {
     c = mix(c, c * vec3(1.15, 1.05, 0.6), max(0.0, (r3.y - 0.6)) * u_colorVar * 1.5);
     float shade = mix(1.0 - u_shade * 0.65, 1.0, depth);
     if (u_layout == 0 || u_layout == 2) shade *= mix(1.0 - u_shade * 0.35, 1.0, smoothstep(0.0, u_leafSize * 0.8, length(p - C)));
-    c *= shade;
+    c *= shade * dk;
     acc.rgb = c * s.a + acc.rgb * (1.0 - s.a);
     acc.a = s.a + acc.a * (1.0 - s.a);
-    float lh = 0.35 + 0.55 * depth + 0.1 * dot(s.rgb, vec3(0.3, 0.59, 0.11));
+    float lh = (0.35 + 0.55 * depth + 0.1 * dot(s.rgb, vec3(0.3, 0.59, 0.11))) * (pass == 0 ? 0.5 : 1.0);
     hAcc = lh * s.a + hAcc * (1.0 - s.a);
+  }
   }
   // acc is premultiplied; emit() wants straight colour
   emit(acc.a > 0.0001 ? acc.rgb / acc.a : vec3(0.0), acc.a, hAcc / max(acc.a, 1e-4));
@@ -743,6 +750,7 @@ const leafClump: ExtraNodeSpec = {
       { key: 'twigColor', label: 'Twig Color', type: 'color', default: '#4a3523' },
       { key: 'shade', label: 'Inner Shade', type: 'range', min: 0, max: 1, step: 0.05, default: 0.5 },
       { key: 'colorVar', label: 'Color Variation', type: 'range', min: 0, max: 1, step: 0.05, default: 0.35 },
+      { key: 'backFill', label: 'Back Fill', type: 'range', min: 0, max: 1, step: 0.05, default: 0 },
       SEED(),
       OUTPUT_PARAM,
     ],
@@ -764,6 +772,7 @@ const leafClump: ExtraNodeSpec = {
     u_twigCol: hex(p.twigColor),
     u_shade: num(p, 'shade', 0.5),
     u_colorVar: num(p, 'colorVar', 0.35),
+    u_backFill: num(p, 'backFill', 0),
     u_seed: { i: Math.round(num(p, 'seed', 1)) },
     u_out: outIdx(p),
   }),
