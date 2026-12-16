@@ -9,6 +9,12 @@ extends Node3D
 ## settings below in the Inspector.
 
 const FOLIAGE_SHADER := preload("res://addons/jforge/jforge_foliage.gdshader")
+# Single-sided copy of the foliage shader. jForge exports grass blades and leaf
+# cards with their back faces already built in (each side has its own normals),
+# so those materials must keep back-face culling: with culling off Godot draws
+# both copies and flips the normals of the back-facing one, which shades the
+# plant dark and blotchy.
+static var _cull_back_shader: Shader
 
 ## Distances (metres) at which LOD0 -> LOD1 and LOD1 -> LOD2 switch.
 @export var lod_distances: PackedFloat32Array = PackedFloat32Array([25.0, 60.0]):
@@ -123,6 +129,8 @@ func _convert(src: Material) -> ShaderMaterial:
 	sm.shader = FOLIAGE_SHADER
 	if src is BaseMaterial3D:
 		var b := src as BaseMaterial3D
+		if b.cull_mode == BaseMaterial3D.CULL_BACK:
+			sm.shader = _single_sided_shader()
 		sm.set_shader_parameter("albedo_color", b.albedo_color)
 		if b.albedo_texture != null:
 			sm.set_shader_parameter("albedo_texture", b.albedo_texture)
@@ -135,6 +143,13 @@ func _convert(src: Material) -> ShaderMaterial:
 	sm.set_shader_parameter("nearest_filter", pixel_filter)
 	_materials.append(sm)
 	return sm
+
+
+static func _single_sided_shader() -> Shader:
+	if _cull_back_shader == null:
+		_cull_back_shader = Shader.new()
+		_cull_back_shader.code = FOLIAGE_SHADER.code.replace("cull_disabled", "cull_back")
+	return _cull_back_shader
 
 
 func _update_wind() -> void:
