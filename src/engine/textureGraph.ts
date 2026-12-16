@@ -7220,23 +7220,31 @@ function skipThumb(id: string): boolean {
 let texResolver: (id: string) => TextureGraphRecord | undefined = () => undefined;
 /* ---------------------------------------------------------- Bake from Mesh */
 
-export type MeshBakeResolver = (assetId: string) => { key: string; build: (lod: number) => THREE.Object3D | null } | null;
+export interface MeshBakeSource {
+  /** Changes whenever the mesh or its textures change. */
+  key: string;
+  /** Builds the object, or null when it is not ready yet (onReady fires once it is). */
+  build: (lod: number) => THREE.Object3D | null;
+  dispose: (obj: THREE.Object3D) => void;
+}
+export type MeshBakeResolver = (assetId: string, onReady?: () => void) => MeshBakeSource | null;
 let meshResolver: MeshBakeResolver | null = null;
 /** forgeEngine registers how to build an asset's mesh ('' = the one open in the Studio). */
 export function setMeshBakeResolver(fn: MeshBakeResolver) {
   meshResolver = fn;
 }
 const meshBakeKeys: string[] = [];
+const BAKE_OUTS: BakeOutput[] = ['color', 'normal', 'height', 'mask'];
 /** Bakes (or reuses) the mesh for a Bake from Mesh node; returns the image-cache key of the wanted output. */
-function meshBakeSrc(params: Record<string, number | string>, size: number): string {
-  const src = meshResolver?.(String(params.asset || ''));
+function meshBakeSrc(params: Record<string, number | string>, size: number, onReady?: () => void): string {
+  const src = meshResolver?.(String(params.asset || ''), onReady);
   if (!src) return '';
   const lod = Math.max(0, Math.min(2, Number(params.lod) || 0));
   const res = Math.max(64, Math.min(2048, size));
   const view = String(params.view || 'front') as BakeView;
   const margin = Number(params.margin ?? 0.03);
   const base = String(params.align || 'base') !== 'center';
-  const output = (['color', 'normal', 'height', 'mask'].includes(String(params.output)) ? String(params.output) : 'color') as BakeOutput;
+  const output = (BAKE_OUTS.includes(String(params.output) as BakeOutput) ? String(params.output) : 'color') as BakeOutput;
   const bakeKey = `meshbake:${src.key}|${lod}|${view}|${margin}|${base}|${res}`;
   if (!meshBakeKeys.includes(bakeKey)) {
     let obj: THREE.Object3D | null = null;
@@ -7248,22 +7256,28 @@ function meshBakeSrc(params: Record<string, number | string>, size: number): str
     if (!obj) return '';
     try {
       const r = bakeMesh(obj, view, res, margin, base);
-      for (const o of ['color', 'normal', 'height', 'mask'] as BakeOutput[]) registerCachedImageData(`${bakeKey}|${o}`, r.width, r.height, r.maps[o]);
+      for (const o of BAKE_OUTS) registerCachedImageData(`${bakeKey}|${o}`, r.width, r.height, r.maps[o]);
+    } catch (e) {
+      console.warn('Bake from Mesh: render failed', e);
+      return '';
     } finally {
-      obj.traverse((o) => (o as THREE.Mesh).geometry?.dispose?.());
+      src.dispose(obj);
     }
     meshBakeKeys.push(bakeKey);
-    if (meshBakeKeys.length > 24) meshBakeKeys.shift();
+    if (meshBakeKeys.length > 24) {
+      const old = meshBakeKeys.shift()!;
+      for (const o of BAKE_OUTS) imageCache.delete(`${old}|${o}`);
+    }
   }
   return `${bakeKey}|${output}`;
 }
 /** Bake from Mesh nodes become Image nodes reading the baked maps. */
-function expandMeshBakes(nodes: TextureGraphNode[], size: number): TextureGraphNode[] {
+function expandMeshBakes(nodes: TextureGraphNode[], size: number, onReady?: () => void): TextureGraphNode[] {
   if (!nodes.some((n) => n.data?.nodeType === 'mesh_bake')) return nodes;
   return nodes.map((n) => {
     if (n.data?.nodeType !== 'mesh_bake') return n;
     const params = withDefaults('mesh_bake', n.data.params);
-    const src = meshBakeSrc(params, size);
+    const src = meshBakeSrc(params, size, onReady);
     return { ...n, data: { ...n.data, nodeType: 'image', params: { ...getDefaultParams('image'), src, fit: 'stretch', channel: 'rgb' } } };
   });
 }
@@ -7542,7 +7556,7 @@ export function evaluateTextureGraph(
     const inner = gx.primary.get(ref) ?? ref;
     return ex.primary.get(inner) ?? inner;
   };
-  const nodes = expandMeshBakes(ex.nodes, size);
+  const nodes = expandMeshBakes(ex.nodes, size, opts.onImageReady);
   const edges = ex.edges;
   if (opts.targetNodeId) opts = { ...opts, targetNodeId: previewOf(opts.targetNodeId) };
   thumbKeep = new Set([...rx.primary.keys()].map(previewOf));

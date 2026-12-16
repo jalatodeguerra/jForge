@@ -188,13 +188,20 @@ export function bakeMesh(obj: THREE.Object3D, view: BakeView, res: number, margi
     }
     mask[i] = mask[i + 1] = mask[i + 2] = a;
     mask[i + 3] = 255;
-    // flat normal and black height outside the object
-    if (normal[i + 3] === 0) {
-      normal[i] = 128;
-      normal[i + 1] = 128;
-      normal[i + 2] = 255;
-    }
+    // edges are premultiplied by the MSAA resolve: composite normals over flat,
+    // and un-premultiply height (black outside the object)
+    const na = normal[i + 3] / 255;
+    normal[i] = normal[i] + (1 - na) * 128;
+    normal[i + 1] = normal[i + 1] + (1 - na) * 128;
+    normal[i + 2] = normal[i + 2] + (1 - na) * 255;
     normal[i + 3] = 255;
+    const ha = height[i + 3];
+    if (ha > 0 && ha < 255) {
+      const k = 255 / ha;
+      height[i] = Math.min(255, height[i] * k);
+      height[i + 1] = Math.min(255, height[i + 1] * k);
+      height[i + 2] = Math.min(255, height[i + 2] * k);
+    }
     height[i + 3] = 255;
   }
   return { width: res, height: res, maps: { color, normal, height, mask } };
