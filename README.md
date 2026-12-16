@@ -8,7 +8,16 @@ A single-file, browser-based generator for game-ready vegetation and rocks: gras
 
 ## Run
 
-Open `index.html` in a modern browser, or serve the folder (`python3 -m http.server`) and open it. three.js loads from unpkg via an importmap, so it needs an internet connection.
+`npm ci`, then `npm run dev` and open the URL it prints. `npm run build` writes a static site to `dist/`.
+
+## Desktop app
+
+jForge also runs as a native desktop app for Windows, macOS and Linux, built with [Tauri](https://tauri.app) around the same web code.
+
+- **Download:** push a version tag (for example `git tag v0.1.0 && git push origin v0.1.0`) and the "Desktop app" workflow attaches installers to a draft GitHub Release: `.msi`/`.exe` for Windows, a universal `.dmg` for macOS, `.AppImage`/`.deb`/`.rpm` for Linux. Running the workflow by hand (Actions > Desktop app > Run workflow) gives the same installers as workflow artifacts. The builds are not code-signed yet, so Windows SmartScreen and macOS Gatekeeper warn on first launch (macOS: right-click the app > Open).
+- **Run from source:** install [Rust](https://rustup.rs) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your OS, then `npm ci` and `npm run desktop`. `npm run desktop:build` makes installers for your own OS in `src-tauri/target/release/bundle/`.
+- **Differences from the browser version:** exports open a native Save dialog instead of downloading. The library is stored inside the app, separate from the library in your browser. Godot sync works the same way (the app talks to the plugin on `127.0.0.1`).
+- The version comes from `package.json`; bump it before tagging a release.
 
 ## Godot 4
 
