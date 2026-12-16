@@ -251,7 +251,11 @@ const TextureMakerInner: React.FC = () => {
   } | null>(null);
 
   const [nameDraft, setNameDraft] = useState('');
-  const [exportRes, setExportRes] = useState<number>(1024);
+  // Export resolution and filtering are stored on the texture record
+  const exportRes = record?.exportRes ?? 1024;
+  const texFilter = record?.filter ?? 'linear';
+  const exportResRef = useRef(exportRes);
+  exportResRef.current = exportRes;
   const [exporting, setExporting] = useState(false);
   const [applyMenuOpen, setApplyMenuOpen] = useState(false);
   const [applyUseSelected, setApplyUseSelected] = useState(true);
@@ -403,7 +407,7 @@ const TextureMakerInner: React.FC = () => {
     (nextNodes: TextureFlowNode[], nextEdges: Edge[], rec: TextureGraphRecord | undefined, persist: boolean) => {
       const gNodes = toGraphNodes(nextNodes);
       const gEdges = toGraphEdges(nextEdges);
-      const res = evaluateTextureGraph(gNodes, gEdges, 256, {
+      const res = evaluateTextureGraph(gNodes, gEdges, Math.min(256, exportResRef.current), {
         thumbs: true,
         onImageReady: () => setEvalTick((t) => t + 1),
       });
@@ -1212,6 +1216,18 @@ const TextureMakerInner: React.FC = () => {
     [applyUseSelected, previewNode, evaluateAndSaveNow, flashStatus]
   );
 
+  const updateTexSettings = useCallback((patch: Partial<Pick<TextureGraphRecord, 'exportRes' | 'filter'>>) => {
+    const rec = recordRef.current;
+    if (!rec) return;
+    window.clearTimeout(evalTimerRef.current);
+    const next = saveTexture({ ...rec, ...patch, nodes: toGraphNodes(nodesRef.current), edges: toGraphEdges(edgesRef.current) });
+    recordRef.current = next;
+    if (patch.exportRes != null) {
+      exportResRef.current = patch.exportRes;
+      setEvalTick((t) => t + 1);
+    }
+  }, []);
+
   const handleExport = useCallback(async (godot = false) => {
     const rec = recordRef.current;
     if (!rec || exporting) return;
@@ -1311,7 +1327,7 @@ const TextureMakerInner: React.FC = () => {
   }
 
   return (
-    <div className="screen-texture">
+    <div className={`screen-texture${texFilter === 'nearest' ? ' tex-nearest' : ''}`}>
       <header className="tex-top">
         <button type="button" className="btn sm ghost" onClick={handleBackToProject}>
           ← Project
@@ -1514,13 +1530,27 @@ const TextureMakerInner: React.FC = () => {
             <select
               aria-label="Export resolution"
               value={exportRes}
-              onChange={(e) => setExportRes(Number(e.target.value))}
+              onChange={(e) => updateTexSettings({ exportRes: Number(e.target.value) })}
             >
+              <option value={16}>16 px</option>
+              <option value={32}>32 px</option>
+              <option value={64}>64 px</option>
+              <option value={128}>128 px</option>
+              <option value={256}>256 px</option>
               <option value={512}>512 px</option>
               <option value={1024}>1024 px</option>
               <option value={2048}>2048 px</option>
             </select>
           </div>
+          <button
+            type="button"
+            className={`btn sm${texFilter === 'nearest' ? ' on' : ''}`}
+            aria-pressed={texFilter === 'nearest'}
+            title="Texture filtering: pixelated (nearest) or smooth (linear). Used by the previews, applied ground textures and the Godot material."
+            onClick={() => updateTexSettings({ filter: texFilter === 'nearest' ? 'linear' : 'nearest' })}
+          >
+            {texFilter === 'nearest' ? 'Pixelated' : 'Smooth'}
+          </button>
           <button
             type="button"
             className="btn sm accent"
@@ -1554,6 +1584,7 @@ const TextureMakerInner: React.FC = () => {
             onTogglePin={() => setPreviewPinned((v) => !v)}
             compareNode={compareNode}
             onSetCompareNodeId={setCompareNodeId}
+            nearest={texFilter === 'nearest'}
           />
         </aside>
 

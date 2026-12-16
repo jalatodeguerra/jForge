@@ -6,6 +6,9 @@ render_mode cull_disabled, depth_draw_opaque;
 
 uniform vec4 albedo_color : source_color = vec4(1.0);
 uniform sampler2D albedo_texture : source_color, filter_linear_mipmap, repeat_disable;
+// Same texture with nearest sampling, used when nearest_filter is on (pixel-art look).
+uniform sampler2D albedo_texture_nearest : source_color, filter_nearest_mipmap, repeat_disable;
+uniform bool nearest_filter = false;
 uniform bool use_texture = false;
 uniform bool use_vertex_color = false;
 uniform float alpha_scissor : hint_range(0.0, 1.0) = 0.0;
@@ -37,7 +40,7 @@ void vertex() {
 void fragment() {
 	vec4 c = albedo_color;
 	if (use_texture) {
-		c *= texture(albedo_texture, UV);
+		c *= nearest_filter ? texture(albedo_texture_nearest, UV) : texture(albedo_texture, UV);
 	}
 	if (use_vertex_color) {
 		c.rgb *= v_color.rgb;

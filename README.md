@@ -23,6 +23,7 @@ Export > "Export for Godot (.zip)" gives a scene per asset (`res://jforge/<Asset
 - **Impostors:** Export section > "Impostor as farthest LOD" bakes an octahedral billboard atlas used by scatter and exported to Godot.
 - **Texture slots:** drag a texture from the Textures list onto a Bark, Leaf, Grass or Rock slot in the Inspector. The slot stays linked and updates when the texture graph changes.
 - **Node groups:** in Texture Maker select nodes and press Group to make one reusable node; save groups to your library and insert them in other textures.
+- **Low resolution and pixelated textures:** Texture optimizer > Max resolution goes down to 16 px, and "Preview export resolution in viewport" shows the textures at that size. "Texture filtering" switches between smooth (linear) and pixelated (nearest) in the viewport, the GLB samplers and the Godot export. In Texture Maker the export resolution goes down to 16 px and the Smooth / Pixelated button sets the filtering for the previews, applied ground textures and the Godot material.
 - **Batch export:** Project view > "Export project" writes every asset as GLB or as a Godot zip.
 
 ## Interface

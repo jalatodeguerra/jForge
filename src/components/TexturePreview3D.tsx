@@ -93,7 +93,14 @@ export interface TexturePreview3DProps {
   onTogglePin?: () => void;
   compareNode?: TextureFlowNode | null;
   onSetCompareNodeId?: (id: string | null) => void;
+  /** Nearest (pixelated) sampling instead of smooth filtering. */
+  nearest?: boolean;
 }
+
+const filterTex = (tex: THREE.Texture, nearest: boolean) => {
+  tex.magFilter = nearest ? THREE.NearestFilter : THREE.LinearFilter;
+  tex.minFilter = nearest ? THREE.NearestMipmapNearestFilter : THREE.LinearMipmapLinearFilter;
+};
 
 interface ThreeBundle {
   renderer: THREE.WebGLRenderer;
@@ -261,6 +268,7 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
   onTogglePin,
   compareNode = null,
   onSetCompareNodeId,
+  nearest = false,
 }) => {
   const [tab, setTab] = useState<PreviewTab>('3d');
   const [shape, setShape] = useState<PreviewShape>('sphere');
@@ -526,6 +534,7 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
       tex.repeat.set(rep, rep);
       tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       tex.anisotropy = 8;
+      filterTex(tex, nearest);
       tex.needsUpdate = true;
       return tex;
     };
@@ -613,7 +622,7 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
     if (tabRef.current === '3d') {
       b.renderer.render(b.scene, b.camera);
     }
-  }, [evalResult, selectedNodeId, selectedNodeType, isOutputPreview]);
+  }, [evalResult, selectedNodeId, selectedNodeType, isOutputPreview, nearest]);
 
   // Bind / clear displacementMap independently when relief or source changes
   useEffect(() => {
@@ -638,9 +647,15 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
         tex.repeat.set(tileRepeatRef.current, tileRepeatRef.current);
         tex.colorSpace = THREE.NoColorSpace;
         tex.anisotropy = 8;
+        filterTex(tex, nearest);
         tex.needsUpdate = true;
         b.textures.displacementMap = tex;
         mat.needsUpdate = true;
+      }
+      const dm = b.textures.displacementMap;
+      if (dm.magFilter !== (nearest ? THREE.NearestFilter : THREE.LinearFilter)) {
+        filterTex(dm, nearest);
+        dm.needsUpdate = true;
       }
       if (mat.displacementMap !== b.textures.displacementMap) {
         mat.displacementMap = b.textures.displacementMap;
@@ -663,7 +678,7 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
     if (tabRef.current === '3d') {
       b.renderer.render(b.scene, b.camera);
     }
-  }, [evalResult, relief, isOutputPreview, selectedNodeId, selectedNodeType]);
+  }, [evalResult, relief, isOutputPreview, selectedNodeId, selectedNodeType, nearest]);
 
   // 2D Stage source canvases & ImageData caches
   const sourceCanvasB = useMemo(() => {
@@ -734,7 +749,7 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
 
     const { drawSize, drawX, drawY } = get2dLayout(w, h, zoom, pan);
     const tileSize = drawSize / tileRepeat;
-    ctx.imageSmoothingEnabled = zoom < 3;
+    ctx.imageSmoothingEnabled = !nearest && zoom < 3;
 
     const drawTiled = (img: HTMLCanvasElement | null) => {
       if (!img) return;
@@ -774,6 +789,7 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
     splitRatio,
     filteredCanvasA,
     filteredCanvasB,
+    nearest,
   ]);
 
   // Non-passive wheel zoom on 2D stage
