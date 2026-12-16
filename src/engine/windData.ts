@@ -138,7 +138,7 @@ export function nearest(sk: Skel, px: number, py: number, pz: number, out: numbe
 
 export const isWood = (m: THREE.Material | THREE.Material[]) => {
   const n = (Array.isArray(m) ? m[0] : m)?.name || '';
-  return n === 'Bark' || n === 'Trunk' || n === 'Rock';
+  return n === 'Bark' || n === 'Trunk' || n === 'Rock' || n === 'Snow';
 };
 
 /** Connected pieces of a mesh (shared indices or identical positions): one id per vertex. */
