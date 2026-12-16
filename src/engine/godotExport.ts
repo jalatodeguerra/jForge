@@ -50,7 +50,9 @@ function capsuleXform(a: number[], b: number[]) {
   const o = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
   // Basis rows (x, y, z are its columns), then the origin.
   const rows = [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]];
-  return { t: `Transform3D(${[...rows, ...o].map(num).join(', ')})`, len };
+  // Six decimals keep the basis orthonormal enough for Godot's uniform-scale check.
+  const f6 = (v: number) => String(Math.round(v * 1e6) / 1e6);
+  return { t: `Transform3D(${[...rows.map(f6), ...o.map(num)].join(', ')})`, len };
 }
 
 const SCRIPT_PATH = 'res://addons/jforge/jforge_asset.gd';

@@ -138,10 +138,43 @@ const isWood = (m: THREE.Material | THREE.Material[]) => {
   return n === 'Bark' || n === 'Trunk' || n === 'Rock';
 };
 
+/** Connected pieces of a mesh (shared indices or identical positions): one id per vertex. */
+function components(geo: THREE.BufferGeometry, pts: Float32Array) {
+  const n = pts.length / 3;
+  const parent = new Int32Array(n);
+  for (let i = 0; i < n; i++) parent[i] = i;
+  const find = (x: number) => {
+    while (parent[x] !== x) x = parent[x] = parent[parent[x]];
+    return x;
+  };
+  const join = (x: number, y: number) => {
+    x = find(x);
+    y = find(y);
+    if (x !== y) parent[y] = x;
+  };
+  const idx = geo.index;
+  if (idx) for (let t = 0; t + 2 < idx.count; t += 3) join(idx.getX(t), idx.getX(t + 1)), join(idx.getX(t), idx.getX(t + 2));
+  else for (let t = 0; t + 2 < n; t += 3) join(t, t + 1), join(t, t + 2);
+  // Split vertices (flat normals, seams) of one piece share positions.
+  const seen = new Map<string, number>();
+  for (let i = 0; i < n; i++) {
+    const k = Math.round(pts[i * 3] * 1e4) + ',' + Math.round(pts[i * 3 + 1] * 1e4) + ',' + Math.round(pts[i * 3 + 2] * 1e4);
+    const j = seen.get(k);
+    if (j === undefined) seen.set(k, i);
+    else join(j, i);
+  }
+  const id = new Int32Array(n);
+  for (let i = 0; i < n; i++) id[i] = find(i);
+  return id;
+}
+
 /**
- * Adds `uv2` / `uv3` (exported as TEXCOORD_2 / TEXCOORD_3) wind data to every mesh under root.
- * branches: the grown tree (no roots). Without it, a height-based fallback is written
- * (grass, bushes), with a phase per 35 cm patch so neighbouring tufts do not move in lockstep.
+ * Adds wind data to every mesh under root as `uv2` / `uv3` (TEXCOORD_2 / TEXCOORD_3), and a copy
+ * of `uv` as `uv1` so the glTF texture coordinate sets stay continuous.
+ * branches: the grown tree (no roots). Without it a height-based fallback is written (grass, bushes).
+ * Bark follows the branch graph vertex by vertex. Every other connected piece (a leaf card, a frond,
+ * a canopy blob, a grass blade) takes its limb and phase once, from its vertex closest to a branch,
+ * so one piece never splits between two limbs; weight and bend still grow across it.
  * Geometries are cloned first, since several LODs or objects may share one.
  */
 export function addWindData(root: THREE.Object3D, branches: WindBranch[] | null | undefined) {
@@ -164,34 +197,66 @@ export function addWindData(root: THREE.Object3D, branches: WindBranch[] | null 
     const b = new Float32Array(n * 2);
     const wood = isWood(o.material);
     m.multiplyMatrices(inv, o.matrixWorld);
+    const P = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
       v.fromBufferAttribute(pos, i).applyMatrix4(m);
-      let weight: number, phase: number, bend: number;
-      if (sk) {
-        nearest(sk, v.x, v.y, v.z, hit);
+      P[i * 3] = v.x;
+      P[i * 3 + 1] = v.y;
+      P[i * 3 + 2] = v.z;
+    }
+    // Per vertex: weight path g, limb id, limb path l, distance off the skeleton
+    const G = new Float32Array(n);
+    const L = new Float32Array(n);
+    const LIM = new Int32Array(n).fill(-1);
+    const OFF = new Float32Array(n);
+    const DIR = new Float32Array(n);
+    if (sk) {
+      for (let i = 0; i < n; i++) {
+        nearest(sk, P[i * 3], P[i * 3 + 1], P[i * 3 + 2], hit);
         const o2 = hit[0] * S;
         const t = hit[1];
-        // Leaves and cards sit off the branch: the offset adds to their path, so outer tips move most.
-        const off = wood ? 0 : hit[2];
-        const g = sk.seg[o2 + 6] + (sk.seg[o2 + 7] - sk.seg[o2 + 6]) * t + off;
-        weight = Math.min(1, g / sk.maxG);
-        const lim = sk.seg[o2 + 10];
+        G[i] = sk.seg[o2 + 6] + (sk.seg[o2 + 7] - sk.seg[o2 + 6]) * t;
+        L[i] = sk.seg[o2 + 8] + (sk.seg[o2 + 9] - sk.seg[o2 + 8]) * t;
+        LIM[i] = sk.seg[o2 + 10];
+        OFF[i] = hit[2];
+        const ox = P[i * 3] - (sk.seg[o2] + (sk.seg[o2 + 3] - sk.seg[o2]) * t);
+        const oz = P[i * 3 + 2] - (sk.seg[o2 + 2] + (sk.seg[o2 + 5] - sk.seg[o2 + 2]) * t);
+        DIR[i] = Math.atan2(oz, ox);
+      }
+    }
+    const comp = wood ? null : components(geo, P);
+    // Anchor per piece: with a skeleton the vertex closest to a branch, else the lowest vertex.
+    const anchor = new Map<number, number>();
+    if (comp)
+      for (let i = 0; i < n; i++) {
+        const c = comp[i];
+        const k = anchor.get(c);
+        if (k === undefined || (sk ? OFF[i] < OFF[k] : P[i * 3 + 1] < P[k * 3 + 1])) anchor.set(c, i);
+      }
+    for (let i = 0; i < n; i++) {
+      let weight: number, phase: number, bend: number;
+      const k = comp ? anchor.get(comp[i])! : i;
+      // Path from the anchor across the piece, so outer tips of a card move most.
+      const dx = P[i * 3] - P[k * 3], dy = P[i * 3 + 1] - P[k * 3 + 1], dz = P[i * 3 + 2] - P[k * 3 + 2];
+      const across = comp ? Math.sqrt(dx * dx + dy * dy + dz * dz) : 0;
+      if (sk) {
+        const off = wood ? 0 : OFF[k] + across;
+        weight = Math.min(1, (G[k] + off) / sk.maxG);
+        const lim = LIM[k];
         if (lim >= 0) {
           phase = hash1(lim + 1);
-          bend = Math.min(1, (sk.seg[o2 + 8] + (sk.seg[o2 + 9] - sk.seg[o2 + 8]) * t + off) / sk.maxL);
+          bend = Math.min(1, (L[k] + off) / sk.maxL);
         } else if (!wood && off > 0) {
           // Fronds and leaves hanging straight off the trunk: a phase per direction, bend by reach.
-          const ox = v.x - (sk.seg[o2] + (sk.seg[o2 + 3] - sk.seg[o2]) * t);
-          const oz = v.z - (sk.seg[o2 + 2] + (sk.seg[o2 + 5] - sk.seg[o2 + 2]) * t);
-          phase = hash1(Math.round(((Math.atan2(oz, ox) / (Math.PI * 2)) + 1) * 12) + 97);
+          phase = hash1(Math.round((DIR[k] / (Math.PI * 2) + 1) * 12) + 97);
           bend = Math.min(1, off / (sk.maxG * 0.5));
         } else {
           phase = 0;
           bend = 0;
         }
       } else {
-        weight = Math.min(1, Math.max(0, (v.y - minY) / h));
-        phase = hash1(Math.floor(v.x / 0.35) * 73.13 + Math.floor(v.z / 0.35) * 19.7);
+        weight = Math.min(1, Math.max(0, (P[i * 3 + 1] - minY) / h));
+        phase = hash1(Math.floor(P[k * 3] / 0.35) * 73.13 + Math.floor(P[k * 3 + 2] / 0.35) * 19.7 + (comp ? comp[i] % 97 : 0) * 0.013);
         bend = weight;
       }
       a[i * 2] = weight;
@@ -199,6 +264,9 @@ export function addWindData(root: THREE.Object3D, branches: WindBranch[] | null 
       b[i * 2] = bend;
       b[i * 2 + 1] = wood ? 0 : 1;
     }
+    // glTF wants TEXCOORD_n sets without gaps: make sure 0 and 1 exist before 2 and 3.
+    if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+    if (!geo.attributes.uv1) geo.setAttribute('uv1', geo.attributes.uv.clone());
     geo.setAttribute('uv2', new THREE.BufferAttribute(a, 2));
     geo.setAttribute('uv3', new THREE.BufferAttribute(b, 2));
   });

@@ -765,10 +765,18 @@ export function makeAtlas(
 /** Coverage-keeping mipmaps on an atlas texture for this alpha cutoff (redone only when the cutoff changes). */
 export function applyFoliageMips(a: Atlas, cutoff: number) {
   const t = a.tex as any;
-  if (!t || t.userData.mipCut === cutoff || a.W * a.H > 4096 * 4096 || cutoff <= 0) return;
-  t.mipmaps = foliageMips(a.flipped, a.W, a.H, cutoff, a.pieces.filter((p) => p.on !== false));
-  t.generateMipmaps = false;
-  t.userData.mipCut = cutoff;
+  if (!t || a.W * a.H > 4096 * 4096) return;
+  const key = cutoff + ':' + a.pieces.map((p) => (p.on !== false ? 1 : 0)).join('');
+  if (t.userData.mipKey === key) return;
+  t.userData.mipKey = key;
+  if (cutoff <= 0) {
+    // No alpha test: ordinary GPU mipmaps are right.
+    t.mipmaps = [];
+    t.generateMipmaps = true;
+  } else {
+    t.mipmaps = foliageMips(a.flipped, a.W, a.H, cutoff, a.pieces.filter((p) => p.on !== false));
+    t.generateMipmaps = false;
+  }
   t.needsUpdate = true;
 }
 
@@ -1058,7 +1066,7 @@ const nearestOn = () => P.texFilter === 'nearest';
 export function setTexFilter(t: THREE.Texture | null | undefined, nearest = nearestOn()) {
   if (!t) return;
   const mag = nearest ? THREE.NearestFilter : THREE.LinearFilter;
-  const min = t.generateMipmaps === false
+  const min = t.generateMipmaps === false && !(t as any).mipmaps?.length
     ? (nearest ? THREE.NearestFilter : THREE.LinearFilter)
     : nearest ? THREE.NearestMipmapNearestFilter : THREE.LinearMipmapLinearFilter;
   if (t.magFilter !== mag || t.minFilter !== min) {
@@ -1104,7 +1112,7 @@ function lowResOf(src: THREE.Texture): THREE.Texture {
   t.offset.copy(src.offset);
   t.channel = src.channel;
   t.anisotropy = src.anisotropy;
-  t.generateMipmaps = src.generateMipmaps;
+  t.generateMipmaps = src.generateMipmaps || !!(src as any).mipmaps?.length;
   t.userData.lowResOf = src.uuid;
   t.needsUpdate = true;
   if (hit) hit.tex.dispose();
@@ -5623,15 +5631,19 @@ function download(blob: Blob, name: string) {
   void saveBlob(blob, name);
 }
 
-export async function exportFiles(pieceOverride: number | null = null, suffix = '', meta?: { height: number; tris: number[] }) {
+export async function exportFiles(pieceOverride: number | null = null, suffix = '', meta?: { height: number; tris: number[]; width?: number }, wind = false) {
   syncMaterials(false);
   const files: { name: string; data: Uint8Array }[] = [];
   for (let l = 0; l < P.lodCount; l++) {
     const o = buildObject(l, pieceOverride);
-    if (P.mode !== 'rock') addWindData(o, skeletonOf.get(o));
+    if (wind && P.mode !== 'rock') addWindData(o, skeletonOf.get(o));
     o.name = safeName(P.name) + suffix + (P.lodCount > 1 ? '_LOD' + l : '');
     if (meta) {
-      if (l === 0) meta.height = Math.max(0.1, new THREE.Box3().setFromObject(o).max.y);
+      if (l === 0) {
+        const bb = new THREE.Box3().setFromObject(o);
+        meta.height = Math.max(0.1, bb.max.y);
+        meta.width = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z);
+      }
       meta.tris.push(stats(o).tris);
     }
     const buf = (await exporter.parseAsync(o, { binary: true })) as ArrayBuffer;
@@ -5651,12 +5663,9 @@ function deliver(files: { name: string; data: Uint8Array }[], zipName: string) {
 
 /* ---- Godot ---- */
 export async function godotInputForCurrent(): Promise<GodotAssetInput> {
-  const meta = { height: 1, tris: [] as number[] };
-  const files = await exportFiles(null, '', meta);
+  const meta = { height: 1, tris: [] as number[], width: 0 };
+  const files = await exportFiles(null, '', meta, true);
   const out: GodotAssetInput = { name: P.name, lods: files, height: meta.height, wind: P.mode !== 'rock', tris: meta.tris, nearest: nearestOn() };
-  // Godot's Camera3D defaults to a 75° vertical field of view.
-  if (meta.tris.length > 1) out.lodDistances = lodSwitches(meta.height, meta.tris, 75).metres;
-  out.colliders = collidersForCurrent(loadGodotSettings().collision);
   if (P.impOn) {
     if (!swappedAsset && ed.id) flushSave();
     const a = swappedAsset || (ed.id ? lib.assets.get(ed.id) : undefined);
@@ -5672,6 +5681,10 @@ export async function godotInputForCurrent(): Promise<GodotAssetInput> {
       };
     }
   }
+  // Godot's Camera3D defaults to a 75° vertical field of view. Size by the larger of height and width,
+  // so low, wide assets (grass patches, rocks) do not switch at arm's length.
+  if (meta.tris.length > 1) out.lodDistances = lodSwitches(Math.max(meta.height, meta.width || 0), meta.tris, 75, out.impostor?.begin ?? Infinity).metres;
+  out.colliders = collidersForCurrent(loadGodotSettings().collision);
   return out;
 }
 
@@ -5713,7 +5726,7 @@ export async function exportGodot(target: 'zip' | 'plugin', wholeGroup = false) 
  * screen area roughly even: screen[i] = 0.25 * sqrt(tris[i+1] / tris[0]).
  * metres: the same switches as camera distances for a vertical field of view of fovDeg.
  */
-export function lodSwitches(height: number, tris: number[], fovDeg = 60) {
+export function lodSwitches(height: number, tris: number[], fovDeg = 60, maxMetres = Infinity) {
   const screen: number[] = [];
   let prev = 1;
   for (let i = 0; i < tris.length - 1; i++) {
@@ -5723,7 +5736,8 @@ export function lodSwitches(height: number, tris: number[], fovDeg = 60) {
     prev = s;
   }
   const k = 2 * Math.tan(((fovDeg / 2) * Math.PI) / 180);
-  const metres = screen.map((s) => Math.round((height / (k * s)) * 10) / 10);
+  // Keep the last switch short of maxMetres (an impostor or cull distance).
+  const metres = screen.map((s, i) => Math.round(Math.min(height / (k * s), maxMetres * (0.6 + (0.3 * (i + 1)) / screen.length)) * 10) / 10);
   return { screen, metres };
 }
 
@@ -5737,10 +5751,8 @@ export function collidersForCurrent(mode: CollisionMode) {
     return hull.length ? { version: 1 as const, units: 'metres' as const, up: 'Y' as const, hull } : null;
   }
   if (P.mode !== 'tree') return null;
-  const o = buildObject(Math.max(0, P.lodCount - 1));
-  const sk = skeletonOf.get(o);
-  o.traverse((x: any) => x.geometry && x.geometry.dispose());
-  const capsules = sk ? treeCapsules(sk, mode) : [];
+  // The same grown tree buildObject makes (genTree is its first use of the seeded RNG), without the meshes.
+  const capsules = treeCapsules(genTree(new RNG(P.seed)).branches, mode);
   return capsules.length ? { version: 1 as const, units: 'metres' as const, up: 'Y' as const, capsules } : null;
 }
 
@@ -5757,11 +5769,16 @@ export async function exportLODBundle() {
     const scenes: THREE.Scene[] = [];
     const tris: number[] = [];
     let height = 1;
+    let size = 1;
     for (let l = 0; l < P.lodCount; l++) {
       const o = buildObject(l);
       if (P.mode !== 'rock') addWindData(o, skeletonOf.get(o));
       o.name = base + '_LOD' + l;
-      if (l === 0) height = Math.max(0.1, new THREE.Box3().setFromObject(o).max.y);
+      if (l === 0) {
+        const bb = new THREE.Box3().setFromObject(o);
+        height = Math.max(0.1, bb.max.y);
+        size = Math.max(height, bb.max.x - bb.min.x, bb.max.z - bb.min.z);
+      }
       tris.push(stats(o).tris);
       const sc = new THREE.Scene();
       sc.name = 'LOD' + l;
@@ -5772,7 +5789,7 @@ export async function exportLODBundle() {
     const glb = new Uint8Array(await patchGLB(buf, 0));
     for (const sc of scenes) sc.traverse((x: any) => x.geometry && x.geometry.dispose());
     if (P.texPreview) syncMaterials();
-    const sw = lodSwitches(height, tris);
+    const sw = lodSwitches(size, tris);
     const plan = {
       version: 1,
       name: P.name,
@@ -5785,7 +5802,7 @@ export async function exportLODBundle() {
         tris: t,
         // Draw this level while the projected height is at least `screen` of the viewport height.
         screen: i < sw.screen.length ? sw.screen[i] : 0,
-        // The same switch as a camera distance at a 60° vertical field of view.
+        // The same switch as a camera distance at a 60° vertical field of view (sized by the larger of height and width).
         metres: i < sw.metres.length ? sw.metres[i] : null,
       })),
       wind: P.mode !== 'rock' ? { attributes: 'TEXCOORD_2 = (weight, phase), TEXCOORD_3 = (bend, flutter)' } : null,
