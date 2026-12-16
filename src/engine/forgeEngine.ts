@@ -1,6 +1,6 @@
 import { saveBlob } from '../platform/saveFile';
 import { BIOMES } from './biomes';
-import { bakeImpostor, makeImpostorMaterial, type ImpostorBake } from './impostor';
+import { bakeImpostor, makeImpostorMaterial, IMPOSTOR_PRESETS, impostorAtlasInfo, type ImpostorBake } from './impostor';
 import { godotSafe, makeScatterTscn, type ScatterLayerOut } from './godotExport';
 import { historyRecord, historyReset, initHistory } from './history';
 import * as THREE from 'three';
@@ -93,6 +93,7 @@ import type {
 import { crc32, makeZip } from './zip';
 import { foliageMips } from './foliageMips';
 import { addWindData } from './windData';
+import { rigTree } from './rigExport';
 import { treeCapsules, hullPoints, type CollisionMode } from './colliders';
 import { GODOT_DIR, godotZipFiles, sendToGodot, loadGodotSettings, type GodotAssetInput } from './godotExport';
 
@@ -2197,6 +2198,9 @@ interface BranchSpec {
   lim?: number;
   /** Wind data: path distance from the main limb's base to this branch's base (m). */
   ld0?: number;
+  /** The branch this one grows from, and where along it (0..1), for the bark collar. */
+  par?: BranchSpec;
+  pt?: number;
 }
 
 function sampleBranch(br: BranchSpec, t: number) {
@@ -2258,7 +2262,7 @@ export function genTree(rng: RNG) {
     radius: number,
     level: number,
     weldR = 0,
-    from: { d: number; lim: number; ld: number } | null = null
+    from: { d: number; lim: number; ld: number; par?: BranchSpec; pt?: number } | null = null
   ) {
     const segs =
       P.tSegPerM > 0
@@ -2345,6 +2349,8 @@ export function genTree(rng: RNG) {
       d0: from ? from.d : 0,
       lim: level === 0 ? -1 : level === 1 ? limbs++ : from ? from.lim : -1,
       ld0: level <= 1 || !from ? 0 : from.ld,
+      par: from?.par,
+      pt: from?.pt,
     };
     branches.push(br);
     if (level < levels) {
@@ -2386,6 +2392,8 @@ export function genTree(rng: RNG) {
           d: br.d0! + t * length,
           lim: br.lim!,
           ld: br.ld0! + t * length,
+          par: br,
+          pt: t,
         });
       }
     }
@@ -3130,6 +3138,88 @@ function buildDenseCards(
 
 export const partsOf = new WeakMap<THREE.Object3D, Record<string, number>>();
 
+/*
+ * Branch collars, after ProcThreeTree's junctions (MIT, SamG-Coder): the first rings of a branch
+ * swell and drape onto the parent's bark, so the joint reads as a socket instead of a tube poking
+ * out of a tube. Every ring vertex within the collar is blended towards the parent's surface: fully
+ * at the branch base, fading out over a length that grows with tCollar and the parent's radius.
+ */
+interface Collar {
+  L: number;
+  swell: number;
+  /** Parent axis points and radii around the attachment */
+  ax: THREE.Vector3[];
+  ar: number[];
+  /** Branch direction, for a stable footprint where a ring point sits on the parent's axis */
+  dir: THREE.Vector3;
+}
+function collarFor(br: BranchSpec): Collar | null {
+  const par = br.par!;
+  const n = par.pts.length;
+  if (n < 2 || br.pts.length < 2) return null;
+  const ia = Math.round(clamp(br.pt ?? 0, 0, 1) * (n - 1));
+  const i0 = Math.max(0, ia - 4);
+  const i1 = Math.min(n - 1, ia + 4);
+  const ax = par.pts.slice(i0, i1 + 1);
+  const ar = par.rad.slice(i0, i1 + 1);
+  const rp = ar[ia - i0];
+  if (!(rp > 0) || br.rad[0] > rp * 1.2) return null;
+  return { L: rp * (1 + 1.8 * P.tCollar), swell: 0.6 * P.tCollar, ax, ar, dir: br.pts[1].clone().sub(br.pts[0]).normalize() };
+}
+const _cq = new THREE.Vector3();
+const _ca = new THREE.Vector3();
+const _cd = new THREE.Vector3();
+const _cT = new THREE.Vector3();
+function collarRing(mb: MeshBuilder, start: number, radial: number, centre: THREE.Vector3, len: number, c: Collar) {
+  const u = len / c.L;
+  const w = (1 - u) * (1 - u);
+  for (let j = 0; j <= radial; j++) {
+    const o = (start + j) * 3;
+    // Swell the ring around its own centre first
+    _cq.set(mb.p[o], mb.p[o + 1], mb.p[o + 2]).sub(centre).multiplyScalar(1 + c.swell * w).add(centre);
+    // Nearest point on the parent's axis
+    let best = Infinity;
+    let bi = 0;
+    let bt = 0;
+    for (let i = 0; i < c.ax.length - 1; i++) {
+      _cd.subVectors(c.ax[i + 1], c.ax[i]);
+      const ll = _cd.lengthSq();
+      const t = ll > 0 ? clamp(_ca.subVectors(_cq, c.ax[i]).dot(_cd) / ll, 0, 1) : 0;
+      const d = _ca.copy(c.ax[i]).addScaledVector(_cd, t).distanceToSquared(_cq);
+      if (d < best) {
+        best = d;
+        bi = i;
+        bt = t;
+      }
+    }
+    _cT.subVectors(c.ax[bi + 1], c.ax[bi]).normalize();
+    _ca.copy(c.ax[bi]).lerp(c.ax[bi + 1], bt);
+    const rp = lerp(c.ar[bi], c.ar[bi + 1], bt);
+    // Project onto the parent's bark: out from its axis, leaning towards the branch side
+    _cd.subVectors(_cq, _ca);
+    _cd.addScaledVector(_cT, -_cd.dot(_cT));
+    const side = c.dir.clone().addScaledVector(_cT, -c.dir.dot(_cT));
+    _cd.addScaledVector(side, rp * 0.35);
+    if (_cd.lengthSq() < 1e-12) continue;
+    _cd.normalize();
+    const onBark = _ca.clone().addScaledVector(_cT, _cq.clone().sub(_ca).dot(_cT)).addScaledVector(_cd, rp * 1.01);
+    // Never pull a vertex that is already outside the bark further in
+    const out = Math.max(0, _cq.clone().sub(_ca).addScaledVector(_cT, -_cq.clone().sub(_ca).dot(_cT)).length() - rp);
+    const k = out > 0 ? w * Math.max(0, 1 - out / (c.L * 0.6)) : w;
+    _cq.lerp(onBark, k);
+    mb.p[o] = _cq.x;
+    mb.p[o + 1] = _cq.y;
+    mb.p[o + 2] = _cq.z;
+    const nx = lerp(mb.n[o], _cd.x, k * 0.7);
+    const ny = lerp(mb.n[o + 1], _cd.y, k * 0.7);
+    const nz = lerp(mb.n[o + 2], _cd.z, k * 0.7);
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    mb.n[o] = nx / nl;
+    mb.n[o + 1] = ny / nl;
+    mb.n[o + 2] = nz / nl;
+  }
+}
+
 function buildBark(branches: BranchSpec[], lod: number, o: { radial?: number; skipTwigs?: boolean; flat?: boolean } = {}) {
   const mb = new MeshBuilder(false);
   const parts: Record<string, number> = { trunk: 0, branches: 0, roots: 0 };
@@ -3195,6 +3285,7 @@ function buildBark(branches: BranchSpec[], lod: number, o: { radial?: number; sk
       S = R;
     }
     const tri0 = mb.i.length;
+    const collar = !br.root && br.level > 0 && br.par && P.tCollar > 0 ? collarFor(br) : null;
     let N: THREE.Vector3 | null = null;
     let len = 0;
     let prev: THREE.Vector3 | null = null;
@@ -3235,6 +3326,7 @@ function buildBark(branches: BranchSpec[], lod: number, o: { radial?: number; sk
           len * P.tBarkV
         );
       }
+      if (collar && len < collar.L) collarRing(mb, mb.count - (radial + 1), radial, p, len, collar);
       if (k > 0) {
         const r0 = base + (k - 1) * (radial + 1);
         const r1 = base + k * (radial + 1);
@@ -5822,6 +5914,38 @@ export async function exportLODBundle() {
   }
 }
 
+/** One skinned GLB (LOD 0) with bones along the branches and a looping `Wind` animation. */
+export async function exportSkinned() {
+  if (P.mode !== 'tree') {
+    note('Skinned export works on trees.');
+    return;
+  }
+  busy(true);
+  try {
+    syncMaterials(false);
+    const o = buildObject(0);
+    const sk = skeletonOf.get(o);
+    if (!sk) throw new Error('no branch graph for this tree');
+    const { root, clip, bones } = rigTree(o, sk as any, {
+      maxBones: P.rigBones,
+      loop: P.rigLoop,
+      strength: fxSettings.wind || 0.5,
+      dirDeg: 0,
+    });
+    root.name = safeName(P.name);
+    const buf = (await exporter.parseAsync(root, { binary: true, animations: [clip] } as any)) as ArrayBuffer;
+    const glb = new Uint8Array(await patchGLB(buf, 0));
+    root.traverse((x: any) => x.geometry && x.geometry.dispose());
+    if (P.texPreview) syncMaterials();
+    download(new Blob([glb as BlobPart], { type: 'model/gltf-binary' }), safeName(P.name) + '_skinned.glb');
+    note(`Skinned GLB: ${bones} bones and a ${P.rigLoop} s Wind loop.`);
+  } catch (err: any) {
+    note('Skinned export failed: ' + (err?.message || err));
+  } finally {
+    busy(false);
+  }
+}
+
 export async function exportGLB() {
   busy(true);
   try {
@@ -5986,6 +6110,10 @@ const unpersist = (store: string, id: string) => {
 };
 
 export function migrateParams(p: any) {
+  if (p && p.impFrames !== undefined && p.impPreset === undefined) {
+    const b = IMPOSTOR_PRESETS.balanced;
+    p.impPreset = p.impFrames === b.frames && p.impRes === b.res ? 'balanced' : 'custom';
+  }
   if (p && p.clumpOn && p.clumpLayout === undefined) {
     p.clumpLayout = 'twig';
     p.clumpLodBest = false;
@@ -8724,6 +8852,7 @@ export const SECTIONS: SectionDef[] = [
       SL('tBrTipMul', 'Branch tip thinness ×', 0, 2, 0.05),
       SL('tTaperPow', 'Trunk taper curve', 0.4, 3, 0.05),
       SL('tWeld', 'Weld branch base into parent', 0, 1, 0.01),
+      SL('tCollar', 'Branch collar (smooth joins)', 0, 1, 0.01),
     ],
   },
   {
@@ -9027,10 +9156,35 @@ export const SECTIONS: SectionDef[] = [
         },
       }),
       BO('impOn', 'Impostor as farthest LOD (scatter, Godot)'),
-      SL('impFrames', 'Impostor frames per side', 4, 12, 1, { show: () => P.impOn }),
-      SL('impRes', 'Impostor frame size (px)', 32, 256, 32, { show: () => P.impOn }),
+      OP(
+        'impPreset',
+        'Impostor preset',
+        {
+          Custom: 'custom',
+          ...Object.fromEntries(
+            Object.entries(IMPOSTOR_PRESETS).map(([k, v]) => {
+              const i = impostorAtlasInfo(v.frames, v.res);
+              const name = { mobile: 'Mobile', balanced: 'Balanced', dense: 'Dense foliage', high: 'High detail' }[k] || k;
+              return [`${name}: ${v.frames}×${v.frames} at ${v.res} px, ${i.side} px atlas (${i.mib.toFixed(1)} MiB), ${v.note}`, k];
+            })
+          ),
+        },
+        {
+          show: () => P.impOn,
+          onChange: (v: string) => {
+            const pr = IMPOSTOR_PRESETS[v];
+            if (pr) Object.assign(P, { impFrames: pr.frames, impRes: pr.res, impSS: pr.ss });
+          },
+        }
+      ),
+      SL('impFrames', 'Impostor frames per side', 4, 12, 1, { show: () => P.impOn, onChange: () => (P.impPreset = 'custom') }),
+      SL('impRes', 'Impostor frame size (px)', 32, 256, 32, { show: () => P.impOn, onChange: () => (P.impPreset = 'custom') }),
+      SL('impSS', 'Impostor supersampling ×', 1, 3, 1, { show: () => P.impOn, onChange: () => (P.impPreset = 'custom') }),
       AC('exportImp', 'Export impostor atlas (.png)', () => exportImpostorPng(), { show: () => P.impOn }),
       AC('exportGLB', 'Export GLB', actions.exportGLB, { accent: true }),
+      SL('rigBones', 'Skinned export: bone budget', 8, 128, 1, { show: () => P.mode === 'tree' }),
+      SL('rigLoop', 'Skinned export: wind loop (s)', 2, 12, 0.5, { show: () => P.mode === 'tree' }),
+      AC('exportRig', 'Export skinned GLB with wind', () => exportSkinned(), { show: () => P.mode === 'tree' }),
       AC('exportEach', 'Export one per piece', actions.exportEach, { show: imgShow }),
       BO('turntable', 'Turntable'),
       AC('reframe', 'Frame camera', actions.reframe),
@@ -9390,7 +9544,7 @@ export function impostorBakeFor(a: AssetRecord, ap?: ForgeParams): ImpostorBake 
   const obj = buildAssetObject(a, lod);
   if (!obj) return null;
   try {
-    return bakeImpostor(obj, clamp(prm.impFrames | 0 || 8, 3, 16), clamp(prm.impRes | 0 || 128, 32, 512));
+    return bakeImpostor(obj, clamp(prm.impFrames | 0 || 8, 3, 16), clamp(prm.impRes | 0 || 128, 32, 512), clamp(prm.impSS | 0 || 1, 1, 3));
   } finally {
     disposeObj(obj);
   }
@@ -10481,6 +10635,8 @@ if (typeof window !== 'undefined') {
     buildObject,
     exporter,
     exportLODBundle,
+    exportSkinned,
+    skeletonOf,
     lodSwitches,
     collidersForCurrent,
     splitImage,

@@ -26,7 +26,7 @@ export interface WindBranch {
 }
 
 interface Skel {
-  /** ax ay az bx by bz g0 g1 l0 l1 lim per segment */
+  /** ax ay az bx by bz g0 g1 l0 l1 lim branch t0 t1 per segment */
   seg: Float32Array;
   n: number;
   maxG: number;
@@ -36,17 +36,20 @@ interface Skel {
   grid: Map<number, number[]>;
 }
 
-const S = 11;
+const S = 14;
 const key = (x: number, y: number, z: number) => ((x + 512) * 1024 + (y + 512)) * 1024 + (z + 512);
 const fract = (v: number) => v - Math.floor(v);
 const hash1 = (n: number) => fract(Math.sin(n * 127.1 + 311.7) * 43758.5453);
 
-function skeleton(branches: WindBranch[]): Skel | null {
+export type { Skel };
+export const SEG = S;
+export function skeleton(branches: WindBranch[]): Skel | null {
   const segs: number[] = [];
   let maxG = 0;
   let maxL = 0;
   const box = new THREE.Box3();
-  for (const b of branches) {
+  for (let bi = 0; bi < branches.length; bi++) {
+    const b = branches[bi];
     const n = b.pts.length;
     if (n < 2) continue;
     const d0 = b.d0 ?? 0;
@@ -61,7 +64,7 @@ function skeleton(branches: WindBranch[]): Skel | null {
       const g1 = d0 + t1 * b.length;
       const l0 = lim >= 0 ? ld0 + t0 * b.length : 0;
       const l1 = lim >= 0 ? ld0 + t1 * b.length : 0;
-      segs.push(a.x, a.y, a.z, c.x, c.y, c.z, g0, g1, l0, l1, lim);
+      segs.push(a.x, a.y, a.z, c.x, c.y, c.z, g0, g1, l0, l1, lim, bi, t0, t1);
       maxG = Math.max(maxG, g1);
       maxL = Math.max(maxL, l1);
       box.expandByPoint(a).expandByPoint(c);
@@ -94,7 +97,7 @@ function skeleton(branches: WindBranch[]): Skel | null {
 }
 
 /** Nearest segment to p: returns [segment index, parameter along it, distance]. */
-function nearest(sk: Skel, px: number, py: number, pz: number, out: number[]) {
+export function nearest(sk: Skel, px: number, py: number, pz: number, out: number[]) {
   const cx = Math.floor((px - sk.min.x) / sk.cell);
   const cy = Math.floor((py - sk.min.y) / sk.cell);
   const cz = Math.floor((pz - sk.min.z) / sk.cell);
@@ -133,13 +136,13 @@ function nearest(sk: Skel, px: number, py: number, pz: number, out: number[]) {
   out[2] = Math.sqrt(bestD);
 }
 
-const isWood = (m: THREE.Material | THREE.Material[]) => {
+export const isWood = (m: THREE.Material | THREE.Material[]) => {
   const n = (Array.isArray(m) ? m[0] : m)?.name || '';
   return n === 'Bark' || n === 'Trunk' || n === 'Rock';
 };
 
 /** Connected pieces of a mesh (shared indices or identical positions): one id per vertex. */
-function components(geo: THREE.BufferGeometry, pts: Float32Array) {
+export function components(geo: THREE.BufferGeometry, pts: Float32Array) {
   const n = pts.length / 3;
   const parent = new Int32Array(n);
   for (let i = 0; i < n; i++) parent[i] = i;

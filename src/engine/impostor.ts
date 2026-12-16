@@ -20,14 +20,31 @@ export function octDecode(u: number, v: number, out = new THREE.Vector3()) {
 
 let rend: THREE.WebGLRenderer | null = null;
 
+/**
+ * Capture presets, after ProcThreeTree's impostor presets (MIT, SamG-Coder).
+ * ss = supersampling: each frame is rendered at ss x the frame size, then scaled down.
+ */
+export const IMPOSTOR_PRESETS: Record<string, { frames: number; res: number; ss: number; note: string }> = {
+  mobile: { frames: 4, res: 64, ss: 1, note: 'small, distant props' },
+  balanced: { frames: 8, res: 128, ss: 1, note: 'good default' },
+  dense: { frames: 10, res: 192, ss: 2, note: 'fine leaves, smoother edges' },
+  high: { frames: 12, res: 256, ss: 2, note: 'quality checks, big hero trees' },
+};
+/** Atlas side in pixels and its RGBA size in MiB. */
+export const impostorAtlasInfo = (frames: number, res: number) => {
+  const side = frames * res;
+  return { side, mib: (side * side * 4) / (1024 * 1024) };
+};
+
 /** Renders `obj` (upright, origin at its base) from frames x frames directions. */
-export function bakeImpostor(obj: THREE.Object3D, frames: number, res: number): ImpostorBake {
+export function bakeImpostor(obj: THREE.Object3D, frames: number, res: number, ss = 1): ImpostorBake {
+  ss = Math.max(1, Math.min(3, Math.round(ss)));
   if (!rend) {
     rend = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     rend.setClearColor(0x000000, 0);
   }
   rend.setPixelRatio(1);
-  rend.setSize(res, res, false);
+  rend.setSize(res * ss, res * ss, false);
   const sc = new THREE.Scene();
   const hemi = new THREE.HemisphereLight('#ffffff', '#9a9a9a', 1.1);
   const key = new THREE.DirectionalLight('#ffffff', 1.3);
@@ -40,6 +57,8 @@ export function bakeImpostor(obj: THREE.Object3D, frames: number, res: number): 
   const atlas = document.createElement('canvas');
   atlas.width = atlas.height = frames * res;
   const ctx = atlas.getContext('2d')!;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   const dir = new THREE.Vector3();
   const right = new THREE.Vector3();
   const up = new THREE.Vector3();

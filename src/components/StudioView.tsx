@@ -18,6 +18,7 @@ import {
   exportFiles,
   exportGLB,
   exportLODBundle,
+  exportSkinned,
   exportGroup,
   exportGodot,
   exportPiecesSafe,
@@ -518,6 +519,17 @@ export const StudioView: React.FC = () => {
               }}
             >
               Export LODs as one GLB (.zip)
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              title="Trees: one GLB with bones along the branches and a looping Wind animation"
+              onClick={() => {
+                setExportMenuOpen(false);
+                void exportSkinned();
+              }}
+            >
+              Export skinned GLB with wind
             </button>
             <button
               type="button"

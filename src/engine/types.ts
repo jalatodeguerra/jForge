@@ -243,6 +243,8 @@ export interface ForgeParams {
   tSegPerM: number;
   tSegPerMDecay: number;
   tWeld: number;
+  /** Branch collars: first rings swell and drape onto the parent's bark (0 = off). */
+  tCollar: number;
   tRoots: number;
   tRootLen: number;
   tRootThick: number;
@@ -314,6 +316,12 @@ export interface ForgeParams {
   impOn: boolean;
   impFrames: number;
   impRes: number;
+  /** Impostor supersampling (1..3) */
+  impSS: number;
+  impPreset: string;
+  /** Skinned export: bone budget and wind loop length (s) */
+  rigBones: number;
+  rigLoop: number;
   texMax: number;
   texPOT: boolean;
   texLodScale: boolean;
