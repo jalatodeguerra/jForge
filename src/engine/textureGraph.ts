@@ -4838,7 +4838,7 @@ function evaluateTextureGraphWebGL2(
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
 
-      if (includeThumbs || (targetNodeId && node.id === targetNodeId)) {
+      if ((includeThumbs && !skipThumb(node.id)) || (targetNodeId && node.id === targetNodeId)) {
         const nodeCanvas = getNodeCanvas(node.id, rt.fbo);
         nodeCanvases[node.id] = nodeCanvas;
         const dataUrl = nodeCanvas.toDataURL('image/png');
@@ -6941,7 +6941,7 @@ function evaluateTextureGraphFallback(
     }
 
     buffers.set(node.id, out);
-    if (includeThumbs || (targetNodeId && node.id === targetNodeId)) {
+    if ((includeThumbs && !skipThumb(node.id)) || (targetNodeId && node.id === targetNodeId)) {
       const nodeCanvas = bufToCanvas(out, size);
       nodeCanvases[node.id] = nodeCanvas;
       const dataUrl = nodeCanvas.toDataURL('image/png');
@@ -7089,6 +7089,11 @@ function mapMultiOutputResult(res: TextureEvalResult, primary: Map<string, strin
    can use a leaf graph that uses a bark graph); cycles are cut.
    ============================================================================ */
 const REF_SEP = '^';
+/** Nodes inlined from a saved texture get no thumbnail (nobody sees them), except the one a Saved Texture node previews. */
+let thumbKeep: Set<string> | null = null;
+function skipThumb(id: string): boolean {
+  return id.includes(REF_SEP) && !thumbKeep?.has(id);
+}
 let texResolver: (id: string) => TextureGraphRecord | undefined = () => undefined;
 /** forgeEngine registers its texture library here. */
 export function setTextureResolver(fn: (id: string) => TextureGraphRecord | undefined) {
@@ -7133,7 +7138,9 @@ export function expandTextureRefs(
     ports.set(n.id, map);
     if (!rec || id === selfId || stack.includes(id) || stack.length > 6) continue;
     const pre = n.id + REF_SEP;
-    const inner = expandTextureRefs(rec.nodes, rec.edges, [...stack, id], selfId);
+    const gIn = expandGroupNodes(rec.nodes, rec.edges);
+    const inner = expandTextureRefs(gIn.nodes, gIn.edges, [...stack, id], selfId);
+    const outNode = inner.nodes.find((x) => x.data?.nodeType === 'output');
     const outIds = new Set(inner.nodes.filter((x) => x.data?.nodeType === 'output').map((x) => x.id));
     for (const x of inner.nodes) {
       if (outIds.has(x.id)) continue;
@@ -7146,8 +7153,31 @@ export function expandTextureRefs(
       }
       outEdges.push({ ...e, id: pre + e.id, source: pre + e.source, target: pre + e.target });
     }
+    // channels the referenced Output leaves unwired export its defaults: mirror them with solid colours
+    const op = outNode?.data?.params || {};
+    const gray = (v: number) => {
+      const h = Math.round(clamp01(v) * 255).toString(16).padStart(2, '0');
+      return '#' + h + h + h;
+    };
+    const defaults: Record<string, string> = {
+      albedo: '#808080',
+      normal: '#8080ff',
+      roughness: gray(numParam(op, 'roughnessDefault', 0.75)),
+      ao: gray(numParam(op, 'aoDefault', 1)),
+      height: '#808080',
+    };
+    for (const [ch, color] of Object.entries(defaults)) {
+      if (map.has(ch)) continue;
+      const did = pre + 'default_' + ch;
+      outNodes.push({ id: did, type: 'textureNode', position: { x: 0, y: 0 }, data: { nodeType: 'solid_color', params: { color, alpha: 1 } } });
+      map.set(ch, [did, 'out']);
+    }
     const first = ['albedo', 'height', 'normal', 'roughness', 'ao'].map((c) => map.get(c)).find(Boolean);
-    if (first) primary.set(n.id, first[0]);
+    if (first) {
+      const def = NODE_DEFS[inner.nodes.find((x) => pre + x.id === first[0])?.data?.nodeType as TextureNodeType];
+      const multi = !!(def?.portParams || def?.portTypes) && first[1] && first[1] !== 'out';
+      primary.set(n.id, multi ? first[0] + PORT_SEP + first[1] : first[0]);
+    }
   }
   for (const e of edges) {
     const m = ports.get(e.source);
@@ -7327,20 +7357,30 @@ export function evaluateTextureGraph(
   size = 256,
   opts: { thumbs?: boolean; onImageReady?: () => void; targetNodeId?: string; selfId?: string } = {}
 ): TextureEvalResult {
-  const rx = expandTextureRefs(rawNodes, rawEdges, [], opts.selfId);
+  // groups first (a group may hold Saved Texture nodes), then saved textures, then any groups those brought in
+  const g0 = expandGroupNodes(rawNodes, rawEdges);
+  const rx = expandTextureRefs(g0.nodes, g0.edges, [], opts.selfId);
   const gx = expandGroupNodes(rx.nodes, rx.edges);
   const ex = expandMultiOutputNodes(gx.nodes, gx.edges);
   // a group previews as the node behind its first output; that node may itself be multi-output
   const previewOf = (id: string) => {
-    const ref = rx.primary.get(id) ?? id;
+    const g = g0.primary.get(id) ?? id;
+    const ref = rx.primary.get(g) ?? g;
     const inner = gx.primary.get(ref) ?? ref;
     return ex.primary.get(inner) ?? inner;
   };
   const nodes = ex.nodes;
   const edges = ex.edges;
   if (opts.targetNodeId) opts = { ...opts, targetNodeId: previewOf(opts.targetNodeId) };
-  const res = mapMultiOutputResult(evaluateExpanded(nodes, edges, size, opts), ex.primary);
-  for (const gid of [...rx.primary.keys(), ...gx.primary.keys()]) {
+  thumbKeep = new Set([...rx.primary.keys()].map(previewOf));
+  let raw: TextureEvalResult;
+  try {
+    raw = evaluateExpanded(nodes, edges, size, opts);
+  } finally {
+    thumbKeep = null;
+  }
+  const res = mapMultiOutputResult(raw, ex.primary);
+  for (const gid of [...g0.primary.keys(), ...rx.primary.keys(), ...gx.primary.keys()]) {
     const v = previewOf(gid);
     if (res.nodeThumbs[v]) res.nodeThumbs[gid] = res.nodeThumbs[v];
     if (res.nodeCanvases[v]) res.nodeCanvases[gid] = res.nodeCanvases[v];

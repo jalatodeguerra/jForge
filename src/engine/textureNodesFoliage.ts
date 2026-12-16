@@ -56,8 +56,9 @@ uniform float u_size;
 uniform int u_out; // 0 color, 1 height, 2 mask
 uniform int u_seed;
 vec2 hash22(ivec2 p, ivec2 period, int seed) {
-  int px = ((p.x % period.x) + period.x) % period.x;
-  int py = ((p.y % period.y) + period.y) % period.y;
+  // float mod: integer % on negative values is undefined in GLSL ES 3.00
+  int px = int(mod(float(p.x), float(period.x)));
+  int py = int(mod(float(p.y), float(period.y)));
   uint h1 = uint(px) * 1597334677u ^ uint(py) * 3812015801u ^ uint(seed) * 2654435761u + 17u;
   h1 = (h1 ^ (h1 >> 15u)) * 0x85ebca6bu;
   h1 = (h1 ^ (h1 >> 13u)) * 0xc2b2ae35u;
@@ -106,7 +107,7 @@ float segDist(vec2 p, vec2 a, vec2 b, out float h) {
 }
 // final write for the card nodes: col/alpha/height -> chosen output
 void emit(vec3 col, float a, float h) {
-  if (u_out == 1) outColor = vec4(vec3(clamp(h, 0.0, 1.0) * step(0.001, a) * a), 1.0);
+  if (u_out == 1) outColor = vec4(vec3(clamp(h, 0.0, 1.0) * a), 1.0);
   else if (u_out == 2) outColor = vec4(vec3(clamp(a, 0.0, 1.0)), 1.0);
   else outColor = a > 0.0001 ? vec4(clamp(col, 0.0, 1.0), clamp(a, 0.0, 1.0)) : vec4(0.0);
 }
@@ -160,7 +161,7 @@ void main() {
     cell = v.z;
     float plate = smoothstep(0.0, furrow, v.y);
     h = plate * (0.72 + 0.18 * v.z) + (fine - 0.5) * 0.5 * u_detail;
-    h += (gradNoise(uv * vec2(1.0, 0.25), ivec2(per.x * 8, 2), u_seed + 3) - 0.5) * 0.25 * u_detail * plate;
+    h += (gradNoise(uv, ivec2(per.x * 8, 1), u_seed + 3) - 0.5) * 0.25 * u_detail * plate;
   } else if (u_type == 1) {
     vec3 v = voro(uv, per, 0.7, u_seed);
     vec3 v2 = voro(uv + 0.37, ivec2(per.x * 2, per.y * 2), 0.8, u_seed + 11);
@@ -195,10 +196,11 @@ void main() {
   } else if (u_type == 3) {
     float n = fbm(uv * vec2(1.0, 1.0), ivec2(per.x * 3, max(1, per.y / 2 + 1)), 5, u_seed);
     float strands = 1.0 - abs(2.0 * n - 1.0);
-    h = pow(strands, mix(0.6, 2.5, u_depth)) * 0.85 + (fine - 0.5) * 0.3 * u_detail;
+    h = pow(clamp(strands, 0.0, 1.0), mix(0.6, 2.5, u_depth)) * 0.85 + (fine - 0.5) * 0.3 * u_detail;
     cell = gradNoise(uv, ivec2(per.x, 1), u_seed + 4);
   } else {
-    // ringed (palm): horizontal bands with alternating diamond leaf scars
+    // ringed (palm): horizontal bands with alternating diamond leaf scars (even row count keeps the offset tileable)
+    per.y += per.y % 2;
     float y = uv.y * float(per.y);
     float row = floor(y);
     float t = fract(y);
@@ -252,12 +254,12 @@ const float PI = 3.14159265;
 float profile(float t) {
   if (t < 0.0 || t > 1.0) return 0.0;
   float w;
-  if (u_shape == 1) w = pow(sin(PI * pow(t, 0.85)), 0.7);
-  else if (u_shape == 2) w = sqrt(max(0.0, 1.0 - pow(2.0 * t - 1.0, 2.0)));
-  else if (u_shape == 3) w = pow(sin(PI * (0.12 + 0.88 * pow(t, 0.8))), 0.75);
+  if (u_shape == 1) w = pow(max(0.0, sin(PI * pow(t, 0.85))), 0.7);
+  else if (u_shape == 2) w = sqrt(max(0.0, 1.0 - (2.0 * t - 1.0) * (2.0 * t - 1.0)));
+  else if (u_shape == 3) w = pow(max(0.0, sin(PI * (0.12 + 0.88 * pow(t, 0.8)))), 0.75);
   else if (u_shape == 6) w = smoothstep(0.0, 0.06, t) * (1.0 - pow(t, 3.0));
-  else if (u_shape == 7) w = sin(PI * t) * (1.0 - 0.3 * t);
-  else w = pow(sin(PI * pow(t, 0.72)), 0.8);
+  else if (u_shape == 7) w = max(0.0, sin(PI * t)) * (1.0 - 0.3 * t);
+  else w = pow(max(0.0, sin(PI * pow(t, 0.72))), 0.8);
   // pointed tip
   w *= mix(1.0, clamp((1.0 - t) * 2.2, 0.0, 1.0), u_tip * smoothstep(0.45, 1.0, t));
   if (u_shape == 5) {
@@ -268,14 +270,14 @@ float profile(float t) {
 }
 void main() {
   vec2 p = v_uv;
-  float L = u_length;
+  float L = min(u_length, 0.97 / (1.0 + u_stem));
   float stemL = u_stem * L;
   float y0 = 0.5 - (L + stemL) * 0.5 + stemL; // leaf base
   float t = (p.y - y0) / L;
   float cx = 0.5 + u_bend * 0.18 * L * t * t;
   float dx = p.x - cx;
   float adx = abs(dx);
-  float W = L * u_width * 0.5;
+  float W = min(L * u_width * 0.5, 0.47);
   float aa = 1.25 / u_size;
   float a = 0.0;
   float xn = 0.0;   // 0 at the midrib .. 1 at the edge
@@ -392,7 +394,7 @@ const int MAXN = 96;
 vec4 builtinLeaf(vec2 uv, bool needle) {
   float t = uv.y;
   if (t < 0.0 || t > 1.0) return vec4(0.0);
-  float w = needle ? 0.035 * (1.0 - t * 0.7) : 0.3 * pow(sin(PI * pow(t, 0.72)), 0.8);
+  float w = needle ? 0.035 * (1.0 - t * 0.7) : 0.3 * pow(max(0.0, sin(PI * pow(t, 0.72))), 0.8);
   float d = abs(uv.x - 0.5);
   float a = 1.0 - smoothstep(w - 0.02, w + 0.005, d);
   vec3 col = mix(vec3(0.20, 0.36, 0.11), vec3(0.45, 0.65, 0.22), t * 0.8 + d * 0.6);
@@ -436,7 +438,7 @@ void main() {
     float tw = u_twig * (1.0 - 0.6 * bestS) + 0.6 / u_size;
     float ta = 1.0 - smoothstep(tw - aa, tw + aa, best);
     if (ta > 0.0) {
-      acc = vec4(u_twigCol * (0.8 + 0.2 * (1.0 - bestS)), ta);
+      acc = vec4(u_twigCol * (0.8 + 0.2 * (1.0 - bestS)) * ta, ta);
       hAcc = 0.3 * ta;
     }
   }
@@ -505,7 +507,8 @@ void main() {
     float lh = 0.35 + 0.55 * depth + 0.1 * dot(s.rgb, vec3(0.3, 0.59, 0.11));
     hAcc = lh * s.a + hAcc * (1.0 - s.a);
   }
-  emit(acc.rgb, acc.a, acc.a > 0.0 ? hAcc / max(acc.a, 1e-4) * acc.a : 0.0);
+  // acc is premultiplied; emit() wants straight colour
+  emit(acc.a > 0.0001 ? acc.rgb / acc.a : vec3(0.0), acc.a, hAcc / max(acc.a, 1e-4));
 }
 `;
 
@@ -544,7 +547,7 @@ void main() {
     float h = u_height * 0.95 * (1.0 - u_heightRand * r2.x);
     float bend = u_bend * (0.4 + 0.6 * r2.y);
     // quick reject on the bounding box
-    if (abs(p.x - bx) > h * 0.9 + 0.02 || p.y > h + 0.03) continue;
+    if (abs(p.x - bx) > h * (abs(sin(ang)) + 0.45 * bend) + u_width + aa + 0.01 || p.y > h + 0.03) continue;
     float best = 9.0, bestS = 0.0;
     vec2 prev = b;
     for (int k = 1; k <= 8; k++) {
@@ -570,7 +573,7 @@ void main() {
     float bh = 0.3 + 0.5 * (float(i) / float(N)) + 0.2 * (1.0 - xn);
     hAcc = bh * a + hAcc * (1.0 - a);
   }
-  emit(acc.rgb, acc.a, hAcc);
+  emit(acc.a > 0.0001 ? acc.rgb / acc.a : vec3(0.0), acc.a, hAcc / max(acc.a, 1e-4));
 }
 `;
 

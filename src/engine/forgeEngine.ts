@@ -6256,8 +6256,13 @@ export function duplicateTexture(id: string) {
 
 export async function deleteTexture(id: string) {
   if (!lib.textures.has(id)) return;
+  const dependents = Object.values(ed.texLinks || {}).some((l) => {
+    const rec = lib.textures.get(l.texId);
+    return l.texId !== id && !!rec && textureRefDeps(rec.nodes, new Set([rec.id])).includes(id);
+  });
   lib.textures.delete(id);
   unpersist('textures', id);
+  if (dependents) setTimeout(() => void refreshTexLinks(true), 0);
   notify();
 }
 
