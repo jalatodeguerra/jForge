@@ -435,7 +435,7 @@ aside { min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: th
 .ov { position: absolute; display: flex; align-items: center; gap: 8px; z-index: 5; pointer-events: none; }
 .ov > div { pointer-events: none; }
 .ov .seg, .ov > button { pointer-events: auto; }
-.ov > div > .seg { pointer-events: auto; }
+.ov > div > .seg, .ov > .fxchip { pointer-events: auto; }
 .ov.tl { top: 14px; left: 14px; flex-wrap: wrap; max-width: calc(100% - 185px); }
 .ov.tr { top: 14px; right: 14px; flex-direction: column; align-items: flex-end; gap: 6px; }
 .glass { background: var(--glass); border: 1px solid var(--raised); border-radius: 8px; }
