@@ -6,6 +6,7 @@ import {
   pingGodot,
   saveGodotSettings,
   type GodotPing,
+  type GodotCollision,
 } from '../engine/godotExport';
 import { exportGodot } from '../engine/forgeEngine';
 
@@ -70,6 +71,14 @@ export function GodotDialog({ onClose, inGroup }: { onClose: () => void; inGroup
               value={s.port}
               onChange={(e) => update({ port: Number(e.target.value) || 47653 })}
             />
+          </label>
+          <label style={{ display: 'grid', gap: 4 }}>
+            Collision (also used by Export for Godot)
+            <select value={s.collision} onChange={(e) => update({ collision: e.target.value as GodotCollision })}>
+              <option value="none">None</option>
+              <option value="trunk">Trunk capsules (rocks: convex hull)</option>
+              <option value="limbs">Trunk and main limbs (rocks: convex hull)</option>
+            </select>
           </label>
           <div style={{ color: ok ? '#B6F36B' : undefined }}>{status}</div>
           <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>

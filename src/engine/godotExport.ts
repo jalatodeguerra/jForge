@@ -23,6 +23,34 @@ export interface GodotAssetInput {
   impostor?: { png: Uint8Array; frames: number; radius: number; cy: number; begin: number };
   /** Nearest (pixelated) texture filtering. */
   nearest?: boolean;
+  /** LOD switch distances in metres (one fewer than lods), written to lod_distances. */
+  lodDistances?: number[];
+  /** Collision: capsules (trees) or convex hull points (rocks), in asset space. */
+  colliders?: GodotColliders | null;
+}
+
+export interface GodotColliders {
+  capsules?: { a: number[]; b: number[]; r: number }[];
+  hull?: number[];
+}
+
+/** Godot Transform3D text for a capsule from a to b (CapsuleShape3D runs along local Y). */
+function capsuleXform(a: number[], b: number[]) {
+  const y = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const len = Math.hypot(y[0], y[1], y[2]) || 1;
+  y[0] /= len;
+  y[1] /= len;
+  y[2] /= len;
+  // Any unit vector not parallel to y, then x = up × y, z = x × y
+  const up = Math.abs(y[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  let x = [up[1] * y[2] - up[2] * y[1], up[2] * y[0] - up[0] * y[2], up[0] * y[1] - up[1] * y[0]];
+  const xl = Math.hypot(x[0], x[1], x[2]);
+  x = x.map((v) => v / xl);
+  const z = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+  const o = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+  // Basis rows (x, y, z are its columns), then the origin.
+  const rows = [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]];
+  return { t: `Transform3D(${[...rows, ...o].map(num).join(', ')})`, len };
 }
 
 const SCRIPT_PATH = 'res://addons/jforge/jforge_asset.gd';
@@ -45,10 +73,15 @@ export function makeTscn(
   height: number,
   wind: boolean,
   imp?: { pngPath: string; frames: number; radius: number; cy: number; begin: number },
-  nearest = false
+  nearest = false,
+  lodDistances?: number[],
+  colliders?: GodotColliders | null
 ): string {
   const lines: string[] = [];
-  lines.push(`[gd_scene load_steps=${glbPaths.length + 2 + (imp ? 4 : 0)} format=3]`, '');
+  const caps = colliders?.capsules || [];
+  const hull = colliders?.hull || [];
+  const nCol = caps.length + (hull.length >= 12 ? 1 : 0);
+  lines.push(`[gd_scene load_steps=${glbPaths.length + 2 + (imp ? 4 : 0) + nCol} format=3]`, '');
   lines.push(`[ext_resource type="Script" path="${SCRIPT_PATH}" id="1_script"]`);
   glbPaths.forEach((p, i) => lines.push(`[ext_resource type="PackedScene" path="${p}" id="${i + 2}_lod"]`));
   if (imp) {
@@ -59,14 +92,29 @@ export function makeTscn(
     lines.push(`shader_parameter/size = ${num(imp.radius * 2)}`, `shader_parameter/center_y = ${num(imp.cy)}`, '');
     lines.push('[sub_resource type="QuadMesh" id="QuadMesh_imp"]', 'material = SubResource("ShaderMaterial_imp")', '');
   }
+  caps.forEach((c, i) => {
+    const { len } = capsuleXform(c.a, c.b);
+    lines.push('', `[sub_resource type="CapsuleShape3D" id="Capsule_${i}"]`, `radius = ${num(c.r)}`, `height = ${num(len + 2 * c.r)}`);
+  });
+  if (hull.length >= 12) {
+    lines.push('', '[sub_resource type="ConvexPolygonShape3D" id="Hull_0"]', `points = PackedVector3Array(${hull.map(num).join(', ')})`);
+  }
   lines.push('', `[node name="${name}" type="Node3D"]`, 'script = ExtResource("1_script")');
   lines.push(`wind_height = ${num(Math.max(0.1, height))}`);
   if (!wind) lines.push('wind_enabled = false');
   if (nearest) lines.push('pixel_filter = true');
   if (imp) lines.push(`cull_distance = ${num(imp.begin)}`);
+  if (lodDistances && lodDistances.length) lines.push(`lod_distances = PackedFloat32Array(${lodDistances.map(num).join(', ')})`);
   glbPaths.forEach((_, i) => {
     lines.push('', `[node name="LOD${i}" parent="." instance=ExtResource("${i + 2}_lod")]`);
   });
+  if (nCol) {
+    lines.push('', '[node name="Collision" type="StaticBody3D" parent="."]');
+    caps.forEach((c, i) => {
+      lines.push('', `[node name="Capsule${i}" type="CollisionShape3D" parent="Collision"]`, `transform = ${capsuleXform(c.a, c.b).t}`, `shape = SubResource("Capsule_${i}")`);
+    });
+    if (hull.length >= 12) lines.push('', '[node name="Hull" type="CollisionShape3D" parent="Collision"]', 'shape = SubResource("Hull_0")');
+  }
   if (imp) {
     lines.push('', '[node name="Impostor" type="MeshInstance3D" parent="."]', 'mesh = SubResource("QuadMesh_imp")');
     lines.push(`extra_cull_margin = ${num(imp.radius * 4)}`, `visibility_range_begin = ${num(imp.begin)}`, 'cast_shadow = 0');
@@ -129,7 +177,7 @@ export function godotAssetFiles(a: GodotAssetInput): GodotFile[] {
     out.push({ name: `${dir}/${pn}`, data: a.impostor.png });
     impArg = { pngPath: `res://${dir}/${pn}`, frames: a.impostor.frames, radius: a.impostor.radius, cy: a.impostor.cy, begin: a.impostor.begin };
   }
-  out.push({ name: `${dir}/${base}.tscn`, data: enc(makeTscn(base, paths, a.height, a.wind, impArg, !!a.nearest)) });
+  out.push({ name: `${dir}/${base}.tscn`, data: enc(makeTscn(base, paths, a.height, a.wind, impArg, !!a.nearest, a.lodDistances, a.colliders)) });
   out.push({
     name: `${dir}/${base}.jforge.json`,
     data: enc(JSON.stringify({ name: a.name, lods: a.lods.length, tris: a.tris || [], height: a.height, wind: a.wind, exported: new Date().toISOString() }, null, 1)),
@@ -176,17 +224,26 @@ export function makeStandardMaterialTres(dirRes: string, nearest = false): strin
 
 /* ------------------------------------------------------------ plugin bridge */
 const LS_KEY = 'jforge.godot';
+export type GodotCollision = 'none' | 'trunk' | 'limbs';
 export interface GodotSettings {
   port: number;
   token: string;
   live: boolean;
+  /** Collision shapes in exported scenes: trees get capsules, rocks a convex hull. */
+  collision: GodotCollision;
 }
+const COLLISIONS: GodotCollision[] = ['none', 'trunk', 'limbs'];
 export const loadGodotSettings = (): GodotSettings => {
   try {
     const s = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
-    return { port: Number(s.port) || 47653, token: String(s.token || ''), live: !!s.live };
+    return {
+      port: Number(s.port) || 47653,
+      token: String(s.token || ''),
+      live: !!s.live,
+      collision: COLLISIONS.includes(s.collision) ? s.collision : 'trunk',
+    };
   } catch {
-    return { port: 47653, token: '', live: false };
+    return { port: 47653, token: '', live: false, collision: 'trunk' };
   }
 };
 export const saveGodotSettings = (s: GodotSettings) => localStorage.setItem(LS_KEY, JSON.stringify(s));

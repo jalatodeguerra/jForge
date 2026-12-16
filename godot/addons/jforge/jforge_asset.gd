@@ -58,6 +58,11 @@ static var _cull_back_shader: Shader
 	set(v):
 		flutter = v
 		_update_wind()
+## How far main limbs swing on their own phase (needs a jForge export with wind data).
+@export_range(0.0, 2.0, 0.01) var limb_sway: float = 1.0:
+	set(v):
+		limb_sway = v
+		_update_wind()
 
 @export_group("Rendering")
 ## Nearest texture filtering for a pixelated look. jForge sets this from the asset's Texture filtering.
@@ -120,6 +125,9 @@ func _setup_materials() -> void:
 				cache[src] = _convert(src)
 			if cache[src] != null:
 				m.set_surface_override_material(s, cache[src])
+				# Per-vertex wind data from jForge (glTF TEXCOORD_2/3 -> CUSTOM0).
+				if m.mesh.surface_get_format(s) & Mesh.ARRAY_FORMAT_CUSTOM0:
+					(cache[src] as ShaderMaterial).set_shader_parameter("use_wind_data", true)
 
 
 func _convert(src: Material) -> ShaderMaterial:
@@ -159,6 +167,7 @@ func _update_wind() -> void:
 		sm.set_shader_parameter("wind_height", wind_height)
 		sm.set_shader_parameter("wind_direction", wind_direction)
 		sm.set_shader_parameter("flutter", flutter)
+		sm.set_shader_parameter("limb_sway", limb_sway)
 
 
 func _apply_lods() -> void:

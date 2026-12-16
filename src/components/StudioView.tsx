@@ -17,6 +17,7 @@ import {
   exitScatter,
   exportFiles,
   exportGLB,
+  exportLODBundle,
   exportGroup,
   exportGodot,
   exportPiecesSafe,
@@ -506,6 +507,17 @@ export const StudioView: React.FC = () => {
               }}
             >
               Export LODs (.zip)
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              title="All LODs as scenes of one GLB with shared textures, plus lod.json and collision.json"
+              onClick={() => {
+                setExportMenuOpen(false);
+                void exportLODBundle();
+              }}
+            >
+              Export LODs as one GLB (.zip)
             </button>
             <button
               type="button"

@@ -91,6 +91,9 @@ import type {
   ViewMode,
 } from './types';
 import { crc32, makeZip } from './zip';
+import { foliageMips } from './foliageMips';
+import { addWindData } from './windData';
+import { treeCapsules, hullPoints, type CollisionMode } from './colliders';
 import { GODOT_DIR, godotZipFiles, sendToGodot, loadGodotSettings, type GodotAssetInput } from './godotExport';
 
 export * from './types';
@@ -754,7 +757,19 @@ export function makeAtlas(
   const imgData = new ImageData(W, H);
   imgData.data.set(data);
   canvas.getContext('2d')!.putImageData(imgData, 0, 0);
-  return { name, W, H, data, flipped: f, pieces, source, tex: t, canvas, sel: 0 };
+  const a: Atlas = { name, W, H, data, flipped: f, pieces, source, tex: t, canvas, sel: 0 };
+  applyFoliageMips(a, P.alphaCut);
+  return a;
+}
+
+/** Coverage-keeping mipmaps on an atlas texture for this alpha cutoff (redone only when the cutoff changes). */
+export function applyFoliageMips(a: Atlas, cutoff: number) {
+  const t = a.tex as any;
+  if (!t || t.userData.mipCut === cutoff || a.W * a.H > 4096 * 4096 || cutoff <= 0) return;
+  t.mipmaps = foliageMips(a.flipped, a.W, a.H, cutoff, a.pieces.filter((p) => p.on !== false));
+  t.generateMipmaps = false;
+  t.userData.mipCut = cutoff;
+  t.needsUpdate = true;
 }
 
 export function atlasFromCanvas(name: string, c: HTMLCanvasElement, pieces: Piece[]): Atlas {
@@ -1320,6 +1335,7 @@ export function syncMaterials(preview = true) {
   }
   for (const k of ['grass', 'leaf'] as const) {
     const m = mats[k];
+    applyFoliageMips(state.atlas[k], P.alphaCut);
     m.map = state.atlas[k].tex;
     m.alphaTest = P.alphaCut;
     m.alphaToCoverage = !!P.alphaCov;
@@ -2167,6 +2183,12 @@ interface BranchSpec {
   level: number;
   length: number;
   root?: boolean;
+  /** Wind data: path distance from the ground to this branch's base (m). */
+  d0?: number;
+  /** Wind data: index of the main limb (level 1 branch) this branch grows from, -1 on the trunk. */
+  lim?: number;
+  /** Wind data: path distance from the main limb's base to this branch's base (m). */
+  ld0?: number;
 }
 
 function sampleBranch(br: BranchSpec, t: number) {
@@ -2219,7 +2241,17 @@ export function genTree(rng: RNG) {
   const bendH = V(Math.cos(P.tBendDir * DEG), 0, Math.sin(P.tBendDir * DEG));
   const wobH = V(Math.cos(phase), 0, Math.sin(phase));
 
-  function grow(start: THREE.Vector3, dir: THREE.Vector3, length: number, radius: number, level: number, weldR = 0) {
+  let limbs = 0;
+  // `from` carries the wind path data from the parent. It never touches the RNG streams.
+  function grow(
+    start: THREE.Vector3,
+    dir: THREE.Vector3,
+    length: number,
+    radius: number,
+    level: number,
+    weldR = 0,
+    from: { d: number; lim: number; ld: number } | null = null
+  ) {
     const segs =
       P.tSegPerM > 0
         ? Math.max(3, Math.round(length * P.tSegPerM * Math.pow(P.tSegPerMDecay, level)))
@@ -2297,7 +2329,15 @@ export function genTree(rng: RNG) {
         rad[i] *= 1 + P.tWeld * (k - 1) * Math.pow(Math.max(0, 1 - t * 5), 2);
       }
     }
-    const br: BranchSpec = { pts, rad, level, length };
+    const br: BranchSpec = {
+      pts,
+      rad,
+      level,
+      length,
+      d0: from ? from.d : 0,
+      lim: level === 0 ? -1 : level === 1 ? limbs++ : from ? from.lim : -1,
+      ld0: level <= 1 || !from ? 0 : from.ld,
+    };
     branches.push(br);
     if (level < levels) {
       const n = kids[level] || 0;
@@ -2334,7 +2374,11 @@ export function genTree(rng: RNG) {
         if (radMul !== 1) cr = Math.min(s.r * 0.85, radius * P.tRadRatio * (0.5 + 0.5 * lf) * radMul);
         let sp = s.p;
         if (P.tWeld > 0) sp = s.p.clone().addScaledVector(cd, -s.r * P.tWeld * 0.6);
-        grow(sp, cd, cl2, Math.max(cr, 0.004), level + 1, P.tWeld > 0 ? s.r : 0);
+        grow(sp, cd, cl2, Math.max(cr, 0.004), level + 1, P.tWeld > 0 ? s.r : 0, {
+          d: br.d0! + t * length,
+          lim: br.lim!,
+          ld: br.ld0! + t * length,
+        });
       }
     }
     const isTip = level === levels;
@@ -4711,6 +4755,9 @@ export function applyNormals(m: THREE.Mesh) {
 
 const trisOf = (g: THREE.BufferGeometry) => (g.index ? g.index.count : g.attributes.position.count) / 3;
 
+/** The grown branches behind a built tree object, used for export wind data and colliders (roots excluded). */
+export const skeletonOf = new WeakMap<THREE.Object3D, BranchSpec[]>();
+
 export function buildObject(lod: number, pieceOverride: number | null = null) {
   const rng = new RNG(P.seed);
   const pieces = pieceList(pieceOverride);
@@ -4727,9 +4774,12 @@ export function buildObject(lod: number, pieceOverride: number | null = null) {
   } else if (P.mode === 'rock') {
     meshes = [buildRocks(lod)];
   } else if (solidStyle()) {
-    meshes = buildTreeSolid(genTree(rng), lod);
+    const t = genTree(rng);
+    skeletonOf.set(g, t.branches);
+    meshes = buildTreeSolid(t, lod);
   } else {
     const t = genTree(rng);
+    skeletonOf.set(g, t.branches);
     if (P.tKind !== 'palm') shellBias(t.cards, t.center, t.radii);
     meshes = [buildBark([...t.branches, ...t.roots], lod), ...buildDenseCards(t.cards, t.center, t.radii, lod, pieces, P.tLeafSize)];
   }
@@ -5578,6 +5628,7 @@ export async function exportFiles(pieceOverride: number | null = null, suffix = 
   const files: { name: string; data: Uint8Array }[] = [];
   for (let l = 0; l < P.lodCount; l++) {
     const o = buildObject(l, pieceOverride);
+    if (P.mode !== 'rock') addWindData(o, skeletonOf.get(o));
     o.name = safeName(P.name) + suffix + (P.lodCount > 1 ? '_LOD' + l : '');
     if (meta) {
       if (l === 0) meta.height = Math.max(0.1, new THREE.Box3().setFromObject(o).max.y);
@@ -5603,6 +5654,9 @@ export async function godotInputForCurrent(): Promise<GodotAssetInput> {
   const meta = { height: 1, tris: [] as number[] };
   const files = await exportFiles(null, '', meta);
   const out: GodotAssetInput = { name: P.name, lods: files, height: meta.height, wind: P.mode !== 'rock', tris: meta.tris, nearest: nearestOn() };
+  // Godot's Camera3D defaults to a 75° vertical field of view.
+  if (meta.tris.length > 1) out.lodDistances = lodSwitches(meta.height, meta.tris, 75).metres;
+  out.colliders = collidersForCurrent(loadGodotSettings().collision);
   if (P.impOn) {
     if (!swappedAsset && ed.id) flushSave();
     const a = swappedAsset || (ed.id ? lib.assets.get(ed.id) : undefined);
@@ -5648,6 +5702,104 @@ export async function exportGodot(target: 'zip' | 'plugin', wholeGroup = false) 
     }
   } catch (err: any) {
     note('Godot export failed: ' + (err?.message || err));
+  } finally {
+    busy(false);
+  }
+}
+
+/**
+ * Screen-size LOD switches, after ProcThreeTree's "Auto balance": level i is drawn while the
+ * asset's projected height is at least screen[i] of the viewport height. Keeps triangles per
+ * screen area roughly even: screen[i] = 0.25 * sqrt(tris[i+1] / tris[0]).
+ * metres: the same switches as camera distances for a vertical field of view of fovDeg.
+ */
+export function lodSwitches(height: number, tris: number[], fovDeg = 60) {
+  const screen: number[] = [];
+  let prev = 1;
+  for (let i = 0; i < tris.length - 1; i++) {
+    let s = 0.25 * Math.sqrt(Math.max(1, tris[i + 1]) / Math.max(1, tris[0]));
+    s = Math.min(prev * 0.85, Math.max(0.02, s));
+    screen.push(Math.round(s * 1000) / 1000);
+    prev = s;
+  }
+  const k = 2 * Math.tan(((fovDeg / 2) * Math.PI) / 180);
+  const metres = screen.map((s) => Math.round((height / (k * s)) * 10) / 10);
+  return { screen, metres };
+}
+
+/** Current asset's collision shapes, or null. Trees: capsules. Rocks: a convex hull from the lowest LOD. */
+export function collidersForCurrent(mode: CollisionMode) {
+  if (mode === 'none') return null;
+  if (P.mode === 'rock') {
+    const o = buildObject(Math.max(0, P.lodCount - 1));
+    const hull = hullPoints(o, 64);
+    o.traverse((x: any) => x.geometry && x.geometry.dispose());
+    return hull.length ? { version: 1 as const, units: 'metres' as const, up: 'Y' as const, hull } : null;
+  }
+  if (P.mode !== 'tree') return null;
+  const o = buildObject(Math.max(0, P.lodCount - 1));
+  const sk = skeletonOf.get(o);
+  o.traverse((x: any) => x.geometry && x.geometry.dispose());
+  const capsules = sk ? treeCapsules(sk, mode) : [];
+  return capsules.length ? { version: 1 as const, units: 'metres' as const, up: 'Y' as const, capsules } : null;
+}
+
+/**
+ * Every LOD in one GLB, one glTF scene per level (scene 0 = LOD0, the default scene), with
+ * shared materials and textures, plus lod.json with switch points and triangle counts.
+ * After ProcThreeTree's "One GLB · shared textures" bundle.
+ */
+export async function exportLODBundle() {
+  busy(true);
+  try {
+    syncMaterials(false);
+    const base = safeName(P.name);
+    const scenes: THREE.Scene[] = [];
+    const tris: number[] = [];
+    let height = 1;
+    for (let l = 0; l < P.lodCount; l++) {
+      const o = buildObject(l);
+      if (P.mode !== 'rock') addWindData(o, skeletonOf.get(o));
+      o.name = base + '_LOD' + l;
+      if (l === 0) height = Math.max(0.1, new THREE.Box3().setFromObject(o).max.y);
+      tris.push(stats(o).tris);
+      const sc = new THREE.Scene();
+      sc.name = 'LOD' + l;
+      sc.add(o);
+      scenes.push(sc);
+    }
+    const buf = (await exporter.parseAsync(scenes as any, { binary: true })) as ArrayBuffer;
+    const glb = new Uint8Array(await patchGLB(buf, 0));
+    for (const sc of scenes) sc.traverse((x: any) => x.geometry && x.geometry.dispose());
+    if (P.texPreview) syncMaterials();
+    const sw = lodSwitches(height, tris);
+    const plan = {
+      version: 1,
+      name: P.name,
+      file: base + '.glb',
+      height: Math.round(height * 1000) / 1000,
+      hysteresis: 0.08,
+      fov: 60,
+      levels: tris.map((t, i) => ({
+        scene: i,
+        tris: t,
+        // Draw this level while the projected height is at least `screen` of the viewport height.
+        screen: i < sw.screen.length ? sw.screen[i] : 0,
+        // The same switch as a camera distance at a 60° vertical field of view.
+        metres: i < sw.metres.length ? sw.metres[i] : null,
+      })),
+      wind: P.mode !== 'rock' ? { attributes: 'TEXCOORD_2 = (weight, phase), TEXCOORD_3 = (bend, flutter)' } : null,
+    };
+    const files = [
+      { name: base + '.glb', data: glb },
+      { name: 'lod.json', data: new TextEncoder().encode(JSON.stringify(plan, null, 1)) },
+    ];
+    const col = collidersForCurrent('limbs');
+    if (col) files.push({ name: 'collision.json', data: new TextEncoder().encode(JSON.stringify(col, null, 1)) });
+    download(makeZip(files), base + '_LOD_bundle.zip');
+    note(`One GLB with ${tris.length} LOD scene${tris.length > 1 ? 's' : ''}, plus lod.json.`);
+  } catch (err: any) {
+    note('Export failed: ' + (err?.message || err));
   } finally {
     busy(false);
   }
@@ -10311,6 +10463,9 @@ if (typeof window !== 'undefined') {
     },
     buildObject,
     exporter,
+    exportLODBundle,
+    lodSwitches,
+    collidersForCurrent,
     splitImage,
     setSheet,
     schedule,
