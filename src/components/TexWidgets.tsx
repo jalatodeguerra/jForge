@@ -103,7 +103,7 @@ export const TexCurveWidget: React.FC<WidgetProps> = ({ label, value, onChange, 
     }
     setSel(idx);
     dragRef.current = { idx, pts: next };
-    (e.target as Element).setPointerCapture?.(e.pointerId);
+    svgRef.current.setPointerCapture?.(e.pointerId);
   };
   const onMove = (e: React.PointerEvent) => {
     const dr = dragRef.current;
@@ -120,7 +120,7 @@ export const TexCurveWidget: React.FC<WidgetProps> = ({ label, value, onChange, 
   };
   const onUp = (e: React.PointerEvent) => {
     dragRef.current = null;
-    (e.target as Element).releasePointerCapture?.(e.pointerId);
+    svgRef.current.releasePointerCapture?.(e.pointerId);
   };
 
   return (
@@ -213,6 +213,7 @@ export const TexGradientWidget: React.FC<WidgetProps> = ({ label, value, onChang
   const stops = useMemo(() => parseGradient(value), [value]);
   const [sel, setSel] = useState(0);
   const barRef = useRef<HTMLDivElement | null>(null);
+  const areaRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{ idx: number; stops: GradientStop[]; off: boolean } | null>(null);
   const safeSel = Math.min(Math.max(0, sel), stops.length - 1);
 
@@ -242,18 +243,22 @@ export const TexGradientWidget: React.FC<WidgetProps> = ({ label, value, onChang
     const sorted = commit(next, next.length - 1);
     const idx = sorted.findIndex((s) => s[0] === p && s[1] === c);
     dragRef.current = { idx, stops: sorted, off: false };
-    (e.target as Element).setPointerCapture?.(e.pointerId);
+    areaRef.current?.setPointerCapture?.(e.pointerId);
   };
   const onStopDown = (e: React.PointerEvent, i: number) => {
     if (e.button !== 0) return;
     e.stopPropagation();
     setSel(i);
     dragRef.current = { idx: i, stops: stops.map((s) => [...s] as GradientStop), off: false };
-    (e.target as Element).setPointerCapture?.(e.pointerId);
+    areaRef.current?.setPointerCapture?.(e.pointerId);
   };
   const onMove = (e: React.PointerEvent) => {
     const dr = dragRef.current;
     if (!dr) return;
+    if (e.buttons === 0) {
+      dragRef.current = null;
+      return;
+    }
     e.stopPropagation();
     const { p, below } = posOf(e);
     dr.off = below > 28 && dr.stops.length > 2;
@@ -269,7 +274,7 @@ export const TexGradientWidget: React.FC<WidgetProps> = ({ label, value, onChang
   const onUp = (e: React.PointerEvent) => {
     const dr = dragRef.current;
     dragRef.current = null;
-    (e.target as Element).releasePointerCapture?.(e.pointerId);
+    areaRef.current?.releasePointerCapture?.(e.pointerId);
     if (dr?.off) setSel(Math.max(0, dr.idx - 1));
   };
 
@@ -299,8 +304,10 @@ export const TexGradientWidget: React.FC<WidgetProps> = ({ label, value, onChang
         </select>
       </div>
       <div
+        ref={areaRef}
         className={`texw-grad-area ${NF}`}
         tabIndex={0}
+        onLostPointerCapture={() => (dragRef.current = null)}
         onPointerMove={onMove}
         onPointerUp={onUp}
         onPointerCancel={onUp}

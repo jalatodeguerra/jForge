@@ -171,10 +171,14 @@ void branch(vec2 p, vec2 a, vec2 dir, float L, float tw, int bi, float aa, float
   float av = abs(v);
   for (int j = 0; j < 3; j++) {
     if (j >= perSpot) break;
-    float aj = ang + (u_type == 2 ? (float(j) - 1.0) * 0.28 : u_type == 1 ? (float(j) - 0.5) * 0.7 : 0.0);
-    // the needle whose line passes through this pixel starts near u - |v| / tan(angle)
-    float k0 = floor((u - av / max(tan(aj), 0.05)) / spacing);
-    for (int dk = -3; dk <= 3; dk++) {
+    float aj = clamp(ang + (u_type == 2 ? (float(j) - 1.0) * 0.28 : u_type == 1 ? (float(j) - 0.5) * 0.7 : 0.0), 0.08, 3.06);
+    // the needle whose line passes through this pixel starts near u - |v| * cot(angle)
+    float sa = max(sin(aj), 0.08);
+    float k0 = floor((u - av * cos(aj) / sa) / spacing);
+    // angle jitter (0.1 rad) shifts the start by about |v| * 0.1 / sin^2
+    int win = int(clamp(ceil(av * 0.1 / (sa * sa) / spacing) + 2.0, 3.0, 10.0));
+    for (int dk = -10; dk <= 10; dk++) {
+      if (dk < -win || dk > win) continue;
       float k = k0 + float(dk);
       float uk = k * spacing;
       if (uk < 0.0 || uk > L) continue;
@@ -378,7 +382,7 @@ void main() {
         float pa = k * sector + off;
         vec2 dir = vec2(cos(pa), sin(pa));
         vec2 q = vec2(dot(vec2(cos(ang), sin(ang)) * r, dir), dot(vec2(cos(ang), sin(ang)) * r, vec2(-dir.y, dir.x)));
-        vec2 rr = rnd(f * 131 + int(mod(k, 64.0)) + layer * 4099, 7);
+        vec2 rr = rnd(f * 131 + int(mod(k, n)) + layer * 4099, 7);
         float lp = Lp * (0.9 + 0.15 * rr.x);
         float s = (q.x - rc * 0.4) / max(lp - rc * 0.4, 1.0e-4);
         if (s < 0.0 || s > 1.0) continue;
@@ -412,7 +416,7 @@ void main() {
         vec2 g = d / rc * 6.0;
         vec2 cell = floor(g);
         vec2 hs = rnd(int(cell.x + 64.0) * 131 + int(cell.y + 64.0) + f * 7919, 9);
-        float dots = smoothstep(0.42, 0.2, length(fract(g) - 0.25 - hs * 0.5));
+        float dots = 1.0 - smoothstep(0.2, 0.42, length(fract(g) - 0.25 - hs * 0.5));
         vec3 c = u_colCenter * (0.75 + 0.45 * dots) * (1.0 - 0.35 * rn * rn);
         over(c, al, 0.8 + 0.15 * (1.0 - rn) + 0.05 * dots);
       }

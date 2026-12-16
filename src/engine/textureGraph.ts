@@ -20,6 +20,16 @@ function legacyRamp(p: Record<string, number | string>): string {
   const n = (k: string, d: number) => (Number.isFinite(Number(p[k])) && p[k] !== '' && p[k] !== undefined ? Number(p[k]) : d);
   const p1 = Math.min(0.98, Math.max(0.01, n('p1', 0.33)));
   const p2 = Math.min(0.99, Math.max(p1 + 0.01, n('p2', 0.67)));
+  if (p.interpolation === 'step') {
+    // the old Step mode switched colour at the middle of each segment
+    return serializeGradient([
+      [0, c('c0', '#161914')],
+      [p1 / 2, c('c1', '#3d5c28')],
+      [(p1 + p2) / 2, c('c2', '#71993e')],
+      [(p2 + 1) / 2, c('c3', '#bed47b')],
+      [1, c('c3', '#bed47b')],
+    ]);
+  }
   return serializeGradient([
     [0, c('c0', '#161914')],
     [p1, c('c1', '#3d5c28')],
@@ -5173,6 +5183,7 @@ function evaluateTextureGraphFallback(
     }
 
     const params = withDefaults(nt, node.data?.params);
+    const rampLut = nt === 'color_ramp' ? rampLutFor(params) : null;
     const inMap = incoming.get(node.id);
     const getIn = (port: string) => {
       const id = inMap?.get(port);
@@ -6744,11 +6755,11 @@ function evaluateTextureGraphFallback(
             }
           } else if (nt === 'color_ramp') {
             const src = getIn('in') || neutral;
-            const srcStr = strParam(params, 'source', 'luma');
+            const srcStr = params.source;
             const v = clamp01(
               srcStr === 'r' ? src[idx] : srcStr === 'alpha' ? src[idx + 3] : src[idx] * 0.299 + src[idx + 1] * 0.587 + src[idx + 2] * 0.114
             );
-            const lut = rampLutFor(params);
+            const lut = rampLut!;
             const t = v * (LUT_N - 1);
             const i0 = Math.min(LUT_N - 2, Math.floor(t));
             const f = t - i0;
