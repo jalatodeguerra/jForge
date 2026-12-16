@@ -2867,3 +2867,7 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
 .texslot img { width: 24px; height: 24px; border-radius: 4px; object-fit: cover; }
 .texslot .slot-tex { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .texslot .slot-tex em { font-style: normal; font-size: 10px; color: #14180c; background: #B6F36B; border-radius: 4px; padding: 0 4px; margin-left: 4px; }
+
+/* Texture Maker: filtering toggle + pixelated thumbnails */
+.tex-top-group .btn.on { border-color: var(--accent); color: var(--accent); background: rgba(182, 243, 107, .08); }
+.tex-nearest .react-flow img { image-rendering: pixelated; }

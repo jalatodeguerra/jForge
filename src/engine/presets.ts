@@ -248,6 +248,8 @@ export const P0: ForgeParams = {
   texOpaqueFmt: 'jpeg',
   texJpegQ: 0.85,
   texAlphaBinary: false,
+  texFilter: 'linear',
+  texPreview: false,
   turntable: false,
   // clump cards
   clumpOn: false,

@@ -54,6 +54,12 @@ const FOLIAGE_SHADER := preload("res://addons/jforge/jforge_foliage.gdshader")
 		_update_wind()
 
 @export_group("Rendering")
+## Nearest texture filtering for a pixelated look. jForge sets this from the asset's Texture filtering.
+@export var pixel_filter: bool = false:
+	set(v):
+		pixel_filter = v
+		for sm in _materials:
+			sm.set_shader_parameter("nearest_filter", pixel_filter)
 @export var cast_shadows: bool = true:
 	set(v):
 		cast_shadows = v
@@ -120,11 +126,13 @@ func _convert(src: Material) -> ShaderMaterial:
 		sm.set_shader_parameter("albedo_color", b.albedo_color)
 		if b.albedo_texture != null:
 			sm.set_shader_parameter("albedo_texture", b.albedo_texture)
+			sm.set_shader_parameter("albedo_texture_nearest", b.albedo_texture)
 			sm.set_shader_parameter("use_texture", true)
 		sm.set_shader_parameter("use_vertex_color", b.vertex_color_use_as_albedo)
 		sm.set_shader_parameter("roughness", b.roughness)
 		if b.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR:
 			sm.set_shader_parameter("alpha_scissor", b.alpha_scissor_threshold)
+	sm.set_shader_parameter("nearest_filter", pixel_filter)
 	_materials.append(sm)
 	return sm
 

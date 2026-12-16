@@ -291,6 +291,10 @@ export interface ForgeParams {
   texOpaqueFmt: 'jpeg' | 'png';
   texJpegQ: number;
   texAlphaBinary: boolean;
+  /** Viewport and export texture sampling: 'nearest' gives a pixelated look. */
+  texFilter: 'linear' | 'nearest';
+  /** Show textures in the viewport at their export size (Max resolution, Half size per LOD). */
+  texPreview: boolean;
   turntable: boolean;
   // clump cards
   clumpOn: boolean;
@@ -803,6 +807,10 @@ export interface TextureGraphRecord {
   thumb: string | null;
   created: number;
   updated: number;
+  /** Export resolution in px (Texture Maker). */
+  exportRes?: number;
+  /** Sampling for previews, applied ground textures and the Godot material. */
+  filter?: 'linear' | 'nearest';
 }
 
 export type TextureApplyTarget = 'bark' | 'rock' | 'ground' | 'leaf' | 'grass' | 'clump' | 'card';

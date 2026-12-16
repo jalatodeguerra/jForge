@@ -1030,6 +1030,91 @@ function texTarget(W: number, H: number, lod: number): [number, number] {
   return [w, h];
 }
 
+/* ---- texture filtering + low-res preview ---- */
+const MAP_KEYS = ['map', 'normalMap', 'roughnessMap', 'aoMap', 'alphaMap', 'emissiveMap', 'metalnessMap', 'bumpMap'] as const;
+const nearestOn = () => P.texFilter === 'nearest';
+
+/** Sets mag/min filters for the asset's Texture filtering setting (mipmapped textures keep mipmaps). */
+export function setTexFilter(t: THREE.Texture | null | undefined, nearest = nearestOn()) {
+  if (!t) return;
+  const mag = nearest ? THREE.NearestFilter : THREE.LinearFilter;
+  const min = t.generateMipmaps === false
+    ? (nearest ? THREE.NearestFilter : THREE.LinearFilter)
+    : nearest ? THREE.NearestMipmapNearestFilter : THREE.LinearMipmapLinearFilter;
+  if (t.magFilter !== mag || t.minFilter !== min) {
+    t.magFilter = mag;
+    t.minFilter = min;
+    t.needsUpdate = true;
+  }
+}
+
+const lowResCache = new WeakMap<THREE.Texture, { key: string; tex: THREE.Texture }>();
+/** A copy of `src` scaled to the export size of the previewed LOD (the source itself when no scaling is needed). */
+function lowResOf(src: THREE.Texture): THREE.Texture {
+  const img: any = src.image;
+  const W = img && (img.width || img.videoWidth);
+  const H = img && (img.height || img.videoHeight);
+  if (!W || !H) return src;
+  const [w, h] = texTarget(W, H, P.previewLod | 0);
+  if (w >= W && h >= H) return src;
+  const key = `${w}x${h}|${src.version}`;
+  const hit = lowResCache.get(src);
+  if (hit && hit.key === key) return hit.tex;
+  let t: THREE.Texture;
+  if ((src as any).isDataTexture && img.data) {
+    t = new THREE.DataTexture(resizeRGBA(img.data, W, H, w, h) as Uint8Array<ArrayBuffer>, w, h, THREE.RGBAFormat);
+  } else {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const x = c.getContext('2d')!;
+    x.imageSmoothingQuality = 'high';
+    try {
+      x.drawImage(img, 0, 0, w, h);
+    } catch {
+      return src;
+    }
+    t = new THREE.CanvasTexture(c);
+  }
+  t.flipY = src.flipY;
+  t.colorSpace = src.colorSpace;
+  t.wrapS = src.wrapS;
+  t.wrapT = src.wrapT;
+  t.repeat.copy(src.repeat);
+  t.offset.copy(src.offset);
+  t.channel = src.channel;
+  t.anisotropy = src.anisotropy;
+  t.generateMipmaps = src.generateMipmaps;
+  t.userData.lowResOf = src.uuid;
+  t.needsUpdate = true;
+  if (hit) hit.tex.dispose();
+  lowResCache.set(src, { key, tex: t });
+  return t;
+}
+
+/** Applies Texture filtering, and when "Preview export resolution" is on, swaps maps for export-sized copies. */
+function applyTexLook(preview: boolean) {
+  const nearest = nearestOn();
+  for (const m of Object.values(mats) as any[]) {
+    if (!m) continue;
+    let dirty = false;
+    for (const k of MAP_KEYS) {
+      let t: THREE.Texture | null = m[k];
+      if (!t) continue;
+      setTexFilter(t, nearest);
+      if (preview && P.texPreview) {
+        const lo = lowResOf(t);
+        if (lo !== t) {
+          setTexFilter(lo, nearest);
+          m[k] = lo;
+          dirty = true;
+        }
+      }
+    }
+    if (dirty) m.needsUpdate = true;
+  }
+}
+
 function resizeRGBA(src: Uint8Array, W: number, H: number, w: number, h: number) {
   if (w === W && h === H) return src;
   const out = new Uint8Array(w * h * 4);
@@ -1084,7 +1169,9 @@ export async function patchGLB(buf: ArrayBuffer, lod = 0) {
     if (repl.has(src)) continue;
     if (key) {
       const a = state.atlas[key];
-      json.samplers[json.textures[ti].sampler] = { magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 };
+      json.samplers[json.textures[ti].sampler] = nearestOn()
+        ? { magFilter: 9728, minFilter: 9984, wrapS: 33071, wrapT: 33071 }
+        : { magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 };
       const [w, h] = texTarget(a.W, a.H, lod);
       let px = resizeRGBA(a.flipped, a.W, a.H, w, h);
       if (P.texAlphaBinary) {
@@ -1211,7 +1298,7 @@ export const mats = {
   rock: new THREE.MeshStandardMaterial({ name: 'Rock', vertexColors: true, roughness: 0.92, metalness: 0 }),
 };
 
-export function syncMaterials() {
+export function syncMaterials(preview = true) {
   let changed = false;
   const la = state.base.leaf;
   if (la.builtin && la.builtin !== P.tLeafSheet) {
@@ -1257,6 +1344,7 @@ export function syncMaterials() {
   mats.rock.roughness = P.rUseTex && state.rockRoughnessTex ? 1 : 0.92;
   mats.rock.flatShading = rockStyle() === 'lowpoly';
   mats.rock.needsUpdate = true;
+  applyTexLook(preview);
   if (changed) notify();
 }
 
@@ -5143,7 +5231,7 @@ function download(blob: Blob, name: string) {
 }
 
 export async function exportFiles(pieceOverride: number | null = null, suffix = '', meta?: { height: number; tris: number[] }) {
-  syncMaterials();
+  syncMaterials(false);
   const files: { name: string; data: Uint8Array }[] = [];
   for (let l = 0; l < P.lodCount; l++) {
     const o = buildObject(l, pieceOverride);
@@ -5157,6 +5245,8 @@ export async function exportFiles(pieceOverride: number | null = null, suffix = 
     files.push({ name: o.name + '.glb', data: new Uint8Array(patched) });
     o.traverse((x: any) => x.geometry && x.geometry.dispose());
   }
+  // put the viewport's export-size preview maps back
+  if (P.texPreview) syncMaterials();
   return files;
 }
 
@@ -5169,7 +5259,7 @@ function deliver(files: { name: string; data: Uint8Array }[], zipName: string) {
 export async function godotInputForCurrent(): Promise<GodotAssetInput> {
   const meta = { height: 1, tris: [] as number[] };
   const files = await exportFiles(null, '', meta);
-  const out: GodotAssetInput = { name: P.name, lods: files, height: meta.height, wind: P.mode !== 'rock', tris: meta.tris };
+  const out: GodotAssetInput = { name: P.name, lods: files, height: meta.height, wind: P.mode !== 'rock', tris: meta.tris, nearest: nearestOn() };
   if (P.impOn) {
     if (!swappedAsset && ed.id) flushSave();
     const a = swappedAsset || (ed.id ? lib.assets.get(ed.id) : undefined);
@@ -6247,7 +6337,7 @@ export async function applyTextureToAsset(
     if (!opts?.nodeId) return applyScatterGroundTexture(texId);
     const S = scatterMode;
     if (!S || !S.groundMat) return false;
-    const res = evaluateTextureGraph(rec.nodes, rec.edges, 512, { thumbs: false, targetNodeId: opts.nodeId });
+    const res = evaluateTextureGraph(rec.nodes, rec.edges, Math.min(512, rec.exportRes || 512), { thumbs: false, targetNodeId: opts.nodeId });
     const albedoCanvas = res.nodeCanvases[opts.nodeId] || res.channels.albedo;
     disposeGroundPBR(S.groundMat);
     const mk = (canvas: HTMLCanvasElement, srgb: boolean, isAo = false) => {
@@ -6257,6 +6347,7 @@ export async function applyTextureToAsset(
       tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       tex.anisotropy = 8;
       if (isAo) tex.channel = 0;
+      setTexFilter(tex, rec.filter === 'nearest');
       tex.needsUpdate = true;
       return tex;
     };
@@ -6274,7 +6365,7 @@ export async function applyTextureToAsset(
     return true;
   }
   const isFoliage = target === 'leaf' || target === 'grass' || target === 'clump' || target === 'card';
-  const evalSize = isFoliage ? 1024 : 512;
+  const evalSize = Math.min(isFoliage ? 1024 : 512, rec.exportRes || 4096);
   const res = evaluateTextureGraph(rec.nodes, rec.edges, evalSize, { thumbs: false, targetNodeId: opts?.nodeId });
   const selectedUrl = opts?.nodeId ? res.nodeDataUrls[opts.nodeId] : '';
   const albedoUrl = selectedUrl || res.channelDataUrls.albedo || res.channels.albedo.toDataURL('image/png');
@@ -7750,7 +7841,7 @@ export const SECTIONS: SectionDef[] = [
       SL('clumpVars', 'Clump variations', 1, 16, 1, { show: clumpShow, onFinish: clumpCustom }),
       SL('clumpLeaves', 'Pieces per clump', 1, 80, 1, { show: clumpShow, onFinish: clumpCustom }),
       SL('clumpCountVar', 'Count variation', 0, 1, 0.01, { show: clumpShow, onFinish: clumpCustom }),
-      OP('clumpRes', 'Clump resolution', { '256': 256, '512': 512, '1024': 1024, '2048': 2048 }, { show: clumpShow, onChange: clumpRe }),
+      OP('clumpRes', 'Clump resolution', { '64': 64, '128': 128, '256': 256, '512': 512, '1024': 1024, '2048': 2048 }, { show: clumpShow, onChange: clumpRe }),
       SL('clumpPad', 'Padding (px)', 0, 32, 1, { show: clumpShow, onFinish: clumpRe }),
       AC('shuffle', 'Reshuffle clumps', actions.shuffle, { show: clumpShow }),
     ],
@@ -8318,7 +8409,7 @@ export const SECTIONS: SectionDef[] = [
       }),
       BO('impOn', 'Impostor as farthest LOD (scatter, Godot)'),
       SL('impFrames', 'Impostor frames per side', 4, 12, 1, { show: () => P.impOn }),
-      SL('impRes', 'Impostor frame size (px)', 64, 256, 64, { show: () => P.impOn }),
+      SL('impRes', 'Impostor frame size (px)', 32, 256, 32, { show: () => P.impOn }),
       AC('exportImp', 'Export impostor atlas (.png)', () => exportImpostorPng(), { show: () => P.impOn }),
       AC('exportGLB', 'Export GLB', actions.exportGLB, { accent: true }),
       AC('exportEach', 'Export one per piece', actions.exportEach, { show: imgShow }),
@@ -8330,7 +8421,11 @@ export const SECTIONS: SectionDef[] = [
     id: 'tex',
     title: 'Texture optimizer',
     controls: [
-      OP('texMax', 'Max resolution', { '256': 256, '512': 512, '1024': 1024, '2048': 2048, '4096': 4096 }),
+      OP('texFilter', 'Texture filtering', { 'Smooth (linear)': 'linear', 'Pixelated (nearest)': 'nearest' }),
+      OP('texMax', 'Max resolution', {
+        '16': 16, '32': 32, '64': 64, '128': 128, '256': 256, '512': 512, '1024': 1024, '2048': 2048, '4096': 4096,
+      }),
+      BO('texPreview', 'Preview export resolution in viewport'),
       BO('texPOT', 'Power-of-two sizes'),
       BO('texLodScale', 'Half size per LOD'),
       OP('texOpaqueFmt', 'Bark / rock format', { 'JPEG (smaller)': 'jpeg', 'PNG (lossless)': 'png' }),
@@ -9093,7 +9188,7 @@ function scApplyTerrainTexture(S: ScatterModeState, force = false) {
   if (!force && S.groundMat.userData.texId === targetId) return;
   disposeGroundPBR(S.groundMat);
   if (rec) {
-    const res = evaluateTextureGraph(rec.nodes, rec.edges, 512, { thumbs: false });
+    const res = evaluateTextureGraph(rec.nodes, rec.edges, Math.min(512, rec.exportRes || 512), { thumbs: false });
     const mk = (canvas: HTMLCanvasElement, srgb: boolean, isAo = false) => {
       const tex = new THREE.CanvasTexture(canvas);
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
@@ -9101,6 +9196,7 @@ function scApplyTerrainTexture(S: ScatterModeState, force = false) {
       tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       tex.anisotropy = 8;
       if (isAo) tex.channel = 0;
+      setTexFilter(tex, rec.filter === 'nearest');
       tex.needsUpdate = true;
       return tex;
     };

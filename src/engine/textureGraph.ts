@@ -7233,7 +7233,7 @@ export async function exportGodotMaterial(rec: TextureGraphRecord, size = 1024):
   const files = await Promise.all(
     channels.map(async (ch) => ({ name: `${dir}/${ch}.png`, data: await canvasToPngBytes(res.channels[ch]) }))
   );
-  files.push({ name: `${dir}/${base}.tres`, data: new TextEncoder().encode(makeStandardMaterialTres(`res://${dir}`)) });
+  files.push({ name: `${dir}/${base}.tres`, data: new TextEncoder().encode(makeStandardMaterialTres(`res://${dir}`, rec.filter === 'nearest')) });
   const blob = makeZip(files);
   if (typeof document !== 'undefined') {
     const a = document.createElement('a');

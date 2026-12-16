@@ -21,6 +21,8 @@ export interface GodotAssetInput {
   tris?: number[];
   /** Octahedral impostor shown beyond `begin` metres (replaces the last LOD far away). */
   impostor?: { png: Uint8Array; frames: number; radius: number; cy: number; begin: number };
+  /** Nearest (pixelated) texture filtering. */
+  nearest?: boolean;
 }
 
 const SCRIPT_PATH = 'res://addons/jforge/jforge_asset.gd';
@@ -42,7 +44,8 @@ export function makeTscn(
   glbPaths: string[],
   height: number,
   wind: boolean,
-  imp?: { pngPath: string; frames: number; radius: number; cy: number; begin: number }
+  imp?: { pngPath: string; frames: number; radius: number; cy: number; begin: number },
+  nearest = false
 ): string {
   const lines: string[] = [];
   lines.push(`[gd_scene load_steps=${glbPaths.length + 2 + (imp ? 4 : 0)} format=3]`, '');
@@ -59,6 +62,7 @@ export function makeTscn(
   lines.push('', `[node name="${name}" type="Node3D"]`, 'script = ExtResource("1_script")');
   lines.push(`wind_height = ${num(Math.max(0.1, height))}`);
   if (!wind) lines.push('wind_enabled = false');
+  if (nearest) lines.push('pixel_filter = true');
   if (imp) lines.push(`cull_distance = ${num(imp.begin)}`);
   glbPaths.forEach((_, i) => {
     lines.push('', `[node name="LOD${i}" parent="." instance=ExtResource("${i + 2}_lod")]`);
@@ -125,7 +129,7 @@ export function godotAssetFiles(a: GodotAssetInput): GodotFile[] {
     out.push({ name: `${dir}/${pn}`, data: a.impostor.png });
     impArg = { pngPath: `res://${dir}/${pn}`, frames: a.impostor.frames, radius: a.impostor.radius, cy: a.impostor.cy, begin: a.impostor.begin };
   }
-  out.push({ name: `${dir}/${base}.tscn`, data: enc(makeTscn(base, paths, a.height, a.wind, impArg)) });
+  out.push({ name: `${dir}/${base}.tscn`, data: enc(makeTscn(base, paths, a.height, a.wind, impArg, !!a.nearest)) });
   out.push({
     name: `${dir}/${base}.jforge.json`,
     data: enc(JSON.stringify({ name: a.name, lods: a.lods.length, tris: a.tris || [], height: a.height, wind: a.wind, exported: new Date().toISOString() }, null, 1)),
@@ -154,7 +158,7 @@ export function godotPluginZip(): Blob {
 }
 
 /** A StandardMaterial3D .tres for a Texture Maker PBR pack (files are the PNGs in the zip). */
-export function makeStandardMaterialTres(dirRes: string): string {
+export function makeStandardMaterialTres(dirRes: string, nearest = false): string {
   const L: string[] = [];
   const ch = ['albedo', 'normal', 'roughness', 'ao', 'height'];
   L.push(`[gd_resource type="StandardMaterial3D" load_steps=${ch.length + 1} format=3]`, '');
@@ -165,6 +169,8 @@ export function makeStandardMaterialTres(dirRes: string): string {
   L.push('roughness_texture = ExtResource("3_roughness")', 'roughness_texture_channel = 0');
   L.push('ao_enabled = true', 'ao_texture = ExtResource("4_ao")', 'ao_texture_channel = 0');
   L.push('heightmap_enabled = true', 'heightmap_scale = 1.5', 'heightmap_texture = ExtResource("5_height")');
+  // BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+  if (nearest) L.push('texture_filter = 2');
   return L.join('\n') + '\n';
 }
 
