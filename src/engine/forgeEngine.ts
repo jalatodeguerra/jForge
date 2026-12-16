@@ -92,7 +92,7 @@ import type {
 } from './types';
 import { crc32, makeZip } from './zip';
 import { foliageMips } from './foliageMips';
-import { addWindData } from './windData';
+import { addWindData, components } from './windData';
 import { rigTree } from './rigExport';
 import { treeCapsules, hullPoints, type CollisionMode } from './colliders';
 import { GODOT_DIR, godotZipFiles, sendToGodot, loadGodotSettings, type GodotAssetInput } from './godotExport';
@@ -1190,7 +1190,8 @@ export async function patchGLB(buf: ArrayBuffer, lod = 0) {
   const bin = new Uint8Array(buf, 28 + jl, binLen);
   const repl = new Map<number, { bytes: Uint8Array<ArrayBuffer>; mime: string }>();
   for (const m of json.materials || []) {
-    const key = m.name === 'GrassCard' ? 'grass' : m.name === 'LeafCard' ? 'leaf' : null;
+    const snow = m.name === 'SnowCard';
+    const key = m.name === 'GrassCard' ? 'grass' : m.name === 'LeafCard' || snow ? 'leaf' : null;
     const ti =
       m.pbrMetallicRoughness && m.pbrMetallicRoughness.baseColorTexture && m.pbrMetallicRoughness.baseColorTexture.index;
     if (ti == null) continue;
@@ -1203,6 +1204,11 @@ export async function patchGLB(buf: ArrayBuffer, lod = 0) {
         : { magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 };
       const [w, h] = texTarget(a.W, a.H, lod);
       let px = resizeRGBA(a.flipped, a.W, a.H, w, h);
+      // Snow on cards: white, with the leaf alpha (the canvas path would blacken transparent texels)
+      if (snow) {
+        if (px === a.flipped) px = px.slice();
+        for (let i = 0; i < px.length; i += 4) px[i] = px[i + 1] = px[i + 2] = 255;
+      }
       if (P.texAlphaBinary) {
         if (px === a.flipped) px = px.slice();
         const cut = P.alphaCut * 255;
@@ -1224,7 +1230,7 @@ export async function patchGLB(buf: ArrayBuffer, lod = 0) {
       const x = c.getContext('2d')!;
       x.imageSmoothingQuality = 'high';
       x.drawImage(bmp, 0, 0, w, h);
-      const jpg = P.texOpaqueFmt === 'jpeg';
+      const jpg = P.texOpaqueFmt === 'jpeg' && (!m.alphaMode || m.alphaMode === 'OPAQUE');
       const blob = await new Promise<Blob>((r) => c.toBlob((bl) => r(bl!), jpg ? 'image/jpeg' : 'image/png', P.texJpegQ));
       const bytes = new Uint8Array(await blob.arrayBuffer());
       repl.set(src, { bytes, mime: jpg ? 'image/jpeg' : 'image/png' });
@@ -1328,6 +1334,9 @@ export const mats = {
   core: new THREE.MeshStandardMaterial({ name: 'CanopyCore', vertexColors: true, roughness: 0.9, metalness: 0 }),
   trunk: new THREE.MeshStandardMaterial({ name: 'Trunk', roughness: 0.9, metalness: 0 }),
   rock: new THREE.MeshStandardMaterial({ name: 'Rock', vertexColors: true, roughness: 0.92, metalness: 0 }),
+  snow: new THREE.MeshStandardMaterial({ name: 'Snow', color: '#f4f8ff', roughness: 0.85, metalness: 0 }),
+  snowCard: new THREE.MeshStandardMaterial({ name: 'SnowCard', color: '#f4f8ff', roughness: 0.85, metalness: 0, side: THREE.DoubleSide }),
+  fruit: new THREE.MeshStandardMaterial({ name: 'Fruit', vertexColors: true, roughness: 0.55, metalness: 0, side: THREE.DoubleSide }),
 };
 
 export function syncMaterials(preview = true) {
@@ -1364,6 +1373,9 @@ export function syncMaterials(preview = true) {
   mats.bark.aoMap = state.barkAoTex;
   mats.bark.roughness = state.barkRoughnessTex ? 1 : 0.95;
   mats.bark.color.set(P.tBarkTint);
+  mats.snow.color.set(P.tSnowColor);
+  mats.snowCard.color.set(P.tSnowColor);
+  syncSnowCard();
   mats.bark.needsUpdate = true;
 
   const trunkMapsChanged =
@@ -2164,6 +2176,8 @@ interface CardSpec {
   fill?: boolean;
   /** Canopy shell card: lies on the canopy surface, never crossed. */
   shell?: boolean;
+  /** The branch the card grows on (dead stubs drop the cards of what they cut off). */
+  br?: BranchSpec;
 }
 
 export function genBush(rng: RNG) {
@@ -2201,6 +2215,8 @@ interface BranchSpec {
   /** The branch this one grows from, and where along it (0..1), for the bark collar. */
   par?: BranchSpec;
   pt?: number;
+  /** Broken off: kept as a short stub, everything growing from it is dropped. */
+  stub?: boolean;
 }
 
 function sampleBranch(br: BranchSpec, t: number) {
@@ -2238,6 +2254,254 @@ const lightDir = () => {
   return V(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
 };
 
+/*
+ * Tree extras, after ProcThreeTree / TreeGen Studio's dead stubs, snow and crown blooms
+ * (MIT, SamG-Coder). All of them are off at 0 and use their own random streams, so the
+ * tree itself does not change when they are turned on.
+ */
+
+/** Cuts stub branches short and drops everything that grew from them (branches and leaves). */
+function applyStubs(branches: BranchSpec[], cards: CardSpec[], srng: RNG) {
+  const dead = (b: BranchSpec | undefined): boolean => {
+    for (let a = b?.par; a; a = a.par) if (a.stub) return true;
+    return false;
+  };
+  const keep = branches.filter((b) => !dead(b));
+  for (const b of keep) {
+    // Too short to cut: it stays a whole (dead-looking) twig
+    if (!b.stub || b.pts.length < 4) continue;
+    const cut = 0.18 + srng.next() * 0.22;
+    const n = Math.max(2, Math.round((b.pts.length - 1) * cut) + 1);
+    b.pts = b.pts.slice(0, n);
+    b.rad = b.rad.slice(0, n);
+    // A broken end: barely tapered, then a short ragged point
+    b.rad[n - 1] = b.rad[Math.max(0, n - 2)] * 0.85;
+    const tip = b.pts[n - 1].clone().lerp(b.pts[n - 2], -0.25);
+    b.pts.push(tip);
+    b.rad.push(b.rad[n - 1] * 0.35);
+    b.length *= cut;
+  }
+  branches.length = 0;
+  branches.push(...keep);
+  const left = cards.filter((c) => !c.br || (!c.br.stub && !dead(c.br)));
+  cards.length = 0;
+  cards.push(...left);
+}
+
+/** White copy of an atlas that keeps its alpha, for snow on leaf cards (one at a time, the old one is freed). */
+let snowTex: { a: Atlas; key: string; tex: THREE.DataTexture } | null = null;
+function snowAtlasTex(a: Atlas) {
+  const on = a.pieces.filter((p) => p.on !== false);
+  const key = P.alphaCut + ':' + on.length;
+  if (snowTex && snowTex.a === a && snowTex.key === key) return snowTex.tex;
+  if (snowTex && snowTex.a !== a) snowTex.tex.dispose();
+  const d = snowTex && snowTex.a === a ? (snowTex.tex.image.data as Uint8Array) : new Uint8Array(a.flipped.length);
+  for (let i = 0; i < d.length; i += 4) {
+    d[i] = d[i + 1] = d[i + 2] = 255;
+    d[i + 3] = a.flipped[i + 3];
+  }
+  const t = snowTex && snowTex.a === a ? snowTex.tex : new THREE.DataTexture(d as Uint8Array<ArrayBuffer>, a.W, a.H, THREE.RGBAFormat);
+  t.name = 'SnowCard';
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  // Same coverage-keeping mipmaps as the leaves, so the snow thins out with them at distance
+  if (P.alphaCut > 0 && a.W * a.H <= 4096 * 4096) {
+    (t as any).mipmaps = foliageMips(d, a.W, a.H, P.alphaCut, on);
+    t.generateMipmaps = false;
+  } else {
+    (t as any).mipmaps = [];
+    t.generateMipmaps = true;
+  }
+  t.needsUpdate = true;
+  snowTex = { a, key, tex: t };
+  return t;
+}
+
+/** Snow-card material state for the current asset (called from syncMaterials and before builds). */
+function syncSnowCard() {
+  const map = P.tSnow > 0 && P.mode === 'tree' && state.atlas.leaf ? snowAtlasTex(state.atlas.leaf) : null;
+  const cut = map ? P.alphaCut : 0;
+  const side = P.backfaces ? THREE.FrontSide : THREE.DoubleSide;
+  const m = mats.snowCard;
+  if (m.map !== map || m.alphaTest !== cut || m.side !== side || m.alphaToCoverage !== !!P.alphaCov) {
+    m.map = map;
+    m.alphaTest = cut;
+    m.side = side;
+    m.alphaToCoverage = !!P.alphaCov;
+    m.needsUpdate = true;
+  }
+}
+
+/**
+ * Snow on the upward-facing parts of a mesh: a separate shell lifted along the normals,
+ * thickest where the surface faces straight up and sinking just under it at the edges.
+ * mode 'shell' builds the lifted copy (bark, leaf cards); 'tint' blends vertex colours (solid foliage).
+ */
+function snowOn(m: THREE.Mesh, mode: 'shell' | 'tint', mat?: THREE.Material): THREE.Mesh | null {
+  const amt = clamp(P.tSnow, 0, 1);
+  if (amt <= 0) return null;
+  const thr = 1 - amt * 0.85;
+  const g = m.geometry;
+  const pos = g.attributes.position;
+  let nor = g.attributes.normal;
+  if (!nor) {
+    g.computeVertexNormals();
+    nor = g.attributes.normal;
+  }
+  if (mode === 'tint') {
+    // Colours are per vertex, so the indexed mesh is tinted in place.
+    if (!g.attributes.color) return null;
+    // A copy, so a cached or shared geometry is never tinted twice
+    const tg = g.clone();
+    m.geometry = tg;
+    const col = tg.attributes.color;
+    const sc = new THREE.Color(P.tSnowColor);
+    for (let i = 0; i < pos.count; i++) {
+      const k = smooth01(thr, Math.min(1, thr + 0.25), nor.getY(i));
+      col.setXYZ(i, lerp(col.getX(i), sc.r, k), lerp(col.getY(i), sc.g, k), lerp(col.getZ(i), sc.b, k));
+    }
+    col.needsUpdate = true;
+    return null;
+  }
+  const idx = g.index;
+  const triN = (idx ? idx.count : pos.count) / 3;
+  const vi = (t: number) => (idx ? idx.getX(t) : t);
+  const cards = !!mat && mat !== mats.snow;
+  // Leaf cards: some of them hold snow (fewer when it is light), decided once per card so folded
+  // and bent cards are never half white.
+  let comp: Int32Array | null = null;
+  if (cards) comp = components(g, pos.array as Float32Array);
+  const holds = (v: number) => {
+    const r = comp![v];
+    const h = Math.abs(Math.sin(pos.getX(r) * 12.9898 + pos.getZ(r) * 78.233 + pos.getY(r) * 37.719) * 43758.5453) % 1;
+    return h <= amt;
+  };
+  const thick = 0.012 + 0.05 * amt;
+  const uv = g.attributes.uv;
+  const P3 = new Float32Array(triN * 9);
+  const N3 = new Float32Array(triN * 9);
+  const U2 = new Float32Array(triN * 6);
+  let o = 0;
+  for (let t = 0; t < triN; t++) {
+    const a = vi(t * 3), b = vi(t * 3 + 1), c = vi(t * 3 + 2);
+    if ((nor.getY(a) + nor.getY(b) + nor.getY(c)) / 3 <= thr) continue;
+    // Roots and the flare at the ground would turn into white spikes; the ground has the snow there.
+    if (!cards && Math.min(pos.getY(a), pos.getY(b), pos.getY(c)) < 0.15) continue;
+    if (cards && !holds(a)) continue;
+    for (const i of [a, b, c]) {
+      const w = smooth01(thr, Math.min(1, thr + 0.3), nor.getY(i));
+      const off = cards ? 0.006 + 0.01 * w : lerp(-0.004, thick, w);
+      P3[o * 3] = pos.getX(i) + nor.getX(i) * off;
+      P3[o * 3 + 1] = pos.getY(i) + nor.getY(i) * off + (cards ? 0.004 : 0);
+      P3[o * 3 + 2] = pos.getZ(i) + nor.getZ(i) * off;
+      N3[o * 3] = nor.getX(i);
+      N3[o * 3 + 1] = nor.getY(i);
+      N3[o * 3 + 2] = nor.getZ(i);
+      if (uv) (U2[o * 2] = uv.getX(i)), (U2[o * 2 + 1] = uv.getY(i));
+      o++;
+    }
+  }
+  if (!o) return null;
+  const sg = new THREE.BufferGeometry();
+  sg.setAttribute('position', new THREE.BufferAttribute(P3.slice(0, o * 3), 3));
+  sg.setAttribute('normal', new THREE.BufferAttribute(N3.slice(0, o * 3), 3));
+  sg.setAttribute('uv', new THREE.BufferAttribute(U2.slice(0, o * 2), 2));
+  const sm = new THREE.Mesh(sg, mat || mats.snow);
+  sm.name = cards ? 'SnowCards' : 'Snow';
+  sm.position.copy(m.position);
+  sm.quaternion.copy(m.quaternion);
+  sm.scale.copy(m.scale);
+  return sm;
+}
+
+/** Fruit (hanging spheres) or blossoms (five-petal stars) at the leaf tips. */
+function buildBlooms(cards: CardSpec[], lod: number, crown?: { center: THREE.Vector3; radii: THREE.Vector3 }): THREE.Mesh | null {
+  const dens = clamp(P.tFruit, 0, 1);
+  if (dens <= 0 || lod >= 2 || !cards.length) return null;
+  const rng = new RNG(P.seed * 83 + 11);
+  const mb = new MeshBuilder(true);
+  const base = new THREE.Color(P.tFruitColor);
+  const size = Math.max(0.01, P.tFruitSize);
+  // 20 triangles a fruit; normals from the sphere keep it round
+  const ico = new THREE.IcosahedronGeometry(1, 0).toNonIndexed();
+  const ip = ico.attributes.position;
+  const blossom = P.tFruitKind === 'blossom';
+  // Card trees: only cards that the LOD keeps carry blooms (they are drawn larger there).
+  // Solid canopies have no cards to follow, so they just thin out.
+  const keep = [1, 0.5, 0.25][lod];
+  const grow = Math.pow(1 / keep, 0.5);
+  for (const c of cards) {
+    const roll = rng.next();
+    const jit = rng.next();
+    const sz = size * (0.8 + 0.4 * rng.next()) * (crown ? 1.5 : 1);
+    if (c.fill || roll > dens * (blossom ? 0.3 : 0.08) * (crown ? keep : 1)) continue;
+    if (!crown && lod > 0 && (c.rnd ?? 0) > keep) continue;
+    // Solid canopies hide the leaf cards: put the bloom on the canopy's surface instead.
+    let at = c.base;
+    if (crown) {
+      const d = c.base.clone().sub(crown.center).divide(crown.radii);
+      const l = d.length();
+      if (l > 1e-4) at = crown.center.clone().add(d.multiplyScalar(1.12 / l).multiply(crown.radii));
+    }
+    const col = base.clone().multiplyScalar(0.85 + 0.3 * jit);
+    if (!blossom) {
+      // Hangs a little below the leaf base
+      const ctr = at.clone().add(V(0, crown ? -sz * 0.4 : -sz * 1.3, 0));
+      for (let i = 0; i < ip.count; i += 3) {
+        const ids: number[] = [];
+        for (let k = 0; k < 3; k++) {
+          const q = V(ip.getX(i + k), ip.getY(i + k) * 1.08, ip.getZ(i + k));
+          ids.push(mb.vert(ctr.clone().addScaledVector(q, sz), q.clone().normalize(), 0, 0, col));
+        }
+        mb.tri(ids[0], ids[1], ids[2]);
+      }
+    } else {
+      // A flat star facing out along the leaf, with a darker centre
+      const f = c.dir.clone().lerp(UP, 0.5).normalize();
+      const a = anyPerp(f);
+      const b = V().crossVectors(f, a);
+      const ctr = crown ? at : c.base.clone().addScaledVector(c.dir, c.h * 0.6 * (c.bend ? 1 : grow));
+      const mid = mb.vert(ctr.clone().addScaledVector(f, sz * 0.15), f, 0.5, 0.5, col.clone().multiplyScalar(0.6));
+      const rim: number[] = [];
+      const N = 10;
+      for (let k = 0; k <= N; k++) {
+        const ang = (k / N) * Math.PI * 2 + jit * 6.28;
+        const r = sz * (k % 2 === 0 ? 1.8 : 0.8);
+        rim.push(mb.vert(ctr.clone().addScaledVector(a, Math.cos(ang) * r).addScaledVector(b, Math.sin(ang) * r), f, 0, 0, col));
+      }
+      for (let k = 0; k < N; k++) mb.tri(mid, rim[k], rim[k + 1]);
+    }
+  }
+  ico.dispose();
+  if (!mb.count) return null;
+  const m = new THREE.Mesh(mb.build(), mats.fruit);
+  m.name = blossom ? 'Blossoms' : 'Fruit';
+  return m;
+}
+
+/** Snow shells and blooms for a built tree. */
+function treeExtras(t: ReturnType<typeof genTree>, meshes: (THREE.Mesh | null)[], lod: number): THREE.Mesh[] {
+  const out: THREE.Mesh[] = [];
+  if (P.tSnow > 0) {
+    for (const m of meshes) {
+      if (!m) continue;
+      const nm = (m.material as THREE.Material).name;
+      if (nm === 'Bark' || nm === 'Trunk') {
+        const s2 = snowOn(m, 'shell');
+        if (s2) out.push(s2);
+      } else if (nm === 'LeafCard') {
+        syncSnowCard();
+        const s2 = snowOn(m, 'shell', mats.snowCard);
+        if (s2) out.push(s2);
+      } else if (nm === 'Foliage' || nm === 'CanopyCore') snowOn(m, 'tint');
+    }
+  }
+  const bl = P.tKind !== 'palm' ? buildBlooms(t.cards, lod, solidStyle() ? { center: t.center, radii: t.radii } : undefined) : null;
+  if (bl) out.push(bl);
+  return out;
+}
+
 export function genTree(rng: RNG) {
   const branches: BranchSpec[] = [];
   const cards: CardSpec[] = [];
@@ -2254,6 +2518,8 @@ export function genTree(rng: RNG) {
   const wobH = V(Math.cos(phase), 0, Math.sin(phase));
 
   let limbs = 0;
+  // Dead stubs: their own stream, so the rest of the tree does not change with the slider.
+  const srng = new RNG(P.seed * 71 + 5);
   // `from` carries the wind path data from the parent. It never touches the RNG streams.
   function grow(
     start: THREE.Vector3,
@@ -2352,6 +2618,7 @@ export function genTree(rng: RNG) {
       par: from?.par,
       pt: from?.pt,
     };
+    if (level >= 1 && level <= 2 && srng.next() < P.tStubs * 0.45) br.stub = true;
     branches.push(br);
     if (level < levels) {
       const n = kids[level] || 0;
@@ -2409,6 +2676,7 @@ export function genTree(rng: RNG) {
         const ld = s.T.clone().multiplyScalar(Math.cos(a)).addScaledVector(perpAt(s.T, rng.next() * Math.PI * 2), Math.sin(a)).normalize();
         if (P.tLeafHang > 0) ld.lerp(V(0, -1, 0), P.tLeafHang * rng.range(0.7, 1)).normalize();
         cards.push({
+          br,
           base: s.p,
           dir: ld,
           roll: rng.next() * Math.PI * 2,
@@ -2503,6 +2771,7 @@ export function genTree(rng: RNG) {
       }
     }
   }
+  if (P.tStubs > 0) applyStubs(branches, cards, srng);
   const box = new THREE.Box3();
   for (const c of cards) box.expandByPoint(c.base.clone().addScaledVector(c.dir, c.h * 0.5));
   let center = V(0, P.tTrunkLen * 0.7, 0);
@@ -4847,7 +5116,7 @@ export function smoothNormals(g: THREE.BufferGeometry, deg: number, hard: boolea
 }
 
 export function applyNormals(m: THREE.Mesh) {
-  if (P.nMode !== 'default' && m.material !== mats.leaf && m.material !== mats.grass) {
+  if (P.nMode !== 'default' && m.material !== mats.leaf && m.material !== mats.grass && m.material !== mats.snowCard) {
     const parts = partsOf.get(m);
     const old = m.geometry;
     m.geometry = smoothNormals(old, P.nAngle, P.nMode === 'hard');
@@ -4880,11 +5149,13 @@ export function buildObject(lod: number, pieceOverride: number | null = null) {
     const t = genTree(rng);
     skeletonOf.set(g, t.branches);
     meshes = buildTreeSolid(t, lod);
+    meshes.push(...treeExtras(t, meshes, lod));
   } else {
     const t = genTree(rng);
     skeletonOf.set(g, t.branches);
     if (P.tKind !== 'palm') shellBias(t.cards, t.center, t.radii);
     meshes = [buildBark([...t.branches, ...t.roots], lod), ...buildDenseCards(t.cards, t.center, t.radii, lod, pieces, P.tLeafSize)];
+    meshes.push(...treeExtras(t, meshes, lod));
   }
   for (const m of meshes) {
     if (!m) continue;
@@ -8859,6 +9130,7 @@ export const SECTIONS: SectionDef[] = [
       SL('tTaperPow', 'Trunk taper curve', 0.4, 3, 0.05),
       SL('tWeld', 'Weld branch base into parent', 0, 1, 0.01),
       SL('tCollar', 'Branch collar (smooth joins)', 0, 1, 0.01),
+      SL('tStubs', 'Dead stubs (broken branches)', 0, 1, 0.01),
     ],
   },
   {
@@ -8902,6 +9174,20 @@ export const SECTIONS: SectionDef[] = [
       BO('tCross', 'Crossed cards'),
       SL('tFill', 'Inner filler cards', 0, 80, 1),
       SL('tLeafWidth', 'Card width scale', 0.2, 3, 0.05),
+    ],
+  },
+  {
+    id: 'extras',
+    group: 'Tree',
+    title: 'Snow, fruit & blossoms',
+    show: () => isTree(),
+    controls: [
+      SL('tSnow', 'Snow cover', 0, 1, 0.01),
+      CO('tSnowColor', 'Snow colour', { show: () => P.tSnow > 0 }),
+      SL('tFruit', 'Fruit / blossoms', 0, 1, 0.01, { show: () => !isPalm() }),
+      OP('tFruitKind', 'Kind', { Fruit: 'fruit', Blossoms: 'blossom' }, { show: () => !isPalm() && P.tFruit > 0 }),
+      CO('tFruitColor', 'Colour', { show: () => !isPalm() && P.tFruit > 0 }),
+      SL('tFruitSize', 'Size', 0.02, 0.4, 0.005, { show: () => !isPalm() && P.tFruit > 0 }),
     ],
   },
   {

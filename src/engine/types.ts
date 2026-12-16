@@ -245,6 +245,14 @@ export interface ForgeParams {
   tWeld: number;
   /** Branch collars: first rings swell and drape onto the parent's bark (0 = off). */
   tCollar: number;
+  /** Extras (0 = off): broken branch stubs, snow cover, fruit or blossoms at the leaf tips */
+  tStubs: number;
+  tSnow: number;
+  tSnowColor: string;
+  tFruit: number;
+  tFruitKind: 'fruit' | 'blossom';
+  tFruitColor: string;
+  tFruitSize: number;
   tRoots: number;
   tRootLen: number;
   tRootThick: number;
