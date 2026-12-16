@@ -1,3 +1,4 @@
+import { TexCurveWidget, TexGradientWidget } from './TexWidgets';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background,
@@ -2337,7 +2338,7 @@ const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
             <React.Fragment key={`${node.id}-${p.key}`}>
               <TextureParamControl
                 param={p}
-                value={node.data.params?.[p.key] ?? p.default}
+                value={node.data.params?.[p.key] ?? p.fallback?.(node.data.params || {}) ?? p.default}
                 onChange={(v) => onChange(p.key, v)}
                 onUploadImage={(file) => onUploadImage(p.key, file)}
                 onOpenStudioPicker={() => onOpenStudioPicker(p.key)}
@@ -2389,6 +2390,15 @@ const TextureParamControl: React.FC<TextureParamControlProps> = ({
   onOpenStudioPicker,
   onSplitImage,
 }) => {
+  if (param.type === 'curve' || param.type === 'gradient') {
+    const W = param.type === 'curve' ? TexCurveWidget : TexGradientWidget;
+    return (
+      <div className="row">
+        <W label={param.label} value={String(value)} onChange={(v) => onChange(v)} />
+      </div>
+    );
+  }
+
   if (param.type === 'range') {
     const min = param.min ?? 0;
     const max = param.max ?? 1;

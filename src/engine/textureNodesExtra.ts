@@ -9,8 +9,17 @@
  */
 import type { TextureNodeDef, TextureNodeType } from './types';
 import { FOLIAGE_NODES } from './textureNodesFoliage';
+import { DEFAULT_CURVE, GLSL_LUT, LUT_N, curveLut, serializeCurve } from './rampCurve';
+import { NEW_NODES } from './textureNodesNew';
 
-export type UniformValue = number | { i: number } | number[];
+/** Curves node saves from before the curve widget: outputs at x = 0, .25, .5, .75, 1. */
+function legacyCurve(p: Record<string, number | string>): string {
+  if (!['p0', 'p25', 'p50', 'p75', 'p100'].some((k) => k in p)) return DEFAULT_CURVE;
+  const d = [0, 0.25, 0.5, 0.75, 1];
+  return serializeCurve(['p0', 'p25', 'p50', 'p75', 'p100'].map((k, i) => [d[i], num(p, k, d[i])]));
+}
+
+export type UniformValue = number | { i: number } | number[] | { fv: number[] } | { v3v: number[] };
 
 export interface ExtraNodeSpec {
   def: TextureNodeDef;
@@ -255,25 +264,23 @@ void main() {
 }
 `;
 
-const FS_CURVES = `${HEAD}
+const FS_CURVES = `${HEAD}${GLSL_LUT}
 uniform sampler2D u_in;
-uniform vec4 u_pts; // outputs at x = 0, .25, .5, .75
-uniform float u_p100;
-float curve(float x) {
-  float y[5] = float[5](u_pts.x, u_pts.y, u_pts.z, u_pts.w, u_p100);
-  float t = clamp(x, 0.0, 1.0) * 4.0;
-  int i = int(min(floor(t), 3.0));
-  float f = t - float(i);
-  float p0 = y[max(i - 1, 0)];
-  float p1 = y[i];
-  float p2 = y[i + 1];
-  float p3 = y[min(i + 2, 4)];
-  float v = 0.5 * ((2.0 * p1) + (-p0 + p2) * f + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * f * f + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * f * f * f);
-  return clamp(v, 0.0, 1.0);
-}
+uniform float u_curve[${LUT_N}];
+uniform int u_chan; // 0 rgb, 1 r, 2 g, 3 b, 4 alpha, 5 luminance
 void main() {
   vec4 c = texture(u_in, v_uv);
-  outColor = vec4(curve(c.r), curve(c.g), curve(c.b), c.a);
+  if (u_chan == 0) c.rgb = vec3(lutF(u_curve, c.r), lutF(u_curve, c.g), lutF(u_curve, c.b));
+  else if (u_chan == 1) c.r = lutF(u_curve, c.r);
+  else if (u_chan == 2) c.g = lutF(u_curve, c.g);
+  else if (u_chan == 3) c.b = lutF(u_curve, c.b);
+  else if (u_chan == 4) c.a = lutF(u_curve, c.a);
+  else {
+    float l = luma(c.rgb);
+    float nl = lutF(u_curve, l);
+    c.rgb = l > 1.0e-4 ? c.rgb * (nl / l) : vec3(nl);
+  }
+  outColor = clamp(c, 0.0, 1.0);
 }
 `;
 
@@ -807,18 +814,35 @@ export const EXTRA_NODES: Partial<Record<TextureNodeType, ExtraNodeSpec>> = {
       inputs: inIn,
       outputs: out1,
       params: [
-        { key: 'p0', label: 'Out @ 0%', type: 'range', min: 0, max: 1, step: 0.01, default: 0 },
-        { key: 'p25', label: 'Out @ 25%', type: 'range', min: 0, max: 1, step: 0.01, default: 0.25 },
-        { key: 'p50', label: 'Out @ 50%', type: 'range', min: 0, max: 1, step: 0.01, default: 0.5 },
-        { key: 'p75', label: 'Out @ 75%', type: 'range', min: 0, max: 1, step: 0.01, default: 0.75 },
-        { key: 'p100', label: 'Out @ 100%', type: 'range', min: 0, max: 1, step: 0.01, default: 1 },
+        {
+          key: 'curve',
+          label: 'Curve',
+          type: 'curve',
+          default: DEFAULT_CURVE,
+          // saves from before the curve widget stored 5 fixed sliders
+          fallback: (p) => legacyCurve(p),
+        },
+        {
+          key: 'channel',
+          label: 'Channel',
+          type: 'select',
+          options: [
+            { value: 'rgb', label: 'RGB' },
+            { value: 'r', label: 'Red' },
+            { value: 'g', label: 'Green' },
+            { value: 'b', label: 'Blue' },
+            { value: 'a', label: 'Alpha' },
+            { value: 'luma', label: 'Luminance (keep hue)' },
+          ],
+          default: 'rgb',
+        },
       ],
     },
     fs: FS_CURVES,
     samplers: [['u_in', 'in']],
     uniforms: (p) => ({
-      u_pts: [num(p, 'p0', 0), num(p, 'p25', 0.25), num(p, 'p50', 0.5), num(p, 'p75', 0.75)],
-      u_p100: num(p, 'p100', 1),
+      u_curve: { fv: curveLut(p.curve ?? legacyCurve(p)) },
+      u_chan: { i: Math.max(0, ['rgb', 'r', 'g', 'b', 'a', 'luma'].indexOf(str(p, 'channel', 'rgb'))) },
     }),
   },
   distance_field: {
@@ -1015,4 +1039,5 @@ export const EXTRA_NODES: Partial<Record<TextureNodeType, ExtraNodeSpec>> = {
     }),
   },
   ...(FOLIAGE_NODES as Partial<Record<TextureNodeType, ExtraNodeSpec>>),
+  ...(NEW_NODES as Partial<Record<TextureNodeType, ExtraNodeSpec>>),
 };

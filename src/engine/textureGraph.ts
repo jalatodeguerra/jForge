@@ -12,6 +12,34 @@ import { makeZip } from './zip';
 import { saveBlob } from '../platform/saveFile';
 import { godotSafe, makeStandardMaterialTres } from './godotExport';
 import { EXTRA_NODES } from './textureNodesExtra';
+import { GLSL_LUT, LUT_N, gradientLut, serializeGradient, type GradientInterp } from './rampCurve';
+
+/** Color Ramp saves from before the gradient widget: c0..c3 at 0, p1, p2, 1. */
+function legacyRamp(p: Record<string, number | string>): string {
+  const c = (k: string, d: string) => (typeof p[k] === 'string' && /^#[0-9a-f]{6}$/i.test(p[k] as string) ? (p[k] as string) : d);
+  const n = (k: string, d: number) => (Number.isFinite(Number(p[k])) && p[k] !== '' && p[k] !== undefined ? Number(p[k]) : d);
+  const p1 = Math.min(0.98, Math.max(0.01, n('p1', 0.33)));
+  const p2 = Math.min(0.99, Math.max(p1 + 0.01, n('p2', 0.67)));
+  return serializeGradient([
+    [0, c('c0', '#161914')],
+    [p1, c('c1', '#3d5c28')],
+    [p2, c('c2', '#71993e')],
+    [1, c('c3', '#bed47b')],
+  ]);
+}
+const rampLutCache = new Map<string, number[]>();
+function rampLutFor(params: Record<string, number | string>): number[] {
+  const src = typeof params.ramp === 'string' ? params.ramp : legacyRamp(params);
+  const interp = String(params.interpolation ?? 'smooth') as GradientInterp;
+  const key = interp + src;
+  let lut = rampLutCache.get(key);
+  if (!lut) {
+    lut = gradientLut(src, interp);
+    if (rampLutCache.size > 256) rampLutCache.clear();
+    rampLutCache.set(key, lut);
+  }
+  return lut;
+}
 
 /* ============================================================================
    NODE DEFINITIONS
@@ -680,12 +708,14 @@ const BASE_NODE_DEFS = {
     inputs: [{ id: 'in', label: 'In' }],
     outputs: [{ id: 'out', label: 'Out' }],
     params: [
-      { key: 'c0', label: 'Stop 0', type: 'color', default: '#161914' },
-      { key: 'c1', label: 'Stop 1', type: 'color', default: '#3d5c28' },
-      { key: 'c2', label: 'Stop 2', type: 'color', default: '#71993e' },
-      { key: 'c3', label: 'Stop 3', type: 'color', default: '#bed47b' },
-      { key: 'p1', label: 'Pos 1', type: 'range', min: 0.05, max: 0.48, step: 0.02, default: 0.33 },
-      { key: 'p2', label: 'Pos 2', type: 'range', min: 0.52, max: 0.95, step: 0.02, default: 0.67 },
+      {
+        key: 'ramp',
+        label: 'Ramp',
+        type: 'gradient',
+        default: '[[0,"#161914"],[0.33,"#3d5c28"],[0.67,"#71993e"],[1,"#bed47b"]]',
+        // saves from before the gradient widget stored 4 colors + 2 positions
+        fallback: (p) => legacyRamp(p),
+      },
       {
         key: 'interpolation',
         label: 'Interp',
@@ -693,9 +723,20 @@ const BASE_NODE_DEFS = {
         options: [
           { value: 'linear', label: 'Linear' },
           { value: 'smooth', label: 'Smooth' },
-          { value: 'step', label: 'Step' },
+          { value: 'step', label: 'Constant' },
         ],
         default: 'smooth',
+      },
+      {
+        key: 'source',
+        label: 'Map From',
+        type: 'select',
+        options: [
+          { value: 'luma', label: 'Luminance' },
+          { value: 'r', label: 'Red' },
+          { value: 'alpha', label: 'Alpha' },
+        ],
+        default: 'luma',
       },
     ],
   },
@@ -1049,6 +1090,18 @@ export function getDefaultParams(nodeType: TextureNodeType): Record<string, numb
   const def = NODE_DEFS[nodeType];
   const out: Record<string, number | string> = {};
   for (const p of def.params) out[p.key] = p.default;
+  return out;
+}
+
+/**
+ * A node's params with defaults filled in. A param with a `fallback` (e.g. a
+ * curve/gradient that replaced older fixed sliders) is derived from the node's
+ * own legacy params instead of the default, so old saves render unchanged.
+ */
+export function withDefaults(nodeType: TextureNodeType, params?: Record<string, number | string>): Record<string, number | string> {
+  const own = params || {};
+  const out: Record<string, number | string> = { ...getDefaultParams(nodeType), ...own };
+  for (const p of NODE_DEFS[nodeType]?.params || []) if (p.fallback && own[p.key] === undefined) out[p.key] = p.fallback(own);
   return out;
 }
 
@@ -3606,39 +3659,13 @@ precision highp float;
 in vec2 v_uv;
 out vec4 outColor;
 uniform sampler2D u_in;
-uniform vec3 u_c0;
-uniform vec3 u_c1;
-uniform vec3 u_c2;
-uniform vec3 u_c3;
-uniform float u_p1;
-uniform float u_p2;
-uniform int u_interp; // 0=linear, 1=smooth, 2=step
+uniform vec3 u_ramp[${LUT_N}];
+uniform int u_src; // 0 luminance, 1 red, 2 alpha
+${GLSL_LUT}
 void main() {
   vec4 c = texture(u_in, v_uv);
-  float lum = clamp(dot(c.rgb, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
-  float p1 = clamp(u_p1, 0.01, 0.98);
-  float p2 = clamp(u_p2, p1 + 0.01, 0.99);
-  vec3 a = u_c0;
-  vec3 b = u_c1;
-  float t = 0.0;
-  if (lum < p1) {
-    a = u_c0;
-    b = u_c1;
-    t = lum / p1;
-  } else if (lum < p2) {
-    a = u_c1;
-    b = u_c2;
-    t = (lum - p1) / (p2 - p1);
-  } else {
-    a = u_c2;
-    b = u_c3;
-    t = (lum - p2) / (1.0 - p2);
-  }
-  t = clamp(t, 0.0, 1.0);
-  float f = t;
-  if (u_interp == 1) f = t * t * (3.0 - 2.0 * t);
-  else if (u_interp == 2) f = t < 0.5 ? 0.0 : 1.0;
-  outColor = vec4(clamp(mix(a, b, f), 0.0, 1.0), c.a);
+  float v = u_src == 1 ? c.r : u_src == 2 ? c.a : dot(c.rgb, vec3(0.299, 0.587, 0.114));
+  outColor = vec4(clamp(lutC(u_ramp, v), 0.0, 1.0), c.a);
 }
 `;
 
@@ -4158,7 +4185,7 @@ function evaluateTextureGraphWebGL2(
         continue;
       }
 
-      const params = { ...getDefaultParams(nt), ...(node.data?.params || {}) };
+      const params = withDefaults(nt, node.data?.params);
       const inMap = incoming.get(node.id);
       const getInTex = (portId: string): WebGLTexture | null => {
         const srcId = inMap?.get(portId);
@@ -4681,19 +4708,9 @@ function evaluateTextureGraphWebGL2(
         const prog = getProgram(st, 'color_ramp');
         gl.useProgram(prog);
         bindTex(gl, 0, getInTex('in') || neutralRT.tex, gl.getUniformLocation(prog, 'u_in'));
-        const c0 = parseHexRGB(params.c0 ?? '#161914');
-        const c1 = parseHexRGB(params.c1 ?? '#3d5c28');
-        const c2 = parseHexRGB(params.c2 ?? '#71993e');
-        const c3 = parseHexRGB(params.c3 ?? '#bed47b');
-        const interpStr = strParam(params, 'interpolation', 'smooth');
-        const interp = interpStr === 'linear' ? 0 : interpStr === 'step' ? 2 : 1;
-        gl.uniform3f(gl.getUniformLocation(prog, 'u_c0'), c0[0], c0[1], c0[2]);
-        gl.uniform3f(gl.getUniformLocation(prog, 'u_c1'), c1[0], c1[1], c1[2]);
-        gl.uniform3f(gl.getUniformLocation(prog, 'u_c2'), c2[0], c2[1], c2[2]);
-        gl.uniform3f(gl.getUniformLocation(prog, 'u_c3'), c3[0], c3[1], c3[2]);
-        gl.uniform1f(gl.getUniformLocation(prog, 'u_p1'), numParam(params, 'p1', 0.33));
-        gl.uniform1f(gl.getUniformLocation(prog, 'u_p2'), numParam(params, 'p2', 0.67));
-        gl.uniform1i(gl.getUniformLocation(prog, 'u_interp'), interp);
+        gl.uniform3fv(gl.getUniformLocation(prog, 'u_ramp'), rampLutFor(params));
+        const srcStr = strParam(params, 'source', 'luma');
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_src'), srcStr === 'r' ? 1 : srcStr === 'alpha' ? 2 : 0);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       } else if (nt === 'hsl') {
         const prog = getProgram(st, 'hsl');
@@ -4843,11 +4860,13 @@ function evaluateTextureGraphWebGL2(
           const loc = gl.getUniformLocation(prog, name);
           if (!loc) continue;
           if (typeof val === 'number') gl.uniform1f(loc, val);
+          else if ('fv' in val) gl.uniform1fv(loc, val.fv);
+          else if ('v3v' in val) gl.uniform3fv(loc, val.v3v);
           else if (Array.isArray(val)) {
             if (val.length === 2) gl.uniform2f(loc, val[0], val[1]);
             else if (val.length === 3) gl.uniform3f(loc, val[0], val[1], val[2]);
             else gl.uniform4f(loc, val[0], val[1], val[2], val[3]);
-          } else gl.uniform1i(loc, val.i);
+          } else gl.uniform1i(loc, (val as { i: number }).i);
         }
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       } else if (nt === 'edge_bleed') {
@@ -5153,7 +5172,7 @@ function evaluateTextureGraphFallback(
       continue;
     }
 
-    const params = { ...getDefaultParams(nt), ...(node.data?.params || {}) };
+    const params = withDefaults(nt, node.data?.params);
     const inMap = incoming.get(node.id);
     const getIn = (port: string) => {
       const id = inMap?.get(port);
@@ -6725,37 +6744,17 @@ function evaluateTextureGraphFallback(
             }
           } else if (nt === 'color_ramp') {
             const src = getIn('in') || neutral;
-            const lum = clamp01(src[idx] * 0.299 + src[idx + 1] * 0.587 + src[idx + 2] * 0.114);
-            const c0 = parseHexRGB(params.c0 ?? '#161914');
-            const c1 = parseHexRGB(params.c1 ?? '#3d5c28');
-            const c2 = parseHexRGB(params.c2 ?? '#71993e');
-            const c3 = parseHexRGB(params.c3 ?? '#bed47b');
-            const p1 = Math.min(0.98, Math.max(0.01, numParam(params, 'p1', 0.33)));
-            const p2 = Math.min(0.99, Math.max(p1 + 0.01, numParam(params, 'p2', 0.67)));
-            const interp = strParam(params, 'interpolation', 'smooth');
-            let ca = c0;
-            let cb = c1;
-            let t = 0;
-            if (lum < p1) {
-              ca = c0;
-              cb = c1;
-              t = lum / p1;
-            } else if (lum < p2) {
-              ca = c1;
-              cb = c2;
-              t = (lum - p1) / (p2 - p1);
-            } else {
-              ca = c2;
-              cb = c3;
-              t = (lum - p2) / (1 - p2);
-            }
-            t = clamp01(t);
-            let f = t;
-            if (interp === 'smooth') f = t * t * (3 - 2 * t);
-            else if (interp === 'step') f = t < 0.5 ? 0 : 1;
-            r = ca[0] + (cb[0] - ca[0]) * f;
-            g = ca[1] + (cb[1] - ca[1]) * f;
-            b = ca[2] + (cb[2] - ca[2]) * f;
+            const srcStr = strParam(params, 'source', 'luma');
+            const v = clamp01(
+              srcStr === 'r' ? src[idx] : srcStr === 'alpha' ? src[idx + 3] : src[idx] * 0.299 + src[idx + 1] * 0.587 + src[idx + 2] * 0.114
+            );
+            const lut = rampLutFor(params);
+            const t = v * (LUT_N - 1);
+            const i0 = Math.min(LUT_N - 2, Math.floor(t));
+            const f = t - i0;
+            r = lut[i0 * 3] + (lut[i0 * 3 + 3] - lut[i0 * 3]) * f;
+            g = lut[i0 * 3 + 1] + (lut[i0 * 3 + 4] - lut[i0 * 3 + 1]) * f;
+            b = lut[i0 * 3 + 2] + (lut[i0 * 3 + 5] - lut[i0 * 3 + 2]) * f;
             alpha = src[idx + 3];
           } else if (nt === 'hsl') {
             const src = getIn('in') || neutral;
@@ -7053,7 +7052,7 @@ export function expandMultiOutputNodes(
     for (const port of ports) {
       const pt = ndef.portTypes?.[port];
       if (pt) {
-        const own = { ...getDefaultParams(n.data.nodeType), ...(n.data.params || {}) };
+        const own = withDefaults(n.data.nodeType, n.data.params);
         const mapped: Record<string, number | string> = {};
         for (const [from, to] of Object.entries(pt.map || {})) if (own[from] !== undefined) mapped[to] = own[from];
         outNodes.push({
