@@ -259,6 +259,21 @@ export interface ForgeParams {
   cPivot: number;
   cOrient: 'outward' | 'up' | 'random' | 'cross';
   cNormals: 'blend' | 'flat' | 'sphere' | 'up';
+  /** Where canopy normals point from: the bounding ellipsoid, or the hull of the leaf cloud. */
+  cNormalSrc: 'ellipsoid' | 'hull';
+  /** Softness of hull normals, as a fraction of canopy size. */
+  cNormalSoft: number;
+  /** Solid low-poly mesh inside the canopy so gaps between cards show leaf colour, not sky. */
+  cCore: boolean;
+  cCoreSize: number;
+  cCoreDark: number;
+  cCorePts: number;
+  /** Large cards laid on the canopy surface, facing out. */
+  cShell: number;
+  cShellSize: number;
+  cShellTilt: number;
+  /** Alpha to coverage for leaf cards (softer, denser cutout edges with MSAA). */
+  alphaCov: boolean;
   gCrvBend: CurvePoint[];
   gCrvWidth: CurvePoint[];
   gTaper: number;

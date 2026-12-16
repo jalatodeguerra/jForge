@@ -12,6 +12,8 @@ uniform bool nearest_filter = false;
 uniform bool use_texture = false;
 uniform bool use_vertex_color = false;
 uniform float alpha_scissor : hint_range(0.0, 1.0) = 0.0;
+// Alpha to coverage on cutout edges: softer, denser-looking leaf cards when MSAA is on.
+uniform bool alpha_to_coverage = true;
 uniform float roughness : hint_range(0.0, 1.0) = 0.9;
 
 uniform float wind_strength : hint_range(0.0, 2.0) = 0.35;
@@ -50,5 +52,7 @@ void fragment() {
 	if (alpha_scissor > 0.0) {
 		ALPHA = c.a;
 		ALPHA_SCISSOR_THRESHOLD = alpha_scissor;
+		ALPHA_ANTIALIASING_EDGE = alpha_to_coverage ? 0.3 : 0.0;
+		ALPHA_TEXTURE_COORDINATE = UV * vec2(textureSize(albedo_texture, 0));
 	}
 }
