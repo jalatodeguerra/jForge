@@ -58,6 +58,7 @@ import {
   ImageSliceRow,
   TextureNode,
   TextureNodeActionsContext,
+  TextureRefSelect,
   type TextureFlowNode,
 } from './TextureNode';
 import { TexturePreview3D } from './TexturePreview3D';
@@ -67,6 +68,7 @@ const nodeTypes: NodeTypes = {
 };
 
 const PALETTE_CATEGORIES: TextureNodeCategory[] = [
+  'Foliage',
   'Generator',
   'Filter',
   'Tiling',
@@ -410,6 +412,7 @@ const TextureMakerInner: React.FC = () => {
       const res = evaluateTextureGraph(gNodes, gEdges, Math.min(256, exportResRef.current), {
         thumbs: true,
         onImageReady: () => setEvalTick((t) => t + 1),
+        selfId: rec?.id,
       });
       setEvalResult(res);
 
@@ -1280,6 +1283,7 @@ const TextureMakerInner: React.FC = () => {
   const nodesByCategory = useMemo(() => {
     const grouped: Record<TextureNodeCategory, typeof NODE_DEFS[TextureNodeType][]> = {
       Generator: [],
+      Foliage: [],
       Filter: [],
       Tiling: [],
       PBR: [],
@@ -1696,6 +1700,7 @@ const TextureMakerInner: React.FC = () => {
                   const nt = (n as TextureFlowNode).data?.nodeType;
                   const cat = nt ? NODE_DEFS[nt]?.category : undefined;
                   if (cat === 'Generator') return '#6BC2F3';
+                  if (cat === 'Foliage') return '#5FD38D';
                   if (cat === 'Filter') return '#F3B66B';
                   if (cat === 'Tiling') return '#4FD1C5';
                   if (cat === 'PBR') return '#C084FC';
@@ -2427,6 +2432,19 @@ const TextureParamControl: React.FC<TextureParamControlProps> = ({
               </option>
             ))}
           </select>
+        </div>
+      </div>
+    );
+  }
+
+  if (param.type === 'texture') {
+    return (
+      <div className="row">
+        <div className="lbl">
+          <span>{param.label}</span>
+        </div>
+        <div className="sel-wrap">
+          <TextureRefSelect label={param.label} value={String(value || '')} onChange={(v) => onChange(v)} />
         </div>
       </div>
     );

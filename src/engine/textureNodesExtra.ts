@@ -8,6 +8,7 @@
  * `portTypes` and are expanded into real nodes (see expandMultiOutputNodes).
  */
 import type { TextureNodeDef, TextureNodeType } from './types';
+import { FOLIAGE_NODES } from './textureNodesFoliage';
 
 export type UniformValue = number | { i: number } | number[];
 
@@ -1013,4 +1014,5 @@ export const EXTRA_NODES: Partial<Record<TextureNodeType, ExtraNodeSpec>> = {
       u_seed: { i: Math.round(num(p, 'seed', 1)) },
     }),
   },
+  ...(FOLIAGE_NODES as Partial<Record<TextureNodeType, ExtraNodeSpec>>),
 };

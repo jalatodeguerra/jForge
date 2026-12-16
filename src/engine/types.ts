@@ -717,9 +717,14 @@ export type TextureNodeType =
   | 'scratches'
   | 'group'
   | 'solid_color'
+  | 'bark'
+  | 'leaf'
+  | 'leaf_clump'
+  | 'grass_tuft'
+  | 'tex_ref'
   | 'output';
 
-export type TextureNodeCategory = 'Generator' | 'Filter' | 'Tiling' | 'PBR' | 'Output';
+export type TextureNodeCategory = 'Generator' | 'Foliage' | 'Filter' | 'Tiling' | 'PBR' | 'Output';
 
 export interface TexturePortDef {
   id: string;
@@ -734,7 +739,8 @@ export interface TextureParamOption {
 export interface TextureParamDef {
   key: string;
   label: string;
-  type: 'range' | 'select' | 'color' | 'image';
+  /** 'texture': id of another saved Texture Maker texture (Saved Texture node). */
+  type: 'range' | 'select' | 'color' | 'image' | 'texture';
   min?: number;
   max?: number;
   step?: number;

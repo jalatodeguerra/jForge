@@ -1711,6 +1711,7 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
   background: var(--accent);
 }
 .tex-ctx-dot[data-cat='Generator'] { background: #6bc2f3; }
+.tex-ctx-dot[data-cat='Foliage'] { background: #5fd38d; }
 .tex-ctx-dot[data-cat='Filter'] { background: #f3b66b; }
 .tex-ctx-dot[data-cat='Tiling'] { background: #4fd1c5; }
 .tex-ctx-dot[data-cat='PBR'] { background: #c084fc; }
@@ -1728,6 +1729,7 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
   flex: none;
 }
 .tex-ctx-badge[data-cat='Generator'] { color: #6bc2f3; }
+.tex-ctx-badge[data-cat='Foliage'] { color: #5fd38d; }
 .tex-ctx-badge[data-cat='Filter'] { color: #f3b66b; }
 .tex-ctx-badge[data-cat='Tiling'] { color: #4fd1c5; }
 .tex-ctx-badge[data-cat='PBR'] { color: #c084fc; }
@@ -2570,6 +2572,7 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
   color: var(--accent);
 }
 .tex-insp-cat[data-cat='Generator'] { color: #6bc2f3; }
+.tex-insp-cat[data-cat='Foliage'] { color: #5fd38d; }
 .tex-insp-cat[data-cat='Filter'] { color: #f3b66b; }
 .tex-insp-cat[data-cat='Tiling'] { color: #4fd1c5; }
 .tex-insp-cat[data-cat='PBR'] { color: #c084fc; }
