@@ -15,6 +15,18 @@
   --glass: rgba(14, 15, 17, .84);
 }
 * { box-sizing: border-box; }
+/* Dark, thin scrollbars everywhere. Chromium and WebKit (Chrome, Edge, Safari and every desktop-app webview)
+   use the ::-webkit-scrollbar rules; Firefox uses the standard properties. Don't set scrollbar-width or
+   scrollbar-color on single elements: in Chromium that switches the ::-webkit-scrollbar styling off. */
+:root { color-scheme: dark; }
+@supports not selector(::-webkit-scrollbar) {
+  :root { scrollbar-color: var(--line2) transparent; }
+  * { scrollbar-width: thin; }
+}
+::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: #3C414A; }
 html, body, #root {
   margin: 0;
   height: 100%;
@@ -108,7 +120,7 @@ svg { display: block; flex: none; }
 main { display: grid; grid-template-columns: 264px minmax(0, 1fr) 320px; min-height: 0; }
 .screen-studio main { grid-template-columns: 268px minmax(0, 1fr) 320px; }
 .screen-studio.lib-collapsed main { grid-template-columns: 36px minmax(0, 1fr) 320px; }
-aside { min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: #2F333A transparent; }
+aside { min-height: 0; overflow-y: auto; overflow-x: hidden; }
 #lib { border-right: 1px solid var(--line); padding: 12px; display: flex; flex-direction: column; gap: 12px; background: var(--bg); }
 #lib.collapsed { padding: 8px 4px; align-items: center; gap: 6px; overflow: hidden; }
 .lib-rail-btn {
@@ -487,7 +499,7 @@ aside { min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: th
 #pieces .hdr { display: flex; gap: 10px; align-items: center; min-height: 22px; }
 #pieces .hdr b { font-weight: 500; }
 #pieces .hdr .hint { color: var(--muted); font-size: 11px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#pieces .strip { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; scrollbar-color: #2F333A transparent; }
+#pieces .strip { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
 #pieces.collapsed .strip { display: none; }
 #pieces.collapsed .hdr .chev { transform: rotate(-90deg); }
 .pc {
@@ -631,8 +643,6 @@ aside { min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: th
   flex: 1;
   min-width: 0;
   padding: 1px;
-  scrollbar-width: thin;
-  scrollbar-color: #2F333A transparent;
   overscroll-behavior-x: contain;
 }
 #dock .mem.fl {
@@ -913,8 +923,6 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
   display: flex;
   flex-direction: column;
   gap: 28px;
-  scrollbar-width: thin;
-  scrollbar-color: #2F333A transparent;
 }
 .welcome-hdr {
   display: flex;
@@ -1053,8 +1061,6 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
   display: flex;
   flex-direction: column;
   gap: 28px;
-  scrollbar-width: thin;
-  scrollbar-color: #2F333A transparent;
 }
 .proj-body-inner {
   width: 100%;

@@ -4822,6 +4822,14 @@ function updateStats(s: { tris: number; verts: number }) {
   notify();
 }
 
+/** Removes and disposes the edited object when it sits directly in the scene (not inside a group wrap). */
+function dropSceneCurrent() {
+  if (current && current.parent === scene) {
+    scene.remove(current);
+    disposeObj(current);
+  }
+}
+
 export function rebuild(sync?: boolean) {
   pending = false;
   clearTimeout(lodTimer);
@@ -4847,10 +4855,8 @@ export function rebuild(sync?: boolean) {
     it.obj = next;
     if (current && current.parent === scene) scene.remove(current);
   } else {
-    if (current) {
-      scene.remove(current);
-      disposeObj(current);
-    }
+    // Only the editor's own scene-level object is ours to drop; one inside a group wrap belongs to that member.
+    dropSceneCurrent();
     scene.add(next);
   }
   current = next;
@@ -7423,10 +7429,7 @@ export async function composeGroup({ frame: fr = false, relayout = false }: { fr
   }
   gm.items.clear();
   if (live.length) {
-    if (current && current.parent === scene) {
-      scene.remove(current);
-      disposeObj(current);
-    }
+    dropSceneCurrent();
     if (!groupRoot.parent) scene.add(groupRoot);
   } else {
     scene.remove(groupRoot);
@@ -7461,7 +7464,7 @@ export async function composeGroup({ frame: fr = false, relayout = false }: { fr
     gm.items.forEach(updateMemberBox);
     if (fr) frame();
   } else {
-    if (hadItems) current = null;
+    if (hadItems && current && current.parent !== scene) current = null;
     rebuild(true);
   }
   if (current) {
@@ -7499,6 +7502,8 @@ export function closeGroup(silent?: boolean) {
   scene.remove(groupRoot);
   selBox.visible = false;
   groupMode = null;
+  // An asset edited outside the group (e.g. while the group was empty) sits in the scene itself: drop it too, or it stays behind.
+  dropSceneCurrent();
   current = null;
   if (!silent) {
     needFrame = true;

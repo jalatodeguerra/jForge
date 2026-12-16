@@ -16,7 +16,6 @@ import {
   groupOfAsset,
   keepDraft,
   lib,
-  loadAsset,
   makeThumb,
   NAMES,
   newAsset,
@@ -916,7 +915,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
                           scSelect(a.id);
                         } else {
                           exitScatter();
-                          void loadAsset(a.id);
+                          void clickAsset(a.id);
                         }
                       } else {
                         void clickAsset(a.id);
@@ -933,7 +932,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
                           if (scatterMode.layers.has(a.id)) scSelect(a.id);
                           else {
                             exitScatter();
-                            void loadAsset(a.id);
+                            void clickAsset(a.id);
                           }
                         } else {
                           void clickAsset(a.id);
