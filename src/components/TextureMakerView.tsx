@@ -1,4 +1,4 @@
-import { TexCurveWidget, TexGradientWidget } from './TexWidgets';
+import { TexAssetSelect, TexCurveWidget, TexGradientWidget } from './TexWidgets';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background,
@@ -2390,6 +2390,19 @@ const TextureParamControl: React.FC<TextureParamControlProps> = ({
   onOpenStudioPicker,
   onSplitImage,
 }) => {
+  if (param.type === 'asset') {
+    return (
+      <div className="row">
+        <div className="lbl">
+          <span>{param.label}</span>
+        </div>
+        <div className="sel-wrap">
+          <TexAssetSelect label={param.label} value={String(value || '')} onChange={(v) => onChange(v)} />
+        </div>
+      </div>
+    );
+  }
+
   if (param.type === 'curve' || param.type === 'gradient') {
     const W = param.type === 'curve' ? TexCurveWidget : TexGradientWidget;
     return (

@@ -13,6 +13,7 @@
  */
 import type { TextureNodeDef } from './types';
 import type { ExtraNodeSpec } from './textureNodesExtra';
+import { GLSL_LUT, LUT_N, curveLut, densityLut } from './rampCurve';
 
 type P = Record<string, number | string>;
 export const num = (p: P, k: string, d: number): number => {
@@ -389,6 +390,9 @@ uniform vec3 u_twigCol;
 uniform float u_shade;
 uniform float u_colorVar;
 uniform float u_backFill;
+uniform float u_dist[${LUT_N}];
+uniform float u_sizeAlong[${LUT_N}];
+${GLSL_LUT}
 const float PI = 3.14159265;
 const int MAXN = 96;
 // built-in leaf when nothing is plugged in: base at (0.5, 0), tip at (0.5, 1)
@@ -472,7 +476,8 @@ void main() {
       ang = th;
     } else {
       // along the stem, alternating sides; drooping leaves hang down
-      float s = useStem ? mix(0.1, 0.98, fi) : fi;
+      // Density Along Twig: evenly spaced fi through the inverse CDF bunches leaves where the curve is high
+      float s = useStem ? mix(0.1, 0.98, lutF(u_dist, fi)) : fi;
       if (i == N - 1 && u_layout != 3) s = 1.0;
       base = stemAt(s);
       vec2 tg = normalize(stemAt(min(1.0, s + 0.02)) - stemAt(max(0.0, s - 0.02)));
@@ -483,8 +488,12 @@ void main() {
       if (i == N - 1 && u_layout != 3) ang = tAng + (r2.x - 0.5) * 0.2;
       if (u_layout == 3) ang = mix(ang, PI * sign(ang + 0.0001), 0.55);
       len *= mix(1.0, 0.7, s * (u_layout == 1 ? 0.6 : 0.2));
+      len *= lutF(u_sizeAlong, s);
       depth = 0.3 + 0.7 * r3.y;
     }
+    // Size Along (radial layouts: from the first leaf drawn to the last)
+    if (u_layout == 0 || u_layout == 2) len *= lutF(u_sizeAlong, fi);
+    if (len < 0.004) continue;
     vec2 dir = vec2(sin(ang), cos(ang));
     vec2 q = p - base;
     float along = dot(q, dir);
@@ -751,6 +760,8 @@ const leafClump: ExtraNodeSpec = {
       { key: 'shade', label: 'Inner Shade', type: 'range', min: 0, max: 1, step: 0.05, default: 0.5 },
       { key: 'colorVar', label: 'Color Variation', type: 'range', min: 0, max: 1, step: 0.05, default: 0.35 },
       { key: 'backFill', label: 'Back Fill', type: 'range', min: 0, max: 1, step: 0.05, default: 0 },
+      { key: 'density', label: 'Density Along Twig', type: 'curve', default: '[[0,0.5],[1,0.5]]', inspectorOnly: true },
+      { key: 'sizeAlong', label: 'Leaf Size Along Twig', type: 'curve', default: '[[0,1],[1,1]]', inspectorOnly: true },
       SEED(),
       OUTPUT_PARAM,
     ],
@@ -773,6 +784,8 @@ const leafClump: ExtraNodeSpec = {
     u_shade: num(p, 'shade', 0.5),
     u_colorVar: num(p, 'colorVar', 0.35),
     u_backFill: num(p, 'backFill', 0),
+    u_dist: { fv: densityLut(p.density ?? '[[0,0.5],[1,0.5]]') },
+    u_sizeAlong: { fv: curveLut(p.sizeAlong ?? '[[0,1],[1,1]]') },
     u_seed: { i: Math.round(num(p, 'seed', 1)) },
     u_out: outIdx(p),
   }),

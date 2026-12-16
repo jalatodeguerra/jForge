@@ -93,6 +93,36 @@ export function makeCurveFn(pts: CurvePoint[]): (x: number) => number {
   };
 }
 
+export function isIdentityCurve(src: unknown): boolean {
+  const pts = parseCurve(src);
+  return pts.every(([x, y]) => Math.abs(x - y) < 1e-3) && pts[0][0] <= 1e-3 && pts[pts.length - 1][0] >= 1 - 1e-3;
+}
+
+/**
+ * A density curve (how many items per unit along 0..1) as an inverse-CDF LUT:
+ * feed evenly spaced t through it and items bunch where the curve is high.
+ */
+export function densityLut(src: unknown, n = LUT_N): number[] {
+  const f = makeCurveFn(parseCurve(src));
+  const M = 256;
+  const cdf = [0];
+  for (let i = 1; i <= M; i++) {
+    const a = Math.max(0.02, f((i - 1) / M));
+    const b = Math.max(0.02, f(i / M));
+    cdf.push(cdf[i - 1] + (a + b) / 2);
+  }
+  const total = cdf[M];
+  const out: number[] = [];
+  let j = 0;
+  for (let i = 0; i < n; i++) {
+    const target = (i / (n - 1)) * total;
+    while (j < M - 1 && cdf[j + 1] < target) j++;
+    const span = cdf[j + 1] - cdf[j];
+    out.push(clamp01((j + (span > 1e-9 ? (target - cdf[j]) / span : 0)) / M));
+  }
+  return out;
+}
+
 export function curveLut(src: unknown, n = LUT_N): number[] {
   const f = makeCurveFn(parseCurve(src));
   const out: number[] = [];

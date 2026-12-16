@@ -43,6 +43,7 @@ import {
   setTextureResolver,
   TEXTURE_TEMPLATES,
   textureRefDeps,
+  setMeshBakeResolver,
 } from './textureGraph';
 import type {
   ArrangeMode,
@@ -5725,6 +5726,22 @@ export const lib: LibraryState = {
   pending: Promise.resolve(),
 };
 setTextureResolver((id) => lib.textures.get(id));
+// Texture Maker "Bake from Mesh": '' = the object open in the Studio, else a library asset
+const strHash = (t: string) => {
+  let h = 2166136261;
+  for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619);
+  return (h >>> 0).toString(36);
+};
+setMeshBakeResolver((id) => {
+  if (!id) return { key: 'studio:' + strHash(JSON.stringify(P)), build: (lod) => buildObject(Math.min(lod, Math.max(0, P.lodCount - 1))) };
+  const a = lib.assets.get(id);
+  if (!a) return null;
+  if (!runtimes.has(id)) {
+    void ensureRuntime(a);
+    return null;
+  }
+  return { key: `asset:${id}:${a.updated}`, build: (lod) => buildAssetObject(a, lod) };
+});
 export const runtimes = new Map<string, RuntimeResources>();
 const rtPromises = new Map<string, Promise<RuntimeResources>>();
 let loadTok = 0;

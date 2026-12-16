@@ -758,6 +758,8 @@ export type TextureNodeType =
   | 'needle_sprig'
   | 'flower'
   | 'atlas_packer'
+  | 'leaf_shape'
+  | 'mesh_bake'
   | 'tex_ref'
   | 'output';
 
@@ -778,10 +780,13 @@ export interface TextureParamDef {
   label: string;
   /** 'texture': id of another saved Texture Maker texture (Saved Texture node). */
   /**
+   * 'asset': id of a library asset ('' = the asset open in the Studio).
    * 'curve': JSON points [[x,y],...]; 'gradient': JSON stops [[pos,"#hex"],...].
    * Both get inline editor widgets (see rampCurve.ts / TexWidgets.tsx).
    */
-  type: 'range' | 'select' | 'color' | 'image' | 'texture' | 'curve' | 'gradient';
+  type: 'range' | 'select' | 'color' | 'image' | 'texture' | 'curve' | 'gradient' | 'asset';
+  /** Show only in the Node Inspector, not on the node itself (keeps nodes compact). */
+  inspectorOnly?: boolean;
   /** Value used when a node has no value for this key (e.g. derived from legacy params of older saves). */
   fallback?: (params: Record<string, number | string>) => number | string;
   min?: number;

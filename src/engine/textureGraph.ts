@@ -11,8 +11,10 @@ import type {
 import { makeZip } from './zip';
 import { saveBlob } from '../platform/saveFile';
 import { godotSafe, makeStandardMaterialTres } from './godotExport';
+import * as THREE from 'three';
 import { EXTRA_NODES } from './textureNodesExtra';
-import { GLSL_LUT, LUT_N, gradientLut, serializeGradient, type GradientInterp } from './rampCurve';
+import { bakeMesh, type BakeOutput, type BakeView } from './meshBake';
+import { DEFAULT_CURVE, GLSL_LUT, LUT_N, curveLut, gradientLut, isIdentityCurve, serializeGradient, type GradientInterp } from './rampCurve';
 
 /** Color Ramp saves from before the gradient widget: c0..c3 at 0, p1, p2, 1. */
 function legacyRamp(p: Record<string, number | string>): string {
@@ -1087,14 +1089,86 @@ const TEX_REF_NODE_DEF: TextureNodeDef = {
   params: [{ key: 'tex', label: 'Texture', type: 'texture', default: '' }],
 };
 
+const MESH_BAKE_NODE_DEF: TextureNodeDef = {
+  type: 'mesh_bake',
+  label: 'Bake from Mesh',
+  category: 'Generator',
+  inputs: [],
+  outputs: [
+    { id: 'out', label: 'Color' },
+    { id: 'normal', label: 'Normal' },
+    { id: 'height', label: 'Height' },
+    { id: 'mask', label: 'Mask' },
+  ],
+  portParams: { normal: { output: 'normal' }, height: { output: 'height' }, mask: { output: 'mask' } },
+  params: [
+    { key: 'asset', label: 'Asset', type: 'asset', default: '' },
+    {
+      key: 'view',
+      label: 'View',
+      type: 'select',
+      options: [
+        { value: 'front', label: 'Front' },
+        { value: 'side', label: 'Side' },
+        { value: 'back', label: 'Back' },
+        { value: 'top', label: 'Top (rosette)' },
+      ],
+      default: 'front',
+    },
+    { key: 'margin', label: 'Margin', type: 'range', min: 0, max: 0.3, step: 0.01, default: 0.03 },
+    {
+      key: 'align',
+      label: 'Framing',
+      type: 'select',
+      options: [
+        { value: 'base', label: 'Base on bottom edge' },
+        { value: 'center', label: 'Centered' },
+      ],
+      default: 'base',
+    },
+    {
+      key: 'lod',
+      label: 'Mesh LOD',
+      type: 'select',
+      options: [
+        { value: '0', label: 'LOD0 (full)' },
+        { value: '1', label: 'LOD1' },
+        { value: '2', label: 'LOD2' },
+      ],
+      default: '0',
+    },
+    {
+      key: 'output',
+      label: 'Output',
+      type: 'select',
+      options: [
+        { value: 'color', label: 'Color' },
+        { value: 'normal', label: 'Normal' },
+        { value: 'height', label: 'Height' },
+        { value: 'mask', label: 'Mask' },
+      ],
+      default: 'color',
+    },
+  ],
+};
+
 const GROUP_NODE_DEF: TextureNodeDef = { type: 'group', label: 'Group', category: 'Filter', inputs: [], outputs: [{ id: 'out', label: 'Out' }], params: [] };
 
 export const NODE_DEFS: Record<TextureNodeType, TextureNodeDef> = {
   ...BASE_NODE_DEFS,
   group: GROUP_NODE_DEF,
   tex_ref: TEX_REF_NODE_DEF,
+  mesh_bake: MESH_BAKE_NODE_DEF,
   ...(Object.fromEntries(Object.entries(EXTRA_NODES).map(([k, v]) => [k, v!.def])) as Partial<Record<TextureNodeType, TextureNodeDef>>),
 } as Record<TextureNodeType, TextureNodeDef>;
+
+/** Generators that get an inspector-only Contrast Curve applied after they render. */
+const REMAP_NODES = new Set<string>(['simplex', 'voronoi', 'fibers', 'musgrave', 'cellular_fbm', 'scratches', 'veins', 'wave']);
+for (const t of REMAP_NODES) {
+  const d = NODE_DEFS[t as TextureNodeType];
+  if (d && !d.params.some((p) => p.key === 'remap'))
+    d.params.push({ key: 'remap', label: 'Contrast Curve', type: 'curve', default: DEFAULT_CURVE, inspectorOnly: true });
+}
 
 export function getDefaultParams(nodeType: TextureNodeType): Record<string, number | string> {
   const def = NODE_DEFS[nodeType];
@@ -4202,7 +4276,7 @@ function evaluateTextureGraphWebGL2(
         return srcId ? targets.get(srcId)?.tex ?? null : null;
       };
 
-      const rt = createRenderTarget(gl, size);
+      let rt = createRenderTarget(gl, size);
       targets.set(node.id, rt);
       gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fbo);
 
@@ -4887,6 +4961,23 @@ function evaluateTextureGraphWebGL2(
         gl.uniform1i(gl.getUniformLocation(prog, 'u_radius'), Math.min(16, Math.max(1, Math.round(numParam(params, 'radius', 6)))));
         gl.uniform1f(gl.getUniformLocation(prog, 'u_threshold'), numParam(params, 'threshold', 0.1));
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+
+      // optional Contrast Curve on generators: one Curves pass over the node's result
+      const remap = REMAP_NODES.has(nt) ? params.remap : undefined;
+      if (typeof remap === 'string' && !isIdentityCurve(remap)) {
+        const rt2 = createRenderTarget(gl, size);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, rt2.fbo);
+        const prog = getProgram(st, 'curves');
+        gl.useProgram(prog);
+        bindTex(gl, 0, rt.tex, gl.getUniformLocation(prog, 'u_in'));
+        gl.uniform1fv(gl.getUniformLocation(prog, 'u_curve'), curveLut(remap));
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_chan'), 0);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        gl.deleteFramebuffer(rt.fbo);
+        gl.deleteTexture(rt.tex);
+        rt = rt2;
+        targets.set(node.id, rt);
       }
 
       if ((includeThumbs && !skipThumb(node.id)) || (targetNodeId && node.id === targetNodeId)) {
@@ -7127,6 +7218,56 @@ function skipThumb(id: string): boolean {
   return id.includes(REF_SEP) && !thumbKeep?.has(id);
 }
 let texResolver: (id: string) => TextureGraphRecord | undefined = () => undefined;
+/* ---------------------------------------------------------- Bake from Mesh */
+
+export type MeshBakeResolver = (assetId: string) => { key: string; build: (lod: number) => THREE.Object3D | null } | null;
+let meshResolver: MeshBakeResolver | null = null;
+/** forgeEngine registers how to build an asset's mesh ('' = the one open in the Studio). */
+export function setMeshBakeResolver(fn: MeshBakeResolver) {
+  meshResolver = fn;
+}
+const meshBakeKeys: string[] = [];
+/** Bakes (or reuses) the mesh for a Bake from Mesh node; returns the image-cache key of the wanted output. */
+function meshBakeSrc(params: Record<string, number | string>, size: number): string {
+  const src = meshResolver?.(String(params.asset || ''));
+  if (!src) return '';
+  const lod = Math.max(0, Math.min(2, Number(params.lod) || 0));
+  const res = Math.max(64, Math.min(2048, size));
+  const view = String(params.view || 'front') as BakeView;
+  const margin = Number(params.margin ?? 0.03);
+  const base = String(params.align || 'base') !== 'center';
+  const output = (['color', 'normal', 'height', 'mask'].includes(String(params.output)) ? String(params.output) : 'color') as BakeOutput;
+  const bakeKey = `meshbake:${src.key}|${lod}|${view}|${margin}|${base}|${res}`;
+  if (!meshBakeKeys.includes(bakeKey)) {
+    let obj: THREE.Object3D | null = null;
+    try {
+      obj = src.build(lod);
+    } catch (e) {
+      console.warn('Bake from Mesh: could not build the asset', e);
+    }
+    if (!obj) return '';
+    try {
+      const r = bakeMesh(obj, view, res, margin, base);
+      for (const o of ['color', 'normal', 'height', 'mask'] as BakeOutput[]) registerCachedImageData(`${bakeKey}|${o}`, r.width, r.height, r.maps[o]);
+    } finally {
+      obj.traverse((o) => (o as THREE.Mesh).geometry?.dispose?.());
+    }
+    meshBakeKeys.push(bakeKey);
+    if (meshBakeKeys.length > 24) meshBakeKeys.shift();
+  }
+  return `${bakeKey}|${output}`;
+}
+/** Bake from Mesh nodes become Image nodes reading the baked maps. */
+function expandMeshBakes(nodes: TextureGraphNode[], size: number): TextureGraphNode[] {
+  if (!nodes.some((n) => n.data?.nodeType === 'mesh_bake')) return nodes;
+  return nodes.map((n) => {
+    if (n.data?.nodeType !== 'mesh_bake') return n;
+    const params = withDefaults('mesh_bake', n.data.params);
+    const src = meshBakeSrc(params, size);
+    return { ...n, data: { ...n.data, nodeType: 'image', params: { ...getDefaultParams('image'), src, fit: 'stretch', channel: 'rgb' } } };
+  });
+}
+
 /** forgeEngine registers its texture library here. */
 export function setTextureResolver(fn: (id: string) => TextureGraphRecord | undefined) {
   texResolver = fn;
@@ -7401,7 +7542,7 @@ export function evaluateTextureGraph(
     const inner = gx.primary.get(ref) ?? ref;
     return ex.primary.get(inner) ?? inner;
   };
-  const nodes = ex.nodes;
+  const nodes = expandMeshBakes(ex.nodes, size);
   const edges = ex.edges;
   if (opts.targetNodeId) opts = { ...opts, targetNodeId: previewOf(opts.targetNodeId) };
   thumbKeep = new Set([...rx.primary.keys()].map(previewOf));

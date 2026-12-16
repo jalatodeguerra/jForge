@@ -21,6 +21,8 @@ import {
   type CurvePoint,
   type GradientStop,
 } from '../engine/rampCurve';
+import { lib } from '../engine/forgeEngine';
+import { useForgeStore } from '../store/useForgeStore';
 
 const NF = 'nodrag nopan nowheel';
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -397,5 +399,33 @@ export const TexGradientWidget: React.FC<WidgetProps> = ({ label, value, onChang
         </div>
       )}
     </div>
+  );
+};
+
+/* ------------------------------------------------------------ asset picker */
+
+/** Library asset for Bake from Mesh; '' = whatever is open in the Studio. */
+export const TexAssetSelect: React.FC<{ value: string; onChange: (id: string) => void; className?: string; label: string }> = ({
+  value,
+  onChange,
+  className,
+  label,
+}) => {
+  const version = useForgeStore((s) => s.version);
+  void version;
+  const list = [...lib.assets.values()]
+    .filter((a) => (a.projectId || 'default') === (lib.projectId || 'default'))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const missing = value && !lib.assets.has(value);
+  return (
+    <select className={className} aria-label={label} value={value || ''} onChange={(e) => onChange(e.target.value)}>
+      <option value="">Open in Studio (live)</option>
+      {missing && <option value={value}>(missing asset)</option>}
+      {list.map((a) => (
+        <option key={a.id} value={a.id}>
+          {a.name}
+        </option>
+      ))}
+    </select>
   );
 };

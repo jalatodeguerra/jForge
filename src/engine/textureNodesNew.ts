@@ -7,7 +7,7 @@
 import type { TextureNodeDef } from './types';
 import type { ExtraNodeSpec } from './textureNodesExtra';
 import { FOLIAGE_HEAD, OUTPUTS, OUTPUT_PARAM, PORT_PARAMS, SEED, hex, num, outIdx, pick, str } from './textureNodesFoliage';
-import { GLSL_LUT, LUT_N, gradientLut } from './rampCurve';
+import { GLSL_LUT, LUT_N, curveLut, gradientLut } from './rampCurve';
 
 type Param = TextureNodeDef['params'][number];
 
@@ -602,6 +602,132 @@ const atlasPacker: ExtraNodeSpec = {
   },
 };
 
+/* ---------------------------------------------------- Leaf Shape from Curve */
+
+const LEAF_OUTLINE = '[[0,0],[0.12,0.5],[0.4,0.95],[0.72,0.72],[1,0]]';
+const LEAF_RIB = '[[0,0.5],[1,0.5]]';
+
+const FS_LEAF_SHAPE = `${FOLIAGE_HEAD}${GLSL_LUT}
+uniform float u_outline[${LUT_N}];
+uniform float u_rib[${LUT_N}];
+uniform sampler2D u_veinsIn;
+uniform int u_has_veins;
+uniform float u_length;
+uniform float u_width;
+uniform float u_asym;
+uniform float u_serr;
+uniform float u_teeth;
+uniform float u_veins;
+uniform float u_veinN;
+uniform float u_veinAng;
+uniform float u_stem;
+uniform vec3 u_colBase;
+uniform vec3 u_colTip;
+uniform vec3 u_colVein;
+uniform float u_edge;
+uniform vec3 u_edgeCol;
+uniform float u_colorVar;
+void main() {
+  vec2 p = v_uv;
+  float aa = 1.1 / u_size;
+  float y0 = 0.02 + u_stem;
+  float L = (0.98 - y0) * u_length;
+  float t = (p.y - y0) / L;
+  // midrib: the Midrib curve bends it sideways (0.5 = straight)
+  float rib = 0.5 + (lutF(u_rib, clamp(t, 0.0, 1.0)) - 0.5) * 0.8;
+  float d = p.x - rib;
+  float side = d >= 0.0 ? 1.0 : -1.0;
+  float w = lutF(u_outline, clamp(t, 0.0, 1.0)) * u_width * 0.5 * (1.0 + u_asym * side);
+  // serration: saw teeth along the edge pointing to the tip
+  float tooth = fract(t * u_teeth);
+  w *= 1.0 - u_serr * 0.12 * tooth;
+  float inside = (t >= 0.0 && t <= 1.0) ? w - abs(d) : -1.0;
+  float a = smoothstep(-aa, aa, inside);
+  // stem below the blade
+  float stemW = 0.006 + 0.3 / u_size;
+  float hh;
+  float sd = segDist(p, vec2(0.5 + (lutF(u_rib, 0.0) - 0.5) * 0.8, 0.02), vec2(0.5 + (lutF(u_rib, 0.0) - 0.5) * 0.8, y0 + 0.01), hh);
+  float stemA = u_stem > 0.001 ? 1.0 - smoothstep(stemW - aa, stemW + aa, sd) : 0.0;
+  float an = clamp(abs(d) / max(w, 1e-4), 0.0, 1.0);
+  vec3 c = mix(u_colBase, u_colTip, clamp(t, 0.0, 1.0));
+  c *= 1.0 + (rnd(int(floor(t * 40.0)) + int(side) * 97, 3).x - 0.5) * u_colorVar * 0.15;
+  // veins: midrib + side veins running out toward the tip
+  float midV = 1.0 - smoothstep(0.0035, 0.0035 + aa * 1.5, abs(d));
+  float cotA = 1.0 / tan(clamp(u_veinAng, 0.2, 1.5));
+  float ph = (t * L - abs(d) * cotA) / max(L / u_veinN, 1e-3);
+  float fp = fract(ph);
+  // perpendicular distance to the nearest side vein, in uv
+  float vd = min(fp, 1.0 - fp) * (L / u_veinN) * sin(clamp(u_veinAng, 0.2, 1.5));
+  float vw = 0.0022 * (1.0 - an * 0.7);
+  float sideV = (1.0 - smoothstep(vw, vw + aa * 1.5, vd)) * step(0.0, ph) * (1.0 - smoothstep(0.75, 0.98, an));
+  float veinAmt = max(midV, sideV * 0.8) * u_veins;
+  if (u_has_veins == 1) veinAmt = max(veinAmt, dot(texture(u_veinsIn, p).rgb, vec3(0.333)) * u_veins);
+  c = mix(c, u_colVein, veinAmt);
+  c = mix(c, u_edgeCol, smoothstep(0.7, 1.0, an) * u_edge);
+  c *= 0.85 + 0.15 * (1.0 - an * an);
+  float h = (0.45 + 0.45 * (1.0 - an * an)) - veinAmt * 0.15;
+  vec3 col = mix(u_colVein * 0.75, c, a);
+  float alpha = max(a, stemA);
+  if (a < stemA) h = 0.5;
+  emit(col, alpha, h);
+}
+`;
+
+const leafShape: ExtraNodeSpec = {
+  def: {
+    type: 'leaf_shape',
+    label: 'Leaf Shape (Curve)',
+    category: 'Foliage',
+    inputs: [{ id: 'veins', label: 'Veins' }],
+    outputs: OUTPUTS,
+    portParams: PORT_PARAMS,
+    params: [
+      { key: 'outline', label: 'Outline (width along leaf)', type: 'curve', default: LEAF_OUTLINE },
+      { key: 'midrib', label: 'Midrib Bend', type: 'curve', default: LEAF_RIB },
+      { key: 'length', label: 'Length', type: 'range', min: 0.3, max: 1, step: 0.02, default: 0.95 },
+      { key: 'width', label: 'Width', type: 'range', min: 0.1, max: 1, step: 0.02, default: 0.55 },
+      { key: 'asym', label: 'Asymmetry', type: 'range', min: -0.5, max: 0.5, step: 0.05, default: 0 },
+      { key: 'serration', label: 'Serration', type: 'range', min: 0, max: 1, step: 0.05, default: 0 },
+      { key: 'teeth', label: 'Teeth', type: 'range', min: 4, max: 60, step: 1, default: 22 },
+      { key: 'veins', label: 'Veins', type: 'range', min: 0, max: 1, step: 0.05, default: 0.6 },
+      { key: 'veinCount', label: 'Vein Count', type: 'range', min: 2, max: 24, step: 1, default: 8 },
+      { key: 'veinAngle', label: 'Vein Angle', type: 'range', min: 0.2, max: 1.5, step: 0.05, default: 0.7 },
+      { key: 'stem', label: 'Stem', type: 'range', min: 0, max: 0.3, step: 0.01, default: 0.06 },
+      { key: 'colorBase', label: 'Base Color', type: 'color', default: '#2f5a1c' },
+      { key: 'colorTip', label: 'Tip Color', type: 'color', default: '#6f9e35' },
+      { key: 'colorVein', label: 'Vein Color', type: 'color', default: '#9cbf5a' },
+      { key: 'edge', label: 'Edge Tint', type: 'range', min: 0, max: 1, step: 0.05, default: 0 },
+      { key: 'edgeColor', label: 'Edge Color', type: 'color', default: '#b5852f' },
+      { key: 'colorVar', label: 'Color Variation', type: 'range', min: 0, max: 1, step: 0.05, default: 0.3 },
+      SEED(),
+      OUTPUT_PARAM,
+    ],
+  },
+  fs: FS_LEAF_SHAPE,
+  samplers: [['u_veinsIn', 'veins']],
+  uniforms: (p) => ({
+    u_outline: { fv: curveLut(p.outline ?? LEAF_OUTLINE) },
+    u_rib: { fv: curveLut(p.midrib ?? LEAF_RIB) },
+    u_length: num(p, 'length', 0.95),
+    u_width: num(p, 'width', 0.55),
+    u_asym: num(p, 'asym', 0),
+    u_serr: num(p, 'serration', 0),
+    u_teeth: num(p, 'teeth', 22),
+    u_veins: num(p, 'veins', 0.6),
+    u_veinN: num(p, 'veinCount', 8),
+    u_veinAng: num(p, 'veinAngle', 0.7),
+    u_stem: num(p, 'stem', 0.06),
+    u_colBase: hex(p.colorBase),
+    u_colTip: hex(p.colorTip),
+    u_colVein: hex(p.colorVein),
+    u_edge: num(p, 'edge', 0),
+    u_edgeCol: hex(p.edgeColor),
+    u_colorVar: num(p, 'colorVar', 0.3),
+    u_seed: { i: Math.round(num(p, 'seed', 1)) },
+    u_out: outIdx(p),
+  }),
+};
+
 /** Grid size of an Atlas Packer layout (cols, rows), e.g. for exporters. */
 export function atlasGrid(layout: string): [number, number] {
   const lay = ATLAS_LAYOUTS.find((l) => l[0] === layout) || ATLAS_LAYOUTS[2];
@@ -613,4 +739,5 @@ export const NEW_NODES: Record<string, ExtraNodeSpec> = {
   needle_sprig: needleSprig,
   flower,
   atlas_packer: atlasPacker,
+  leaf_shape: leafShape,
 };

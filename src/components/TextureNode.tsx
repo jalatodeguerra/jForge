@@ -1,4 +1,4 @@
-import { TexCurveWidget, TexGradientWidget } from './TexWidgets';
+import { TexAssetSelect, TexCurveWidget, TexGradientWidget } from './TexWidgets';
 import React, { memo, useContext, useEffect, useState } from 'react';
 import { Handle, Position, useReactFlow, type Node, type NodeProps } from '@xyflow/react';
 import { detectImageCropPieces, groupNodeDef, NODE_DEFS, type ImageCropPiece } from '../engine/textureGraph';
@@ -180,6 +180,22 @@ export const TextureNode: React.FC<NodeProps<TextureFlowNode>> = memo(
 
     const renderParam = (p: TextureParamDef) => {
       const rawVal = data.params?.[p.key] ?? p.fallback?.(data.params || {}) ?? p.default;
+
+      if (p.inspectorOnly) return null;
+
+      if (p.type === 'asset') {
+        return (
+          <div key={p.key} className="tex-node-param-row">
+            <span className="tex-node-param-lbl">{p.label}</span>
+            <TexAssetSelect
+              className="tex-node-select nodrag nopan"
+              label={p.label}
+              value={String(rawVal || '')}
+              onChange={(v) => actions?.onParamChange(id, p.key, v)}
+            />
+          </div>
+        );
+      }
 
       if (p.type === 'curve' || p.type === 'gradient') {
         const W = p.type === 'curve' ? TexCurveWidget : TexGradientWidget;
