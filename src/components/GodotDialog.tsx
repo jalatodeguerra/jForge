@@ -1,3 +1,4 @@
+import { saveBlob } from '../platform/saveFile';
 import React, { useEffect, useState } from 'react';
 import {
   godotPluginZip,
@@ -30,11 +31,7 @@ export function GodotDialog({ onClose, inGroup }: { onClose: () => void; inGroup
   }, [s.port, s.token]);
 
   const downloadPlugin = () => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(godotPluginZip());
-    a.download = 'jForge_godot_plugin.zip';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    void saveBlob(godotPluginZip(), 'jForge_godot_plugin.zip');
   };
 
   const status = !ping

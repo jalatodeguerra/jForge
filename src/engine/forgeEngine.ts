@@ -1,3 +1,4 @@
+import { saveBlob } from '../platform/saveFile';
 import { BIOMES } from './biomes';
 import { bakeImpostor, makeImpostorMaterial, type ImpostorBake } from './impostor';
 import { godotSafe, makeScatterTscn, type ScatterLayerOut } from './godotExport';
@@ -5223,11 +5224,7 @@ const safeName = (n: string) =>
     .replace(/[^A-Za-z0-9 _.-]+/g, '_') || 'Asset';
 
 function download(blob: Blob, name: string) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  void saveBlob(blob, name);
 }
 
 export async function exportFiles(pieceOverride: number | null = null, suffix = '', meta?: { height: number; tris: number[] }) {

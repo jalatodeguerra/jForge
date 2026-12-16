@@ -1,3 +1,4 @@
+import { saveBlob } from '../platform/saveFile';
 import { GodotDialog } from './GodotDialog';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -291,11 +292,7 @@ export const StudioView: React.FC = () => {
           .replace(/[\u0300-\u036f]/g, '')
           .trim()
           .replace(/[^A-Za-z0-9 _.-]+/g, '_') || 'Asset';
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(zip);
-      a.download = `${safe}_LODs.zip`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      await saveBlob(zip, `${safe}_LODs.zip`);
     } catch (err: any) {
       note('Export failed: ' + (err?.message || err));
     } finally {
