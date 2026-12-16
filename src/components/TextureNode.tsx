@@ -2,6 +2,8 @@ import React, { memo, useContext, useEffect, useState } from 'react';
 import { Handle, Position, useReactFlow, type Node, type NodeProps } from '@xyflow/react';
 import { detectImageCropPieces, groupNodeDef, NODE_DEFS, type ImageCropPiece } from '../engine/textureGraph';
 import type { TextureNodeCategory, TextureNodeData, TextureParamDef } from '../engine/types';
+import { lib } from '../engine/forgeEngine';
+import { useForgeStore } from '../store/useForgeStore';
 
 export interface TextureFlowNodeData extends TextureNodeData {
   thumb?: string;
@@ -17,8 +19,36 @@ export const TextureNodeActionsContext = React.createContext<{
   onSplitNodeImage?: (nodeId: string, key: string, src: string) => void;
 } | null>(null);
 
+/** Picker for a Saved Texture node: every texture in this project except the one being edited. */
+export const TextureRefSelect: React.FC<{ value: string; onChange: (id: string) => void; className?: string; label: string }> = ({
+  value,
+  onChange,
+  className,
+  label,
+}) => {
+  const version = useForgeStore((s) => s.version);
+  const activeId = useForgeStore((s) => s.activeTextureId);
+  void version;
+  const list = [...lib.textures.values()]
+    .filter((t) => t.id !== activeId && (t.projectId || 'default') === (lib.projectId || 'default'))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const missing = value && !lib.textures.has(value);
+  return (
+    <select className={className} aria-label={label} value={value || ''} onChange={(e) => onChange(e.target.value)}>
+      <option value="">Pick a saved texture…</option>
+      {missing && <option value={value}>(missing texture)</option>}
+      {list.map((t) => (
+        <option key={t.id} value={t.id}>
+          {t.name}
+        </option>
+      ))}
+    </select>
+  );
+};
+
 export const CATEGORY_COLORS: Record<TextureNodeCategory, string> = {
   Generator: '#6BC2F3',
+  Foliage: '#5FD38D',
   Filter: '#F3B66B',
   Tiling: '#4FD1C5',
   PBR: '#C084FC',
@@ -198,6 +228,20 @@ export const TextureNode: React.FC<NodeProps<TextureFlowNode>> = memo(
                 </option>
               ))}
             </select>
+          </div>
+        );
+      }
+
+      if (p.type === 'texture') {
+        return (
+          <div key={p.key} className="tex-node-param-row">
+            <span className="tex-node-param-lbl">{p.label}</span>
+            <TextureRefSelect
+              className="tex-node-select nodrag nopan"
+              label={p.label}
+              value={String(rawVal || '')}
+              onChange={(v) => actions?.onParamChange(id, p.key, v)}
+            />
           </div>
         );
       }

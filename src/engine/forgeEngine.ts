@@ -40,7 +40,9 @@ import {
   createTextureNode,
   evaluateTextureGraph,
   preloadGraphImages,
+  setTextureResolver,
   TEXTURE_TEMPLATES,
+  textureRefDeps,
 } from './textureGraph';
 import type {
   ArrangeMode,
@@ -83,6 +85,7 @@ import type {
   TextureGraphEdge,
   TextureGraphNode,
   TextureGraphRecord,
+  TexLink,
   UIState,
   ViewMode,
 } from './types';
@@ -5385,6 +5388,7 @@ export const lib: LibraryState = {
   ready: false,
   pending: Promise.resolve(),
 };
+setTextureResolver((id) => lib.textures.get(id));
 export const runtimes = new Map<string, RuntimeResources>();
 const rtPromises = new Map<string, Promise<RuntimeResources>>();
 let loadTok = 0;
@@ -6258,21 +6262,26 @@ export function duplicateTexture(id: string) {
 
 export async function deleteTexture(id: string) {
   if (!lib.textures.has(id)) return;
+  const dependents = Object.values(ed.texLinks || {}).some((l) => {
+    const rec = lib.textures.get(l.texId);
+    return l.texId !== id && !!rec && textureRefDeps(rec.nodes, new Set([rec.id])).includes(id);
+  });
   lib.textures.delete(id);
   unpersist('textures', id);
+  if (dependents) setTimeout(() => void refreshTexLinks(true), 0);
   notify();
 }
 
 /* ---- live texture links: a slot keeps following its Texture Maker texture */
 function noteTexLink(slot: string, rec: TextureGraphRecord, opts?: { nodeId?: string; refresh?: boolean; link?: boolean }) {
   if (opts?.refresh) {
-    if (ed.texLinks?.[slot]) ed.texLinks[slot].applied = rec.updated || Date.now();
+    if (ed.texLinks?.[slot]) ed.texLinks[slot].applied = texStamp(rec) || Date.now();
   } else if (opts?.link) recordTexLink(slot, rec, opts.nodeId);
   else dropTexLink(slot);
 }
 function recordTexLink(slot: string, rec: TextureGraphRecord, nodeId?: string) {
   if (slot === 'ground') return;
-  ed.texLinks = { ...(ed.texLinks || {}), [slot]: { texId: rec.id, nodeId, applied: rec.updated || Date.now() } };
+  ed.texLinks = { ...(ed.texLinks || {}), [slot]: { texId: rec.id, nodeId, applied: texStamp(rec) || Date.now() } };
 }
 function dropTexLink(slot: string) {
   if (ed.texLinks?.[slot]) {
@@ -6291,8 +6300,19 @@ export function unlinkTexture(slot: string) {
 }
 export const getTexLinks = () => ed.texLinks || {};
 let texLinkT: any = 0;
+/** Latest edit time of a texture, counting the saved textures it pulls in through Saved Texture nodes. */
+function texStamp(rec: TextureGraphRecord): number {
+  let t = rec.updated || 0;
+  for (const id of textureRefDeps(rec.nodes, new Set([rec.id]))) t = Math.max(t, lib.textures.get(id)?.updated || 0);
+  return t;
+}
 function texLinkChanged(texId: string) {
-  if (!ed.texLinks || !Object.values(ed.texLinks).some((l) => l.texId === texId)) return;
+  const uses = (l: TexLink) => {
+    if (l.texId === texId) return true;
+    const rec = lib.textures.get(l.texId);
+    return !!rec && textureRefDeps(rec.nodes, new Set([rec.id])).includes(texId);
+  };
+  if (!ed.texLinks || !Object.values(ed.texLinks).some(uses)) return;
   clearTimeout(texLinkT);
   texLinkT = setTimeout(() => void refreshTexLinks(), 500);
 }
@@ -6312,7 +6332,7 @@ export async function refreshTexLinks(force = false) {
       if (ed.id !== forId) break;
       const rec = lib.textures.get(l.texId);
       if (!rec) continue;
-      if (!force && (rec.updated || 0) <= l.applied) continue;
+      if (!force && texStamp(rec) <= l.applied) continue;
       await applyTextureToAsset(l.texId, slot as TextureApplyTarget, { nodeId: l.nodeId, refresh: true, forId });
     }
   } catch (err) {
@@ -6340,7 +6360,7 @@ export async function applyTextureToAsset(
     if (!opts?.nodeId) return applyScatterGroundTexture(texId);
     const S = scatterMode;
     if (!S || !S.groundMat) return false;
-    const res = evaluateTextureGraph(rec.nodes, rec.edges, Math.min(512, rec.exportRes || 512), { thumbs: false, targetNodeId: opts.nodeId });
+    const res = evaluateTextureGraph(rec.nodes, rec.edges, Math.min(512, rec.exportRes || 512), { selfId: rec.id, thumbs: false, targetNodeId: opts.nodeId });
     const albedoCanvas = res.nodeCanvases[opts.nodeId] || res.channels.albedo;
     disposeGroundPBR(S.groundMat);
     const mk = (canvas: HTMLCanvasElement, srgb: boolean, isAo = false) => {
@@ -6369,7 +6389,7 @@ export async function applyTextureToAsset(
   }
   const isFoliage = target === 'leaf' || target === 'grass' || target === 'clump' || target === 'card';
   const evalSize = Math.min(isFoliage ? 1024 : 512, rec.exportRes || 4096);
-  const res = evaluateTextureGraph(rec.nodes, rec.edges, evalSize, { thumbs: false, targetNodeId: opts?.nodeId });
+  const res = evaluateTextureGraph(rec.nodes, rec.edges, evalSize, { selfId: rec.id, thumbs: false, targetNodeId: opts?.nodeId });
   const selectedUrl = opts?.nodeId ? res.nodeDataUrls[opts.nodeId] : '';
   const albedoUrl = selectedUrl || res.channelDataUrls.albedo || res.channels.albedo.toDataURL('image/png');
   if (target === 'bark' || target === 'rock') {
@@ -9190,7 +9210,7 @@ function scApplyTerrainTexture(S: ScatterModeState, force = false) {
   if (!force && S.groundMat.userData.texId === targetId) return;
   disposeGroundPBR(S.groundMat);
   if (rec) {
-    const res = evaluateTextureGraph(rec.nodes, rec.edges, Math.min(512, rec.exportRes || 512), { thumbs: false });
+    const res = evaluateTextureGraph(rec.nodes, rec.edges, Math.min(512, rec.exportRes || 512), { selfId: rec.id, thumbs: false });
     const mk = (canvas: HTMLCanvasElement, srgb: boolean, isAo = false) => {
       const tex = new THREE.CanvasTexture(canvas);
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping;

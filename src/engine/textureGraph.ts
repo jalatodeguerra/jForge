@@ -1020,11 +1020,28 @@ const BASE_NODE_DEFS = {
   },
 } as unknown as Record<TextureNodeType, TextureNodeDef>;
 
+/** Saved Texture: pulls a channel out of another saved Texture Maker texture, so one leaf/bark graph can be reused in many. */
+const TEX_REF_NODE_DEF: TextureNodeDef = {
+  type: 'tex_ref',
+  label: 'Saved Texture',
+  category: 'Foliage',
+  inputs: [],
+  outputs: [
+    { id: 'albedo', label: 'Albedo' },
+    { id: 'normal', label: 'Normal' },
+    { id: 'roughness', label: 'Roughness' },
+    { id: 'ao', label: 'AO' },
+    { id: 'height', label: 'Height' },
+  ],
+  params: [{ key: 'tex', label: 'Texture', type: 'texture', default: '' }],
+};
+
 const GROUP_NODE_DEF: TextureNodeDef = { type: 'group', label: 'Group', category: 'Filter', inputs: [], outputs: [{ id: 'out', label: 'Out' }], params: [] };
 
 export const NODE_DEFS: Record<TextureNodeType, TextureNodeDef> = {
   ...BASE_NODE_DEFS,
   group: GROUP_NODE_DEF,
+  tex_ref: TEX_REF_NODE_DEF,
   ...(Object.fromEntries(Object.entries(EXTRA_NODES).map(([k, v]) => [k, v!.def])) as Partial<Record<TextureNodeType, TextureNodeDef>>),
 } as Record<TextureNodeType, TextureNodeDef>;
 
@@ -1073,6 +1090,83 @@ function mkEdge(
    TEMPLATES
    ============================================================================ */
 
+/* Foliage starters: one Foliage node feeding the PBR Output (color, normal from height, height). */
+function foliageGraph(
+  extra: TextureGraphNode[],
+  main: TextureGraphNode,
+  extraEdges: TextureGraphEdge[] = [],
+  opaque = false
+): { nodes: TextureGraphNode[]; edges: TextureGraphEdge[] } {
+  const x = main.position.x;
+  const nodes: TextureGraphNode[] = [
+    ...extra,
+    main,
+    createTextureNode('normal', { x: x + 320, y: 200 }, { strength: opaque ? 6 : 3, invertY: 'no' }, 'n_normal'),
+    createTextureNode('output', { x: x + 620, y: 140 }, { roughnessDefault: opaque ? 0.9 : 0.6, aoDefault: 1 }, 'n_out'),
+  ];
+  const edges: TextureGraphEdge[] = [
+    ...extraEdges,
+    mkEdge(main.id, 'n_out', 'albedo', 'out'),
+    mkEdge(main.id, 'n_normal', 'in', 'height'),
+    mkEdge('n_normal', 'n_out', 'normal'),
+    mkEdge(main.id, 'n_out', 'height', 'height'),
+  ];
+  if (opaque) {
+    nodes.push(createTextureNode('ao', { x: x + 320, y: 420 }, { radius: 8, strength: 1.3 }, 'n_ao'));
+    nodes.push(createTextureNode('levels', { x: x + 320, y: 640 }, { inMin: 0, inMax: 1, gamma: 1, outMin: 0.95, outMax: 0.7 }, 'n_rough'));
+    edges.push(mkEdge(main.id, 'n_ao', 'in', 'height'), mkEdge('n_ao', 'n_out', 'ao'));
+    edges.push(mkEdge(main.id, 'n_rough', 'in', 'height'), mkEdge('n_rough', 'n_out', 'roughness'));
+  }
+  return { nodes, edges };
+}
+const FOLIAGE_TEMPLATES: Record<string, () => { nodes: TextureGraphNode[]; edges: TextureGraphEdge[] }> = {
+  Leaf: () => foliageGraph([], createTextureNode('leaf', { x: 40, y: 80 }, {}, 'n_leaf')),
+  'Maple Leaf (autumn)': () =>
+    foliageGraph(
+      [],
+      createTextureNode(
+        'leaf',
+        { x: 40, y: 80 },
+        { shape: 'maple', lobes: 5, lobeDepth: 0.6, tip: 0.8, width: 0.8, colorBase: '#a8361a', colorTip: '#e0902a', colorVein: '#f0c060', edge: 0.4, edgeColor: '#7a2a12', spots: 0.1 },
+        'n_leaf'
+      )
+    ),
+  'Leaf Clump': () =>
+    foliageGraph(
+      [createTextureNode('leaf', { x: 40, y: 80 }, { stem: 0.12 }, 'n_leaf')],
+      createTextureNode('leaf_clump', { x: 340, y: 80 }, {}, 'n_clump'),
+      [mkEdge('n_leaf', 'n_clump', 'leaf')]
+    ),
+  'Conifer Twig': () =>
+    foliageGraph(
+      [createTextureNode('leaf', { x: 40, y: 80 }, { shape: 'needle', length: 0.95, width: 0.3, stem: 0, colorBase: '#1d3a1f', colorTip: '#3f6a3a', veins: 0.2 }, 'n_leaf')],
+      createTextureNode('leaf_clump', { x: 340, y: 80 }, { layout: 'needles', count: 80, leafSize: 0.22, sizeRand: 0.25, spread: 0.55, angleRand: 0.3, twig: 0.007 }, 'n_clump'),
+      [mkEdge('n_leaf', 'n_clump', 'leaf')]
+    ),
+  'Grass Tuft': () => foliageGraph([], createTextureNode('grass_tuft', { x: 40, y: 80 }, {}, 'n_grass')),
+  'Pine Bark': () =>
+    foliageGraph(
+      [],
+      createTextureNode('bark', { x: 40, y: 80 }, { barkType: 'plated', cols: 5, rows: 3, depth: 0.6, colorA: '#1e130d', colorB: '#5a3a26', colorC: '#9a6a4a' }, 'n_bark'),
+      [],
+      true
+    ),
+  'Birch Bark': () =>
+    foliageGraph(
+      [],
+      createTextureNode('bark', { x: 40, y: 80 }, { barkType: 'birch', cols: 3, rows: 4, depth: 0.5, colorA: '#1b1a18', colorB: '#8f8a80', colorC: '#e8e4da', variation: 0.15 }, 'n_bark'),
+      [],
+      true
+    ),
+  'Palm Trunk': () =>
+    foliageGraph(
+      [],
+      createTextureNode('bark', { x: 40, y: 80 }, { barkType: 'ringed', cols: 5, rows: 8, depth: 0.5, colorA: '#2a2117', colorB: '#6b5841', colorC: '#a8916c' }, 'n_bark'),
+      [],
+      true
+    ),
+};
+
 export const TEXTURE_TEMPLATES: Record<
   string,
   () => { nodes: TextureGraphNode[]; edges: TextureGraphEdge[] }
@@ -1114,6 +1208,8 @@ export const TEXTURE_TEMPLATES: Record<
     ];
     return { nodes, edges };
   },
+
+  ...FOLIAGE_TEMPLATES,
 
   'Granite Rock': () => {
     const nodes: TextureGraphNode[] = [
@@ -1574,6 +1670,10 @@ export function preloadGraphImages(rootNodes: TextureGraphNode[]): Promise<void>
     }
   };
   collect(rootNodes, 0);
+  for (const id of textureRefDeps(rootNodes)) {
+    const rec = texResolver(id);
+    if (rec) collect(rec.nodes, 0);
+  }
   for (const node of nodes) {
     if (node.data?.nodeType !== 'image') continue;
     const src = strParam(node.data?.params, 'src', '');
@@ -4738,7 +4838,7 @@ function evaluateTextureGraphWebGL2(
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
 
-      if (includeThumbs || (targetNodeId && node.id === targetNodeId)) {
+      if ((includeThumbs && !skipThumb(node.id)) || (targetNodeId && node.id === targetNodeId)) {
         const nodeCanvas = getNodeCanvas(node.id, rt.fbo);
         nodeCanvases[node.id] = nodeCanvas;
         const dataUrl = nodeCanvas.toDataURL('image/png');
@@ -6841,7 +6941,7 @@ function evaluateTextureGraphFallback(
     }
 
     buffers.set(node.id, out);
-    if (includeThumbs || (targetNodeId && node.id === targetNodeId)) {
+    if ((includeThumbs && !skipThumb(node.id)) || (targetNodeId && node.id === targetNodeId)) {
       const nodeCanvas = bufToCanvas(out, size);
       nodeCanvases[node.id] = nodeCanvas;
       const dataUrl = nodeCanvas.toDataURL('image/png');
@@ -6980,6 +7080,117 @@ function mapMultiOutputResult(res: TextureEvalResult, primary: Map<string, strin
   return res;
 }
 
+
+/* ============================================================================
+   SAVED TEXTURE REFERENCES: a 'tex_ref' node stands for another saved texture.
+   Before evaluating, it is replaced by that texture's nodes (ids prefixed with
+   `<node>^`), and each of its output ports is wired to whatever feeds the same
+   channel of the referenced graph's PBR Output. References nest (a clump graph
+   can use a leaf graph that uses a bark graph); cycles are cut.
+   ============================================================================ */
+const REF_SEP = '^';
+/** Nodes inlined from a saved texture get no thumbnail (nobody sees them), except the one a Saved Texture node previews. */
+let thumbKeep: Set<string> | null = null;
+function skipThumb(id: string): boolean {
+  return id.includes(REF_SEP) && !thumbKeep?.has(id);
+}
+let texResolver: (id: string) => TextureGraphRecord | undefined = () => undefined;
+/** forgeEngine registers its texture library here. */
+export function setTextureResolver(fn: (id: string) => TextureGraphRecord | undefined) {
+  texResolver = fn;
+}
+/** Ids of every saved texture this graph pulls in through Saved Texture nodes (recursively). */
+export function textureRefDeps(nodes: TextureGraphNode[], seen = new Set<string>()): string[] {
+  const visit = (list: TextureGraphNode[], depth: number) => {
+    for (const n of list) {
+      if (n.data?.group && depth < 5) visit(n.data.group.nodes, depth + 1);
+      if (n.data?.nodeType !== 'tex_ref') continue;
+      const id = String(n.data.params?.tex || '');
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      const rec = texResolver(id);
+      if (rec && depth < 8) visit(rec.nodes, depth + 1);
+    }
+  };
+  visit(nodes, 0);
+  return [...seen];
+}
+export function expandTextureRefs(
+  nodes: TextureGraphNode[],
+  edges: TextureGraphEdge[],
+  stack: string[] = [],
+  selfId?: string
+): { nodes: TextureGraphNode[]; edges: TextureGraphEdge[]; primary: Map<string, string> } {
+  const primary = new Map<string, string>();
+  if (!nodes.some((n) => n.data?.nodeType === 'tex_ref')) return { nodes, edges, primary };
+  const outNodes: TextureGraphNode[] = [];
+  const outEdges: TextureGraphEdge[] = [];
+  // ref node id -> channel -> [source node, source handle]
+  const ports = new Map<string, Map<string, [string, string | undefined]>>();
+  for (const n of nodes) {
+    if (n.data?.nodeType !== 'tex_ref') {
+      outNodes.push(n);
+      continue;
+    }
+    const id = String(n.data.params?.tex || '');
+    const rec = id ? texResolver(id) : undefined;
+    const map = new Map<string, [string, string | undefined]>();
+    ports.set(n.id, map);
+    if (!rec || id === selfId || stack.includes(id) || stack.length > 6) continue;
+    const pre = n.id + REF_SEP;
+    const gIn = expandGroupNodes(rec.nodes, rec.edges);
+    const inner = expandTextureRefs(gIn.nodes, gIn.edges, [...stack, id], selfId);
+    const outNode = inner.nodes.find((x) => x.data?.nodeType === 'output');
+    const outIds = new Set(inner.nodes.filter((x) => x.data?.nodeType === 'output').map((x) => x.id));
+    for (const x of inner.nodes) {
+      if (outIds.has(x.id)) continue;
+      outNodes.push({ ...x, id: pre + x.id, data: { ...x.data, params: { ...(x.data.params || {}) } } });
+    }
+    for (const e of inner.edges) {
+      if (outIds.has(e.target)) {
+        map.set(e.targetHandle || 'albedo', [pre + e.source, e.sourceHandle]);
+        continue;
+      }
+      outEdges.push({ ...e, id: pre + e.id, source: pre + e.source, target: pre + e.target });
+    }
+    // channels the referenced Output leaves unwired export its defaults: mirror them with solid colours
+    const op = outNode?.data?.params || {};
+    const gray = (v: number) => {
+      const h = Math.round(clamp01(v) * 255).toString(16).padStart(2, '0');
+      return '#' + h + h + h;
+    };
+    const defaults: Record<string, string> = {
+      albedo: '#808080',
+      normal: '#8080ff',
+      roughness: gray(numParam(op, 'roughnessDefault', 0.75)),
+      ao: gray(numParam(op, 'aoDefault', 1)),
+      height: '#808080',
+    };
+    for (const [ch, color] of Object.entries(defaults)) {
+      if (map.has(ch)) continue;
+      const did = pre + 'default_' + ch;
+      outNodes.push({ id: did, type: 'textureNode', position: { x: 0, y: 0 }, data: { nodeType: 'solid_color', params: { color, alpha: 1 } } });
+      map.set(ch, [did, 'out']);
+    }
+    const first = ['albedo', 'height', 'normal', 'roughness', 'ao'].map((c) => map.get(c)).find(Boolean);
+    if (first) {
+      const def = NODE_DEFS[inner.nodes.find((x) => pre + x.id === first[0])?.data?.nodeType as TextureNodeType];
+      const multi = !!(def?.portParams || def?.portTypes) && first[1] && first[1] !== 'out';
+      primary.set(n.id, multi ? first[0] + PORT_SEP + first[1] : first[0]);
+    }
+  }
+  for (const e of edges) {
+    const m = ports.get(e.source);
+    if (!m) {
+      outEdges.push(e);
+      continue;
+    }
+    const src = m.get(e.sourceHandle || 'albedo');
+    if (!src) continue; // channel not wired in the referenced texture: input stays empty
+    outEdges.push({ ...e, id: e.id + '@ref', source: src[0], sourceHandle: src[1] });
+  }
+  return { nodes: outNodes, edges: outEdges, primary };
+}
 
 /* ============================================================================
    NODE GROUPS: reusable subgraphs. A group node carries a copy of its definition in
@@ -7144,20 +7355,32 @@ export function evaluateTextureGraph(
   rawNodes: TextureGraphNode[],
   rawEdges: TextureGraphEdge[],
   size = 256,
-  opts: { thumbs?: boolean; onImageReady?: () => void; targetNodeId?: string } = {}
+  opts: { thumbs?: boolean; onImageReady?: () => void; targetNodeId?: string; selfId?: string } = {}
 ): TextureEvalResult {
-  const gx = expandGroupNodes(rawNodes, rawEdges);
+  // groups first (a group may hold Saved Texture nodes), then saved textures, then any groups those brought in
+  const g0 = expandGroupNodes(rawNodes, rawEdges);
+  const rx = expandTextureRefs(g0.nodes, g0.edges, [], opts.selfId);
+  const gx = expandGroupNodes(rx.nodes, rx.edges);
   const ex = expandMultiOutputNodes(gx.nodes, gx.edges);
   // a group previews as the node behind its first output; that node may itself be multi-output
   const previewOf = (id: string) => {
-    const inner = gx.primary.get(id) ?? id;
+    const g = g0.primary.get(id) ?? id;
+    const ref = rx.primary.get(g) ?? g;
+    const inner = gx.primary.get(ref) ?? ref;
     return ex.primary.get(inner) ?? inner;
   };
   const nodes = ex.nodes;
   const edges = ex.edges;
   if (opts.targetNodeId) opts = { ...opts, targetNodeId: previewOf(opts.targetNodeId) };
-  const res = mapMultiOutputResult(evaluateExpanded(nodes, edges, size, opts), ex.primary);
-  for (const gid of gx.primary.keys()) {
+  thumbKeep = new Set([...rx.primary.keys()].map(previewOf));
+  let raw: TextureEvalResult;
+  try {
+    raw = evaluateExpanded(nodes, edges, size, opts);
+  } finally {
+    thumbKeep = null;
+  }
+  const res = mapMultiOutputResult(raw, ex.primary);
+  for (const gid of [...g0.primary.keys(), ...rx.primary.keys(), ...gx.primary.keys()]) {
     const v = previewOf(gid);
     if (res.nodeThumbs[v]) res.nodeThumbs[gid] = res.nodeThumbs[v];
     if (res.nodeCanvases[v]) res.nodeCanvases[gid] = res.nodeCanvases[v];
@@ -7205,7 +7428,7 @@ const safeTexName = (n: string) =>
 
 export async function exportTexturePack(rec: TextureGraphRecord, size = 1024): Promise<Blob> {
   await preloadGraphImages(rec.nodes);
-  const res = evaluateTextureGraph(rec.nodes, rec.edges, size, { thumbs: false });
+  const res = evaluateTextureGraph(rec.nodes, rec.edges, size, { selfId: rec.id, thumbs: false });
   const channels: TextureOutputChannel[] = ['albedo', 'normal', 'roughness', 'ao', 'height'];
   const files = await Promise.all(
     channels.map(async (ch) => ({
@@ -7221,7 +7444,7 @@ export async function exportTexturePack(rec: TextureGraphRecord, size = 1024): P
 /** Godot 4 material: the PBR PNGs plus a StandardMaterial3D .tres, laid out for res://jforge/materials/<Name>/. */
 export async function exportGodotMaterial(rec: TextureGraphRecord, size = 1024): Promise<Blob> {
   await preloadGraphImages(rec.nodes);
-  const res = evaluateTextureGraph(rec.nodes, rec.edges, size, { thumbs: false });
+  const res = evaluateTextureGraph(rec.nodes, rec.edges, size, { selfId: rec.id, thumbs: false });
   const channels: TextureOutputChannel[] = ['albedo', 'normal', 'roughness', 'ao', 'height'];
   const base = godotSafe(rec.name);
   const dir = `jforge/materials/${base}`;
