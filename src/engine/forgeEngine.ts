@@ -3164,7 +3164,10 @@ function collarFor(br: BranchSpec): Collar | null {
   const ar = par.rad.slice(i0, i1 + 1);
   const rp = ar[ia - i0];
   if (!(rp > 0) || br.rad[0] > rp * 1.2) return null;
-  return { L: rp * (1 + 1.8 * P.tCollar), swell: 0.6 * P.tCollar, ax, ar, dir: br.pts[1].clone().sub(br.pts[0]).normalize() };
+  // Fluted, oval or buttressed trunks are not round: drape less onto them.
+  const shaped = par.level === 0 && (P.tOval > 0 || (P.tFlutes > 0 && P.tFluteDepth > 0) || (P.tButtress > 0 && P.tButtressAmt > 0));
+  const amt = P.tCollar * (shaped ? 0.4 : 1);
+  return { L: rp * (1 + 1.8 * amt), swell: 0.6 * amt, ax, ar, dir: br.pts[1].clone().sub(br.pts[0]).normalize() };
 }
 const _cq = new THREE.Vector3();
 const _ca = new THREE.Vector3();
@@ -5921,27 +5924,30 @@ export async function exportSkinned() {
     return;
   }
   busy(true);
+  let keep: THREE.Object3D | null = null;
   try {
     syncMaterials(false);
     const o = buildObject(0);
+    keep = o;
     const sk = skeletonOf.get(o);
     if (!sk) throw new Error('no branch graph for this tree');
     const { root, clip, bones } = rigTree(o, sk as any, {
       maxBones: P.rigBones,
       loop: P.rigLoop,
-      strength: fxSettings.wind || 0.5,
+      strength: fxSettings.wind ?? 0.5,
       dirDeg: 0,
     });
+    keep = root;
     root.name = safeName(P.name);
     const buf = (await exporter.parseAsync(root, { binary: true, animations: [clip] } as any)) as ArrayBuffer;
     const glb = new Uint8Array(await patchGLB(buf, 0));
-    root.traverse((x: any) => x.geometry && x.geometry.dispose());
-    if (P.texPreview) syncMaterials();
     download(new Blob([glb as BlobPart], { type: 'model/gltf-binary' }), safeName(P.name) + '_skinned.glb');
     note(`Skinned GLB: ${bones} bones and a ${P.rigLoop} s Wind loop.`);
   } catch (err: any) {
     note('Skinned export failed: ' + (err?.message || err));
   } finally {
+    keep?.traverse((x: any) => x.geometry && x.geometry.dispose());
+    if (P.texPreview) syncMaterials();
     busy(false);
   }
 }

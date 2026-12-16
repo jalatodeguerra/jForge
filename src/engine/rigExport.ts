@@ -100,7 +100,16 @@ export function rigTree(obj: THREE.Object3D, branches: RigBranch[], o: RigOption
   };
   for (const [bi, l] of joints) {
     l.forEach((j, k) => {
-      const parent = k > 0 ? l[k - 1] : branches[bi].par ? jointBelow(idx.get(branches[bi].par!)!, branches[bi].pt ?? 0) : null;
+      let parent = k > 0 ? l[k - 1] : branches[bi].par ? jointBelow(idx.get(branches[bi].par!)!, branches[bi].pt ?? 0) : null;
+      // The parent's bark at the attachment blends two joints: follow the nearer one.
+      if (k === 0 && parent && branches[bi].par) {
+        const pl = joints.get(idx.get(branches[bi].par!)!);
+        const q = pl ? pl.indexOf(parent) : -1;
+        if (pl && q >= 0 && q < pl.length - 1) {
+          const pt = branches[bi].pt ?? 0;
+          if ((pt - pl[q].t) / Math.max(1e-6, pl[q + 1].t - pl[q].t) > 0.5) parent = pl[q + 1];
+        }
+      }
       const pb = parent ? parent.bone : root;
       const ppos = parent ? parent.pos : new THREE.Vector3();
       j.bone.position.copy(j.pos).sub(ppos);
