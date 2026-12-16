@@ -1721,7 +1721,18 @@ export function makeClumpAtlas(src: Atlas): Atlas {
         }
       }
     }
-    const els = L.els.slice().sort((a, b) => a.depth - b.depth);
+    let els = L.els.slice().sort((a, b) => a.depth - b.depth);
+    // back fill: a larger, darker copy of every leaf behind the clump closes the gaps
+    const bf = clamp(P.clumpBackFill || 0, 0, 1);
+    if (bf > 0) {
+      const g = 1 + 0.45 * bf;
+      const back = els.map((l) => {
+        const cx = l.ax + l.dir![0] * l.L * 0.5;
+        const cy = l.ay + l.dir![1] * l.L * 0.5;
+        return { ...l, w: l.w * g, L: l.L * g, ax: cx - l.dir![0] * l.L * g * 0.5, ay: cy - l.dir![1] * l.L * g * 0.5, depth: 0, back: 1 - 0.55 * bf };
+      });
+      els = [...back, ...els];
+    }
     const ao = P.clumpAO;
     const radial = lay === 'cluster' || lay === 'rosette';
     const cy0 = lay === 'cluster' ? P.clumpRadius : 0;
@@ -1730,7 +1741,7 @@ export function makeClumpAtlas(src: Atlas): Atlas {
       const pc = l.pc;
       const pw = pc.x1 - pc.x0;
       const ph = pc.y1 - pc.y0;
-      const shade = 1 - P.clumpDepth * (1 - l.depth);
+      const shade = (1 - P.clumpDepth * (1 - l.depth)) * ((l as any).back ?? 1);
       const cm = l.cm;
       let x0 = 1e9;
       let y0 = 1e9;
@@ -2531,9 +2542,16 @@ function addCardX(
   w: number,
   lod: number,
   col: THREE.Color,
-  ctx: { center: THREE.Vector3; fold: number; cross: boolean; atlas: Atlas; enAt: (q: THREE.Vector3) => THREE.Vector3 }
+  ctx: {
+    center: THREE.Vector3;
+    fold: number;
+    cross: boolean;
+    atlas: Atlas;
+    enAt: (q: THREE.Vector3) => THREE.Vector3;
+    vc: (q: THREE.Vector3, c: THREE.Color) => THREE.Color;
+  }
 ) {
-  const { center, fold, cross, atlas, enAt } = ctx;
+  const { center, fold, cross, atlas, enAt, vc } = ctx;
   const jf = (k: number) => 1 + P.cVar * (hashV(c.base, k) * 2 - 1);
   const lk = [1, 0.6, 0.35][lod];
   const segsL = Math.max(1, Math.round(P.cSegsL * lk));
@@ -2616,7 +2634,7 @@ function addCardX(
                 : P.cNormals === 'up'
                   ? n0.clone().lerp(UP, P.roundness).normalize()
                   : n0.clone().lerp(en, P.roundness).normalize();
-          mb.vert(q, nrm, lerp(pc.u0, pc.u1, (x + 1) / 2), v, col);
+          mb.vert(q, nrm, lerp(pc.u0, pc.u1, (x + 1) / 2), v, vc(q, col));
         }
       });
       for (let i = 0; i < R - 1; i++) {
@@ -2653,6 +2671,10 @@ function buildCards(
 ) {
   const keep = [1, 0.5, 0.25][lod];
   const enAt = canopyNormalFn(center, radii, hull);
+  const aoAt = canopyAOFn(center, radii, hull);
+  const perV = !!P.cAOVert;
+  const vcol = new THREE.Color();
+  const vc = (q: THREE.Vector3, c: THREE.Color) => (perV ? vcol.copy(c).multiplyScalar(aoAt(q)) : c);
   const grow = Math.pow(1 / keep, 0.5);
   const mb = new MeshBuilder(true);
   const tint = new THREE.Color(P.tint);
@@ -2673,11 +2695,9 @@ function buildCards(
     if (cross && !strip && !c.shell && lod < 2) planes.push(V().crossVectors(side0, c.dir).normalize());
     const base0 = custom && !strip && P.cPivot !== 0 ? c.base.clone().addScaledVector(c.dir, -h * P.cPivot) : c.base;
     const mid = base0.clone().addScaledVector(c.dir, h / 2);
-    const dn = mid.clone().sub(center).divide(radii);
-    const dist = clamp(dn.length(), 0, 1);
-    col.copy(c.tint).multiply(tint).multiplyScalar(lerp(P.innerAO, 1, dist) * (c.fill ? 0.8 : 1));
+    col.copy(c.tint).multiply(tint).multiplyScalar((perV ? 1 : aoAt(mid)) * (c.fill ? 0.8 : 1));
     if (custom && !strip) {
-      addCardX(mb, c, base0, pc, h, w, lod, col, { center, fold, cross, atlas, enAt });
+      addCardX(mb, c, base0, pc, h, w, lod, col, { center, fold, cross, atlas, enAt, vc });
       continue;
     }
     const cols: [number, number][] =
@@ -2728,7 +2748,7 @@ function buildCards(
             const q = rp.clone().addScaledVector(side, (x * w) / 2);
             if (x === 0) q.addScaledVector(fn, w * fold);
             const en = enAt(q);
-            mb.vert(q, n.clone().lerp(en, P.roundness).normalize(), u, v, col);
+            mb.vert(q, n.clone().lerp(en, P.roundness).normalize(), u, v, vc(q, col));
           }
         });
         for (let i = 0; i < segs; i++) {
@@ -2840,6 +2860,45 @@ function atlasAverage(atlas: Atlas) {
   return c;
 }
 
+/**
+ * Inner darkening factor (0..1 multiplier) at a point. Depth comes from the
+ * ellipsoid, or from how far below the canopy hull surface the point is, and
+ * can also fall off toward the trunk axis.
+ */
+function canopyAOFn(center: THREE.Vector3, radii: THREE.Vector3, hull: CanopyHull | null) {
+  const useHull = !!hull && P.cAODepth === 'hull' && hull.planes.length > 0;
+  const rT = Math.max(1e-3, Math.max(radii.x, radii.z));
+  return (q: THREE.Vector3) => {
+    let d: number;
+    if (useHull) {
+      let mx = -Infinity;
+      for (const pl of hull!.planes) mx = Math.max(mx, pl.n.dot(q) - pl.d);
+      d = clamp(1 + mx / (hull!.size * 0.5), 0, 1);
+    } else d = clamp(q.clone().sub(center).divide(radii).length(), 0, 1);
+    if (P.cAOTrunk > 0) d *= lerp(1, clamp(Math.hypot(q.x - center.x, q.z - center.z) / rT, 0, 1), P.cAOTrunk);
+    return lerp(P.innerAO, 1, d);
+  };
+}
+
+// Pushes interior tree leaf cards out toward the canopy shell, where they are
+// seen, instead of spending them deep inside the crown.
+function shellBias(cards: CardSpec[], center: THREE.Vector3, radii: THREE.Vector3) {
+  const b = clamp(P.tShellBias, 0, 1);
+  if (b <= 0) return;
+  for (const c of cards) {
+    if (c.fill || c.shell || c.bend) continue;
+    const mid = c.base.clone().addScaledVector(c.dir, c.h * 0.5);
+    const rel = mid.clone().sub(center).divide(radii);
+    const d = rel.length();
+    if (d < 1e-3 || d >= 0.95) continue;
+    const target = lerp(d, Math.max(d, 0.72 + 0.22 * hashV(c.base, 11)), b);
+    const out = rel.clone().multiplyScalar(target / d).multiply(radii).add(center);
+    c.base.add(out.sub(mid));
+    const n = rel.normalize();
+    c.dir.lerp(n, b * 0.35).normalize();
+  }
+}
+
 /** Direction canopy normals bend toward: the ellipsoid, or the soft hull when "Normals follow" is hull. */
 function canopyNormalFn(center: THREE.Vector3, radii: THREE.Vector3, hull: CanopyHull | null) {
   return hull && P.cNormalSrc === 'hull' ? hullNormalFn(hull) : (q: THREE.Vector3) => q.clone().sub(center).divide(radii).normalize();
@@ -2922,6 +2981,7 @@ function autoCoreTex(atlas: Atlas) {
 function buildCanopyCore(h: CanopyHull, lod: number, center: THREE.Vector3, radii: THREE.Vector3) {
   const m = hullSurface(h, P.cCoreSize, [2, 2, 1][lod]);
   const enAt = canopyNormalFn(center, radii, h);
+  const aoAt = canopyAOFn(center, radii, h);
   const textured = P.cCoreTex !== 'flat';
   // average card tint (cardTint darkens by up to colorVar * 0.6)
   const base = (textured ? new THREE.Color(1, 1, 1) : atlasAverage(curAtlas()).clone())
@@ -2932,9 +2992,8 @@ function buildCanopyCore(h: CanopyHull, lod: number, center: THREE.Vector3, radi
   const mb = new MeshBuilder(true);
   const col = new THREE.Color();
   const vert = (p: THREE.Vector3, u: number, v: number) => {
-    const dist = clamp(p.clone().sub(center).divide(radii).length(), 0, 1);
     const nz = 1 + P.colorVar * 0.35 * (hashV(p, 9) * 2 - 1);
-    col.copy(base).multiplyScalar(lerp(P.innerAO, 1, dist) * nz);
+    col.copy(base).multiplyScalar(aoAt(p) * nz);
     // same bend toward the canopy shape as the cards' normals
     const n = enAt(p);
     mb.vert(p, n, u, v, col);
@@ -3008,7 +3067,7 @@ function buildDenseCards(
   leafH: number
 ): (THREE.Mesh | null)[] {
   const palm = P.mode !== 'bush' && P.tKind === 'palm';
-  const want = !palm && (P.cCore || P.cShell > 0 || P.cNormalSrc === 'hull');
+  const want = !palm && (P.cCore || P.cShell > 0 || P.cNormalSrc === 'hull' || P.cAODepth === 'hull');
   const hull = want ? canopyHull(cards) : null;
   const all = hull && P.cShell > 0 ? cards.concat(shellCards(hull, leafH)) : cards;
   const out: (THREE.Mesh | null)[] = [buildCards(all, center, radii, lod, pieces, mats.leaf, 'Leaves', hull)];
@@ -4670,6 +4729,7 @@ export function buildObject(lod: number, pieceOverride: number | null = null) {
     meshes = buildTreeSolid(genTree(rng), lod);
   } else {
     const t = genTree(rng);
+    if (P.tKind !== 'palm') shellBias(t.cards, t.center, t.radii);
     meshes = [buildBark([...t.branches, ...t.roots], lod), ...buildDenseCards(t.cards, t.center, t.radii, lod, pieces, P.tLeafSize)];
   }
   for (const m of meshes) {
@@ -8208,6 +8268,7 @@ export const SECTIONS: SectionDef[] = [
       SL('clumpTint', 'Tint jitter per clump', 0, 1, 0.01, { onFinish: clumpCustom }),
       SL('clumpDepth', 'Back-to-front shading', 0, 0.8, 0.01, { onFinish: clumpCustom }),
       SL('clumpAO', 'Base / centre darkening', 0, 1, 0.01, { onFinish: clumpCustom }),
+      SL('clumpBackFill', 'Back fill (dark leaves behind)', 0, 1, 0.01, { onFinish: clumpCustom }),
     ],
   },
   {
@@ -8586,6 +8647,18 @@ export const SECTIONS: SectionDef[] = [
       SL('cShellSize', 'Shell card size', 0.5, 5, 0.05, { show: () => P.cShell > 0 }),
       SL('cShellVar', 'Shell size variation', 0, 0.8, 0.01, { show: () => P.cShell > 0 }),
       SL('cShellTilt', 'Shell tilt out °', 0, 70, 1, { show: () => P.cShell > 0 }),
+    ],
+  },
+  {
+    id: 'leafdepth',
+    group: 'Foliage cards',
+    title: 'Depth darkening & shell placement',
+    show: () => imgShow() && (P.mode === 'bush' || (isTree() && !isPalm())),
+    controls: [
+      OP('cAODepth', 'Depth measured from', { Ellipsoid: 'ellipsoid', 'Canopy hull surface': 'hull' }),
+      BO('cAOVert', 'Per-vertex darkening (card bases darker)'),
+      SL('cAOTrunk', 'Darken toward trunk', 0, 1, 0.01),
+      SL('tShellBias', 'Push leaves to outer shell', 0, 1, 0.01, { show: isTree }),
     ],
   },
   {
