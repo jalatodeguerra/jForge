@@ -268,6 +268,12 @@ export interface ForgeParams {
   cCoreSize: number;
   cCoreDark: number;
   cCorePts: number;
+  /** Core surface: leafy texture (auto mosaic of the leaf sheet, or a linked Texture Maker texture) or flat colour. */
+  cCoreTex: 'leaves' | 'flat';
+  cCoreTile: number;
+  /** Cut the core texture's gaps out with the alpha cutoff, for a ragged edge. */
+  cCoreCut: boolean;
+  cShellVar: number;
   /** Large cards laid on the canopy surface, facing out. */
   cShell: number;
   cShellSize: number;
@@ -370,6 +376,7 @@ export interface AssetImages {
   rockNormal?: string;
   rockRoughness?: string;
   rockAo?: string;
+  core?: string;
   [key: string]: string | undefined;
 }
 
@@ -532,6 +539,7 @@ export interface RuntimeResources {
   rockNormalTex: THREE.Texture | null;
   rockRoughnessTex: THREE.Texture | null;
   rockAoTex: THREE.Texture | null;
+  coreTex?: THREE.Texture | null;
 }
 
 export interface GroupItem {
@@ -834,7 +842,7 @@ export interface TextureGraphRecord {
   filter?: 'linear' | 'nearest';
 }
 
-export type TextureApplyTarget = 'bark' | 'rock' | 'ground' | 'leaf' | 'grass' | 'clump' | 'card';
+export type TextureApplyTarget = 'bark' | 'rock' | 'ground' | 'leaf' | 'grass' | 'clump' | 'card' | 'core';
 
 export type TextureOutputChannel = 'albedo' | 'normal' | 'roughness' | 'ao' | 'height';
 

@@ -1272,6 +1272,7 @@ export const state: {
   rockNormalTex: THREE.Texture | null;
   rockRoughnessTex: THREE.Texture | null;
   rockAoTex: THREE.Texture | null;
+  coreTex: THREE.Texture | null;
 } = (() => {
   const g = makeGrassAtlas();
   const l = makeLeafAtlas(P.tLeafSheet);
@@ -1287,6 +1288,7 @@ export const state: {
     rockNormalTex: null,
     rockRoughnessTex: null,
     rockAoTex: null,
+    coreTex: null,
   };
 })();
 
@@ -1324,6 +1326,13 @@ export function syncMaterials(preview = true) {
     m.needsUpdate = true;
   }
   mats.bark.map = state.bark;
+  const coreMap = P.cCoreTex === 'flat' ? null : state.coreTex || autoCoreTex(curAtlas());
+  if (mats.core.map !== coreMap || mats.core.alphaTest !== (P.cCoreCut ? P.alphaCut : 0)) {
+    mats.core.map = coreMap;
+    mats.core.alphaTest = P.cCoreCut ? P.alphaCut : 0;
+    mats.core.alphaToCoverage = !!P.alphaCov && P.cCoreCut;
+    mats.core.needsUpdate = true;
+  }
   mats.bark.normalMap = state.barkNormalTex;
   mats.bark.roughnessMap = state.barkRoughnessTex;
   mats.bark.aoMap = state.barkAoTex;
@@ -2643,7 +2652,7 @@ function buildCards(
   hull: CanopyHull | null = null
 ) {
   const keep = [1, 0.5, 0.25][lod];
-  const enAt = hull && P.cNormalSrc === 'hull' ? hullNormalFn(hull) : (q: THREE.Vector3) => q.clone().sub(center).divide(radii).normalize();
+  const enAt = canopyNormalFn(center, radii, hull);
   const grow = Math.pow(1 / keep, 0.5);
   const mb = new MeshBuilder(true);
   const tint = new THREE.Color(P.tint);
@@ -2831,21 +2840,117 @@ function atlasAverage(atlas: Atlas) {
   return c;
 }
 
-// Solid core under the cards. Gaps between cards then show dark leaf colour
-// instead of sky, so a sparse card set reads as a full canopy.
-function buildCanopyCore(h: CanopyHull, lod: number) {
+/** Direction canopy normals bend toward: the ellipsoid, or the soft hull when "Normals follow" is hull. */
+function canopyNormalFn(center: THREE.Vector3, radii: THREE.Vector3, hull: CanopyHull | null) {
+  return hull && P.cNormalSrc === 'hull' ? hullNormalFn(hull) : (q: THREE.Vector3) => q.clone().sub(center).divide(radii).normalize();
+}
+
+// Tileable leaf mosaic stamped from the leaf sheet's own pieces. Used on the
+// canopy core when no Texture Maker texture is linked, so the core shows the
+// same leaves as the cards instead of a flat colour.
+const coreTexCache = new WeakMap<Atlas, { key: string; tex: THREE.DataTexture }>();
+function autoCoreTex(atlas: Atlas) {
+  const pcs = atlas.pieces.filter((p) => p.on !== false);
+  const key = pcs.map((p) => [p.x0, p.y0, p.x1, p.y1].join(',')).join('|') + '/' + Math.round(P.alphaCut * 255);
+  const hit = coreTexCache.get(atlas);
+  if (hit && hit.key === key) return hit.tex;
+  const S = 256;
+  const out = new Uint8Array(S * S * 4);
+  const avg = atlasAverage(atlas).clone().convertLinearToSRGB();
+  // gaps: darker leaf colour, low alpha so "Cut out" can remove them
+  for (let i = 0; i < S * S; i++) {
+    out[i * 4] = avg.r * 255 * 0.45;
+    out[i * 4 + 1] = avg.g * 255 * 0.45;
+    out[i * 4 + 2] = avg.b * 255 * 0.45;
+    out[i * 4 + 3] = 64;
+  }
+  const d = atlas.data;
+  const W = atlas.W;
+  const cut = Math.round(P.alphaCut * 255);
+  const rng = new RNG(4242);
+  const list = pcs.length ? pcs : atlas.pieces;
+  for (let k = 0; k < 90 && list.length; k++) {
+    const pc = list[Math.floor(rng.next() * list.length)];
+    const pw = Math.max(1, pc.x1 - pc.x0);
+    const ph = Math.max(1, pc.y1 - pc.y0);
+    const size = S * rng.range(0.22, 0.38);
+    const sx = size * Math.min(1, pw / ph);
+    const sy = size * Math.min(1, ph / pw);
+    const cx = rng.next() * S;
+    const cy = rng.next() * S;
+    const a = rng.next() * Math.PI * 2;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    const shade = rng.range(0.75, 1.1);
+    const R = Math.ceil(Math.hypot(sx, sy) / 2);
+    for (let y = -R; y <= R; y++) {
+      for (let x = -R; x <= R; x++) {
+        const lx = (x * ca + y * sa) / sx + 0.5;
+        const ly = (-x * sa + y * ca) / sy + 0.5;
+        if (lx < 0 || lx >= 1 || ly < 0 || ly >= 1) continue;
+        const px = pc.x0 + Math.floor(lx * pw);
+        const py = pc.y0 + Math.floor(ly * ph);
+        const si = (py * W + px) * 4;
+        if (d[si + 3] < cut) continue;
+        const ox = (((Math.round(cx + x) % S) + S) % S) | 0;
+        const oy = (((Math.round(cy + y) % S) + S) % S) | 0;
+        const oi = (oy * S + ox) * 4;
+        out[oi] = Math.min(255, d[si] * shade);
+        out[oi + 1] = Math.min(255, d[si + 1] * shade);
+        out[oi + 2] = Math.min(255, d[si + 2] * shade);
+        out[oi + 3] = 255;
+      }
+    }
+  }
+  if (hit) hit.tex.dispose();
+  const tex = new THREE.DataTexture(out, S, S, THREE.RGBAFormat);
+  tex.name = 'CanopyCoreAuto';
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  coreTexCache.set(atlas, { key, tex });
+  return tex;
+}
+
+// Solid core under the cards. Gaps between cards then show leaves instead of
+// sky. Colour, darkening and normals follow the same rules as the cards around
+// it, so the core reads as more leaves rather than a separate blob.
+function buildCanopyCore(h: CanopyHull, lod: number, center: THREE.Vector3, radii: THREE.Vector3) {
   const m = hullSurface(h, P.cCoreSize, [2, 2, 1][lod]);
-  const base = atlasAverage(curAtlas()).clone().multiply(new THREE.Color(P.tint)).multiplyScalar(P.cCoreDark);
-  const box = new THREE.Box3().setFromPoints(m.pts);
-  const hy = Math.max(1e-3, box.max.y - box.min.y);
+  const enAt = canopyNormalFn(center, radii, h);
+  const textured = P.cCoreTex !== 'flat';
+  // average card tint (cardTint darkens by up to colorVar * 0.6)
+  const base = (textured ? new THREE.Color(1, 1, 1) : atlasAverage(curAtlas()).clone())
+    .multiply(new THREE.Color(P.tint))
+    .multiplyScalar(P.cCoreDark * (1 - P.colorVar * 0.3));
+  const ext = new THREE.Box3().setFromPoints(m.pts).getSize(V()).multiplyScalar(0.5).max(V(1e-3, 1e-3, 1e-3));
+  const tile = Math.max(0.25, P.cCoreTile);
   const mb = new MeshBuilder(true);
   const col = new THREE.Color();
-  m.pts.forEach((p, i) => {
-    const t = clamp((p.y - box.min.y) / hy, 0, 1);
-    col.copy(base).multiplyScalar(lerp(lerp(1, 0.55, P.innerAO), 1, t));
-    mb.vert(p, m.vn[i], 0.5, 0.5, col);
-  });
-  for (const [a, b, c] of m.faces) mb.tri(a, b, c);
+  const vert = (p: THREE.Vector3, u: number, v: number) => {
+    const dist = clamp(p.clone().sub(center).divide(radii).length(), 0, 1);
+    const nz = 1 + P.colorVar * 0.35 * (hashV(p, 9) * 2 - 1);
+    col.copy(base).multiplyScalar(lerp(P.innerAO, 1, dist) * nz);
+    // same bend toward the canopy shape as the cards' normals
+    const n = enAt(p);
+    mb.vert(p, n, u, v, col);
+  };
+  for (const [a, b, c] of m.faces) {
+    const uv = [a, b, c].map((i) => {
+      const d = m.pts[i].clone().sub(h.cen).divide(ext).normalize();
+      return [Math.atan2(d.z, d.x) / (Math.PI * 2) + 0.5, Math.acos(clamp(d.y, -1, 1)) / Math.PI];
+    });
+    // keep a triangle on one side of the atan seam
+    const us = uv.map((q) => q[0]);
+    if (Math.max(...us) - Math.min(...us) > 0.5) for (const q of uv) if (q[0] < 0.5) q[0] += 1;
+    const o = mb.count;
+    [a, b, c].forEach((i, k) => vert(m.pts[i], uv[k][0] * tile * 2, uv[k][1] * tile));
+    mb.tri(o, o + 1, o + 2);
+  }
   const mesh = new THREE.Mesh(mb.build(), mats.core);
   mesh.name = 'CanopyCore';
   partsOf.set(mesh, { core: m.faces.length });
@@ -2878,7 +2983,7 @@ function shellCards(h: CanopyHull, leafH: number): CardSpec[] {
     t.normalize().applyAxisAngle(nrm, rng.sym() * 0.9);
     const dir = t.multiplyScalar(Math.cos(tilt)).addScaledVector(nrm, Math.sin(tilt)).normalize();
     const side = V().crossVectors(dir, nrm).normalize();
-    const hh = leafH * P.cShellSize * rng.jitter(1, 0.25);
+    const hh = leafH * P.cShellSize * rng.jitter(1, P.cShellVar);
     out.push({
       base: p.addScaledVector(dir, -hh * 0.5),
       dir,
@@ -2907,7 +3012,7 @@ function buildDenseCards(
   const hull = want ? canopyHull(cards) : null;
   const all = hull && P.cShell > 0 ? cards.concat(shellCards(hull, leafH)) : cards;
   const out: (THREE.Mesh | null)[] = [buildCards(all, center, radii, lod, pieces, mats.leaf, 'Leaves', hull)];
-  if (hull && P.cCore) out.push(buildCanopyCore(hull, lod));
+  if (hull && P.cCore) out.push(buildCanopyCore(hull, lod, center, radii));
   return out;
 }
 
@@ -5728,6 +5833,7 @@ const rtFromState = (): RuntimeResources => ({
   rockNormalTex: state.rockNormalTex,
   rockRoughnessTex: state.rockRoughnessTex,
   rockAoTex: state.rockAoTex,
+  coreTex: state.coreTex,
 });
 
 function applyRT(rt: RuntimeResources) {
@@ -5745,6 +5851,7 @@ function applyRT(rt: RuntimeResources) {
   state.rockNormalTex = rt.rockNormalTex || null;
   state.rockRoughnessTex = rt.rockRoughnessTex || null;
   state.rockAoTex = rt.rockAoTex || null;
+  state.coreTex = rt.coreTex || null;
 }
 
 const captureRT = (id: string | null) => {
@@ -5803,6 +5910,7 @@ export function ensureRuntime(a: AssetRecord): Promise<RuntimeResources> {
       rockNormalTex: null,
       rockRoughnessTex: null,
       rockAoTex: null,
+      coreTex: null,
     };
     const mk = (img: HTMLImageElement, name: string) => {
       const r = splitImage(img, prm);
@@ -5841,6 +5949,7 @@ export function ensureRuntime(a: AssetRecord): Promise<RuntimeResources> {
       t.channel = 0;
       rt.rockAoTex = t;
     }
+    if (im.core) rt.coreTex = finishTex(new THREE.Texture(await loadDataImage(im.core)), true);
     applyPieceSettings(rt.baseGrass, pc.grass);
     applyPieceSettings(rt.baseLeaf, pc.leafBase);
     rt.grass = rt.baseGrass;
@@ -5893,6 +6002,7 @@ function disposeRT(rt: RuntimeResources | undefined) {
     rt.rockNormalTex,
     rt.rockRoughnessTex,
     rt.rockAoTex,
+    rt.coreTex,
   ]) {
     if (t && !seen.has(t)) {
       seen.add(t);
@@ -6219,6 +6329,7 @@ export function newAsset() {
       rockNormalTex: null,
       rockRoughnessTex: null,
       rockAoTex: null,
+      coreTex: null,
     });
     ed = { id: null, images: {}, created: 0, draft: false };
     Object.assign(uiState, UIS0);
@@ -6563,6 +6674,20 @@ export async function applyTextureToAsset(
   const res = evaluateTextureGraph(rec.nodes, rec.edges, evalSize, { selfId: rec.id, thumbs: false, targetNodeId: opts?.nodeId });
   const selectedUrl = opts?.nodeId ? res.nodeDataUrls[opts.nodeId] : '';
   const albedoUrl = selectedUrl || res.channelDataUrls.albedo || res.channels.albedo.toDataURL('image/png');
+  if (target === 'core') {
+    const img = await loadDataImage(albedoUrl);
+    if (stale()) return false;
+    if (state.coreTex) state.coreTex.dispose();
+    state.coreTex = finishTex(new THREE.Texture(img), true, true);
+    ed.images.core = albedoUrl;
+    if (!opts?.refresh) Object.assign(P, { cCore: true, cCoreTex: 'leaves' });
+    noteTexLink(target, rec, opts);
+    syncMaterials();
+    rebuild();
+    onEdited();
+    notify();
+    return true;
+  }
   if (target === 'bark' || target === 'rock') {
     const normalUrl = res.channelDataUrls.normal || res.channels.normal.toDataURL('image/png');
     const roughnessUrl = res.channelDataUrls.roughness || res.channels.roughness.toDataURL('image/png');
@@ -7035,6 +7160,7 @@ export function collectStudioImages(opts: { includeRender?: boolean } = {}): Stu
     ['rockNormal', 'Rock Normal'],
     ['rockRoughness', 'Rock Roughness'],
     ['rockAo', 'Rock AO'],
+    ['core', 'Canopy Core'],
   ];
   const knownImageKeys = new Set<string>(mapLabels.map(([k]) => String(k)));
 
@@ -7845,6 +7971,15 @@ export const actions = {
     notify();
     schedule();
   },
+  resetCore: () => {
+    delete ed.images.core;
+    dropTexLink('core');
+    if (state.coreTex) state.coreTex.dispose();
+    state.coreTex = null;
+    onEdited();
+    schedule();
+    notify();
+  },
   resetBark: () => {
     delete ed.images.bark;
     dropTexLink('bark');
@@ -8442,9 +8577,14 @@ export const SECTIONS: SectionDef[] = [
       SL('cCorePts', 'Hull detail (points)', 6, 64, 1, { show: () => P.cNormalSrc === 'hull' || P.cCore || P.cShell > 0 }),
       BO('cCore', 'Solid canopy core'),
       SL('cCoreSize', 'Core size', 0.4, 1.05, 0.01, { show: () => P.cCore }),
-      SL('cCoreDark', 'Core brightness', 0.1, 1.2, 0.01, { show: () => P.cCore }),
+      SL('cCoreDark', 'Core brightness', 0.1, 1.5, 0.01, { show: () => P.cCore }),
+      OP('cCoreTex', 'Core surface', { 'Leaves (texture)': 'leaves', 'Flat colour': 'flat' }, { show: () => P.cCore }),
+      SL('cCoreTile', 'Leaf texture tiling', 0.5, 10, 0.1, { show: () => P.cCore && P.cCoreTex !== 'flat' }),
+      BO('cCoreCut', 'Cut out gaps (ragged edge)', { show: () => P.cCore && P.cCoreTex !== 'flat' }),
+      AC('resetCore', 'Use auto leaf texture', () => actions.resetCore(), { show: () => P.cCore && P.cCoreTex !== 'flat' && !!state.coreTex }),
       SL('cShell', 'Shell cards', 0, 200, 1),
       SL('cShellSize', 'Shell card size', 0.5, 5, 0.05, { show: () => P.cShell > 0 }),
+      SL('cShellVar', 'Shell size variation', 0, 0.8, 0.01, { show: () => P.cShell > 0 }),
       SL('cShellTilt', 'Shell tilt out °', 0, 70, 1, { show: () => P.cShell > 0 }),
     ],
   },

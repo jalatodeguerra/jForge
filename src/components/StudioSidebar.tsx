@@ -353,6 +353,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
         grass: 'grass sheet',
         clump: 'clump source',
         card: 'single card',
+        core: 'canopy core',
       };
       showInfo(`<b>Applied ${rec ? rec.name : 'texture'} to ${labels[target]}</b>`, 2000);
     }
@@ -1176,6 +1177,14 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
                           >
                             Card
                           </button>
+                          <button
+                            type="button"
+                            className="btn sm"
+                            title="Apply as the canopy core's leaf texture (turns the core on)"
+                            onClick={() => void handleApplyTexture(tex.id, 'core')}
+                          >
+                            Core
+                          </button>
                         </>
                       ) : P.mode === 'tree' ? (
                         <>
@@ -1202,6 +1211,14 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
                             onClick={() => void handleApplyTexture(tex.id, 'clump')}
                           >
                             Clump
+                          </button>
+                          <button
+                            type="button"
+                            className="btn sm"
+                            title="Apply as the canopy core's leaf texture (turns the core on)"
+                            onClick={() => void handleApplyTexture(tex.id, 'core')}
+                          >
+                            Core
                           </button>
                         </>
                       ) : null}
