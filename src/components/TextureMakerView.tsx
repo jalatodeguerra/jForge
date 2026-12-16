@@ -1208,6 +1208,7 @@ const TextureMakerInner: React.FC = () => {
           bark: 'Bark (PBR)',
           rock: 'Rock (PBR)',
           ground: 'Scatter Ground (PBR)',
+          core: 'Canopy Core',
         };
         flashStatus(
           target === 'ground'
@@ -1465,6 +1466,13 @@ const TextureMakerInner: React.FC = () => {
                 onClick={() => void handleApplyToAsset('card')}
               >
                 Apply as Single Card
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => void handleApplyToAsset('core')}
+              >
+                Apply as Canopy Core
               </button>
               <div className="tex-menu-sep" />
               <button

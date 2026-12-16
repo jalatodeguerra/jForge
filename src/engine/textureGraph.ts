@@ -1144,6 +1144,28 @@ const FOLIAGE_TEMPLATES: Record<string, () => { nodes: TextureGraphNode[]; edges
       [mkEdge('n_leaf', 'n_clump', 'leaf')]
     ),
   'Grass Tuft': () => foliageGraph([], createTextureNode('grass_tuft', { x: 40, y: 80 }, {}, 'n_grass')),
+  // Tileable leaf mass for the canopy core: drop it on the "Canopy core" slot.
+  'Canopy Core': () => {
+    const nodes: TextureGraphNode[] = [
+      createTextureNode('leaf', { x: 40, y: 80 }, { stem: 0.08 }, 'n_leaf'),
+      createTextureNode('leaf_clump', { x: 320, y: 80 }, { count: 20, leafSize: 0.42, spread: 0.75, twig: 0.004 }, 'n_clump'),
+      createTextureNode('tile_sampler', { x: 600, y: 80 }, { tileX: 3, tileY: 3, scale: 1.4, scaleRand: 0.3, rotRand: 1, posRand: 0.45, lumRand: 0.3, blendMode: 'alpha', seed: 5 }, 'n_tile'),
+      createTextureNode('solid_color', { x: 600, y: 360 }, { color: '#1c3312' }, 'n_bg'),
+      createTextureNode('blend', { x: 880, y: 160 }, { mode: 'mix', opacity: 1 }, 'n_blend'),
+      createTextureNode('normal', { x: 1160, y: 260 }, { strength: 3, invertY: 'no' }, 'n_normal'),
+      createTextureNode('output', { x: 1440, y: 140 }, { roughnessDefault: 0.7, aoDefault: 1 }, 'n_out'),
+    ];
+    const edges: TextureGraphEdge[] = [
+      mkEdge('n_leaf', 'n_clump', 'leaf'),
+      mkEdge('n_clump', 'n_tile', 'in'),
+      mkEdge('n_bg', 'n_blend', 'a'),
+      mkEdge('n_tile', 'n_blend', 'b'),
+      mkEdge('n_blend', 'n_out', 'albedo'),
+      mkEdge('n_tile', 'n_normal', 'in'),
+      mkEdge('n_normal', 'n_out', 'normal'),
+    ];
+    return { nodes, edges };
+  },
   'Pine Bark': () =>
     foliageGraph(
       [],

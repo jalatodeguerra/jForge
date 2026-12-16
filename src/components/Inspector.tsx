@@ -28,9 +28,11 @@ import { ControlRow } from './InspectorControl';
 import type { TextureApplyTarget } from '../engine/types';
 import { ScatterPanel } from './ScatterPanel';
 
-const SLOT_LABEL: Record<string, string> = { bark: 'Bark', leaf: 'Leaf sheet', grass: 'Grass sheet', rock: 'Rock surface' };
+const SLOT_LABEL: Record<string, string> = { bark: 'Bark', leaf: 'Leaf sheet', grass: 'Grass sheet', rock: 'Rock surface', core: 'Canopy core' };
 function slotsFor(mode: string): TextureApplyTarget[] {
-  return mode === 'tree' ? ['bark', 'leaf'] : mode === 'bush' ? ['leaf'] : mode === 'grass' ? ['grass'] : mode === 'rock' ? ['rock'] : [];
+  // the canopy core slot shows once the core is on (cards style, not palms)
+  const core: TextureApplyTarget[] = P.cCore && P.style === 'cards' && !(mode === 'tree' && P.tKind === 'palm') ? ['core'] : [];
+  return mode === 'tree' ? ['bark', 'leaf', ...core] : mode === 'bush' ? ['leaf', ...core] : mode === 'grass' ? ['grass'] : mode === 'rock' ? ['rock'] : [];
 }
 
 /** Slots that accept a texture dragged from the library; a linked texture keeps updating the asset as its graph changes. */
