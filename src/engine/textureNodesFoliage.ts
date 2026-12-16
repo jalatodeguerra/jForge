@@ -13,29 +13,30 @@
  */
 import type { TextureNodeDef } from './types';
 import type { ExtraNodeSpec } from './textureNodesExtra';
+import { GLSL_LUT, LUT_N, curveLut, densityLut } from './rampCurve';
 
 type P = Record<string, number | string>;
-const num = (p: P, k: string, d: number): number => {
+export const num = (p: P, k: string, d: number): number => {
   const n = Number(p[k]);
   return Number.isFinite(n) ? n : d;
 };
-const str = (p: P, k: string, d: string): string => (typeof p[k] === 'string' ? (p[k] as string) : d);
-const hex = (v: unknown): number[] => {
+export const str = (p: P, k: string, d: string): string => (typeof p[k] === 'string' ? (p[k] as string) : d);
+export const hex = (v: unknown): number[] => {
   const m = /^#?([0-9a-f]{6})$/i.exec(String(v || ''));
   if (!m) return [0.5, 0.5, 0.5];
   const n = parseInt(m[1], 16);
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 };
-const pick = (p: P, k: string, opts: string[], d: string): { i: number } => ({ i: Math.max(0, opts.indexOf(str(p, k, d))) });
-const outIdx = (p: P) => pick(p, 'output', ['color', 'height', 'mask'], 'color');
+export const pick = (p: P, k: string, opts: string[], d: string): { i: number } => ({ i: Math.max(0, opts.indexOf(str(p, k, d))) });
+export const outIdx = (p: P) => pick(p, 'output', ['color', 'height', 'mask'], 'color');
 
-const OUTPUTS = [
+export const OUTPUTS = [
   { id: 'out', label: 'Color' },
   { id: 'height', label: 'Height' },
   { id: 'mask', label: 'Mask' },
 ];
-const PORT_PARAMS = { height: { output: 'height' }, mask: { output: 'mask' } };
-const OUTPUT_PARAM: TextureNodeDef['params'][number] = {
+export const PORT_PARAMS = { height: { output: 'height' }, mask: { output: 'mask' } };
+export const OUTPUT_PARAM: TextureNodeDef['params'][number] = {
   key: 'output',
   label: 'Output',
   type: 'select',
@@ -46,9 +47,9 @@ const OUTPUT_PARAM: TextureNodeDef['params'][number] = {
   ],
   default: 'color',
 };
-const SEED = (d = 1): TextureNodeDef['params'][number] => ({ key: 'seed', label: 'Seed', type: 'range', min: 0, max: 999, step: 1, default: d });
+export const SEED = (d = 1): TextureNodeDef['params'][number] => ({ key: 'seed', label: 'Seed', type: 'range', min: 0, max: 999, step: 1, default: d });
 
-const HEAD = `#version 300 es
+export const FOLIAGE_HEAD = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 outColor;
@@ -114,7 +115,7 @@ void emit(vec3 col, float a, float h) {
 `;
 
 /* ---------------------------------------------------------------- Bark */
-const FS_BARK = `${HEAD}
+const FS_BARK = `${FOLIAGE_HEAD}
 uniform int u_type; // 0 furrowed, 1 plated, 2 birch, 3 fibrous, 4 ringed
 uniform float u_cols;
 uniform float u_rows;
@@ -230,7 +231,7 @@ void main() {
 `;
 
 /* ---------------------------------------------------------------- Leaf */
-const FS_LEAF = `${HEAD}
+const FS_LEAF = `${FOLIAGE_HEAD}
 uniform int u_shape; // 0 ovate, 1 lanceolate, 2 round, 3 heart, 4 maple, 5 oak, 6 needle, 7 palm frond
 uniform float u_length;
 uniform float u_width;
@@ -372,7 +373,7 @@ void main() {
 `;
 
 /* ---------------------------------------------------------------- Leaf Clump */
-const FS_CLUMP = `${HEAD}
+const FS_CLUMP = `${FOLIAGE_HEAD}
 uniform sampler2D u_leaf;
 uniform sampler2D u_leaf2;
 uniform int u_has_leaf;
@@ -389,6 +390,9 @@ uniform vec3 u_twigCol;
 uniform float u_shade;
 uniform float u_colorVar;
 uniform float u_backFill;
+uniform float u_dist[${LUT_N}];
+uniform float u_sizeAlong[${LUT_N}];
+${GLSL_LUT}
 const float PI = 3.14159265;
 const int MAXN = 96;
 // built-in leaf when nothing is plugged in: base at (0.5, 0), tip at (0.5, 1)
@@ -472,7 +476,8 @@ void main() {
       ang = th;
     } else {
       // along the stem, alternating sides; drooping leaves hang down
-      float s = useStem ? mix(0.1, 0.98, fi) : fi;
+      // Density Along Twig: evenly spaced fi through the inverse CDF bunches leaves where the curve is high
+      float s = useStem ? mix(0.1, 0.98, lutF(u_dist, fi)) : fi;
       if (i == N - 1 && u_layout != 3) s = 1.0;
       base = stemAt(s);
       vec2 tg = normalize(stemAt(min(1.0, s + 0.02)) - stemAt(max(0.0, s - 0.02)));
@@ -483,8 +488,12 @@ void main() {
       if (i == N - 1 && u_layout != 3) ang = tAng + (r2.x - 0.5) * 0.2;
       if (u_layout == 3) ang = mix(ang, PI * sign(ang + 0.0001), 0.55);
       len *= mix(1.0, 0.7, s * (u_layout == 1 ? 0.6 : 0.2));
+      len *= lutF(u_sizeAlong, s);
       depth = 0.3 + 0.7 * r3.y;
     }
+    // Size Along (radial layouts: from the first leaf drawn to the last)
+    if (u_layout == 0 || u_layout == 2) len *= lutF(u_sizeAlong, fi);
+    if (len < 0.004) continue;
     vec2 dir = vec2(sin(ang), cos(ang));
     vec2 q = p - base;
     float along = dot(q, dir);
@@ -520,7 +529,7 @@ void main() {
 `;
 
 /* ---------------------------------------------------------------- Grass Tuft */
-const FS_GRASS = `${HEAD}
+const FS_GRASS = `${FOLIAGE_HEAD}
 uniform float u_count;
 uniform float u_height;
 uniform float u_heightRand;
@@ -751,6 +760,8 @@ const leafClump: ExtraNodeSpec = {
       { key: 'shade', label: 'Inner Shade', type: 'range', min: 0, max: 1, step: 0.05, default: 0.5 },
       { key: 'colorVar', label: 'Color Variation', type: 'range', min: 0, max: 1, step: 0.05, default: 0.35 },
       { key: 'backFill', label: 'Back Fill', type: 'range', min: 0, max: 1, step: 0.05, default: 0 },
+      { key: 'density', label: 'Density Along Twig', type: 'curve', default: '[[0,0.5],[1,0.5]]', inspectorOnly: true },
+      { key: 'sizeAlong', label: 'Leaf Size Along Twig', type: 'curve', default: '[[0,1],[1,1]]', inspectorOnly: true },
       SEED(),
       OUTPUT_PARAM,
     ],
@@ -773,6 +784,8 @@ const leafClump: ExtraNodeSpec = {
     u_shade: num(p, 'shade', 0.5),
     u_colorVar: num(p, 'colorVar', 0.35),
     u_backFill: num(p, 'backFill', 0),
+    u_dist: { fv: densityLut(p.density ?? '[[0,0.5],[1,0.5]]') },
+    u_sizeAlong: { fv: curveLut(p.sizeAlong ?? '[[0,1],[1,1]]') },
     u_seed: { i: Math.round(num(p, 'seed', 1)) },
     u_out: outIdx(p),
   }),

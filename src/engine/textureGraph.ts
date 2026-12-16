@@ -11,7 +11,47 @@ import type {
 import { makeZip } from './zip';
 import { saveBlob } from '../platform/saveFile';
 import { godotSafe, makeStandardMaterialTres } from './godotExport';
+import * as THREE from 'three';
 import { EXTRA_NODES } from './textureNodesExtra';
+import { bakeMesh, type BakeOutput, type BakeView } from './meshBake';
+import { DEFAULT_CURVE, GLSL_LUT, LUT_N, curveLut, gradientLut, isIdentityCurve, serializeGradient, type GradientInterp } from './rampCurve';
+
+/** Color Ramp saves from before the gradient widget: c0..c3 at 0, p1, p2, 1. */
+function legacyRamp(p: Record<string, number | string>): string {
+  const c = (k: string, d: string) => (typeof p[k] === 'string' && /^#[0-9a-f]{6}$/i.test(p[k] as string) ? (p[k] as string) : d);
+  const n = (k: string, d: number) => (Number.isFinite(Number(p[k])) && p[k] !== '' && p[k] !== undefined ? Number(p[k]) : d);
+  const p1 = Math.min(0.98, Math.max(0.01, n('p1', 0.33)));
+  const p2 = Math.min(0.99, Math.max(p1 + 0.01, n('p2', 0.67)));
+  if (p.interpolation === 'step') {
+    // the old Step mode switched colour at the middle of each segment
+    return serializeGradient([
+      [0, c('c0', '#161914')],
+      [p1 / 2, c('c1', '#3d5c28')],
+      [(p1 + p2) / 2, c('c2', '#71993e')],
+      [(p2 + 1) / 2, c('c3', '#bed47b')],
+      [1, c('c3', '#bed47b')],
+    ]);
+  }
+  return serializeGradient([
+    [0, c('c0', '#161914')],
+    [p1, c('c1', '#3d5c28')],
+    [p2, c('c2', '#71993e')],
+    [1, c('c3', '#bed47b')],
+  ]);
+}
+const rampLutCache = new Map<string, number[]>();
+function rampLutFor(params: Record<string, number | string>): number[] {
+  const src = typeof params.ramp === 'string' ? params.ramp : legacyRamp(params);
+  const interp = String(params.interpolation ?? 'smooth') as GradientInterp;
+  const key = interp + src;
+  let lut = rampLutCache.get(key);
+  if (!lut) {
+    lut = gradientLut(src, interp);
+    if (rampLutCache.size > 256) rampLutCache.clear();
+    rampLutCache.set(key, lut);
+  }
+  return lut;
+}
 
 /* ============================================================================
    NODE DEFINITIONS
@@ -680,12 +720,14 @@ const BASE_NODE_DEFS = {
     inputs: [{ id: 'in', label: 'In' }],
     outputs: [{ id: 'out', label: 'Out' }],
     params: [
-      { key: 'c0', label: 'Stop 0', type: 'color', default: '#161914' },
-      { key: 'c1', label: 'Stop 1', type: 'color', default: '#3d5c28' },
-      { key: 'c2', label: 'Stop 2', type: 'color', default: '#71993e' },
-      { key: 'c3', label: 'Stop 3', type: 'color', default: '#bed47b' },
-      { key: 'p1', label: 'Pos 1', type: 'range', min: 0.05, max: 0.48, step: 0.02, default: 0.33 },
-      { key: 'p2', label: 'Pos 2', type: 'range', min: 0.52, max: 0.95, step: 0.02, default: 0.67 },
+      {
+        key: 'ramp',
+        label: 'Ramp',
+        type: 'gradient',
+        default: '[[0,"#161914"],[0.33,"#3d5c28"],[0.67,"#71993e"],[1,"#bed47b"]]',
+        // saves from before the gradient widget stored 4 colors + 2 positions
+        fallback: (p) => legacyRamp(p),
+      },
       {
         key: 'interpolation',
         label: 'Interp',
@@ -693,9 +735,20 @@ const BASE_NODE_DEFS = {
         options: [
           { value: 'linear', label: 'Linear' },
           { value: 'smooth', label: 'Smooth' },
-          { value: 'step', label: 'Step' },
+          { value: 'step', label: 'Constant' },
         ],
         default: 'smooth',
+      },
+      {
+        key: 'source',
+        label: 'Map From',
+        type: 'select',
+        options: [
+          { value: 'luma', label: 'Luminance' },
+          { value: 'r', label: 'Red' },
+          { value: 'alpha', label: 'Alpha' },
+        ],
+        default: 'luma',
       },
     ],
   },
@@ -1036,19 +1089,103 @@ const TEX_REF_NODE_DEF: TextureNodeDef = {
   params: [{ key: 'tex', label: 'Texture', type: 'texture', default: '' }],
 };
 
+const MESH_BAKE_NODE_DEF: TextureNodeDef = {
+  type: 'mesh_bake',
+  label: 'Bake from Mesh',
+  category: 'Generator',
+  inputs: [],
+  outputs: [
+    { id: 'out', label: 'Color' },
+    { id: 'normal', label: 'Normal' },
+    { id: 'height', label: 'Height' },
+    { id: 'mask', label: 'Mask' },
+  ],
+  portParams: { normal: { output: 'normal' }, height: { output: 'height' }, mask: { output: 'mask' } },
+  params: [
+    { key: 'asset', label: 'Asset', type: 'asset', default: '' },
+    {
+      key: 'view',
+      label: 'View',
+      type: 'select',
+      options: [
+        { value: 'front', label: 'Front' },
+        { value: 'side', label: 'Side' },
+        { value: 'back', label: 'Back' },
+        { value: 'top', label: 'Top (rosette)' },
+      ],
+      default: 'front',
+    },
+    { key: 'margin', label: 'Margin', type: 'range', min: 0, max: 0.3, step: 0.01, default: 0.03 },
+    {
+      key: 'align',
+      label: 'Framing',
+      type: 'select',
+      options: [
+        { value: 'base', label: 'Base on bottom edge' },
+        { value: 'center', label: 'Centered' },
+      ],
+      default: 'base',
+    },
+    {
+      key: 'lod',
+      label: 'Mesh LOD',
+      type: 'select',
+      options: [
+        { value: '0', label: 'LOD0 (full)' },
+        { value: '1', label: 'LOD1' },
+        { value: '2', label: 'LOD2' },
+      ],
+      default: '0',
+    },
+    {
+      key: 'output',
+      label: 'Output',
+      type: 'select',
+      options: [
+        { value: 'color', label: 'Color' },
+        { value: 'normal', label: 'Normal' },
+        { value: 'height', label: 'Height' },
+        { value: 'mask', label: 'Mask' },
+      ],
+      default: 'color',
+    },
+  ],
+};
+
 const GROUP_NODE_DEF: TextureNodeDef = { type: 'group', label: 'Group', category: 'Filter', inputs: [], outputs: [{ id: 'out', label: 'Out' }], params: [] };
 
 export const NODE_DEFS: Record<TextureNodeType, TextureNodeDef> = {
   ...BASE_NODE_DEFS,
   group: GROUP_NODE_DEF,
   tex_ref: TEX_REF_NODE_DEF,
+  mesh_bake: MESH_BAKE_NODE_DEF,
   ...(Object.fromEntries(Object.entries(EXTRA_NODES).map(([k, v]) => [k, v!.def])) as Partial<Record<TextureNodeType, TextureNodeDef>>),
 } as Record<TextureNodeType, TextureNodeDef>;
+
+/** Generators that get an inspector-only Contrast Curve applied after they render. */
+const REMAP_NODES = new Set<string>(['simplex', 'voronoi', 'fibers', 'musgrave', 'cellular_fbm', 'scratches', 'veins', 'wave']);
+for (const t of REMAP_NODES) {
+  const d = NODE_DEFS[t as TextureNodeType];
+  if (d && !d.params.some((p) => p.key === 'remap'))
+    d.params.push({ key: 'remap', label: 'Contrast Curve', type: 'curve', default: DEFAULT_CURVE, inspectorOnly: true });
+}
 
 export function getDefaultParams(nodeType: TextureNodeType): Record<string, number | string> {
   const def = NODE_DEFS[nodeType];
   const out: Record<string, number | string> = {};
   for (const p of def.params) out[p.key] = p.default;
+  return out;
+}
+
+/**
+ * A node's params with defaults filled in. A param with a `fallback` (e.g. a
+ * curve/gradient that replaced older fixed sliders) is derived from the node's
+ * own legacy params instead of the default, so old saves render unchanged.
+ */
+export function withDefaults(nodeType: TextureNodeType, params?: Record<string, number | string>): Record<string, number | string> {
+  const own = params || {};
+  const out: Record<string, number | string> = { ...getDefaultParams(nodeType), ...own };
+  for (const p of NODE_DEFS[nodeType]?.params || []) if (p.fallback && own[p.key] === undefined) out[p.key] = p.fallback(own);
   return out;
 }
 
@@ -3606,39 +3743,13 @@ precision highp float;
 in vec2 v_uv;
 out vec4 outColor;
 uniform sampler2D u_in;
-uniform vec3 u_c0;
-uniform vec3 u_c1;
-uniform vec3 u_c2;
-uniform vec3 u_c3;
-uniform float u_p1;
-uniform float u_p2;
-uniform int u_interp; // 0=linear, 1=smooth, 2=step
+uniform vec3 u_ramp[${LUT_N}];
+uniform int u_src; // 0 luminance, 1 red, 2 alpha
+${GLSL_LUT}
 void main() {
   vec4 c = texture(u_in, v_uv);
-  float lum = clamp(dot(c.rgb, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
-  float p1 = clamp(u_p1, 0.01, 0.98);
-  float p2 = clamp(u_p2, p1 + 0.01, 0.99);
-  vec3 a = u_c0;
-  vec3 b = u_c1;
-  float t = 0.0;
-  if (lum < p1) {
-    a = u_c0;
-    b = u_c1;
-    t = lum / p1;
-  } else if (lum < p2) {
-    a = u_c1;
-    b = u_c2;
-    t = (lum - p1) / (p2 - p1);
-  } else {
-    a = u_c2;
-    b = u_c3;
-    t = (lum - p2) / (1.0 - p2);
-  }
-  t = clamp(t, 0.0, 1.0);
-  float f = t;
-  if (u_interp == 1) f = t * t * (3.0 - 2.0 * t);
-  else if (u_interp == 2) f = t < 0.5 ? 0.0 : 1.0;
-  outColor = vec4(clamp(mix(a, b, f), 0.0, 1.0), c.a);
+  float v = u_src == 1 ? c.r : u_src == 2 ? c.a : dot(c.rgb, vec3(0.299, 0.587, 0.114));
+  outColor = vec4(clamp(lutC(u_ramp, v), 0.0, 1.0), c.a);
 }
 `;
 
@@ -4158,14 +4269,14 @@ function evaluateTextureGraphWebGL2(
         continue;
       }
 
-      const params = { ...getDefaultParams(nt), ...(node.data?.params || {}) };
+      const params = withDefaults(nt, node.data?.params);
       const inMap = incoming.get(node.id);
       const getInTex = (portId: string): WebGLTexture | null => {
         const srcId = inMap?.get(portId);
         return srcId ? targets.get(srcId)?.tex ?? null : null;
       };
 
-      const rt = createRenderTarget(gl, size);
+      let rt = createRenderTarget(gl, size);
       targets.set(node.id, rt);
       gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fbo);
 
@@ -4681,19 +4792,9 @@ function evaluateTextureGraphWebGL2(
         const prog = getProgram(st, 'color_ramp');
         gl.useProgram(prog);
         bindTex(gl, 0, getInTex('in') || neutralRT.tex, gl.getUniformLocation(prog, 'u_in'));
-        const c0 = parseHexRGB(params.c0 ?? '#161914');
-        const c1 = parseHexRGB(params.c1 ?? '#3d5c28');
-        const c2 = parseHexRGB(params.c2 ?? '#71993e');
-        const c3 = parseHexRGB(params.c3 ?? '#bed47b');
-        const interpStr = strParam(params, 'interpolation', 'smooth');
-        const interp = interpStr === 'linear' ? 0 : interpStr === 'step' ? 2 : 1;
-        gl.uniform3f(gl.getUniformLocation(prog, 'u_c0'), c0[0], c0[1], c0[2]);
-        gl.uniform3f(gl.getUniformLocation(prog, 'u_c1'), c1[0], c1[1], c1[2]);
-        gl.uniform3f(gl.getUniformLocation(prog, 'u_c2'), c2[0], c2[1], c2[2]);
-        gl.uniform3f(gl.getUniformLocation(prog, 'u_c3'), c3[0], c3[1], c3[2]);
-        gl.uniform1f(gl.getUniformLocation(prog, 'u_p1'), numParam(params, 'p1', 0.33));
-        gl.uniform1f(gl.getUniformLocation(prog, 'u_p2'), numParam(params, 'p2', 0.67));
-        gl.uniform1i(gl.getUniformLocation(prog, 'u_interp'), interp);
+        gl.uniform3fv(gl.getUniformLocation(prog, 'u_ramp'), rampLutFor(params));
+        const srcStr = strParam(params, 'source', 'luma');
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_src'), srcStr === 'r' ? 1 : srcStr === 'alpha' ? 2 : 0);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       } else if (nt === 'hsl') {
         const prog = getProgram(st, 'hsl');
@@ -4843,11 +4944,13 @@ function evaluateTextureGraphWebGL2(
           const loc = gl.getUniformLocation(prog, name);
           if (!loc) continue;
           if (typeof val === 'number') gl.uniform1f(loc, val);
+          else if ('fv' in val) gl.uniform1fv(loc, val.fv);
+          else if ('v3v' in val) gl.uniform3fv(loc, val.v3v);
           else if (Array.isArray(val)) {
             if (val.length === 2) gl.uniform2f(loc, val[0], val[1]);
             else if (val.length === 3) gl.uniform3f(loc, val[0], val[1], val[2]);
             else gl.uniform4f(loc, val[0], val[1], val[2], val[3]);
-          } else gl.uniform1i(loc, val.i);
+          } else gl.uniform1i(loc, (val as { i: number }).i);
         }
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       } else if (nt === 'edge_bleed') {
@@ -4858,6 +4961,23 @@ function evaluateTextureGraphWebGL2(
         gl.uniform1i(gl.getUniformLocation(prog, 'u_radius'), Math.min(16, Math.max(1, Math.round(numParam(params, 'radius', 6)))));
         gl.uniform1f(gl.getUniformLocation(prog, 'u_threshold'), numParam(params, 'threshold', 0.1));
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+
+      // optional Contrast Curve on generators: one Curves pass over the node's result
+      const remap = REMAP_NODES.has(nt) ? params.remap : undefined;
+      if (typeof remap === 'string' && !isIdentityCurve(remap)) {
+        const rt2 = createRenderTarget(gl, size);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, rt2.fbo);
+        const prog = getProgram(st, 'curves');
+        gl.useProgram(prog);
+        bindTex(gl, 0, rt.tex, gl.getUniformLocation(prog, 'u_in'));
+        gl.uniform1fv(gl.getUniformLocation(prog, 'u_curve'), curveLut(remap));
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_chan'), 0);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        gl.deleteFramebuffer(rt.fbo);
+        gl.deleteTexture(rt.tex);
+        rt = rt2;
+        targets.set(node.id, rt);
       }
 
       if ((includeThumbs && !skipThumb(node.id)) || (targetNodeId && node.id === targetNodeId)) {
@@ -5153,7 +5273,8 @@ function evaluateTextureGraphFallback(
       continue;
     }
 
-    const params = { ...getDefaultParams(nt), ...(node.data?.params || {}) };
+    const params = withDefaults(nt, node.data?.params);
+    const rampLut = nt === 'color_ramp' ? rampLutFor(params) : null;
     const inMap = incoming.get(node.id);
     const getIn = (port: string) => {
       const id = inMap?.get(port);
@@ -6725,37 +6846,17 @@ function evaluateTextureGraphFallback(
             }
           } else if (nt === 'color_ramp') {
             const src = getIn('in') || neutral;
-            const lum = clamp01(src[idx] * 0.299 + src[idx + 1] * 0.587 + src[idx + 2] * 0.114);
-            const c0 = parseHexRGB(params.c0 ?? '#161914');
-            const c1 = parseHexRGB(params.c1 ?? '#3d5c28');
-            const c2 = parseHexRGB(params.c2 ?? '#71993e');
-            const c3 = parseHexRGB(params.c3 ?? '#bed47b');
-            const p1 = Math.min(0.98, Math.max(0.01, numParam(params, 'p1', 0.33)));
-            const p2 = Math.min(0.99, Math.max(p1 + 0.01, numParam(params, 'p2', 0.67)));
-            const interp = strParam(params, 'interpolation', 'smooth');
-            let ca = c0;
-            let cb = c1;
-            let t = 0;
-            if (lum < p1) {
-              ca = c0;
-              cb = c1;
-              t = lum / p1;
-            } else if (lum < p2) {
-              ca = c1;
-              cb = c2;
-              t = (lum - p1) / (p2 - p1);
-            } else {
-              ca = c2;
-              cb = c3;
-              t = (lum - p2) / (1 - p2);
-            }
-            t = clamp01(t);
-            let f = t;
-            if (interp === 'smooth') f = t * t * (3 - 2 * t);
-            else if (interp === 'step') f = t < 0.5 ? 0 : 1;
-            r = ca[0] + (cb[0] - ca[0]) * f;
-            g = ca[1] + (cb[1] - ca[1]) * f;
-            b = ca[2] + (cb[2] - ca[2]) * f;
+            const srcStr = params.source;
+            const v = clamp01(
+              srcStr === 'r' ? src[idx] : srcStr === 'alpha' ? src[idx + 3] : src[idx] * 0.299 + src[idx + 1] * 0.587 + src[idx + 2] * 0.114
+            );
+            const lut = rampLut!;
+            const t = v * (LUT_N - 1);
+            const i0 = Math.min(LUT_N - 2, Math.floor(t));
+            const f = t - i0;
+            r = lut[i0 * 3] + (lut[i0 * 3 + 3] - lut[i0 * 3]) * f;
+            g = lut[i0 * 3 + 1] + (lut[i0 * 3 + 4] - lut[i0 * 3 + 1]) * f;
+            b = lut[i0 * 3 + 2] + (lut[i0 * 3 + 5] - lut[i0 * 3 + 2]) * f;
             alpha = src[idx + 3];
           } else if (nt === 'hsl') {
             const src = getIn('in') || neutral;
@@ -7053,7 +7154,7 @@ export function expandMultiOutputNodes(
     for (const port of ports) {
       const pt = ndef.portTypes?.[port];
       if (pt) {
-        const own = { ...getDefaultParams(n.data.nodeType), ...(n.data.params || {}) };
+        const own = withDefaults(n.data.nodeType, n.data.params);
         const mapped: Record<string, number | string> = {};
         for (const [from, to] of Object.entries(pt.map || {})) if (own[from] !== undefined) mapped[to] = own[from];
         outNodes.push({
@@ -7117,6 +7218,70 @@ function skipThumb(id: string): boolean {
   return id.includes(REF_SEP) && !thumbKeep?.has(id);
 }
 let texResolver: (id: string) => TextureGraphRecord | undefined = () => undefined;
+/* ---------------------------------------------------------- Bake from Mesh */
+
+export interface MeshBakeSource {
+  /** Changes whenever the mesh or its textures change. */
+  key: string;
+  /** Builds the object, or null when it is not ready yet (onReady fires once it is). */
+  build: (lod: number) => THREE.Object3D | null;
+  dispose: (obj: THREE.Object3D) => void;
+}
+export type MeshBakeResolver = (assetId: string, onReady?: () => void) => MeshBakeSource | null;
+let meshResolver: MeshBakeResolver | null = null;
+/** forgeEngine registers how to build an asset's mesh ('' = the one open in the Studio). */
+export function setMeshBakeResolver(fn: MeshBakeResolver) {
+  meshResolver = fn;
+}
+const meshBakeKeys: string[] = [];
+const BAKE_OUTS: BakeOutput[] = ['color', 'normal', 'height', 'mask'];
+/** Bakes (or reuses) the mesh for a Bake from Mesh node; returns the image-cache key of the wanted output. */
+function meshBakeSrc(params: Record<string, number | string>, size: number, onReady?: () => void): string {
+  const src = meshResolver?.(String(params.asset || ''), onReady);
+  if (!src) return '';
+  const lod = Math.max(0, Math.min(2, Number(params.lod) || 0));
+  const res = Math.max(64, Math.min(2048, size));
+  const view = String(params.view || 'front') as BakeView;
+  const margin = Number(params.margin ?? 0.03);
+  const base = String(params.align || 'base') !== 'center';
+  const output = (BAKE_OUTS.includes(String(params.output) as BakeOutput) ? String(params.output) : 'color') as BakeOutput;
+  const bakeKey = `meshbake:${src.key}|${lod}|${view}|${margin}|${base}|${res}`;
+  if (!meshBakeKeys.includes(bakeKey)) {
+    let obj: THREE.Object3D | null = null;
+    try {
+      obj = src.build(lod);
+    } catch (e) {
+      console.warn('Bake from Mesh: could not build the asset', e);
+    }
+    if (!obj) return '';
+    try {
+      const r = bakeMesh(obj, view, res, margin, base);
+      for (const o of BAKE_OUTS) registerCachedImageData(`${bakeKey}|${o}`, r.width, r.height, r.maps[o]);
+    } catch (e) {
+      console.warn('Bake from Mesh: render failed', e);
+      return '';
+    } finally {
+      src.dispose(obj);
+    }
+    meshBakeKeys.push(bakeKey);
+    if (meshBakeKeys.length > 24) {
+      const old = meshBakeKeys.shift()!;
+      for (const o of BAKE_OUTS) imageCache.delete(`${old}|${o}`);
+    }
+  }
+  return `${bakeKey}|${output}`;
+}
+/** Bake from Mesh nodes become Image nodes reading the baked maps. */
+function expandMeshBakes(nodes: TextureGraphNode[], size: number, onReady?: () => void): TextureGraphNode[] {
+  if (!nodes.some((n) => n.data?.nodeType === 'mesh_bake')) return nodes;
+  return nodes.map((n) => {
+    if (n.data?.nodeType !== 'mesh_bake') return n;
+    const params = withDefaults('mesh_bake', n.data.params);
+    const src = meshBakeSrc(params, size, onReady);
+    return { ...n, data: { ...n.data, nodeType: 'image', params: { ...getDefaultParams('image'), src, fit: 'stretch', channel: 'rgb' } } };
+  });
+}
+
 /** forgeEngine registers its texture library here. */
 export function setTextureResolver(fn: (id: string) => TextureGraphRecord | undefined) {
   texResolver = fn;
@@ -7391,7 +7556,7 @@ export function evaluateTextureGraph(
     const inner = gx.primary.get(ref) ?? ref;
     return ex.primary.get(inner) ?? inner;
   };
-  const nodes = ex.nodes;
+  const nodes = expandMeshBakes(ex.nodes, size, opts.onImageReady);
   const edges = ex.edges;
   if (opts.targetNodeId) opts = { ...opts, targetNodeId: previewOf(opts.targetNodeId) };
   thumbKeep = new Set([...rx.primary.keys()].map(previewOf));
