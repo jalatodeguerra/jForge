@@ -1,5 +1,6 @@
 import { saveBlob } from '../platform/saveFile';
 import { GodotDialog } from './GodotDialog';
+import { BridgesDialog } from './BridgesDialog';
 import { LeafDrawDialog } from './LeafDrawDialog';
 import { SketchDialog } from './SketchDialog';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -134,6 +135,7 @@ export const StudioView: React.FC = () => {
 
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [godotOpen, setGodotOpen] = useState(false);
+  const [bridgesOpen, setBridgesOpen] = useState(false);
   const [leafDrawOpen, setLeafDrawOpen] = useState(false);
   const [sketchOpen, setSketchOpen] = useState(false);
   useEffect(() => {
@@ -595,6 +597,17 @@ export const StudioView: React.FC = () => {
             >
               Godot connection…
             </button>
+            <button
+              type="button"
+              role="menuitem"
+              data-k="bridges"
+              onClick={() => {
+                setExportMenuOpen(false);
+                setBridgesOpen(true);
+              }}
+            >
+              Blender, Unity and Unreal…
+            </button>
             {inGroup && (
               <>
                 <hr data-k="groupsep" />
@@ -628,6 +641,7 @@ export const StudioView: React.FC = () => {
       {sketchOpen && <SketchDialog onClose={() => setSketchOpen(false)} />}
       {leafDrawOpen && <LeafDrawDialog onClose={() => setLeafDrawOpen(false)} />}
       {godotOpen && <GodotDialog inGroup={inGroup} onClose={() => setGodotOpen(false)} />}
+      {bridgesOpen && <BridgesDialog inGroup={inGroup} onClose={() => setBridgesOpen(false)} />}
       <main>
         <StudioSidebar
           collapsed={libCollapsed}
