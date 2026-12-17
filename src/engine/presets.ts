@@ -98,6 +98,7 @@ export const P0: ForgeParams = {
   tFrondDroop: 80,
   tFrondRise: 35,
   tFrondSegs: 6,
+  tFrondForm: 'feather',
   tBarkStyle: 'brown',
   tBarkTint: '#ffffff',
   tLeafSheet: 'broad',
@@ -500,6 +501,18 @@ export const PRESETS: Record<string, Partial<ForgeParams>> = {
     tLeafHang: 0.45, tLeafAngle: 55, tLeafSheet: 'bamboo', tLeafColor: '#5c8a2a', tLeafColor2: '#bfd76a',
     tBlobSize: 0.32, tBlobs: 14, tCanopy: 'blobs', tFill: 0, tBlobLump: 0.35,
   },
+  'Fan palm': {
+    tKind: 'palm', tFrondForm: 'fan', tLeafSheet: 'fan', tTrunkLen: 7, tTrunkRad: 0.2, tTaper: 0.7, tFlare: 0.6,
+    tTrunkGnarl: 0.02, tBend: 6, tSegs: 14, tRadial: 10, tFronds: 22, tFrondLen: 2.0, tFrondRise: 40, tFrondDroop: 45,
+    tFrondSegs: 6, tLeafWidth: 1.0, tLeafColor: '#4d7a2e', tLeafColor2: '#a9c763', tBarkStyle: 'palm',
+    tTrunkColor: '#7a6a52', tBarkU: 3, tBarkV: 1.2,
+  },
+  'Dwarf fan palm': {
+    tKind: 'palm', tFrondForm: 'fan', tLeafSheet: 'fan', tTrunks: 4, tTrunkSpread: 22, tTrunkLen: 1.4,
+    tTrunkRad: 0.11, tTaper: 0.8, tFlare: 0.3, tTrunkGnarl: 0.05, tSegs: 8, tRadial: 8, tFronds: 14, tFrondLen: 1.3,
+    tFrondRise: 45, tFrondDroop: 35, tFrondSegs: 5, tLeafWidth: 1.0, tLeafColor: '#4f6f36', tLeafColor2: '#a7bd78',
+    tBarkStyle: 'palm', tTrunkColor: '#6a5a44', tBarkU: 3, tBarkV: 1.5,
+  },
 };
 
 export const BUSH_PRESETS: Record<string, Partial<ForgeParams>> = {
@@ -691,6 +704,7 @@ export const SHEETS: Record<string, ForgeParams['tLeafSheet']> = {
   Needles: 'needles',
   'Palm fronds': 'frond',
   'Bamboo leaves': 'bamboo',
+  'Fan palm leaves': 'fan',
 };
 
 export const ENVS: Record<EnvName, { bg: string; fog: [number, number]; ground: string; grid: [string, string]; hemi: [string, string, number] }> = {

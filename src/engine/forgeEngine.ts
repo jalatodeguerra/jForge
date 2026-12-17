@@ -490,6 +490,59 @@ function drawFrond(x: CanvasRenderingContext2D, ox: number, W: number, H: number
   }
 }
 
+/** Share of a fan leaf piece taken by the stalk below the fan's hub (drawFan and the solid fan agree on it) */
+const FAN_STEM = 0.43;
+/** Fan palm leaf: a stalk, then pleated leaflets radiating from the hub, tips split. */
+function drawFan(x: CanvasRenderingContext2D, ox: number, W: number, H: number, rng: RNG) {
+  const cx = ox + W / 2;
+  const hy = H * (1 - FAN_STEM);
+  const R = Math.min(W / 2 - 8, hy - 8);
+  x.lineCap = 'round';
+  x.strokeStyle = '#6b6a2e';
+  x.lineWidth = 9;
+  x.beginPath();
+  x.moveTo(cx, H);
+  x.lineTo(cx + rng.sym() * 4, hy);
+  x.stroke();
+  const N = 26;
+  for (let k = 0; k < N; k++) {
+    const th = lerp(-1.75, 1.75, k / (N - 1)) + rng.sym() * 0.03;
+    const L = R * rng.range(0.82, 1);
+    const half = ((3.5 / N) * 0.5) * 0.95;
+    const hue = rng.range(85, 105);
+    const lt = (k % 2 ? 30 : 38) + rng.range(-3, 3);
+    x.save();
+    x.translate(cx, hy);
+    x.rotate(th);
+    const g = x.createLinearGradient(0, 0, 0, -L);
+    g.addColorStop(0, `hsl(${hue},40%,${lt - 6}%)`);
+    g.addColorStop(1, `hsl(${hue - 8},48%,${lt + 6}%)`);
+    x.fillStyle = g;
+    const r0 = R * 0.1;
+    const wB = Math.tan(half) * R * 0.75;
+    x.beginPath();
+    x.moveTo(0, -r0);
+    x.lineTo(-wB, -L * 0.75);
+    x.lineTo(-wB * 0.25, -L);
+    x.lineTo(0, -L * 0.86);
+    x.lineTo(wB * 0.25, -L * 1.02);
+    x.lineTo(wB, -L * 0.75);
+    x.closePath();
+    x.fill();
+    x.strokeStyle = 'rgba(220,240,170,.3)';
+    x.lineWidth = 1.5;
+    x.beginPath();
+    x.moveTo(0, -r0);
+    x.lineTo(0, -L * 0.85);
+    x.stroke();
+    x.restore();
+  }
+  x.fillStyle = '#5d6a2c';
+  x.beginPath();
+  x.ellipse(cx, hy, R * 0.09, R * 0.07, 0, 0, Math.PI * 2);
+  x.fill();
+}
+
 const LEAF_SHEETS: Record<
   string,
   { n: number; W: number; H: number; draw: (x: CanvasRenderingContext2D, ox: number, W: number, H: number, r: RNG) => void }
@@ -503,6 +556,7 @@ const LEAF_SHEETS: Record<
   },
   needles: { n: 3, W: 256, H: 512, draw: drawNeedles },
   frond: { n: 2, W: 320, H: 1024, draw: drawFrond },
+  fan: { n: 2, W: 512, H: 600, draw: drawFan },
   // Bamboo: sprays of long, narrow blades
   bamboo: {
     n: 3,
@@ -5362,11 +5416,77 @@ function addCones(mb: MeshBuilder, tiers: { c: THREE.Vector3; r: number; h: numb
   }
 }
 
+/**
+ * Solid fan palm leaf: a thin stalk bending like a frond, then a pleated fan of ribs around the
+ * hub (alternate ribs up and down, so it reads folded), tips sagging a little.
+ */
+function addSolidFan(mb: MeshBuilder, c: CardSpec, lod: number, c1: THREE.Color, c2: THREE.Color, col: THREE.Color) {
+  const side = c.side!.clone();
+  let sgn = 1;
+  {
+    const tst = c.dir.clone().applyAxisAngle(side, 0.1);
+    sgn = tst.y < c.dir.y ? 1 : -1;
+  }
+  const stemL = c.h * FAN_STEM;
+  const R = c.h * (1 - FAN_STEM) * 0.95 * Math.min(1.6, c.w || 1);
+  const segs = [3, 2, 1][lod];
+  // The stalk carries the bend; the fan keeps the direction it ends with
+  const bendVal = (c.bend || 0) * 0.6;
+  const dA = bendVal / segs;
+  const p = c.base.clone();
+  const d = c.dir.clone();
+  const sw = Math.max(0.01, c.h * 0.012);
+  const dbl = (a: THREE.Vector3, b: THREE.Vector3, e: THREE.Vector3, k: number) => {
+    const fn = V().crossVectors(b.clone().sub(a), e.clone().sub(a));
+    if (fn.lengthSq() < 1e-14) return;
+    fn.normalize();
+    col.copy(c1).lerp(c2, k).multiplyScalar(c.tint.g);
+    for (const q of [a, b, e]) mb.vert(q, fn, 0, 0, col);
+    let n = mb.count;
+    mb.tri(n - 3, n - 2, n - 1);
+    const bn = fn.clone().negate();
+    for (const q of [a, e, b]) mb.vert(q, bn, 0, 0, col);
+    n = mb.count;
+    mb.tri(n - 3, n - 2, n - 1);
+  };
+  for (let i = 0; i < segs; i++) {
+    d.applyAxisAngle(side, (sgn * dA) / 2);
+    const q = p.clone().addScaledVector(d, stemL / segs);
+    d.applyAxisAngle(side, (sgn * dA) / 2);
+    const up = V().crossVectors(side, d).normalize();
+    dbl(p.clone().addScaledVector(side, -sw), p.clone().addScaledVector(side, sw), q.clone().addScaledVector(up, sw), 0.1);
+    p.copy(q);
+  }
+  const fwd = d.clone().normalize();
+  const nrm = V().crossVectors(side, fwd).normalize();
+  if (nrm.y < 0) nrm.negate();
+  const N = [14, 10, 7][lod];
+  const pleat = R * 0.07;
+  const tips: THREE.Vector3[] = [];
+  for (let k = 0; k < N; k++) {
+    const th = lerp(-1.75, 1.75, k / (N - 1));
+    const dir = fwd.clone().multiplyScalar(Math.cos(th)).addScaledVector(side, Math.sin(th));
+    const L = R * lerp(0.85, 1, Math.abs(Math.cos(th * 0.5)));
+    tips.push(
+      p
+        .clone()
+        .addScaledVector(dir, L)
+        .addScaledVector(nrm, (k % 2 ? -1 : 1) * pleat - R * 0.18 * Math.abs(Math.sin(th)))
+    );
+  }
+  const hub = p.clone().addScaledVector(nrm, pleat * 0.3);
+  for (let k = 0; k < N - 1; k++) dbl(hub, tips[k], tips[k + 1], k % 2 ? 0.35 : 0.85);
+}
+
 function addSolidFronds(mb: MeshBuilder, cards: CardSpec[], lod: number) {
   const col = new THREE.Color();
   const c1 = new THREE.Color(P.tLeafColor);
   const c2 = new THREE.Color(P.tLeafColor2);
   for (const c of cards) {
+    if (P.tFrondForm === 'fan') {
+      addSolidFan(mb, c, lod, c1, c2, col);
+      continue;
+    }
     const segs = Math.max(2, [6, 4, 3][lod]);
     const side = c.side!.clone();
     const W = c.h * 0.32 * (c.w || 1);
@@ -9000,12 +9120,13 @@ export function collectStudioImages(opts: { includeRender?: boolean } = {}): Stu
     pushEntryPieces(builtinGrass.pieces, 'builtin:grass', 'Grass Blade', 'Built-in', 'builtin');
   }
 
-  const builtinLeafEntries: ['broad' | 'small' | 'needles' | 'frond' | 'bamboo', string][] = [
+  const builtinLeafEntries: ['broad' | 'small' | 'needles' | 'frond' | 'bamboo' | 'fan', string][] = [
     ['broad', 'Leaf: Broad'],
     ['small', 'Leaf: Small'],
     ['needles', 'Leaf: Needles'],
     ['frond', 'Leaf: Frond'],
     ['bamboo', 'Leaf: Bamboo'],
+    ['fan', 'Leaf: Fan palm'],
   ];
   for (const [kind, label] of builtinLeafEntries) {
     const entry = getBuiltinLeafEntry(kind);
@@ -10232,6 +10353,15 @@ export const SECTIONS: SectionDef[] = [
     title: 'Palm fronds',
     show: () => isTree() && isPalm(),
     controls: [
+      OP('tFrondForm', 'Leaf form', { 'Feather (frond)': 'feather', 'Fan (fan palm)': 'fan' }, {
+        onChange: (v) => {
+          // Follow with the matching built-in sheet, unless the user loaded their own
+          if (ed.images.leaf || (P.tLeafSheet !== 'frond' && P.tLeafSheet !== 'fan')) return;
+          P.tLeafSheet = v === 'fan' ? 'fan' : 'frond';
+          dropTexLink('leaf');
+          setLeafBase(makeLeafAtlas(P.tLeafSheet));
+        },
+      }),
       SL('tFronds', 'Fronds', 1, 40, 1),
       SL('tFrondLen', 'Length', 0.2, 8, 0.05),
       SL('tFrondRise', 'Rise °', -30, 85, 1),
