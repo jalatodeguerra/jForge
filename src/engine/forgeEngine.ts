@@ -93,6 +93,7 @@ import type {
 import { crc32, makeZip } from './zip';
 import { foliageMips } from './foliageMips';
 import { addWindData, components } from './windData';
+import { type LeafMesh, type LeafTemplate, leafTemplate, parseLeafGLB, dataURLToBuffer, disposeLeafMesh, meshToGLB } from './leafMesh';
 import { rigTree } from './rigExport';
 import { treeCapsules, hullPoints, type CollisionMode } from './colliders';
 import { GODOT_DIR, godotZipFiles, sendToGodot, loadGodotSettings, type GodotAssetInput } from './godotExport';
@@ -1304,6 +1305,8 @@ export const state: {
   rockRoughnessTex: THREE.Texture | null;
   rockAoTex: THREE.Texture | null;
   coreTex: THREE.Texture | null;
+  /** Custom leaf model (cShape 'mesh') */
+  leafMesh: LeafMesh | null;
 } = (() => {
   const g = makeGrassAtlas();
   const l = makeLeafAtlas(P.tLeafSheet);
@@ -1320,6 +1323,7 @@ export const state: {
     rockRoughnessTex: null,
     rockAoTex: null,
     coreTex: null,
+    leafMesh: null,
   };
 })();
 
@@ -2494,7 +2498,7 @@ function treeExtras(t: ReturnType<typeof genTree>, meshes: (THREE.Mesh | null)[]
         syncSnowCard();
         const s2 = snowOn(m, 'shell', mats.snowCard);
         if (s2) out.push(s2);
-      } else if (nm === 'Foliage' || nm === 'CanopyCore') snowOn(m, 'tint');
+      } else if (nm === 'Foliage' || nm === 'CanopyCore' || nm === 'LeafMesh') snowOn(m, 'tint');
     }
   }
   const bl = P.tKind !== 'palm' ? buildBlooms(t.cards, lod, solidStyle() ? { center: t.center, radii: t.radii } : undefined) : null;
@@ -2852,7 +2856,7 @@ function alphaExt(atlas: Atlas, pc: Piece, R: number): [number, number][] {
 }
 
 const cardsCustom = () =>
-  P.cShape !== 'quad' ||
+  (P.cShape !== 'quad' && !(P.cShape === 'mesh' && !state.leafMesh)) ||
   P.cSegsL > 1 ||
   P.cSegsW > 1 ||
   P.cCurl !== 0 ||
@@ -2997,9 +3001,18 @@ function buildCards(
   pieces: Piece[],
   mat: THREE.Material,
   name: string,
-  hull: CanopyHull | null = null
+  hull: CanopyHull | null = null,
+  sink?: (THREE.Mesh | null)[]
 ) {
   const keep = [1, 0.5, 0.25][lod];
+  // Custom leaf model on the ordinary leaf cards (fill, shell and bent strip cards stay cards)
+  let lt = sink && P.cShape === 'mesh' && state.leafMesh ? leafTemplateFor(state.leafMesh) : null;
+  // A heavy model on thousands of cards would build millions of triangles: stay with cards then
+  if (lt && (lt.idx.length / 3) * cards.length * keep > LEAF_MESH_BUDGET) {
+    if (lod === 0) note(`Leaf model too heavy for ${cards.length} leaves (over ${LEAF_MESH_BUDGET / 1e6}M triangles): showing cards`);
+    lt = null;
+  }
+  const lm = lt ? new MeshBuilder(true) : null;
   const enAt = canopyNormalFn(center, radii, hull);
   const aoAt = canopyAOFn(center, radii, hull);
   const perV = !!P.cAOVert;
@@ -3026,6 +3039,10 @@ function buildCards(
     const base0 = custom && !strip && P.cPivot !== 0 ? c.base.clone().addScaledVector(c.dir, -h * P.cPivot) : c.base;
     const mid = base0.clone().addScaledVector(c.dir, h / 2);
     col.copy(c.tint).multiply(tint).multiplyScalar((perV ? 1 : aoAt(mid)) * (c.fill ? 0.8 : 1));
+    if (lt && !strip && !c.fill && !c.shell) {
+      placeLeaf(lm!, lt, c, base0, h, col, center, vc);
+      continue;
+    }
     if (custom && !strip) {
       addCardX(mb, c, base0, pc, h, w, lod, col, { center, fold, cross, atlas, enAt, vc });
       continue;
@@ -3099,10 +3116,61 @@ function buildCards(
       }
     }
   }
+  if (lm && lm.count) {
+    const lmesh = new THREE.Mesh(lm.build(), state.leafMesh!.mat);
+    lmesh.name = 'LeafMeshes';
+    sink!.push(lmesh);
+  }
   if (!mb.count) return null;
   const m = new THREE.Mesh(mb.build(), mat);
   m.name = name;
   return m;
+}
+
+const LEAF_MESH_BUDGET = 1.5e6;
+let leafTplCache: { m: LeafMesh; key: string; t: LeafTemplate } | null = null;
+function leafTemplateFor(m: LeafMesh) {
+  const key = P.cMeshAxis + ':' + P.cMeshFlip;
+  if (!leafTplCache || leafTplCache.m !== m || leafTplCache.key !== key) leafTplCache = { m, key, t: leafTemplate(m, P.cMeshAxis, !!P.cMeshFlip) };
+  return leafTplCache.t;
+}
+
+/** One copy of the leaf model on a card: +Y along the card, X across it, Z out of its face. */
+function placeLeaf(
+  mb: MeshBuilder,
+  t: LeafTemplate,
+  c: CardSpec,
+  base0: THREE.Vector3,
+  h: number,
+  col: THREE.Color,
+  center: THREE.Vector3,
+  vc: (q: THREE.Vector3, c: THREE.Color) => THREE.Color
+) {
+  const side = (c.side ? c.side.clone() : perpAt(c.dir, c.roll || 0)).normalize();
+  const fn = V().crossVectors(side, c.dir).normalize();
+  // Faces outward like the cards, so the light side points away from the trunk
+  if (fn.dot(base0.clone().addScaledVector(c.dir, h / 2).sub(center)) < 0) {
+    side.negate();
+    fn.negate();
+  }
+  const s = h * P.cMeshScale;
+  const sw = s * P.cMeshWidth;
+  const b0 = mb.count;
+  const q = V();
+  const n = V();
+  for (let i = 0; i < t.pos.length / 3; i++) {
+    const x = t.pos[i * 3];
+    const y = t.pos[i * 3 + 1];
+    const z = t.pos[i * 3 + 2];
+    q.copy(base0).addScaledVector(side, x * sw).addScaledVector(c.dir, y * s).addScaledVector(fn, z * s);
+    n.set(0, 0, 0)
+      .addScaledVector(side, t.nor[i * 3] / Math.max(1e-3, P.cMeshWidth))
+      .addScaledVector(c.dir, t.nor[i * 3 + 1])
+      .addScaledVector(fn, t.nor[i * 3 + 2])
+      .normalize();
+    mb.vert(q.clone(), n.clone(), t.uv[i * 2], t.uv[i * 2 + 1], vc(q, col));
+  }
+  for (let i = 0; i < t.idx.length; i += 3) mb.tri(b0 + t.idx[i], b0 + t.idx[i + 1], b0 + t.idx[i + 2]);
 }
 
 /* ---------------------------------------------- dense canopy helpers */
@@ -3400,7 +3468,8 @@ function buildDenseCards(
   const want = !palm && (P.cCore || P.cShell > 0 || P.cNormalSrc === 'hull' || P.cAODepth === 'hull');
   const hull = want ? canopyHull(cards) : null;
   const all = hull && P.cShell > 0 ? cards.concat(shellCards(hull, leafH)) : cards;
-  const out: (THREE.Mesh | null)[] = [buildCards(all, center, radii, lod, pieces, mats.leaf, 'Leaves', hull)];
+  const out: (THREE.Mesh | null)[] = [];
+  out.unshift(buildCards(all, center, radii, lod, pieces, mats.leaf, 'Leaves', hull, out));
   if (hull && P.cCore) out.push(buildCanopyCore(hull, lod, center, radii));
   return out;
 }
@@ -5116,7 +5185,7 @@ export function smoothNormals(g: THREE.BufferGeometry, deg: number, hard: boolea
 }
 
 export function applyNormals(m: THREE.Mesh) {
-  if (P.nMode !== 'default' && m.material !== mats.leaf && m.material !== mats.grass && m.material !== mats.snowCard) {
+  if (P.nMode !== 'default' && m.material !== mats.leaf && m.material !== mats.grass && m.material !== mats.snowCard && (m.material as THREE.Material).name !== 'LeafMesh') {
     const parts = partsOf.get(m);
     const old = m.geometry;
     m.geometry = smoothNormals(old, P.nAngle, P.nMode === 'hard');
@@ -6494,6 +6563,7 @@ const rtFromState = (): RuntimeResources => ({
   rockRoughnessTex: state.rockRoughnessTex,
   rockAoTex: state.rockAoTex,
   coreTex: state.coreTex,
+  leafMesh: state.leafMesh,
 });
 
 function applyRT(rt: RuntimeResources) {
@@ -6512,6 +6582,7 @@ function applyRT(rt: RuntimeResources) {
   state.rockRoughnessTex = rt.rockRoughnessTex || null;
   state.rockAoTex = rt.rockAoTex || null;
   state.coreTex = rt.coreTex || null;
+  state.leafMesh = rt.leafMesh || null;
 }
 
 const captureRT = (id: string | null) => {
@@ -6571,6 +6642,7 @@ export function ensureRuntime(a: AssetRecord): Promise<RuntimeResources> {
       rockRoughnessTex: null,
       rockAoTex: null,
       coreTex: null,
+      leafMesh: null,
     };
     const mk = (img: HTMLImageElement, name: string) => {
       const r = splitImage(img, prm);
@@ -6610,6 +6682,13 @@ export function ensureRuntime(a: AssetRecord): Promise<RuntimeResources> {
       rt.rockAoTex = t;
     }
     if (im.core) rt.coreTex = finishTex(new THREE.Texture(await loadDataImage(im.core)), true);
+    if (im.leafMesh) {
+      try {
+        rt.leafMesh = await parseLeafGLB(await dataURLToBuffer(im.leafMesh), im.leafMesh);
+      } catch (err) {
+        console.warn('Could not load the saved leaf mesh', err);
+      }
+    }
     applyPieceSettings(rt.baseGrass, pc.grass);
     applyPieceSettings(rt.baseLeaf, pc.leafBase);
     rt.grass = rt.baseGrass;
@@ -6669,6 +6748,7 @@ function disposeRT(rt: RuntimeResources | undefined) {
       t.dispose();
     }
   }
+  if (rt.leafMesh && rt.leafMesh !== state.leafMesh) disposeLeafMesh(rt.leafMesh);
 }
 
 function dropRuntime(id: string) {
@@ -7856,7 +7936,7 @@ export function collectStudioImages(opts: { includeRender?: boolean } = {}): Stu
         }
       }
       for (const [key, url] of Object.entries(a.images)) {
-        if (!url || knownImageKeys.has(key)) continue;
+        if (!url || knownImageKeys.has(key) || key === 'leafMesh') continue;
         pushItem(
           {
             id: `asset-map:${a.id}:${key}`,
@@ -8615,6 +8695,43 @@ export function clumpToggle(on: boolean) {
   clumpRe();
 }
 
+/** UI requests the engine raises (dialogs the React side opens). */
+export const uiEvents = new EventTarget();
+
+/** Use a GLB (bytes) as the leaf model on every leaf card. */
+export async function setLeafMesh(buf: ArrayBuffer, opts: { drawn?: boolean } = {}) {
+  try {
+    const m = await parseLeafGLB(buf);
+    if (state.leafMesh) disposeLeafMesh(state.leafMesh);
+    state.leafMesh = m;
+    ed.images.leafMesh = m.url;
+    P.cShape = 'mesh';
+    if (opts.drawn) Object.assign(P, { cMeshAxis: 'y', cMeshFlip: false });
+    captureRT(ed.id);
+    onEdited();
+    schedule();
+    note(`Leaf model: ${m.tris} triangles per leaf`);
+  } catch (err: any) {
+    note(err.message || String(err));
+  }
+}
+
+/** Drawn leaf as a 3D blade: saved as a GLB like an imported one. */
+export async function setLeafMeshFrom(obj: THREE.Object3D) {
+  await setLeafMesh(await meshToGLB(obj), { drawn: true });
+}
+
+/** Drawn leaf as the foliage texture (leaf or grass sheet, by mode). */
+export async function setDrawnSheet(url: string) {
+  const img = await loadDataImage(url);
+  const k = atlasKey();
+  await setSheet(img, 'drawn leaf');
+  ed.images[k] = url;
+  dropTexLink(k);
+  if (P.cShape === 'mesh') P.cShape = 'quad';
+  onEdited();
+}
+
 export const curPiece = (): Piece | undefined => {
   const a = stripAtlas();
   return a.pieces[clamp(a.sel, 0, a.pieces.length - 1)];
@@ -8622,6 +8739,26 @@ export const curPiece = (): Piece | undefined => {
 
 export const actions = {
   loadCard: () => pickImageFile((f) => handleFile(f)),
+  importLeafMesh: () => {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = '.glb,model/gltf-binary';
+    inp.onchange = () => {
+      const f = inp.files?.[0];
+      if (f) void f.arrayBuffer().then((b) => setLeafMesh(b));
+    };
+    inp.click();
+  },
+  drawLeaf: () => uiEvents.dispatchEvent(new Event('drawLeaf')),
+  clearLeafMesh: () => {
+    disposeLeafMesh(state.leafMesh);
+    state.leafMesh = null;
+    delete ed.images.leafMesh;
+    captureRT(ed.id);
+    if (P.cShape === 'mesh') P.cShape = 'quad';
+    onEdited();
+    schedule();
+  },
   loadBark: () => pickImageFile((f) => handleFile(f, true)),
   resetCard: () => {
     const k = atlasKey();
@@ -8768,6 +8905,7 @@ export const SECTIONS: SectionDef[] = [
     show: imgShow,
     controls: [
       AC('loadCard', 'Load foliage image…', actions.loadCard),
+      AC('drawLeaf', 'Draw a leaf or blade…', () => actions.drawLeaf()),
       BO('split', 'Split into pieces', { onFinish: resplit }),
       OP('pieceMode', 'Pieces', { 'Mix pieces as variations': 'mix', 'Use one piece': 'single' }, { onChange: () => notify() }),
       AC('allOn', 'Enable all pieces', actions.allOn),
@@ -9211,10 +9349,16 @@ export const SECTIONS: SectionDef[] = [
     show: () => imgShow() && (P.mode === 'bush' || (isTree() && !isPalm())),
     open: true,
     controls: [
-      OP('cShape', 'Silhouette', { Quad: 'quad', Diamond: 'diamond', 'Fit to alpha': 'alpha' }),
+      OP('cShape', 'Silhouette', { Quad: 'quad', Diamond: 'diamond', 'Fit to alpha': 'alpha', 'Leaf model (3D)': 'mesh' }),
       SL('cShapeN', 'Silhouette vertices', 6, 40, 1, { show: () => P.cShape === 'alpha' }),
-      SL('cSegsL', 'Length segments', 1, 8, 1),
-      SL('cSegsW', 'Width segments', 1, 6, 1),
+      AC('importLeafMesh', 'Import leaf model (GLB)…', () => actions.importLeafMesh()),
+      AC('clearLeafMesh', 'Remove leaf model', () => actions.clearLeafMesh(), { show: () => !!state.leafMesh }),
+      OP('cMeshAxis', 'Model length axis', { Auto: 'auto', X: 'x', Y: 'y', Z: 'z' }, { show: () => P.cShape === 'mesh' && !!state.leafMesh }),
+      BO('cMeshFlip', 'Flip stem and tip', { show: () => P.cShape === 'mesh' && !!state.leafMesh }),
+      SL('cMeshScale', 'Model size', 0.2, 3, 0.01, { show: () => P.cShape === 'mesh' && !!state.leafMesh }),
+      SL('cMeshWidth', 'Model width', 0.2, 3, 0.01, { show: () => P.cShape === 'mesh' && !!state.leafMesh }),
+      SL('cSegsL', 'Length segments', 1, 8, 1, { show: () => P.cShape !== 'mesh' }),
+      SL('cSegsW', 'Width segments', 1, 6, 1, { show: () => P.cShape !== 'mesh' }),
     ],
   },
   {
@@ -9842,7 +9986,7 @@ export function impostorBakeFor(a: AssetRecord, ap?: ForgeParams): ImpostorBake 
   }
 }
 
-const FX_DROP: Record<string, number> = { LeafCard: 0.92, Foliage: 0.6, GrassCard: 0.3 };
+const FX_DROP: Record<string, number> = { LeafCard: 0.92, LeafMesh: 0.92, Foliage: 0.6, GrassCard: 0.3 };
 function fxPatch(mat: THREE.Material, height: number) {
   const have = fxHeights.get(mat);
   if (have) {
@@ -10911,6 +11055,7 @@ if (typeof window !== 'undefined') {
     P,
     P0,
     state,
+    setLeafMesh,
     applyClumps,
     makeClumpAtlas,
     applyClumpPreset,

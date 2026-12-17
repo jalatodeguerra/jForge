@@ -1,7 +1,9 @@
 import { saveBlob } from '../platform/saveFile';
 import { GodotDialog } from './GodotDialog';
+import { LeafDrawDialog } from './LeafDrawDialog';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  uiEvents,
   actions,
   addToGroup,
   atlasKey,
@@ -127,6 +129,12 @@ export const StudioView: React.FC = () => {
 
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [godotOpen, setGodotOpen] = useState(false);
+  const [leafDrawOpen, setLeafDrawOpen] = useState(false);
+  useEffect(() => {
+    const open = () => setLeafDrawOpen(true);
+    uiEvents.addEventListener('drawLeaf', open);
+    return () => uiEvents.removeEventListener('drawLeaf', open);
+  }, []);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [piecesCollapsed, setPiecesCollapsed] = useState(false);
   const [libCollapsed, setLibCollapsed] = useState(false);
@@ -605,6 +613,7 @@ export const StudioView: React.FC = () => {
         </div>
       </header>
 
+      {leafDrawOpen && <LeafDrawDialog onClose={() => setLeafDrawOpen(false)} />}
       {godotOpen && <GodotDialog inGroup={inGroup} onClose={() => setGodotOpen(false)} />}
       <main>
         <StudioSidebar

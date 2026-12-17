@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import type { LeafMesh } from './leafMesh';
 
 export type ForgeMode = 'grass' | 'bush' | 'tree' | 'rock';
 export type ForgeStyle = 'cards' | 'lowpoly' | 'stylized';
@@ -257,8 +258,13 @@ export interface ForgeParams {
   tRootLen: number;
   tRootThick: number;
   tRootSpread: number;
-  cShape: 'quad' | 'diamond' | 'alpha';
+  cShape: 'quad' | 'diamond' | 'alpha' | 'mesh';
   cShapeN: number;
+  /** Leaf mesh (cShape 'mesh'): length axis of the imported model, flip stem/tip, size and width */
+  cMeshAxis: 'auto' | 'x' | 'y' | 'z';
+  cMeshFlip: boolean;
+  cMeshScale: number;
+  cMeshWidth: number;
   cSegsL: number;
   cSegsW: number;
   cCurl: number;
@@ -566,6 +572,7 @@ export interface RuntimeResources {
   rockRoughnessTex: THREE.Texture | null;
   rockAoTex: THREE.Texture | null;
   coreTex?: THREE.Texture | null;
+  leafMesh?: LeafMesh | null;
 }
 
 export interface GroupItem {
