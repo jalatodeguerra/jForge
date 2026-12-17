@@ -503,6 +503,13 @@ const LEAF_SHEETS: Record<
   },
   needles: { n: 3, W: 256, H: 512, draw: drawNeedles },
   frond: { n: 2, W: 320, H: 1024, draw: drawFrond },
+  // Bamboo: sprays of long, narrow blades
+  bamboo: {
+    n: 3,
+    W: 512,
+    H: 512,
+    draw: (x, ox, W, H, r) => drawLeafCluster(x, ox, W, H, r, { count: 9, size: 1.2, hue: 82, round: 0.15, light: 4 }),
+  },
 };
 
 export function makeLeafAtlas(kind = 'broad'): Atlas {
@@ -578,6 +585,27 @@ export function makeBarkTex(style = 'brown') {
         }
       }
     }
+  } else if (style === 'bamboo') {
+    // One internode per tile: the node ring sits on the tile edge (v = 0), so jointed trunks
+    // (tNodes) line the rings up with the geometry
+    x.fillStyle = '#7f9b3c';
+    x.fillRect(0, 0, 256, 512);
+    for (let i = 0; i < 70; i++) {
+      x.strokeStyle = `hsla(${rng.range(70, 90)},${rng.range(30, 45)}%,${rng.range(30, 52)}%,${rng.range(0.15, 0.4)})`;
+      x.lineWidth = rng.range(1, 4);
+      wrapLine(rng.next() * 256, rng.next() * 512, rng.sym() * 1.5, rng.range(120, 400));
+    }
+    const bloom = x.createLinearGradient(0, 0, 0, 60);
+    bloom.addColorStop(0, 'rgba(225,232,205,.55)');
+    bloom.addColorStop(1, 'rgba(225,232,205,0)');
+    x.fillStyle = bloom;
+    x.fillRect(0, 6, 256, 60);
+    x.fillStyle = '#a9b766';
+    x.fillRect(0, 0, 256, 6);
+    x.fillRect(0, 504, 256, 8);
+    x.fillStyle = '#4c5e22';
+    x.fillRect(0, 0, 256, 2);
+    x.fillRect(0, 510, 256, 2);
   } else if (style === 'palm') {
     x.fillStyle = '#7a6a52';
     x.fillRect(0, 0, 256, 512);
@@ -3042,6 +3070,7 @@ export function genTree(rng: RNG) {
   const sketch = sketchBranches(levels);
   const nT = sketch.length ? 0 : Math.max(1, Math.round(P.tTrunks));
   const az0 = sketch.length ? 0 : rng.next() * Math.PI * 2;
+  const crng = new RNG(P.seed * 97 + 13);
   const tops: BranchSpec[] = [];
   // Drawn branches (pen): each grows as drawn; generated branches grow from the ones nothing was drawn on
   const made: BranchSpec[] = [];
@@ -3067,11 +3096,19 @@ export function genTree(rng: RNG) {
     const tilt = P.tTrunkSpread * DEG * (nT > 1 ? rng.range(0.6, 1) : 1);
     const horiz = V(Math.cos(az), 0, Math.sin(az));
     const dir = UP.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(horiz, Math.sin(tilt));
-    const start = nT > 1 ? horiz.clone().multiplyScalar(P.tTrunkRad * 0.9) : V();
+    let start = nT > 1 ? horiz.clone().multiplyScalar(P.tTrunkRad * 0.9) : V();
+    let hMul = 1;
+    if (nT > 1 && P.tClumpR > 0) {
+      // A clump (bamboo): trunks spread over a disc, younger ones shorter. Own stream, so the
+      // rest of the tree keeps its shape.
+      const ca = crng.next() * Math.PI * 2;
+      start = V(Math.cos(ca), 0, Math.sin(ca)).multiplyScalar(Math.max(P.tTrunkRad * 0.9, P.tClumpR * Math.sqrt(crng.next())));
+      hMul = lerp(0.6, 1, Math.sqrt(crng.next()));
+    }
     const br = grow(
       start,
       dir,
-      P.tTrunkLen * (nT > 1 ? rng.range(0.8, 1) : 1),
+      P.tTrunkLen * (nT > 1 ? rng.range(0.8, 1) : 1) * hMul,
       P.tTrunkRad * (nT > 1 ? rng.range(0.8, 1) : 1),
       0
     );
@@ -3931,6 +3968,36 @@ function collarRing(mb: MeshBuilder, start: number, radial: number, centre: THRE
   }
 }
 
+type RingSample = { p: THREE.Vector3; r: number; T: THREE.Vector3 };
+/**
+ * Bamboo joints: resamples a trunk so every node (each `sp` metres along it) gets a ring just
+ * below, on and just above it, and swells the radius there. The bark's v runs one tile per
+ * internode (len / sp), so the bamboo bark's ring lands on the bulge.
+ */
+function nodeRings(S: RingSample[], sp: number, bulge: number): RingSample[] {
+  const acc = [0];
+  for (let k = 1; k < S.length; k++) acc.push(acc[k - 1] + S[k].p.distanceTo(S[k - 1].p));
+  const total = acc[acc.length - 1];
+  if (total < sp * 0.6) return S;
+  const hw = Math.min(sp * 0.07, 0.06);
+  const at = new Set<number>(acc);
+  for (let s = sp; s < total - hw; s += sp) for (const o of [-hw, 0, hw]) at.add(s + o);
+  const pos = [...at].sort((a, b) => a - b);
+  const out: RingSample[] = [];
+  let k = 0;
+  for (const s of pos) {
+    while (k < S.length - 2 && acc[k + 1] < s) k++;
+    const u = clamp((s - acc[k]) / Math.max(acc[k + 1] - acc[k], 1e-9), 0, 1);
+    const A = S[k];
+    const B = S[k + 1];
+    const n = Math.round(s / sp);
+    const d = n > 0 ? s - n * sp : Infinity;
+    const m = Math.abs(d) < hw ? (d < 0 ? 1 + bulge * (1 + d / hw) : 1 + bulge * (1 - 0.7 * (d / hw))) : Math.abs(d - hw) < 1e-9 ? 1 + bulge * 0.3 : 1;
+    out.push({ p: A.p.clone().lerp(B.p, u), r: lerp(A.r, B.r, u) * m, T: A.T.clone().lerp(B.T, u).normalize() });
+  }
+  return out;
+}
+
 function buildBark(branches: BranchSpec[], lod: number, o: { radial?: number; skipTwigs?: boolean; flat?: boolean } = {}) {
   const mb = new MeshBuilder(false);
   const parts: Record<string, number> = { trunk: 0, branches: 0, roots: 0 };
@@ -3995,6 +4062,9 @@ function buildBark(branches: BranchSpec[], lod: number, o: { radial?: number; sk
       }
       S = R;
     }
+    // Jointed trunks (bamboo): a ring of three samples at every node, bulging at the node
+    const nodeSp = isTrunk && P.tNodes > 0.05 ? P.tNodes : 0;
+    if (nodeSp && P.tNodeBulge > 0 && lod < 2 && S.length > 1) S = nodeRings(S, nodeSp, P.tNodeBulge);
     const tri0 = mb.i.length;
     const collar = !br.root && br.level > 0 && br.par && P.tCollar > 0 ? collarFor(br) : null;
     let N: THREE.Vector3 | null = null;
@@ -4013,7 +4083,7 @@ function buildBark(branches: BranchSpec[], lod: number, o: { radial?: number; sk
         const ang = (j / radial) * Math.PI * 2;
         if (!feat) {
           const dir = N.clone().multiplyScalar(Math.cos(ang)).addScaledVector(B, Math.sin(ang));
-          mb.vert(p.clone().addScaledVector(dir, r), dir, (j / radial) * P.tBarkU, len * P.tBarkV);
+          mb.vert(p.clone().addScaledVector(dir, r), dir, (j / radial) * P.tBarkU, nodeSp ? len / nodeSp : len * P.tBarkV);
           continue;
         }
         const tw = P.tTwist * DEG * frac;
@@ -4034,7 +4104,7 @@ function buildBark(branches: BranchSpec[], lod: number, o: { radial?: number; sk
           p.clone().addScaledVector(N, qx * r).addScaledVector(B, qy * r),
           nrm,
           (j / radial) * P.tBarkU + (tw / (Math.PI * 2)) * P.tBarkU,
-          len * P.tBarkV
+          nodeSp ? len / nodeSp : len * P.tBarkV
         );
       }
       if (collar && len < collar.L) collarRing(mb, mb.count - (radial + 1), radial, p, len, collar);
@@ -8930,11 +9000,12 @@ export function collectStudioImages(opts: { includeRender?: boolean } = {}): Stu
     pushEntryPieces(builtinGrass.pieces, 'builtin:grass', 'Grass Blade', 'Built-in', 'builtin');
   }
 
-  const builtinLeafEntries: ['broad' | 'small' | 'needles' | 'frond', string][] = [
+  const builtinLeafEntries: ['broad' | 'small' | 'needles' | 'frond' | 'bamboo', string][] = [
     ['broad', 'Leaf: Broad'],
     ['small', 'Leaf: Small'],
     ['needles', 'Leaf: Needles'],
     ['frond', 'Leaf: Frond'],
+    ['bamboo', 'Leaf: Bamboo'],
   ];
   for (const [kind, label] of builtinLeafEntries) {
     const entry = getBuiltinLeafEntry(kind);
@@ -8953,12 +9024,13 @@ export function collectStudioImages(opts: { includeRender?: boolean } = {}): Stu
     }
   }
 
-  const builtinBarkEntries: ['brown' | 'dark' | 'birch' | 'pine' | 'palm', string][] = [
+  const builtinBarkEntries: ['brown' | 'dark' | 'birch' | 'pine' | 'palm' | 'bamboo', string][] = [
     ['brown', 'Bark: Brown'],
     ['dark', 'Bark: Dark'],
     ['birch', 'Bark: Birch'],
     ['pine', 'Bark: Pine'],
     ['palm', 'Bark: Palm'],
+    ['bamboo', 'Bark: Bamboo'],
   ];
   for (const [style, label] of builtinBarkEntries) {
     const url = getBuiltinBarkDataUrl(style);
@@ -9924,12 +9996,13 @@ export const SECTIONS: SectionDef[] = [
     title: 'Trunk',
     show: isTree,
     controls: [
-      SL('tTrunks', 'Trunks', 1, 8, 1, { show: () => !(P.tSketch || []).length }),
+      SL('tTrunks', 'Trunks', 1, 40, 1, { show: () => !(P.tSketch || []).length }),
       SL('tTrunkSpread', 'Lean / spread °', 0, 60, 1, { show: () => !(P.tSketch || []).length }),
+      SL('tClumpR', 'Clump radius (m)', 0, 4, 0.05, { show: () => !(P.tSketch || []).length && P.tTrunks > 1 }),
       OP(
         'tBarkStyle',
         'Bark style',
-        { Brown: 'brown', Dark: 'dark', Birch: 'birch', Pine: 'pine', Palm: 'palm' },
+        { Brown: 'brown', Dark: 'dark', Birch: 'birch', Pine: 'pine', Palm: 'palm', Bamboo: 'bamboo' },
         {
           onChange: () => {
             delete ed.images.bark;
@@ -9948,6 +10021,8 @@ export const SECTIONS: SectionDef[] = [
       SL('tFlare', 'Root flare', 0, 2, 0.05),
       SL('tTrunkGnarl', 'Wobble', 0, 0.5, 0.01),
       SL('tTaper', 'Tip radius ratio', 0.02, 1, 0.01),
+      SL('tNodes', 'Joints every (m), 0 = off', 0, 2, 0.05),
+      SL('tNodeBulge', 'Joint ring bulge', 0, 0.5, 0.01, { show: () => P.tNodes > 0 }),
       SL('tSegs', 'Length segments', 3, 30, 1),
       SL('tRadial', 'Radial segments', 3, 24, 1),
     ],

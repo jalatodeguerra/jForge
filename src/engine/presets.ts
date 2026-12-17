@@ -87,6 +87,9 @@ export const P0: ForgeParams = {
   tFill: 14,
   tTrunks: 1,
   tTrunkSpread: 0,
+  tClumpR: 0,
+  tNodes: 0,
+  tNodeBulge: 0.12,
   tTwigDroop: 0,
   tLeafHang: 0,
   tLeafWidth: 1,
@@ -481,6 +484,22 @@ export const PRESETS: Record<string, Partial<ForgeParams>> = {
     tFrondSegs: 7, tLeafWidth: 1.0, tLeafSheet: 'frond', tLeafColor: '#3e6e2a', tLeafColor2: '#9cc455',
     tBarkStyle: 'palm', tTrunkColor: '#4a3a2c', tBarkU: 3, tBarkV: 1.5,
   },
+  'Bamboo clump': {
+    tTrunks: 12, tClumpR: 0.7, tTrunkSpread: 9, tTrunkLen: 8, tTrunkRad: 0.055, tFlare: 0, tTaper: 0.55,
+    tTrunkGnarl: 0.02, tNodes: 0.45, tNodeBulge: 0.14, tSegs: 16, tRadial: 8, tBarkStyle: 'bamboo',
+    tTrunkColor: '#7f9b3c', tLevels: 2, tC1: 8, tC2: 3, tChildStart: 0.5, tAngle: 48, tAngleVar: 12, tLenRatio: 0.18,
+    tRadRatio: 0.3, tShape: 'uniform', tUpPull: 0.0, tTwigDroop: 0.3, tGnarl: 0.08, tLeaves: 5, tLeafSize: 0.5,
+    tLeafHang: 0.45, tLeafAngle: 55, tLeafSheet: 'bamboo', tLeafColor: '#5c8a2a', tLeafColor2: '#bfd76a',
+    tBlobSize: 0.32, tBlobs: 36, tCanopy: 'blobs', tFill: 0, tBlobLump: 0.35,
+  },
+  'Bamboo stalk': {
+    tTrunks: 1, tClumpR: 0, tTrunkSpread: 4, tTrunkLen: 6, tTrunkRad: 0.06, tFlare: 0, tTaper: 0.55,
+    tTrunkGnarl: 0.02, tNodes: 0.45, tNodeBulge: 0.14, tSegs: 16, tRadial: 8, tBarkStyle: 'bamboo',
+    tTrunkColor: '#7f9b3c', tLevels: 2, tC1: 12, tC2: 3, tChildStart: 0.5, tAngle: 48, tAngleVar: 12, tLenRatio: 0.18,
+    tRadRatio: 0.3, tShape: 'uniform', tUpPull: 0.0, tTwigDroop: 0.3, tGnarl: 0.08, tLeaves: 5, tLeafSize: 0.5,
+    tLeafHang: 0.45, tLeafAngle: 55, tLeafSheet: 'bamboo', tLeafColor: '#5c8a2a', tLeafColor2: '#bfd76a',
+    tBlobSize: 0.32, tBlobs: 14, tCanopy: 'blobs', tFill: 0, tBlobLump: 0.35,
+  },
 };
 
 export const BUSH_PRESETS: Record<string, Partial<ForgeParams>> = {
@@ -671,6 +690,7 @@ export const SHEETS: Record<string, ForgeParams['tLeafSheet']> = {
   'Small leaves': 'small',
   Needles: 'needles',
   'Palm fronds': 'frond',
+  'Bamboo leaves': 'bamboo',
 };
 
 export const ENVS: Record<EnvName, { bg: string; fog: [number, number]; ground: string; grid: [string, string]; hemi: [string, string, number] }> = {
