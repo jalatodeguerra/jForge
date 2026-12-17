@@ -436,6 +436,51 @@ export const PRESETS: Record<string, Partial<ForgeParams>> = {
     tUpPull: 0.06, tTwigDroop: 0.1, tLeaves: 12, tLeafSize: 0.38, tLeafHang: 0.3, tChildStart: 0.35,
     tBarkStyle: 'birch', tLeafSheet: 'small', tBarkV: 0.3,
   },
+  Baobab: {
+    tTrunkLen: 3.6, tTrunkRad: 0.62, tFlare: 0.5, tTaper: 0.4,
+    tCrvRadius: [[0, 1.25], [0.4, 1.5], [0.8, 1.05], [1, 0.7]], tRadial: 12, tTrunkColor: '#7d6f62',
+    tBarkStyle: 'brown', tBarkTint: '#d8cfc4', tLevels: 2, tC1: 9, tC2: 4, tChildStart: 0.88, tAngle: 72,
+    tAngleVar: 14, tLenRatio: 0.68, tRadRatio: 0.36, tShape: 'uniform', tUpPull: 0.12, tGnarl: 0.25, tLeaves: 5,
+    tLeafSize: 0.4, tBlobSize: 0.6, tBlobs: 10, tLeafSheet: 'small', tLeafColor: '#5f7f2a', tLeafColor2: '#b5c460',
+  },
+  'Cherry blossom': {
+    tTrunkLen: 1.8, tTrunkRad: 0.2, tFlare: 0.5, tLevels: 3, tC1: 5, tC2: 5, tC3: 3, tChildStart: 0.45, tAngle: 58,
+    tAngleVar: 15, tLenRatio: 0.82, tRadRatio: 0.55, tShape: 'spherical', tGnarl: 0.2, tTrunkGnarl: 0.1,
+    tUpPull: 0.02, tLeaves: 8, tLeafSize: 0.4, tBlobSize: 0.85, tBlobs: 13, tLeafSheet: 'small',
+    tLeafColor: '#e6a1bd', tLeafColor2: '#fde0ea', tBarkStyle: 'dark', tTrunkColor: '#4a3530', tSeason: 'blossom',
+    tFruit: 0.5, tFruitKind: 'blossom', tFruitColor: '#fbe3ec', tFruitSize: 0.09,
+  },
+  'Weeping cherry': {
+    tTrunkLen: 2.4, tTrunkRad: 0.17, tFlare: 0.4, tLevels: 2, tC1: 10, tC2: 7, tChildStart: 0.7, tAngle: 40,
+    tLenRatio: 0.9, tUpPull: 0.12, tTwigDroop: 0.6, tGnarl: 0.12, tLeaves: 14, tLeafSize: 0.32, tLeafHang: 0.8,
+    tLeafStart: 0.1, tBlobSize: 0.75, tBlobs: 16, tBlobLump: 0.3, tLeafSheet: 'small', tLeafColor: '#e59bbb',
+    tLeafColor2: '#fde3ec', tBarkStyle: 'dark', tTrunkColor: '#4a3530', tFruit: 0.4, tFruitKind: 'blossom',
+    tFruitColor: '#fbe3ec', tSegs: 14, tSeason: 'blossom',
+  },
+  'Lombardy poplar': {
+    tTrunkLen: 10, tTrunkRad: 0.2, tFlare: 0.4, tC1: 40, tC2: 4, tChildStart: 0.1, tAngle: 22, tAngleVar: 6,
+    tLenRatio: 0.36, tShape: 'flame', tUpPull: 0.14, tGnarl: 0.06, tLeaves: 10, tLeafSize: 0.4, tCanopy: 'hull',
+    tBlobSize: 0.7, tBlobs: 12, tLeafSheet: 'small', tLeafColor: '#4d7f2a', tLeafColor2: '#b2cd66',
+    tBarkStyle: 'dark', tTrunkColor: '#6b6458',
+  },
+  'Stone pine': {
+    tTrunkLen: 6, tTrunkRad: 0.24, tFlare: 0.5, tTrunkGnarl: 0.08, tLevels: 2, tC1: 8, tC2: 6, tChildStart: 0.82,
+    tAngle: 78, tAngleVar: 12, tLenRatio: 0.85, tRadRatio: 0.5, tShape: 'uniform', tUpPull: 0.12, tGnarl: 0.18,
+    tLeaves: 12, tLeafSize: 0.75, tLeafWidth: 1.3, tLeafAngle: 30, tBlobSize: 1.1, tBlobs: 14, tLeafSheet: 'needles',
+    tLeafColor: '#2e5a2c', tLeafColor2: '#7aa04c', tBarkStyle: 'pine', tTrunkColor: '#8a4b2e', tBarkU: 3,
+  },
+  Apple: {
+    tTrunkLen: 1.4, tTrunkRad: 0.16, tFlare: 0.4, tLevels: 3, tC1: 5, tC2: 4, tC3: 3, tChildStart: 0.4, tAngle: 55,
+    tAngleVar: 14, tLenRatio: 0.78, tRadRatio: 0.58, tShape: 'spherical', tGnarl: 0.2, tTrunkGnarl: 0.1, tLeaves: 8,
+    tLeafSize: 0.45, tBlobSize: 0.8, tBlobs: 12, tLeafColor: '#3f6e26', tLeafColor2: '#9cc25a', tBarkStyle: 'dark',
+    tTrunkColor: '#5a4636', tFruit: 0.5, tFruitKind: 'fruit', tFruitColor: '#c8322a', tFruitSize: 0.1,
+  },
+  'Tree fern': {
+    tKind: 'palm', tTrunkLen: 2.6, tTrunkRad: 0.15, tTaper: 0.85, tFlare: 0.3, tBend: 8, tBendAt: 0.5,
+    tTrunkGnarl: 0.04, tSegs: 10, tRadial: 10, tFronds: 18, tFrondLen: 2.2, tFrondRise: 30, tFrondDroop: 100,
+    tFrondSegs: 7, tLeafWidth: 1.0, tLeafSheet: 'frond', tLeafColor: '#3e6e2a', tLeafColor2: '#9cc455',
+    tBarkStyle: 'palm', tTrunkColor: '#4a3a2c', tBarkU: 3, tBarkV: 1.5,
+  },
 };
 
 export const BUSH_PRESETS: Record<string, Partial<ForgeParams>> = {

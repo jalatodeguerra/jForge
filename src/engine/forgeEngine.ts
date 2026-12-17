@@ -2662,7 +2662,8 @@ function applyAge(branches: BranchSpec[], cards: CardSpec[], roots: BranchSpec[]
 }
 
 /*
- * Seasons baked into the asset (exports keep them): spring is fresher and lighter, autumn turns
+ * Seasons baked into the asset (exports keep them): spring is fresher and lighter, blossom turns
+ * the green pink (cherry trees), autumn turns
  * the leaves yellow to red (tAutumnRed), winter drops them (tWinterKeep keeps a few, dry and brown).
  * The leaf texture itself is recoloured by seasonPx; the cards only vary it.
  */
@@ -2694,6 +2695,7 @@ export function seasonPx(r: number, g: number, b: number, season = P.tSeason): [
   let t: [number, number, number];
   if (season === 'spring') t = [lum * 1.9 * 0.72, lum * 1.9, lum * 1.9 * 0.38];
   else if (season === 'autumn') t = [lum * 3, lum * 3 * 0.72, lum * 3 * 0.12];
+  else if (season === 'blossom') t = [0.5 + lum * 1.5, 0.26 + lum * 0.9, 0.38 + lum * 1.1];
   else t = [lum * 2.2 * 0.8, lum * 2.2 * 0.6, lum * 2.2 * 0.38];
   return [lerp(r, Math.min(1, t[0]), leaf), lerp(g, Math.min(1, t[1]), leaf), lerp(b, Math.min(1, t[2]), leaf)];
 }
@@ -10130,7 +10132,7 @@ export const SECTIONS: SectionDef[] = [
     show: () => isTree(),
     controls: [
       SL('tAge', 'Age (sapling to full grown)', 0.05, 1, 0.01),
-      OP('tSeason', 'Season', { Summer: 'summer', Spring: 'spring', Autumn: 'autumn', 'Winter (bare)': 'winter' }, { show: () => !isPalm() }),
+      OP('tSeason', 'Season', { Summer: 'summer', Spring: 'spring', 'Blossom (pink)': 'blossom', Autumn: 'autumn', 'Winter (bare)': 'winter' }, { show: () => !isPalm() }),
       SL('tAutumnRed', 'Red leaves', 0, 1, 0.01, { show: () => !isPalm() && P.tSeason === 'autumn' }),
       SL('tWinterKeep', 'Dry leaves kept', 0, 1, 0.01, { show: () => !isPalm() && P.tSeason === 'winter' }),
     ],
