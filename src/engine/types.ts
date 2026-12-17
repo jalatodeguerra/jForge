@@ -129,6 +129,12 @@ export interface ForgeParams {
   tCross: boolean;
   tFill: number;
   tTrunks: number;
+  /** Clump radius (m): trunks start spread over this disc, 0 = the old tight ring */
+  tClumpR: number;
+  /** Jointed trunks (bamboo): metres between nodes, 0 = off */
+  tNodes: number;
+  /** Ring bulge at each node, as a fraction of the radius */
+  tNodeBulge: number;
   tTrunkSpread: number;
   tTwigDroop: number;
   tLeafHang: number;
@@ -138,9 +144,9 @@ export interface ForgeParams {
   tFrondDroop: number;
   tFrondRise: number;
   tFrondSegs: number;
-  tBarkStyle: 'brown' | 'dark' | 'birch' | 'pine' | 'palm';
+  tBarkStyle: 'brown' | 'dark' | 'birch' | 'pine' | 'palm' | 'bamboo';
   tBarkTint: string;
-  tLeafSheet: 'broad' | 'small' | 'needles' | 'frond';
+  tLeafSheet: 'broad' | 'small' | 'needles' | 'frond' | 'bamboo';
   // rocks
   rKind: 'faceted' | 'columns';
   rSize: number;
