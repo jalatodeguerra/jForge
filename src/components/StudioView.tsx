@@ -1,6 +1,7 @@
 import { saveBlob } from '../platform/saveFile';
 import { GodotDialog } from './GodotDialog';
 import { LeafDrawDialog } from './LeafDrawDialog';
+import { SketchDialog } from './SketchDialog';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   uiEvents,
@@ -130,10 +131,16 @@ export const StudioView: React.FC = () => {
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [godotOpen, setGodotOpen] = useState(false);
   const [leafDrawOpen, setLeafDrawOpen] = useState(false);
+  const [sketchOpen, setSketchOpen] = useState(false);
   useEffect(() => {
     const open = () => setLeafDrawOpen(true);
+    const openSketch = () => setSketchOpen(true);
     uiEvents.addEventListener('drawLeaf', open);
-    return () => uiEvents.removeEventListener('drawLeaf', open);
+    uiEvents.addEventListener('drawBranches', openSketch);
+    return () => {
+      uiEvents.removeEventListener('drawLeaf', open);
+      uiEvents.removeEventListener('drawBranches', openSketch);
+    };
   }, []);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [piecesCollapsed, setPiecesCollapsed] = useState(false);
@@ -613,6 +620,7 @@ export const StudioView: React.FC = () => {
         </div>
       </header>
 
+      {sketchOpen && <SketchDialog onClose={() => setSketchOpen(false)} />}
       {leafDrawOpen && <LeafDrawDialog onClose={() => setLeafDrawOpen(false)} />}
       {godotOpen && <GodotDialog inGroup={inGroup} onClose={() => setGodotOpen(false)} />}
       <main>

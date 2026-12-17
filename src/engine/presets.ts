@@ -210,6 +210,8 @@ export const P0: ForgeParams = {
   tFruitColor: '#c8322a',
   tFruitSize: 0.07,
   tAge: 1,
+  tSketch: [],
+  tSketchDepth: 0.5,
   tSeason: 'summer',
   tAutumnRed: 0.45,
   tWinterKeep: 0,
