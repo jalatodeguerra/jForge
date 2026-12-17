@@ -67,7 +67,12 @@ function BridgeCard({ id, inGroup }: { id: BridgeId; inGroup: boolean }) {
         </label>
         <label style={{ display: 'grid', gap: 4 }}>
           Port
-          <input type="number" style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }} value={s.port} onChange={(e) => update({ port: Number(e.target.value) || info.port })} />
+          <input type="number" style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }} defaultValue={s.port} min={1024}
+            max={65535}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              if (v >= 1024 && v <= 65535) update({ port: v });
+            }} />
         </label>
       </div>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -80,7 +85,7 @@ function BridgeCard({ id, inGroup }: { id: BridgeId; inGroup: boolean }) {
       </div>
       <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
         <input type="checkbox" checked={s.live} onChange={(e) => update({ live: e.target.checked })} />
-        Live sync: resend the open asset after every autosave
+        Live sync: resend the open asset after every autosave{s.live && !ok ? ' (paused until connected)' : ''}
       </label>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <button type="button" className="btn accent" disabled={!ok} onClick={() => void exportBridge(id)}>

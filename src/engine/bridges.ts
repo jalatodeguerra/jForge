@@ -29,7 +29,7 @@ export const BRIDGES: Record<BridgeId, BridgeInfo> = {
     label: 'Blender',
     port: 47654,
     merged: false,
-    install: 'Blender 4.0+: Edit > Preferences > Add-ons > Install from Disk, pick the zip, enable "jForge live link". The token is in the 3D View sidebar (N) > jForge.',
+    install: 'Blender 4.0+: Edit > Preferences > Add-ons > Install… (4.2+: Install from Disk), pick the zip, enable "jForge live link". The token is in the 3D View sidebar (N) > jForge.',
   },
   unity: {
     id: 'unity',

@@ -46,28 +46,44 @@ namespace JForge
 
         public static int Port
         {
-            get => EditorPrefs.GetInt("jForge.port", DefaultPort);
-            set => EditorPrefs.SetInt("jForge.port", value);
+            get => EditorPrefs.GetInt(Key("port"), DefaultPort);
+            set => EditorPrefs.SetInt(Key("port"), value);
         }
         public static bool AutoStart
         {
-            get => EditorPrefs.GetBool("jForge.autostart", true);
-            set => EditorPrefs.SetBool("jForge.autostart", value);
+            get => EditorPrefs.GetBool(Key("autostart"), true);
+            set => EditorPrefs.SetBool(Key("autostart"), value);
         }
         public static string Token
         {
             get
             {
-                var t = EditorPrefs.GetString("jForge.token", "");
+                var t = EditorPrefs.GetString(Key("token"), "");
                 if (string.IsNullOrEmpty(t))
                 {
                     t = NewToken();
-                    EditorPrefs.SetString("jForge.token", t);
+                    EditorPrefs.SetString(Key("token"), t);
                 }
                 return t;
             }
         }
         public static bool Running => running;
+
+        // EditorPrefs are per user, not per project: key them by project so two open projects
+        // can each have their own port and token.
+        static string prefix;
+        static string Key(string k)
+        {
+            if (prefix == null)
+            {
+                using (var md5 = MD5.Create())
+                {
+                    var h = md5.ComputeHash(Encoding.UTF8.GetBytes(Application.dataPath));
+                    prefix = "jForge." + BitConverter.ToString(h, 0, 6).Replace("-", "") + ".";
+                }
+            }
+            return prefix + k;
+        }
 
         static JForgeReceiver()
         {
@@ -89,7 +105,7 @@ namespace JForge
 
         public static void ResetToken()
         {
-            EditorPrefs.SetString("jForge.token", NewToken());
+            EditorPrefs.SetString(Key("token"), NewToken());
             token = Token;
         }
 
@@ -185,7 +201,19 @@ namespace JForge
                     headers.TryGetValue("Content-Length", out var lenS);
                     int.TryParse(lenS, out var len);
                     if (len <= 0 || len > MaxBody) { Reply(s, 413, "{\"ok\":false,\"error\":\"empty or too large\"}"); return; }
-                    // Read the body before any answer, or the client sees a broken pipe instead of the error.
+                    if (!Authed(tok))
+                    {
+                        // Drain without keeping it, so the client gets the error instead of a broken pipe.
+                        var junk = new byte[65536];
+                        for (int left = len; left > 0;)
+                        {
+                            int r = s.Read(junk, 0, Math.Min(left, junk.Length));
+                            if (r <= 0) break;
+                            left -= r;
+                        }
+                        Reply(s, 401, "{\"ok\":false,\"error\":\"wrong or missing pairing token\"}");
+                        return;
+                    }
                     var body = new byte[len];
                     int got = 0;
                     while (got < len)
@@ -194,7 +222,6 @@ namespace JForge
                         if (r <= 0) return;
                         got += r;
                     }
-                    if (!Authed(tok)) { Reply(s, 401, "{\"ok\":false,\"error\":\"wrong or missing pairing token\"}"); return; }
                     string err = CheckZip(body, out var names);
                     if (err != null) { Reply(s, 400, "{\"ok\":false,\"error\":\"" + Esc(err) + "\"}"); return; }
                     // The AssetDatabase may only be used on the main thread: Pump does the import.
@@ -260,6 +287,7 @@ namespace JForge
         {
             while (jobs.TryDequeue(out var data))
             {
+                while (jobs.TryDequeue(out var newer)) data = newer; // live sync: only the latest matters
                 try
                 {
                     noImporter = false;
@@ -295,6 +323,7 @@ namespace JForge
                     if (string.IsNullOrEmpty(e.Name)) continue;
                     var top = e.FullName.Split('/')[0];
                     var dest = Root + "/" + e.FullName;
+                    if (!written.ContainsKey(top)) RemoveStaleGlbs(Root + "/" + top, z, top);
                     Directory.CreateDirectory(Path.GetDirectoryName(dest));
                     using (var src = e.Open())
                     using (var dst = File.Create(dest)) src.CopyTo(dst);
@@ -315,6 +344,17 @@ namespace JForge
                 assets.Add(asset);
             }
             return assets;
+        }
+
+        /// A resend with fewer LODs, or 1 instead of several, must not leave old .glb files behind.
+        static void RemoveStaleGlbs(string dir, ZipArchive z, string top)
+        {
+            if (!Directory.Exists(dir)) return;
+            foreach (var f in Directory.GetFiles(dir, "*.glb"))
+            {
+                var name = Path.GetFileName(f);
+                if (z.GetEntry(top + "/" + name) == null) AssetDatabase.DeleteAsset(dir + "/" + name);
+            }
         }
 
         static void BuildPrefab(string asset, string dir, string[] files, float[] screen)

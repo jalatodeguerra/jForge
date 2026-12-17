@@ -99,7 +99,7 @@ import { rigTree } from './rigExport';
 import { bakeSprites, type SpriteSheet } from './sprites';
 import { treeCapsules, hullPoints, type CollisionMode } from './colliders';
 import { GODOT_DIR, godotZipFiles, sendToGodot, loadGodotSettings, type GodotAssetInput } from './godotExport';
-import { BRIDGES, liveBridges, sendToBridge, type BridgeAsset, type BridgeId } from './bridges';
+import { BRIDGES, liveBridges, pingBridge, sendToBridge, type BridgeAsset, type BridgeId } from './bridges';
 
 export * from './types';
 export * from './presets';
@@ -6644,6 +6644,8 @@ export function mergeForExport(o: THREE.Object3D): THREE.Object3D {
     if (x.isInstancedMesh || x.isSkinnedMesh || Array.isArray(x.material)) ok = false;
     else if (x.visible !== false) parts.push({ geo: x.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, x.matrixWorld)), mat: x.material });
   });
+  // Without normals or UVs on every part the merged mesh would lose them: keep the parts then.
+  if (ok && parts.some((p) => !p.geo.getAttribute('normal') || !p.geo.getAttribute('uv'))) ok = false;
   if (!ok || parts.length < 2) {
     parts.forEach((p) => p.geo.dispose());
     return o;
@@ -6676,10 +6678,23 @@ export function mergeForExport(o: THREE.Object3D): THREE.Object3D {
   });
   // keep only attributes every part has (colour was filled in above)
   for (const name of names) if (!geos.every((g) => g.getAttribute(name))) geos.forEach((g) => g.deleteAttribute(name));
-  const merged = mergeGeometries(geos, true);
+  // One material slot per material, not per part (parts can share one).
+  const mats: THREE.Material[] = [];
+  const byMat: THREE.BufferGeometry[][] = [];
+  geos.forEach((g, i) => {
+    let k = mats.indexOf(parts[i].mat);
+    if (k < 0) {
+      k = mats.push(parts[i].mat) - 1;
+      byMat.push([]);
+    }
+    byMat[k].push(g);
+  });
+  const perMat = byMat.map((gs) => (gs.length === 1 ? gs[0] : mergeGeometries(gs, false)));
+  const merged = perMat.every(Boolean) ? mergeGeometries(perMat as THREE.BufferGeometry[], true) : null;
   geos.forEach((g) => g.dispose());
+  perMat.forEach((g) => g && !geos.includes(g) && g.dispose());
   if (!merged) return o;
-  const mesh = new THREE.Mesh(merged, parts.map((p) => p.mat));
+  const mesh = new THREE.Mesh(merged, mats);
   mesh.name = o.name;
   mesh.position.copy(o.position);
   mesh.quaternion.copy(o.quaternion);
@@ -6783,7 +6798,7 @@ export async function exportBridge(id: BridgeId, wholeGroup = false) {
     const inputs = wholeGroup ? await bridgeInputsForGroup(merged) : [await bridgeInputForCurrent(merged)];
     if (!inputs.length) return;
     const names = await sendToBridge(id, inputs);
-    note(`Sent to ${BRIDGES[id].label}: ${names.join(', ')}`);
+    note(`Sent to ${BRIDGES[id].label}: ${names.join(', ')}. It imports in the editor now.`);
   } catch (err: any) {
     note(`${BRIDGES[id].label} send failed: ` + (err?.message || err));
   } finally {
@@ -7707,7 +7722,12 @@ function liveSyncSoon() {
     try {
       // Each target fails on its own (editor closed, token wrong): stay quiet, the dialogs show the status.
       if (loadGodotSettings().live) await sendToGodot([await godotInputForCurrent()]).catch(() => {});
-      const ids = liveBridges();
+      // Skip editors that are closed or not paired, so a forgotten checkbox costs no export.
+      const ids: BridgeId[] = [];
+      for (const id of liveBridges()) {
+        const pg = await pingBridge(id);
+        if (pg.reachable && pg.auth) ids.push(id);
+      }
       // Build once per mesh layout: Unreal wants merged meshes, Blender and Unity the parts.
       const built = new Map<boolean, BridgeAsset>();
       for (const id of ids) {

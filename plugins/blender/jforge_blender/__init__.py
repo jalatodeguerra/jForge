@@ -84,14 +84,19 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path.split("?")[0] != "/import":
             return self._send(404, {"ok": False, "error": "not found"})
-        n = int(self.headers.get("Content-Length", "0") or 0)
+        try:
+            n = int(self.headers.get("Content-Length", "0") or 0)
+        except ValueError:
+            n = -1
         if n <= 0 or n > MAX_BODY:
             self.close_connection = True
-            return self._send(413, {"ok": False, "error": "empty or too large"})
-        # read the body before any answer, or the client sees a broken pipe instead of the error
-        data = self.rfile.read(n)
+            return self._send(413 if n > 0 else 400, {"ok": False, "error": "empty or too large"})
         if not _authed(self.headers):
+            # drain without keeping it, so the client gets the error instead of a broken pipe
+            _drain(self.rfile, n)
+            self.close_connection = True
             return self._send(401, {"ok": False, "error": "wrong or missing pairing token"})
+        data = self.rfile.read(n)
         try:
             names = _check_zip(data)
         except Exception as e:  # noqa: BLE001
@@ -99,6 +104,14 @@ class _Handler(BaseHTTPRequestHandler):
         # Blender data may only be touched on the main thread: the timer below does the import
         _jobs.put(data)
         self._send(200, {"ok": True, "assets": names})
+
+
+def _drain(f, n):
+    while n > 0:
+        b = f.read(min(n, 65536))
+        if not b:
+            break
+        n -= len(b)
 
 
 def _authed(headers):
@@ -150,11 +163,23 @@ def stop():
 
 
 def _pump():
+    if _jobs.empty():
+        return 0.25
+    if bpy.context.mode != "OBJECT":
+        _status["last"] = "Waiting for Object Mode to import"
+        return 0.5
     while not _jobs.empty():
         data = _jobs.get()
+        # keep only the newest send when several queued up (live sync)
+        while not _jobs.empty():
+            data = _jobs.get()
         try:
             names = import_zip(data)
             _status["last"] = "Received " + ", ".join(names)
+            try:
+                bpy.ops.ed.undo_push(message="jForge import")
+            except Exception:  # noqa: BLE001
+                pass
         except Exception as e:  # noqa: BLE001
             _status["last"] = "Import failed: " + str(e)
             print("jForge:", _status["last"])
@@ -231,6 +256,9 @@ def import_zip(data: bytes):
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             z.extractall(tmp)
         scene = bpy.context.scene
+        view_layer = bpy.context.view_layer
+        selected = [o for o in bpy.context.selected_objects]
+        active = view_layer.objects.active
         for asset in sorted(os.listdir(tmp)):
             d = os.path.join(tmp, asset)
             if not os.path.isdir(d):
@@ -240,7 +268,9 @@ def import_zip(data: bytes):
             if os.path.exists(mp):
                 with open(mp, encoding="utf-8") as f:
                     meta = json.load(f)
-            lods = meta.get("files") or sorted(x for x in os.listdir(d) if x.lower().endswith(".glb"))
+            lods = [os.path.basename(str(x)) for x in (meta.get("files") or [])]
+            lods = [x for x in lods if x.lower().endswith(".glb") and os.path.isfile(os.path.join(d, x))]
+            lods = lods or sorted(x for x in os.listdir(d) if x.lower().endswith(".glb"))
             title = "jForge " + asset
             coll = _collection(title, scene.collection)
             holder = bpy.data.objects.get(title)
@@ -253,16 +283,28 @@ def import_zip(data: bytes):
             for i, fn in enumerate(lods):
                 target = coll
                 if i > 0:
-                    lod_coll = lod_coll or _collection(title + " LODs", coll)
+                    if lod_coll is None:
+                        new_lods = bpy.data.collections.get(title + " LODs") is None
+                        lod_coll = _collection(title + " LODs", coll)
                     target = lod_coll
                 objs = _import_glb(os.path.join(d, fn), target, holder, "%s_LOD%d" % (asset, i))
                 for o in objs:
                     o["jforge_lod"] = i
-            if lod_coll is not None:
+            if lod_coll is not None and new_lods:  # hide them once; later sends keep the user's choice
                 for layer in _layer_collections(bpy.context.view_layer.layer_collection, lod_coll.name):
                     layer.exclude = True
             holder["jforge_meta"] = json.dumps(meta)
             names.append(asset)
+        for o in bpy.context.selected_objects:
+            o.select_set(False)
+        for o in selected + [active]:
+            try:  # objects from the previous send are gone
+                if o is not None and o.name in view_layer.objects:
+                    o.select_set(o in selected)
+                    if o is active:
+                        view_layer.objects.active = o
+            except ReferenceError:
+                pass
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return names
