@@ -95,6 +95,7 @@ import { foliageMips } from './foliageMips';
 import { addWindData, components } from './windData';
 import { type LeafMesh, type LeafTemplate, leafTemplate, parseLeafGLB, dataURLToBuffer, disposeLeafMesh, meshToGLB } from './leafMesh';
 import { rigTree } from './rigExport';
+import { bakeSprites, type SpriteSheet } from './sprites';
 import { treeCapsules, hullPoints, type CollisionMode } from './colliders';
 import { GODOT_DIR, godotZipFiles, sendToGodot, loadGodotSettings, type GodotAssetInput } from './godotExport';
 
@@ -6662,6 +6663,88 @@ export async function exportSkinned() {
   }
 }
 
+/**
+ * 2D sprite sheet of the current asset (PNG, plus JSON when it has several frames or views).
+ * Trees can animate: the wind loop comes from the same rig as the skinned export.
+ */
+export function spriteSheetForCurrent(): SpriteSheet {
+  syncMaterials(false);
+  const fx = [scWindU.uWind.value, scWindU.uSeason.value];
+  scWindU.uWind.value = scWindU.uSeason.value = 0;
+  const made: THREE.Object3D[] = [];
+  let mixer: THREE.AnimationMixer | null = null;
+  try {
+    let obj: THREE.Object3D = buildObject(0);
+    made.push(obj);
+    let pose: ((t: number) => void) | undefined;
+    if (P.spFrames > 1 && P.mode === 'tree') {
+      const sk = skeletonOf.get(obj);
+      if (sk) {
+        const { root, clip } = rigTree(obj, sk as any, { maxBones: P.rigBones, loop: P.rigLoop, strength: fxSettings.wind ?? 0.5, dirDeg: 0 });
+        obj = root;
+        made.push(root);
+        const mx = new THREE.AnimationMixer(root);
+        mixer = mx;
+        mx.clipAction(clip).play();
+        pose = (t) => mx.setTime(t);
+      }
+    }
+    return bakeSprites(
+      obj,
+      { views: P.spViews, elev: P.spElev, frames: pose ? P.spFrames : 1, size: P.spSize, ss: P.spSS, pixel: !!P.spPixel },
+      pose,
+      P.rigLoop
+    );
+  } finally {
+    [scWindU.uWind.value, scWindU.uSeason.value] = fx;
+    if (mixer) {
+      mixer.stopAllAction();
+      mixer.uncacheRoot(mixer.getRoot());
+    }
+    const skel = new Set<THREE.Skeleton>();
+    for (const o of made)
+      o.traverse((x: any) => {
+        x.geometry?.dispose();
+        if (x.isSkinnedMesh && x.skeleton) skel.add(x.skeleton);
+      });
+    for (const k of skel) k.dispose();
+    if (P.texPreview) syncMaterials();
+  }
+}
+
+export async function exportSprites() {
+  busy(true);
+  try {
+    await new Promise((r) => setTimeout(r, 20));
+    const sh = spriteSheetForCurrent();
+    const W = sh.canvas.width;
+    const H = sh.canvas.height;
+    // Spread edge colours into the transparent pixels, so engines that filter the sheet get no dark halos
+    const img = sh.canvas.getContext('2d')!.getImageData(0, 0, W, H);
+    if (!P.spPixel) bleed(img.data, W, H, 4);
+    const png = (await encodePNG(W, H, new Uint8Array(img.data.buffer))) as Uint8Array<ArrayBuffer>;
+    const base = safeName(P.name) + '_sprites';
+    if (sh.meta.views === 1 && sh.meta.frames === 1) download(new Blob([png as BlobPart], { type: 'image/png' }), safeName(P.name) + '.png');
+    else {
+      const { frameList, frameTags, ...rest } = sh.meta;
+      const json = {
+        frames: frameList,
+        meta: { app: 'jForge', image: base + '.png', size: { w: W, h: H }, format: 'RGBA8888', frameTags },
+        ...rest,
+      };
+      download(makeZip([{ name: base + '.png', data: png }, { name: base + '.json', data: new TextEncoder().encode(JSON.stringify(json, null, 2)) }]), base + '.zip');
+    }
+    note(
+      `Sprite sheet: ${sh.meta.columns}×${sh.meta.rows} frames of ${sh.meta.frameWidth}×${sh.meta.frameHeight} px` +
+        (sh.shrunk ? ' (frames made smaller to fit the browser\'s image size limit)' : '')
+    );
+  } catch (err: any) {
+    note('Sprite export failed: ' + (err?.message || err));
+  } finally {
+    busy(false);
+  }
+}
+
 export async function exportGLB() {
   busy(true);
   try {
@@ -10029,9 +10112,17 @@ export const SECTIONS: SectionDef[] = [
       AC('exportImp', 'Export impostor atlas (.png)', () => exportImpostorPng(), { show: () => P.impOn }),
       AC('exportGLB', 'Export GLB', actions.exportGLB, { accent: true }),
       SL('rigBones', 'Skinned export: bone budget', 8, 128, 1, { show: () => P.mode === 'tree' }),
-      SL('rigLoop', 'Skinned export: wind loop (s)', 2, 12, 0.5, { show: () => P.mode === 'tree' }),
+      SL('rigLoop', 'Wind loop length (s), skinned export and sprites', 2, 12, 0.5, { show: () => P.mode === 'tree' }),
       AC('exportRig', 'Export skinned GLB with wind', () => exportSkinned(), { show: () => P.mode === 'tree' }),
       AC('exportEach', 'Export one per piece', actions.exportEach, { show: imgShow }),
+      OP('spViews', '2D sprites: directions', { 'One (front)': 1, '4 around': 4, '8 around': 8, '16 around': 16 }),
+      SL('spElev', '2D sprites: camera height °', 0, 89, 1),
+      SL('spFrames', '2D sprites: wind frames (loop length above)', 1, 32, 1, { show: () => P.mode === 'tree' }),
+      // Sprites show the asset being edited, not the whole group
+      SL('spSize', '2D sprites: frame size (px)', 16, 1024, 1),
+      SL('spSS', '2D sprites: supersampling', 1, 3, 1, { show: () => !P.spPixel }),
+      BO('spPixel', '2D sprites: pixel art (hard edges)'),
+      AC('exportSprites', 'Export 2D sprite sheet', () => exportSprites()),
       BO('turntable', 'Turntable'),
       AC('reframe', 'Frame camera', actions.reframe),
     ],
@@ -11484,6 +11575,8 @@ if (typeof window !== 'undefined') {
     exporter,
     exportLODBundle,
     exportSkinned,
+    exportSprites,
+    spriteSheetForCurrent,
     skeletonOf,
     lodSwitches,
     collidersForCurrent,
