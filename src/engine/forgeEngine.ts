@@ -2223,6 +2223,8 @@ interface BranchSpec {
   pt?: number;
   /** Broken off: kept as a short stub, everything growing from it is dropped. */
   stub?: boolean;
+  /** Drawn with the pen: always built, never broken off */
+  drawn?: boolean;
 }
 
 function sampleBranch(br: BranchSpec, t: number) {
@@ -2733,6 +2735,103 @@ export function seasonPixels(px: Uint8Array | Uint8ClampedArray): Uint8Array {
 /** Seasonal leaves apply to trees with cards (bushes and grass stay as they are). */
 const seasonOn = () => P.mode === 'tree' && P.tSeason !== 'summer' && P.tKind !== 'palm';
 
+/*
+ * Drawn branches, after ProcThreeTree / TreeGen Studio's sketch mode (MIT, SamG-Coder). P.tSketch
+ * holds pen strokes drawn on the front view, in metres ([x0, y0, x1, y1, ...], y up from the ground).
+ * A stroke starting near the ground is a trunk; any other hangs from the nearest earlier stroke.
+ * Depth comes from tSketchDepth: each branch swings towards or away from the viewer as it reaches out.
+ */
+interface SketchBranch {
+  path: THREE.Vector3[];
+  parent: number;
+  t: number;
+  level: number;
+  kids: boolean;
+}
+export function sketchBranches(levels = P.tLevels): SketchBranch[] {
+  const S = (P.tSketch || []).filter((f) => f && f.length >= 4);
+  if (!S.length) return [];
+  const zr = new RNG(P.seed * 101 + 3);
+  let top = 0;
+  for (const f of S) for (let j = 1; j < f.length; j += 2) top = Math.max(top, f[j]);
+  const tol = Math.max(0.35, top * 0.08);
+  const out: SketchBranch[] = [];
+  for (const f of S) {
+    const raw: THREE.Vector2[] = [];
+    for (let j = 0; j + 1 < f.length; j += 2) raw.push(new THREE.Vector2(f[j], f[j + 1]));
+    const acc = [0];
+    for (let j = 1; j < raw.length; j++) acc.push(acc[j - 1] + raw[j].distanceTo(raw[j - 1]));
+    const L = acc[acc.length - 1];
+    if (L < 0.05) continue;
+    const n = Math.max(3, Math.round(L / clamp(L / 24, 0.08, 0.5)));
+    const p2: THREE.Vector2[] = [];
+    let k = 0;
+    for (let i = 0; i <= n; i++) {
+      const d = (i / n) * L;
+      while (k < raw.length - 2 && acc[k + 1] < d) k++;
+      const u = acc[k + 1] > acc[k] ? clamp((d - acc[k]) / (acc[k + 1] - acc[k]), 0, 1) : 0;
+      p2.push(raw[k].clone().lerp(raw[k + 1], u));
+    }
+    const sw = zr.sym();
+    // Nearest point on an earlier branch that can carry one more level (drawn on the same front
+    // view, so compare x/y only)
+    const nearest = (q0: THREE.Vector2) => {
+      let pi = -1;
+      let bd = Infinity;
+      let t = 0;
+      let y = 0;
+      out.forEach((o, oi) => {
+        if (o.level >= levels) return;
+        o.path.forEach((q, m) => {
+          const dd = Math.hypot(q.x - q0.x, q.y - q0.y);
+          if (dd < bd) (bd = dd), (pi = oi), (t = m / (o.path.length - 1)), (y = q.y);
+        });
+      });
+      return { pi, bd, t, y };
+    };
+    let nb = nearest(p2[0]);
+    // Drawn tip first: a branch grows from the end that touches the tree
+    if (p2[0].y >= tol && out.length) {
+      const ne = nearest(p2[p2.length - 1]);
+      if (ne.bd < nb.bd * 0.5) {
+        p2.reverse();
+        nb = ne;
+      }
+    }
+    // A trunk drawn from the top down still stands on the ground
+    if (p2[0].y >= tol && p2[p2.length - 1].y < tol && nb.bd > tol) p2.reverse();
+    let parent = nb.pi;
+    const bt = nb.t;
+    const ground = p2[0].y < tol;
+    // From the ground, it is a trunk unless it clearly starts on a branch above the ground
+    if (ground && (nb.bd > tol || nb.y < tol)) parent = -1;
+    // Palms and single-level trees: off-ground strokes have nothing to grow from
+    if (!ground && parent < 0 && levels === 0) continue;
+    let path: THREE.Vector3[];
+    let level = 0;
+    if (parent < 0) {
+      // A trunk: stands on the ground, leans only as drawn
+      const dy = p2[0].y;
+      path = p2.map((q) => V(q.x, q.y - dy, 0));
+    } else {
+      const o = out[parent];
+      level = Math.min(levels, o.level + 1);
+      const at = (() => {
+        const x = bt * (o.path.length - 1);
+        const i = Math.min(Math.floor(x), o.path.length - 2);
+        return o.path[i].clone().lerp(o.path[i + 1], x - i);
+      })();
+      const dz = P.tSketchDepth * (Math.sign(sw) || 1) * (0.35 + 0.65 * Math.abs(sw));
+      const sh = V(at.x - p2[0].x, at.y - p2[0].y, 0);
+      path = p2.map((q) => V(q.x + sh.x, q.y + sh.y, at.z + Math.abs(q.x - p2[0].x) * dz));
+      path[0].copy(at);
+    }
+    out.push({ path, parent, t: bt, level, kids: false });
+  }
+  for (const o of out) if (o.parent >= 0) out[o.parent].kids = true;
+  return out;
+}
+
 export function genTree(rng: RNG) {
   const branches: BranchSpec[] = [];
   const cards: CardSpec[] = [];
@@ -2759,10 +2858,13 @@ export function genTree(rng: RNG) {
     radius: number,
     level: number,
     weldR = 0,
-    from: { d: number; lim: number; ld: number; par?: BranchSpec; pt?: number } | null = null
+    from: { d: number; lim: number; ld: number; par?: BranchSpec; pt?: number } | null = null,
+    /** A drawn branch: its path, and whether drawn branches grow from it (then it sprouts no generated ones) */
+    drawn: { path: THREE.Vector3[]; kids: boolean } | null = null
   ) {
-    const segs =
-      P.tSegPerM > 0
+    const segs = drawn
+      ? drawn.path.length - 1
+      : P.tSegPerM > 0
         ? Math.max(3, Math.round(length * P.tSegPerM * Math.pow(P.tSegPerMDecay, level)))
         : Math.max(3, Math.round(P.tSegs * Math.pow(0.7, level)));
     const pts = [start.clone()];
@@ -2786,6 +2888,14 @@ export function genTree(rng: RNG) {
     }
     for (let i = 1; i <= segs; i++) {
       const t = i / segs;
+      if (drawn) {
+        pts.push(drawn.path[i].clone());
+        let r = radius * lerp(1, P.tTaper, t);
+        if (level === 0 && P.tTaperPow !== 1) r = radius * lerp(1, P.tTaper, Math.pow(t, P.tTaperPow));
+        else if (level > 0 && (P.tBrTaperPow !== 1 || P.tBrTipMul !== 1)) r = radius * lerp(1, P.tTaper * P.tBrTipMul, Math.pow(t, P.tBrTaperPow));
+        rad.push(r);
+        continue;
+      }
       if (level === 0) d.addScaledVector(randUnit(rng), P.tTrunkGnarl).lerp(UP, palm ? 0.05 : 0.08);
       else d.addScaledVector(randUnit(rng), P.tGnarl).addScaledVector(UP, P.tUpPull - droop);
       if (grav) level === 0 ? d.lerp(UP, grav) : d.addScaledVector(UP, grav);
@@ -2849,9 +2959,10 @@ export function genTree(rng: RNG) {
       par: from?.par,
       pt: from?.pt,
     };
-    if (level >= 1 && level <= 2 && srng.next() < P.tStubs * 0.45) br.stub = true;
+    if (drawn) br.drawn = true;
+    else if (level >= 1 && level <= 2 && srng.next() < P.tStubs * 0.45) br.stub = true;
     branches.push(br);
-    if (level < levels) {
+    if (level < levels && !drawn?.kids) {
       const n = kids[level] || 0;
       const cl = level + 1;
       const st = P.tChildStart + (cl === 2 ? P.tStart2 : cl === 3 ? P.tStart3 : 0);
@@ -2923,9 +3034,29 @@ export function genTree(rng: RNG) {
     return br;
   }
 
-  const nT = Math.max(1, Math.round(P.tTrunks));
-  const az0 = rng.next() * Math.PI * 2;
+  const sketch = sketchBranches(levels);
+  const nT = sketch.length ? 0 : Math.max(1, Math.round(P.tTrunks));
+  const az0 = sketch.length ? 0 : rng.next() * Math.PI * 2;
   const tops: BranchSpec[] = [];
+  // Drawn branches (pen): each grows as drawn; generated branches grow from the ones nothing was drawn on
+  const made: BranchSpec[] = [];
+  for (const sb of sketch) {
+    const par = sb.parent >= 0 ? made[sb.parent] : null;
+    let len = 0;
+    for (let i = 1; i < sb.path.length; i++) len += sb.path[i].distanceTo(sb.path[i - 1]);
+    let radius = P.tTrunkRad;
+    if (par) {
+      const at = sampleBranch(par, sb.t);
+      // The parent's base radius without the trunk flare, as generated limbs use
+      const r0 = par.level === 0 ? par.rad[0] / (1 + Math.max(0, P.tFlare)) : par.rad[0];
+      radius = Math.max(0.004, Math.min(at.r * 0.85, r0 * P.tRadRatio * (1 - 0.5 * sb.t)));
+    }
+    const dir = sb.path[1].clone().sub(sb.path[0]).normalize();
+    const from = par ? { d: par.d0! + sb.t * par.length, lim: par.lim!, ld: par.ld0! + sb.t * par.length, par, pt: sb.t } : null;
+    const br = grow(sb.path[0], dir, len, radius, sb.level, 0, from, { path: sb.path, kids: sb.kids });
+    made.push(br);
+    if (!par) tops.push(br);
+  }
   for (let i = 0; i < nT; i++) {
     const az = az0 + (i * Math.PI * 2) / nT + (nT > 1 ? rng.sym() * 0.4 : 0);
     const tilt = P.tTrunkSpread * DEG * (nT > 1 ? rng.range(0.6, 1) : 1);
@@ -3814,8 +3945,8 @@ function buildBark(branches: BranchSpec[], lod: number, o: { radial?: number; sk
     return m;
   };
   for (const br of branches) {
-    if (!br.root && lod === 2 && br.level === P.tLevels && P.tLevels >= 2) continue;
-    if (!br.root && o.skipTwigs && br.level === P.tLevels) continue;
+    if (!br.root && !br.drawn && lod === 2 && br.level === P.tLevels && P.tLevels >= 2) continue;
+    if (!br.root && !br.drawn && o.skipTwigs && br.level === P.tLevels) continue;
     let radial = Math.max(3, Math.round(radialBase * Math.pow(P.tRadialFall, br.level)));
     if (br.root) radial = Math.max(4, Math.round(radialBase * 0.8));
     const n = br.pts.length;
@@ -8937,6 +9068,20 @@ export function clumpToggle(on: boolean) {
 /** UI requests the engine raises (dialogs the React side opens). */
 export const uiEvents = new EventTarget();
 
+/** The current tree seen from the front, for drawing branches over it: polylines (x, y) per branch, with their level. */
+export function sketchReference() {
+  const t = genTree(new RNG(P.seed));
+  return t.branches.map((b) => ({ level: b.level, pts: b.pts.map((q) => [q.x, q.y] as [number, number]), r: b.rad[0] }));
+}
+
+/** Replaces the drawn branches (an undoable edit). */
+export function setSketch(strokes: number[][]) {
+  P.tSketch = strokes.map((f) => f.map((v) => Math.round(v * 1000) / 1000));
+  onEdited();
+  schedule();
+  notify();
+}
+
 /** Use a GLB (bytes) as the leaf model on every leaf card. */
 export async function setLeafMesh(buf: ArrayBuffer, opts: { drawn?: boolean } = {}) {
   try {
@@ -8989,6 +9134,7 @@ export const actions = {
     inp.click();
   },
   drawLeaf: () => uiEvents.dispatchEvent(new Event('drawLeaf')),
+  drawBranches: () => uiEvents.dispatchEvent(new Event('drawBranches')),
   clearLeafMesh: () => {
     disposeLeafMesh(state.leafMesh);
     state.leafMesh = null;
@@ -9091,7 +9237,9 @@ export const actions = {
 
 export function applyTreePreset(v: string) {
   uiState.preset = v;
-  Object.assign(P, TREE_DEFAULTS, PRESETS[v]);
+  // A drawing stays: presets only change how it grows
+  const keepSketch = { tSketch: P.tSketch, tSketchDepth: P.tSketchDepth };
+  Object.assign(P, TREE_DEFAULTS, PRESETS[v], keepSketch);
   needFrame = true;
   notify();
   schedule();
@@ -9363,8 +9511,8 @@ export const SECTIONS: SectionDef[] = [
     title: 'Trunk',
     show: isTree,
     controls: [
-      SL('tTrunks', 'Trunks', 1, 8, 1),
-      SL('tTrunkSpread', 'Lean / spread °', 0, 60, 1),
+      SL('tTrunks', 'Trunks', 1, 8, 1, { show: () => !(P.tSketch || []).length }),
+      SL('tTrunkSpread', 'Lean / spread °', 0, 60, 1, { show: () => !(P.tSketch || []).length }),
       OP(
         'tBarkStyle',
         'Bark style',
@@ -9382,7 +9530,7 @@ export const SECTIONS: SectionDef[] = [
       CO('tBarkTint', 'Bark tint'),
       SL('tBarkU', 'Bark tiling around', 0.5, 6, 0.1),
       SL('tBarkV', 'Bark tiling along', 0.05, 3, 0.05),
-      SL('tTrunkLen', 'Height', 0.2, 20, 0.1),
+      SL('tTrunkLen', 'Height', 0.2, 20, 0.1, { show: () => !(P.tSketch || []).length }),
       SL('tTrunkRad', 'Radius', 0.01, 1.5, 0.01),
       SL('tFlare', 'Root flare', 0, 2, 0.05),
       SL('tTrunkGnarl', 'Wobble', 0, 0.5, 0.01),
@@ -9551,6 +9699,17 @@ export const SECTIONS: SectionDef[] = [
       BO('tCross', 'Crossed cards'),
       SL('tFill', 'Inner filler cards', 0, 80, 1),
       SL('tLeafWidth', 'Card width scale', 0.2, 3, 0.05),
+    ],
+  },
+  {
+    id: 'sketch',
+    group: 'Tree',
+    title: 'Draw branches',
+    show: () => isTree(),
+    controls: [
+      AC('drawBranches', 'Draw branches with a pen…', () => actions.drawBranches()),
+      SL('tSketchDepth', 'Depth swing', 0, 1.5, 0.01, { show: () => (P.tSketch || []).length > 0 && !isPalm() }),
+      AC('clearSketch', 'Remove drawn branches', () => setSketch([]), { show: () => (P.tSketch || []).length > 0 }),
     ],
   },
   {
@@ -11306,6 +11465,7 @@ if (typeof window !== 'undefined') {
     P,
     P0,
     state,
+    sketchBranches,
     setLeafMesh,
     applyClumps,
     makeClumpAtlas,

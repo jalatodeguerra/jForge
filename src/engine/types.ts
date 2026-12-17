@@ -256,6 +256,9 @@ export interface ForgeParams {
   tFruitSize: number;
   /** Growth: 1 = full grown, lower replays the tree younger */
   tAge: number;
+  /** Drawn branches: pen strokes on the front view in metres ([x0, y0, x1, y1, ...]) and how far they swing in depth */
+  tSketch: number[][];
+  tSketchDepth: number;
   /** Season baked into the asset */
   tSeason: 'summer' | 'spring' | 'autumn' | 'winter';
   tAutumnRed: number;
