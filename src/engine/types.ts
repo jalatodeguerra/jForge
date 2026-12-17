@@ -260,7 +260,7 @@ export interface ForgeParams {
   tSketch: number[][];
   tSketchDepth: number;
   /** Season baked into the asset */
-  tSeason: 'summer' | 'spring' | 'autumn' | 'winter';
+  tSeason: 'summer' | 'spring' | 'blossom' | 'autumn' | 'winter';
   tAutumnRed: number;
   tWinterKeep: number;
   tRoots: number;
