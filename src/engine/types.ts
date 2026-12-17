@@ -144,9 +144,11 @@ export interface ForgeParams {
   tFrondDroop: number;
   tFrondRise: number;
   tFrondSegs: number;
+  /** Palm leaf form: feather fronds or fan leaves (fan palms) */
+  tFrondForm: 'feather' | 'fan';
   tBarkStyle: 'brown' | 'dark' | 'birch' | 'pine' | 'palm' | 'bamboo';
   tBarkTint: string;
-  tLeafSheet: 'broad' | 'small' | 'needles' | 'frond' | 'bamboo';
+  tLeafSheet: 'broad' | 'small' | 'needles' | 'frond' | 'bamboo' | 'fan';
   // rocks
   rKind: 'faceted' | 'columns';
   rSize: number;
