@@ -4,6 +4,10 @@ import { LeafDrawDialog } from './LeafDrawDialog';
 import { SketchDialog } from './SketchDialog';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  compareInfo,
+  setCompareA,
+  swapCompare,
+  clearCompare,
   uiEvents,
   actions,
   addToGroup,
@@ -347,6 +351,7 @@ export const StudioView: React.FC = () => {
 
   // Stats snapshot
   const st = getStatsSnapshot();
+  const cmpInfo = compareInfo();
   const partEntries = BUDGET_KEYS.filter(([k]) => st.parts[k]);
   const scStat = scatterMode?.stat;
 
@@ -774,6 +779,28 @@ export const StudioView: React.FC = () => {
                 ))}
               </div>
 
+              {!groupMode && !scatterMode && (
+              <div className="seg glass" id="ovCompare" role="group" aria-label="A/B compare">
+                {!cmpInfo ? (
+                  <button type="button" title="Keep these settings as A and compare your next changes side by side" onClick={() => setCompareA()}>
+                    A/B
+                  </button>
+                ) : (
+                  <>
+                    <button type="button" title="Keep the current settings as the new A" onClick={() => setCompareA()}>
+                      Set A
+                    </button>
+                    <button type="button" title="Edit A instead (B becomes the reference)" onClick={() => swapCompare()}>
+                      Swap
+                    </button>
+                    <button type="button" title="End compare" onClick={() => clearCompare()}>
+                      ×
+                    </button>
+                  </>
+                )}
+              </div>
+              )}
+
               <div className="seg glass" id="ovProj" role="group" aria-label="Projection">
                 {([
                   ['persp', 'Persp'],
@@ -795,6 +822,39 @@ export const StudioView: React.FC = () => {
               </div>
             </div>
           </div>
+
+          {cmpInfo && (
+            <div
+              className="glass"
+              id="comparePanel"
+              style={{ position: 'absolute', right: 12, top: 96, maxWidth: 300, padding: '8px 10px', borderRadius: 10, fontSize: 12, zIndex: 3 }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, marginBottom: 4 }}>
+                <b>A</b>
+                <span style={{ opacity: 0.7 }}>left · right</span>
+                <b style={{ color: '#B6F36B' }}>B (editing)</b>
+              </div>
+              {!cmpInfo.active && <div style={{ opacity: 0.7 }}>Shown for a single asset only (not in a group or scatter).</div>}
+              <div style={{ fontFamily: 'var(--mono)' }}>
+                tris {Math.round(cmpInfo.trisA).toLocaleString()} → {Math.round(cmpInfo.trisB).toLocaleString()}
+              </div>
+              {cmpInfo.diffs.length === 0 ? (
+                <div style={{ opacity: 0.7 }}>No settings differ yet. Change something to compare.</div>
+              ) : (
+                <div style={{ marginTop: 4, display: 'grid', gap: 2 }}>
+                  {cmpInfo.diffs.slice(0, 10).map((d) => (
+                    <div key={d.key} style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                      <span style={{ opacity: 0.8 }}>{d.label}</span>
+                      <span style={{ fontFamily: 'var(--mono)' }}>
+                        {d.a} → {d.b}
+                      </span>
+                    </div>
+                  ))}
+                  {cmpInfo.diffs.length > 10 && <div style={{ opacity: 0.6 }}>and {cmpInfo.diffs.length - 10} more</div>}
+                </div>
+              )}
+            </div>
+          )}
 
           <div id="busy" style={{ display: busyActive ? 'flex' : 'none' }}>
             <span className="spin" />

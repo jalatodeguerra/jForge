@@ -5759,6 +5759,8 @@ export function setCamAngle(angle: CamAngle, reframe = true) {
   camAngle = angle;
   const t = groupMode && groupMode.items.size ? groupRoot : current;
   const box = t ? new THREE.Box3().setFromObject(t) : new THREE.Box3();
+  // A/B compare: frame both
+  if (cmp?.obj && cmp.obj.parent === scene) box.union(new THREE.Box3().setFromObject(cmp.obj));
   const empty = box.isEmpty();
   const c = empty ? V(0, 1, 0) : box.getCenter(V());
   const sz = empty ? V(2, 2, 2) : box.getSize(V());
@@ -5792,6 +5794,7 @@ export function frame() {
   const t = groupMode && groupMode.items.size ? groupRoot : current;
   if (!t) return;
   const box = new THREE.Box3().setFromObject(t);
+  if (cmp?.obj && cmp.obj.parent === scene) box.union(new THREE.Box3().setFromObject(cmp.obj));
   if (box.isEmpty()) return;
   const c = box.getCenter(V());
   const s = box.getSize(V()).length();
@@ -5934,6 +5937,7 @@ export function setViewMode(mode: ViewMode) {
   if (!VIEW_MODES.includes(mode) || scatterMode) return;
   viewState.mode = mode;
   applyViewMode(groupMode && groupMode.items.size ? groupRoot : current);
+  if (cmp?.obj) applyViewMode(cmp.obj);
   notify();
 }
 
@@ -6063,6 +6067,7 @@ export function rebuild(sync?: boolean) {
   current = next;
   fxApply(next);
   applyViewMode(next);
+  layoutCompare(next, !it);
   if (needFrame) {
     frame();
     needFrame = false;
@@ -6077,6 +6082,191 @@ export function rebuild(sync?: boolean) {
   if (sync === true) lodStats(s.tris);
   else lodTimer = setTimeout(() => lodStats(s.tris), 350);
   notify();
+}
+
+/*
+ * A/B compare, after ProcThreeTree / TreeGen Studio's compare view (MIT, SamG-Coder): "Set A" keeps
+ * the current settings; A then stands left of the asset being edited (B) with its own materials,
+ * and the stats list both triangle counts and every setting that differs. Swap trades them.
+ * Only for a single asset (not in a group or scatter).
+ */
+let cmp: {
+  snap: Record<string, any>;
+  obj: THREE.Group | null;
+  key: string;
+  tris: number;
+  own?: Set<THREE.Texture>;
+  info?: ReturnType<typeof computeCompareInfo>;
+} | null = null;
+
+/** Takes A out of the scene and frees what only it used. */
+function freeCompareA() {
+  if (!cmp) return;
+  if (cmp.obj) {
+    cmp.obj.parent?.remove(cmp.obj);
+    disposeObj(cmp.obj);
+  }
+  for (const t of cmp.own || []) t.dispose();
+  cmp.obj = null;
+  cmp.own = undefined;
+  cmp.key = '';
+}
+
+/** A out of view (group or scatter); it comes back on the next single-asset rebuild. */
+export function hideCompare() {
+  if (cmp?.obj?.parent) cmp.obj.parent.remove(cmp.obj);
+  if (cmp) cmp.info = computeCompareInfo();
+}
+
+const cmpSnap = () => JSON.parse(JSON.stringify(snapshotParams())) as Record<string, any>;
+
+const matTextures = (m: any, out: Set<THREE.Texture>) => {
+  for (const k in m) if (m[k] && m[k].isTexture) out.add(m[k]);
+};
+
+/**
+ * Builds A with its own settings and its own copies of the materials, then puts the editor back:
+ * the editor's atlases and bark are restored by reference (so piece toggles and clumps survive),
+ * and textures made only for A are kept on `cmp` to be freed with it.
+ */
+function buildCompareA(): { obj: THREE.Group; tris: number; own: Set<THREE.Texture> } {
+  const back = cmpSnap();
+  const keep = { previewLod: P.previewLod, turntable: P.turntable };
+  const saved = {
+    atlas: { ...state.atlas },
+    base: { ...state.base },
+    bark: state.bark,
+    barkBuilt: state.barkBuilt,
+  };
+  let obj: THREE.Group;
+  const aTex = new Set<THREE.Texture>();
+  try {
+    Object.assign(P, P0, JSON.parse(JSON.stringify(cmp!.snap)), keep);
+    if (P.previewLod >= P.lodCount) P.previewLod = P.lodCount - 1;
+    syncMaterials();
+    rockPreview = true;
+    try {
+      obj = buildObject(P.previewLod);
+    } finally {
+      rockPreview = false;
+    }
+    const clones = new Map<THREE.Material, THREE.Material>();
+    obj.traverse((x: any) => {
+      if (!x.isMesh) return;
+      const one = (m: THREE.Material) => {
+        let c = clones.get(m);
+        if (!c) {
+          c = m.clone();
+          c.userData.own = true;
+          matTextures(c, aTex);
+          clones.set(m, c);
+        }
+        return c;
+      };
+      x.material = Array.isArray(x.material) ? x.material.map(one) : one(x.material);
+    });
+    // Materials the build made just for this object were cloned above: free the originals
+    for (const m of clones.keys()) if (m.userData.own) m.dispose();
+  } finally {
+    Object.assign(P, P0, back, keep);
+    state.atlas.leaf = saved.atlas.leaf;
+    state.atlas.grass = saved.atlas.grass;
+    state.base.leaf = saved.base.leaf;
+    state.base.grass = saved.base.grass;
+    state.bark = saved.bark;
+    state.barkBuilt = saved.barkBuilt;
+    syncMaterials();
+  }
+  // Textures still used by the editor's materials are shared; the rest belong to A
+  const shared = new Set<THREE.Texture>();
+  for (const m of Object.values(mats)) matTextures(m, shared);
+  for (const a of [saved.atlas.leaf, saved.atlas.grass, saved.base.leaf, saved.base.grass]) if (a?.tex) shared.add(a.tex as THREE.Texture);
+  if (saved.bark) shared.add(saved.bark);
+  const own = new Set([...aTex].filter((t) => !shared.has(t)));
+  return { obj, tris: stats(obj).tris, own };
+}
+
+/** Puts A beside the freshly built B (or takes it away). */
+function layoutCompare(b: THREE.Object3D, single: boolean) {
+  if (!cmp || !single || scatterMode) {
+    hideCompare();
+    return;
+  }
+  const key = JSON.stringify(cmp.snap) + '|' + P.previewLod;
+  if (!cmp.obj || cmp.key !== key) {
+    freeCompareA();
+    try {
+      const a = buildCompareA();
+      cmp.obj = a.obj;
+      cmp.tris = a.tris;
+      cmp.own = a.own;
+      cmp.key = key;
+      cmp.obj.name = 'Compare A';
+      fxApply(cmp.obj);
+    } catch (err: any) {
+      dropCompare();
+      note('Compare: could not build A (' + (err?.message || err) + ')');
+      return;
+    }
+  }
+  applyViewMode(cmp.obj);
+  if (cmp.obj.parent !== scene) scene.add(cmp.obj);
+  // Side by side on X: A's right edge and B's left edge sit half a gap either side of x = 0
+  cmp.obj.position.set(0, 0, 0);
+  b.position.set(0, 0, 0);
+  const ba = new THREE.Box3().setFromObject(cmp.obj);
+  const bb = new THREE.Box3().setFromObject(b);
+  const gap = Math.max(0.3, 0.15 * Math.max(ba.max.x - ba.min.x, bb.max.x - bb.min.x));
+  cmp.obj.position.x = -gap / 2 - ba.max.x;
+  b.position.x = gap / 2 - bb.min.x;
+  cmp.info = computeCompareInfo();
+}
+
+/** For the panel: cached at each rebuild, so React renders don't redo it. */
+export const compareInfo = () => (cmp ? cmp.info || (cmp.info = computeCompareInfo()) : null);
+
+function computeCompareInfo() {
+  if (!cmp) return null;
+  const now = cmpSnap();
+  const diffs: { key: string; label: string; a: string; b: string }[] = [];
+  const show = (v: any) => (typeof v === 'number' ? String(Math.round(v * 1000) / 1000) : typeof v === 'string' || typeof v === 'boolean' ? String(v) : 'changed');
+  for (const k of new Set([...Object.keys(cmp.snap), ...Object.keys(now)])) {
+    if (k === 'name' || VIEW_KEYS.includes(k)) continue;
+    const a = JSON.stringify(cmp.snap[k]);
+    const b = JSON.stringify(now[k]);
+    if (a !== b) diffs.push({ key: k, label: controlLabel(k), a: show(cmp.snap[k]), b: show(now[k]) });
+  }
+  return { trisA: cmp.tris, trisB: current ? stats(current).tris : 0, diffs, active: !!cmp.obj?.parent };
+}
+
+/** Keeps the current settings as A. */
+export function setCompareA() {
+  if (groupMode || scatterMode) return;
+  freeCompareA();
+  cmp = { snap: cmpSnap(), obj: null, key: '', tris: 0 };
+  needFrame = true;
+  rebuild();
+}
+
+/** Trades A and B: the editor takes A's settings (an undoable edit), A keeps the ones you had. */
+export function swapCompare() {
+  if (!cmp) return;
+  const b = cmpSnap();
+  const keep = { previewLod: P.previewLod, turntable: P.turntable, name: P.name };
+  Object.assign(P, P0, JSON.parse(JSON.stringify(cmp.snap)), keep);
+  if (P.previewLod >= P.lodCount) P.previewLod = P.lodCount - 1;
+  cmp.snap = b;
+  onEdited();
+  rebuild();
+}
+
+export function clearCompare() {
+  if (!cmp) return;
+  freeCompareA();
+  cmp = null;
+  if (current) current.position.x = 0;
+  needFrame = true;
+  rebuild();
 }
 
 export function schedule(quiet?: boolean) {
@@ -6966,6 +7156,8 @@ function controlLabel(key: string): string {
 
 /** Puts a history snapshot back into the editor and rebuilds. */
 function restoreParams(snap: Record<string, any>) {
+  // Undoing a Swap: A takes back what the editor had, so the pair stays a pair
+  if (cmp && JSON.stringify(snap) === JSON.stringify(cmp.snap)) cmp.snap = cmpSnap();
   const keep = { previewLod: P.previewLod, turntable: P.turntable };
   Object.assign(P, P0, JSON.parse(JSON.stringify(snap)), keep);
   if (P.previewLod >= P.lodCount) P.previewLod = P.lodCount - 1;
@@ -7470,6 +7662,7 @@ export async function loadAsset(id: string, o: { keepView?: boolean } = {}) {
     return false;
   }
   if (tok !== loadTok || !lib.assets.has(id) || swapLock) return false;
+  dropCompare();
   flushSave();
   const orphan = ed.id ? null : rtFromState();
   if (ed.id) captureRT(ed.id);
@@ -7495,7 +7688,15 @@ export async function loadAsset(id: string, o: { keepView?: boolean } = {}) {
   return true;
 }
 
+/** Forgets A without rebuilding (another asset is being opened). */
+function dropCompare() {
+  freeCompareA();
+  cmp = null;
+  if (current) current.position.x = 0;
+}
+
 export function newAsset() {
+  dropCompare();
   if (groupMode) closeGroup(true);
   loadTok++;
   flushSave();
@@ -8886,6 +9087,7 @@ function updateMemberBox(it: { wrap: THREE.Group; member: { assetId: string } } 
 }
 
 export async function composeGroup({ frame: fr = false, relayout = false }: { frame?: boolean; relayout?: boolean } = {}) {
+  hideCompare();
   const gm = groupMode;
   if (!gm) return;
   const g = gm.group;
@@ -10965,6 +11167,7 @@ async function scAddLayer(S: ScatterModeState, m: { assetId: string }) {
 
 export async function enterScatter(gid?: string) {
   if (scatterMode) return true;
+  hideCompare();
   const g = lib.groups.get(gid || (groupMode ? groupMode.group.id : ''));
   if (!g) return false;
   const prevProj = camProj;
