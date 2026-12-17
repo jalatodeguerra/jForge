@@ -254,6 +254,12 @@ export interface ForgeParams {
   tFruitKind: 'fruit' | 'blossom';
   tFruitColor: string;
   tFruitSize: number;
+  /** Growth: 1 = full grown, lower replays the tree younger */
+  tAge: number;
+  /** Season baked into the asset */
+  tSeason: 'summer' | 'spring' | 'autumn' | 'winter';
+  tAutumnRed: number;
+  tWinterKeep: number;
   tRoots: number;
   tRootLen: number;
   tRootThick: number;

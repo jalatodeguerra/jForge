@@ -1210,6 +1210,7 @@ export async function patchGLB(buf: ArrayBuffer, lod = 0) {
         if (px === a.flipped) px = px.slice();
         for (let i = 0; i < px.length; i += 4) px[i] = px[i + 1] = px[i + 2] = 255;
       }
+      if (m.name === 'LeafCard' && seasonOn()) px = seasonPixels(px);
       if (P.texAlphaBinary) {
         if (px === a.flipped) px = px.slice();
         const cut = P.alphaCut * 255;
@@ -1358,7 +1359,7 @@ export function syncMaterials(preview = true) {
   for (const k of ['grass', 'leaf'] as const) {
     const m = mats[k];
     applyFoliageMips(state.atlas[k], P.alphaCut);
-    m.map = state.atlas[k].tex;
+    m.map = k === 'leaf' && seasonOn() ? seasonAtlasTex(state.atlas.leaf) : state.atlas[k].tex;
     m.alphaTest = P.alphaCut;
     m.alphaToCoverage = !!P.alphaCov;
     m.side = P.backfaces ? THREE.FrontSide : THREE.DoubleSide;
@@ -2180,8 +2181,9 @@ interface CardSpec {
   fill?: boolean;
   /** Canopy shell card: lies on the canopy surface, never crossed. */
   shell?: boolean;
-  /** The branch the card grows on (dead stubs drop the cards of what they cut off). */
+  /** The branch the card grows on (dead stubs drop the cards of what they cut off), and where along it. */
   br?: BranchSpec;
+  bt?: number;
 }
 
 export function genBush(rng: RNG) {
@@ -2484,9 +2486,44 @@ function buildBlooms(cards: CardSpec[], lod: number, crown?: { center: THREE.Vec
   return m;
 }
 
+/** Solid canopies (low poly / stylized) in the season: vertex colours, or gone in winter. */
+function seasonSolid(meshes: (THREE.Mesh | null)[]) {
+  for (let i = 0; i < meshes.length; i++) {
+    const m = meshes[i];
+    const nm = m && (m.material as THREE.Material).name;
+    if (!m || (nm !== 'Foliage' && nm !== 'CanopyCore')) continue;
+    // A textured core already shows the season through its (recoloured) texture
+    if (nm === 'CanopyCore' && (m.material as THREE.MeshStandardMaterial).map) continue;
+    if (P.tSeason === 'winter' && P.tWinterKeep < 0.5) {
+      meshes[i] = null;
+      continue;
+    }
+    if (!m.geometry.attributes.color) continue;
+    m.geometry = m.geometry.clone();
+    const col = m.geometry.attributes.color;
+    const r = new RNG(P.seed * 89 + 17);
+    const red = new THREE.Color();
+    for (let v = 0; v < col.count; v++) {
+      // seasonPx works on sRGB values; vertex colours are linear
+      red.setRGB(col.getX(v), col.getY(v), col.getZ(v)).convertLinearToSRGB();
+      const [cr, cg, cb] = seasonPx(red.r, red.g, red.b);
+      red.setRGB(cr, cg, cb).convertSRGBToLinear();
+      if (P.tSeason === 'autumn') {
+        // Patches of red, by position, so a blob turns as a whole
+        const h = Math.abs(Math.sin(Math.floor(m.geometry.attributes.position.getX(v) * 1.5) * 12.9898 + Math.floor(m.geometry.attributes.position.getY(v) * 1.5) * 78.233) * 43758.5453) % 1;
+        if (h < P.tAutumnRed) red.multiply(new THREE.Color(1, 0.45, 0.6));
+      }
+      col.setXYZ(v, red.r, red.g, red.b);
+    }
+    void r;
+    col.needsUpdate = true;
+  }
+}
+
 /** Snow shells and blooms for a built tree. */
 function treeExtras(t: ReturnType<typeof genTree>, meshes: (THREE.Mesh | null)[], lod: number): THREE.Mesh[] {
   const out: THREE.Mesh[] = [];
+  if (seasonOn()) seasonSolid(meshes);
   if (P.tSnow > 0) {
     for (const m of meshes) {
       if (!m) continue;
@@ -2505,6 +2542,196 @@ function treeExtras(t: ReturnType<typeof genTree>, meshes: (THREE.Mesh | null)[]
   if (bl) out.push(bl);
   return out;
 }
+
+/*
+ * Growth, after ProcThreeTree / TreeGen Studio's age slider (MIT, SamG-Coder). The grown tree is
+ * replayed at an earlier age: each branch is born when its parent has grown past the point it
+ * sprouts from, then grows until the tree is full grown at age 1. A young branch keeps the first
+ * part of its grown path (so the tree keeps its character) with the whole taper squeezed in.
+ * Leaves of branches not grown yet move to the nearest branch that is.
+ */
+function applyAge(branches: BranchSpec[], cards: CardSpec[], roots: BranchSpec[], a: number) {
+  const arng = new RNG(P.seed * 97 + 13);
+  const info = new Map<BranchSpec, { birth: number; f: number; pts: THREE.Vector3[]; rad: number[]; n1: number }>();
+  const radAt = (rad: number[], t: number) => {
+    const x = clamp(t, 0, 1) * (rad.length - 1);
+    const i = Math.min(Math.floor(x), rad.length - 2);
+    return lerp(rad[i], rad[i + 1], x - i);
+  };
+  const at = (pts: THREE.Vector3[], t: number) => {
+    const x = clamp(t, 0, 1) * (pts.length - 1);
+    const i = Math.min(Math.floor(x), pts.length - 2);
+    return pts[i].clone().lerp(pts[i + 1], x - i);
+  };
+  const keep: BranchSpec[] = [];
+  for (const b of branches) {
+    const pi = b.par ? info.get(b.par) : undefined;
+    if (b.par && !pi) continue; // its parent is not grown yet
+    const pt = b.pt ?? 0;
+    // Born when the parent has grown out to where it sprouts (growth is pow(x, 0.65): fast at
+    // first, slowing down as it matures), so nothing pops in ahead of its parent's tip
+    const birth = pi ? pi.birth + (1 - pi.birth) * Math.pow(pt, 1 / 0.65) : 0;
+    const f = Math.pow(clamp((a - birth) / Math.max(1e-3, 1 - birth), 0, 1), 0.65);
+    if (pi && pi.f < pt - 1e-6) continue;
+    if (f < 0.06) continue;
+    const pts = b.pts;
+    const rad = b.rad;
+    info.set(b, { birth, f, pts, rad, n1: pts.length - 1 });
+    const n = pts.length;
+    const m = f * (n - 1);
+    const np: THREE.Vector3[] = pts.slice(0, Math.floor(m) + 1).map((p) => p.clone());
+    if (m - Math.floor(m) > 1e-3) np.push(at(pts, f));
+    if (np.length < 2) np.push(at(pts, f));
+    // Saplings are slender: girth lags behind length, most of all on the trunk
+    const g = b.level === 0 ? 0.1 + 0.9 * Math.pow(f, 1.4) : 0.2 + 0.8 * Math.pow(f, 0.8);
+    let nr = np.map((_, j) => radAt(rad, j / (np.length - 1)) * g);
+    // Never thicker than the parent where it sprouts
+    if (pi) {
+      const cap = radAt(b.par!.rad, (pt * pi.n1) / Math.max(1, b.par!.pts.length - 1));
+      nr = nr.map((r) => Math.min(r, cap));
+    }
+    b.pts = np;
+    b.rad = nr.map((r) => Math.max(r, 0.002));
+    b.length *= f;
+    keep.push(b);
+  }
+  // Leaves: on a young branch they spread along what has grown; on a missing one they move to
+  // the nearest grown ancestor, where its twig would sprout. A young tree carries fewer of them.
+  const kept: CardSpec[] = [];
+  const s = lerp(0.5, 1, a);
+  for (const c of cards) {
+    const roll = arng.next();
+    if (!c.br) {
+      if (!c.fill) kept.push(c);
+      continue;
+    }
+    let b: BranchSpec | undefined = c.br;
+    let t = c.bt ?? 1;
+    let moved = false;
+    while (b && !info.has(b)) {
+      t = b.pt ?? 0;
+      b = b.par;
+      moved = true;
+    }
+    if (!b) continue;
+    if (roll > Math.pow(a, 0.8) * (moved ? 0.35 : 1)) continue;
+    const bi = info.get(b)!;
+    const tt = moved ? Math.min(t, bi.f) : t * bi.f;
+    c.base = at(bi.pts, tt).addScaledVector(randUnit(arng), moved ? 0.4 * c.h : 0);
+    c.h *= s;
+    c.br = b;
+    c.bt = tt / bi.f;
+    kept.push(c);
+  }
+  // Palm fronds and other branch-less cards: they ride on the top of the (shorter) trunk
+  for (const c of kept) {
+    if (c.br || c.fill) continue;
+    let best: BranchSpec | null = null;
+    let bd = Infinity;
+    for (const b of keep) {
+      if (b.level !== 0) continue;
+      const d = info.get(b)!.pts[info.get(b)!.pts.length - 1].distanceToSquared(c.base);
+      if (d < bd) (bd = d), (best = b);
+    }
+    if (!best) continue;
+    const old = info.get(best)!.pts;
+    c.base.add(best.pts[best.pts.length - 1].clone().sub(old[old.length - 1]));
+    c.h *= lerp(0.35, 1, a);
+  }
+  // Attach points measured on the shorter parents (bark collars, skinned export joints)
+  for (const b of keep) if (b.par && b.pt != null) b.pt = clamp((b.pt * info.get(b.par)!.n1) / Math.max(1, b.par.pts.length - 1), 0, 1);
+  branches.length = 0;
+  branches.push(...keep);
+  cards.length = 0;
+  cards.push(...kept);
+  const rs = Math.pow(a, 1.2);
+  const bases = keep.filter((b) => b.level === 0).map((b) => b.pts[0]);
+  for (const r of roots) {
+    // Shrink towards the base of the trunk it grows from, so the tips stay on the ground
+    let o = bases[0] || V();
+    for (const q of bases) if (q.distanceToSquared(r.pts[0]) < o.distanceToSquared(r.pts[0])) o = q;
+    r.pts = r.pts.map((p) => o.clone().add(p.clone().sub(o).multiplyScalar(rs)));
+    r.rad = r.rad.map((x) => x * rs);
+    r.length *= rs;
+  }
+}
+
+/*
+ * Seasons baked into the asset (exports keep them): spring is fresher and lighter, autumn turns
+ * the leaves yellow to red (tAutumnRed), winter drops them (tWinterKeep keeps a few, dry and brown).
+ * The leaf texture itself is recoloured by seasonPx; the cards only vary it.
+ */
+function seasonCards(cards: CardSpec[]) {
+  const r = new RNG(P.seed * 89 + 17);
+  const out: CardSpec[] = [];
+  for (const c of cards) {
+    const h = r.next();
+    const k = r.next();
+    if (P.tSeason === 'winter') {
+      if (k >= P.tWinterKeep) continue;
+      c.tint.multiply(new THREE.Color(0.75, 0.55, 0.45));
+    } else if (P.tSeason === 'autumn') {
+      const red = h < P.tAutumnRed ? 1 : 0;
+      c.tint.multiply(new THREE.Color(1, lerp(1, 0.42, red * (0.7 + 0.3 * k)), lerp(1, 0.6, red)));
+    }
+    out.push(c);
+  }
+  cards.length = 0;
+  cards.push(...out);
+}
+
+/** Leaf texel in the season: only leaf-green texels change (stems and blossoms keep their colour). */
+export function seasonPx(r: number, g: number, b: number, season = P.tSeason): [number, number, number] {
+  if (season === 'summer') return [r, g, b];
+  const leaf = smooth01(0, 0.06, g - Math.max(r, b));
+  if (leaf <= 0) return [r, g, b];
+  const lum = 0.3 * r + 0.55 * g + 0.15 * b;
+  let t: [number, number, number];
+  if (season === 'spring') t = [lum * 1.9 * 0.72, lum * 1.9, lum * 1.9 * 0.38];
+  else if (season === 'autumn') t = [lum * 3, lum * 3 * 0.72, lum * 3 * 0.12];
+  else t = [lum * 2.2 * 0.8, lum * 2.2 * 0.6, lum * 2.2 * 0.38];
+  return [lerp(r, Math.min(1, t[0]), leaf), lerp(g, Math.min(1, t[1]), leaf), lerp(b, Math.min(1, t[2]), leaf)];
+}
+
+/** The leaf atlas in the season (cached per atlas, the old one is freed). */
+const seasonTexCache = new WeakMap<Atlas, { key: string; tex: THREE.DataTexture }>();
+function seasonAtlasTex(a: Atlas): THREE.Texture {
+  const on = a.pieces.filter((p) => p.on !== false);
+  const key = P.tSeason + ':' + P.alphaCut + ':' + a.pieces.map((p) => (p.on !== false ? 1 : 0)).join('');
+  const hit = seasonTexCache.get(a);
+  if (hit && hit.key === key) return hit.tex;
+  if (hit) hit.tex.dispose();
+  const d = seasonPixels(a.flipped);
+  const t = new THREE.DataTexture(d as Uint8Array<ArrayBuffer>, a.W, a.H, THREE.RGBAFormat);
+  t.name = 'LeafSeason';
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.magFilter = (a.tex as THREE.Texture).magFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  if (P.alphaCut > 0 && a.W * a.H <= 4096 * 4096) {
+    (t as any).mipmaps = foliageMips(d, a.W, a.H, P.alphaCut, on);
+    t.generateMipmaps = false;
+  } else t.generateMipmaps = true;
+  t.needsUpdate = true;
+  seasonTexCache.set(a, { key, tex: t });
+  return t;
+}
+
+/** RGBA pixels (sRGB bytes) recoloured into the current season. */
+export function seasonPixels(px: Uint8Array | Uint8ClampedArray): Uint8Array {
+  const d = new Uint8Array(px.length);
+  for (let i = 0; i < px.length; i += 4) {
+    const [r, g, b] = seasonPx(px[i] / 255, px[i + 1] / 255, px[i + 2] / 255);
+    d[i] = Math.round(r * 255);
+    d[i + 1] = Math.round(g * 255);
+    d[i + 2] = Math.round(b * 255);
+    d[i + 3] = px[i + 3];
+  }
+  return d;
+}
+
+/** Seasonal leaves apply to trees with cards (bushes and grass stay as they are). */
+const seasonOn = () => P.mode === 'tree' && P.tSeason !== 'summer' && P.tKind !== 'palm';
 
 export function genTree(rng: RNG) {
   const branches: BranchSpec[] = [];
@@ -2681,6 +2908,7 @@ export function genTree(rng: RNG) {
         if (P.tLeafHang > 0) ld.lerp(V(0, -1, 0), P.tLeafHang * rng.range(0.7, 1)).normalize();
         cards.push({
           br,
+          bt: t,
           base: s.p,
           dir: ld,
           roll: rng.next() * Math.PI * 2,
@@ -2776,6 +3004,8 @@ export function genTree(rng: RNG) {
     }
   }
   if (P.tStubs > 0) applyStubs(branches, cards, srng);
+  const age = clamp(P.tAge ?? 1, 0.05, 1);
+  if (age < 1) applyAge(branches, cards, roots, age);
   const box = new THREE.Box3();
   for (const c of cards) box.expandByPoint(c.base.clone().addScaledVector(c.dir, c.h * 0.5));
   let center = V(0, P.tTrunkLen * 0.7, 0);
@@ -2786,7 +3016,8 @@ export function genTree(rng: RNG) {
   }
   if (!palm && P.tLeaves > 0 && P.tFill > 0 && cards.length) {
     const frng = new RNG(P.seed * 3 + 7);
-    for (let i = 0; i < P.tFill; i++) {
+    const nFill = age < 1 ? Math.round(P.tFill * age) : P.tFill;
+    for (let i = 0; i < nFill; i++) {
       const u = randUnit(frng);
       const pos = center.clone().add(u.clone().multiply(radii).multiplyScalar(frng.range(0.15, 0.65)));
       const dir = randUnit(frng).lerp(u, 0.6).normalize();
@@ -2794,7 +3025,7 @@ export function genTree(rng: RNG) {
         base: pos.addScaledVector(dir, -P.tLeafSize * 0.6),
         dir,
         roll: frng.next() * Math.PI * 2,
-        h: P.tLeafSize * frng.range(1.4, 1.9),
+        h: P.tLeafSize * frng.range(1.4, 1.9) * (age < 1 ? lerp(0.5, 1, age) : 1),
         w: P.tLeafWidth,
         tint: cardTint(frng),
         pr: frng.next(),
@@ -2803,6 +3034,7 @@ export function genTree(rng: RNG) {
       });
     }
   }
+  if (P.tSeason !== 'summer' && !palm) seasonCards(cards);
   return { branches, cards, roots, center, radii };
 }
 
@@ -3308,7 +3540,8 @@ function canopyNormalFn(center: THREE.Vector3, radii: THREE.Vector3, hull: Canop
 const coreTexCache = new WeakMap<Atlas, { key: string; tex: THREE.DataTexture }>();
 function autoCoreTex(atlas: Atlas) {
   const pcs = atlas.pieces.filter((p) => p.on !== false);
-  const key = pcs.map((p) => [p.x0, p.y0, p.x1, p.y1].join(',')).join('|') + '/' + Math.round(P.alphaCut * 255);
+  const sea = seasonOn() ? P.tSeason : 'summer';
+  const key = pcs.map((p) => [p.x0, p.y0, p.x1, p.y1].join(',')).join('|') + '/' + Math.round(P.alphaCut * 255) + '/' + sea;
   const hit = coreTexCache.get(atlas);
   if (hit && hit.key === key) return hit.tex;
   const S = 256;
@@ -3360,6 +3593,7 @@ function autoCoreTex(atlas: Atlas) {
     }
   }
   if (hit) hit.tex.dispose();
+  if (sea !== 'summer') out.set(seasonPixels(out));
   const tex = new THREE.DataTexture(out, S, S, THREE.RGBAFormat);
   tex.name = 'CanopyCoreAuto';
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
@@ -3465,7 +3699,7 @@ function buildDenseCards(
   leafH: number
 ): (THREE.Mesh | null)[] {
   const palm = P.mode !== 'bush' && P.tKind === 'palm';
-  const want = !palm && (P.cCore || P.cShell > 0 || P.cNormalSrc === 'hull' || P.cAODepth === 'hull');
+  const want = !palm && !(seasonOn() && P.tSeason === 'winter') && (P.cCore || P.cShell > 0 || P.cNormalSrc === 'hull' || P.cAODepth === 'hull');
   const hull = want ? canopyHull(cards) : null;
   const all = hull && P.cShell > 0 ? cards.concat(shellCards(hull, leafH)) : cards;
   const out: (THREE.Mesh | null)[] = [];
@@ -5033,12 +5267,17 @@ function addHullCanopy(mb: MeshBuilder, t: ReturnType<typeof genTree>, lod: numb
 
 function buildTreeSolid(t: ReturnType<typeof genTree>, lod: number) {
   const levels = P.tKind === 'palm' ? 0 : P.tLevels;
-  const conesCanopy = P.tKind !== 'palm' && P.tLeaves > 0 && (P.tCanopy === 'cones' || (P.tCanopy === 'auto' && P.tShape === 'conical'));
+  // Bare in winter: the whole branch structure shows, and no canopy is built
+  const bare = seasonOn() && P.tSeason === 'winter' && P.tWinterKeep < 0.5;
+  const conesCanopy = !bare && P.tKind !== 'palm' && P.tLeaves > 0 && (P.tCanopy === 'cones' || (P.tCanopy === 'auto' && P.tShape === 'conical'));
   const bark = buildBark(
     [...(conesCanopy ? t.branches.filter((b) => b.level === 0) : t.branches), ...t.roots],
     lod,
-    { radial: P.style === 'lowpoly' ? 5 : 7, skipTwigs: P.tLeaves > 0 && levels >= 2, flat: shadeFlat('tTrunkShade', P.style === 'lowpoly') }
+    { radial: P.style === 'lowpoly' ? 5 : 7, skipTwigs: !bare && P.tLeaves > 0 && levels >= 2, flat: shadeFlat('tTrunkShade', P.style === 'lowpoly') }
   );
+  if (bare) return [bark];
+  // A young tree has a smaller canopy
+  const ageK = (P.tAge ?? 1) < 1 ? lerp(0.35, 1, clamp(P.tAge, 0.05, 1)) : 1;
   const mb = new MeshBuilder(true);
   const rng = new RNG(P.seed + 5);
   if (P.tKind === 'palm') addSolidFronds(mb, t.cards, lod);
@@ -5056,7 +5295,7 @@ function buildTreeSolid(t: ReturnType<typeof genTree>, lod: number) {
         const s = sampleBranch(trunk, clamp(y / Math.max(top, 1e-3), 0, 1));
         tiers.push({
           c: V(s.p.x, y, s.p.z),
-          r: P.tConeR * lerp(1, 0.28, f) * rng.jitter(1, 0.08),
+          r: P.tConeR * ageK * lerp(1, 0.28, f) * rng.jitter(1, 0.08),
           h: Math.max(0.2, ((top - y0) / n) * 2.1 * P.tConeOverlap * lerp(1, 0.85, f) + 0.2),
           seed: P.seed * 17 + i,
         });
@@ -5086,7 +5325,7 @@ function buildTreeSolid(t: ReturnType<typeof genTree>, lod: number) {
       const pts = fps(cand, Math.max(1, Math.round(P.tBlobs)));
       addBlobs(
         mb,
-        pts.map((c, i) => ({ c, r: P.tBlobSize * rng.jitter(1, P.tBlobVar), seed: P.seed * 19 + i })),
+        pts.map((c, i) => ({ c, r: P.tBlobSize * ageK * rng.jitter(1, P.tBlobVar), seed: P.seed * 19 + i })),
         lod
       );
     }
@@ -9312,6 +9551,18 @@ export const SECTIONS: SectionDef[] = [
       BO('tCross', 'Crossed cards'),
       SL('tFill', 'Inner filler cards', 0, 80, 1),
       SL('tLeafWidth', 'Card width scale', 0.2, 3, 0.05),
+    ],
+  },
+  {
+    id: 'growth',
+    group: 'Tree',
+    title: 'Age & season',
+    show: () => isTree(),
+    controls: [
+      SL('tAge', 'Age (sapling to full grown)', 0.05, 1, 0.01),
+      OP('tSeason', 'Season', { Summer: 'summer', Spring: 'spring', Autumn: 'autumn', 'Winter (bare)': 'winter' }, { show: () => !isPalm() }),
+      SL('tAutumnRed', 'Red leaves', 0, 1, 0.01, { show: () => !isPalm() && P.tSeason === 'autumn' }),
+      SL('tWinterKeep', 'Dry leaves kept', 0, 1, 0.01, { show: () => !isPalm() && P.tSeason === 'winter' }),
     ],
   },
   {
