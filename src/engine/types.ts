@@ -345,6 +345,13 @@ export interface ForgeParams {
   /** Skinned export: bone budget and wind loop length (s) */
   rigBones: number;
   rigLoop: number;
+  /** 2D sprite sheet export: directions (1/4/8/16), elevation °, wind-loop frames, frame size px, supersampling, pixel art */
+  spViews: number;
+  spElev: number;
+  spFrames: number;
+  spSize: number;
+  spSS: number;
+  spPixel: boolean;
   texMax: number;
   texPOT: boolean;
   texLodScale: boolean;
