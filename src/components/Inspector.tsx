@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   applyBushPreset,
+  applyGeoTemplate,
   applyGrassPreset,
   applyRockPreset,
   applyTextureToAsset,
@@ -20,9 +21,11 @@ import {
   scatterMode,
   schedule,
   SECTIONS,
+  setGeoInputValue,
   STYLE_LABEL,
   uiState,
 } from '../engine/forgeEngine';
+import { GEO_TEMPLATE_NAMES } from '../engine/geo';
 import { useForgeStore } from '../store/useForgeStore';
 import { ControlRow } from './InspectorControl';
 import type { TextureApplyTarget } from '../engine/types';
@@ -116,6 +119,7 @@ export const Inspector: React.FC = () => {
 
   const openTextureMaker = useForgeStore((s) => s.openTextureMaker);
   const openNewTextureInMaker = useForgeStore((s) => s.openNewTextureInMaker);
+  const setScreen = useForgeStore((s) => s.setScreen);
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [selectedTexId, setSelectedTexId] = useState<string>('');
 
@@ -124,13 +128,18 @@ export const Inspector: React.FC = () => {
   }, [ed.id, P.mode]);
 
   const presetInfo = useMemo(() => {
-    const map = {
+    if (P.mode === 'nodes') {
+      const list = GEO_TEMPLATE_NAMES;
+      const currentPreset = list.includes(uiState.geoPreset || '') ? uiState.geoPreset! : list[0];
+      return { list, currentPreset };
+    }
+    const map: Record<string, Record<string, any>> = {
       rock: ROCK_PRESETS,
       bush: BUSH_PRESETS,
       grass: GRASS_PRESETS,
       tree: PRESETS,
     };
-    const valMap = {
+    const valMap: Record<string, string> = {
       rock: uiState.rockPreset,
       bush: uiState.bushPreset,
       grass: uiState.grassPreset,
@@ -139,7 +148,7 @@ export const Inspector: React.FC = () => {
     const list = Object.keys(map[P.mode] || PRESETS);
     const currentPreset = list.includes(valMap[P.mode]) ? valMap[P.mode] : list[0];
     return { list, currentPreset };
-  }, [P.mode, uiState.rockPreset, uiState.bushPreset, uiState.grassPreset, uiState.preset]);
+  }, [P.mode, uiState.rockPreset, uiState.bushPreset, uiState.grassPreset, uiState.preset, uiState.geoPreset]);
 
   if (scatterMode) {
     return (
@@ -164,7 +173,8 @@ export const Inspector: React.FC = () => {
     : '';
 
   const handlePresetChange = (v: string) => {
-    if (P.mode === 'tree') applyTreePreset(v);
+    if (P.mode === 'nodes') applyGeoTemplate(v);
+    else if (P.mode === 'tree') applyTreePreset(v);
     else if (P.mode === 'bush') applyBushPreset(v);
     else if (P.mode === 'grass') applyGrassPreset(v);
     else if (P.mode === 'rock') applyRockPreset(v);
@@ -255,6 +265,77 @@ export const Inspector: React.FC = () => {
           </select>
         </div>
       </div>
+
+      {P.mode === 'nodes' && (
+        <div className="geo-studio-card" id="geoStudioCard">
+          <div className="geo-studio-top">
+            <span className="geo-studio-meta">
+              {P.geoGraph?.nodes?.length || 0} nodes · {P.geoGraph?.edges?.length || 0} links
+            </span>
+            <button type="button" className="btn sm accent" onClick={() => setScreen('geonodes')}>
+              Open Node Editor
+            </button>
+          </div>
+          {(P.geoGraph?.exposedInputs || []).length > 0 && (
+            <div className="geo-studio-inputs">
+              {(P.geoGraph?.exposedInputs || []).map((inp) => {
+                const raw = P.geoInputs?.[inp.id] !== undefined ? P.geoInputs[inp.id] : inp.default;
+                if (inp.type === 'bool') {
+                  return (
+                    <label key={inp.id} className="geo-insp-row">
+                      <span>{inp.label}</span>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(raw)}
+                        onChange={(e) => setGeoInputValue(inp.id, e.target.checked)}
+                      />
+                    </label>
+                  );
+                }
+                if (inp.type === 'color') {
+                  return (
+                    <div key={inp.id} className="geo-insp-row">
+                      <span>{inp.label}</span>
+                      <input
+                        type="color"
+                        value={/^#[0-9a-f]{6}$/i.test(String(raw)) ? String(raw) : '#7aa352'}
+                        onChange={(e) => setGeoInputValue(inp.id, e.target.value)}
+                      />
+                    </div>
+                  );
+                }
+                if (inp.type === 'float' || inp.type === 'int') {
+                  const min = inp.min ?? 0;
+                  const max = inp.max ?? 10;
+                  const step = inp.step ?? (inp.type === 'int' ? 1 : 0.05);
+                  const num = Number(raw);
+                  const safe = Number.isFinite(num) ? num : Number(inp.default ?? 0);
+                  return (
+                    <div key={inp.id} className="geo-studio-inp">
+                      <div className="geo-studio-inp-hdr">
+                        <span>{inp.label}</span>
+                        <span>{inp.type === 'int' ? Math.round(safe) : safe.toFixed(2)}</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={min}
+                        max={max}
+                        step={step}
+                        value={Math.min(max, Math.max(min, safe))}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          setGeoInputValue(inp.id, inp.type === 'int' ? Math.round(v) : v);
+                        }}
+                      />
+                    </div>
+                  );
+                }
+                return null;
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {showTextureRow && <TextureSlots onEdit={openTextureMaker} />}
 

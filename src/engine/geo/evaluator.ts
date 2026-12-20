@@ -1,0 +1,1189 @@
+import { makeCurveFn, parseCurve, parseGradient, sampleGradient } from '../rampCurve';
+import {
+  alignEulerToVector,
+  fbm3D,
+  hashFloat1,
+  hexToRgba,
+  makeField,
+  rgbaToHex,
+  toBoolField,
+  toFloatField,
+  toIntField,
+  toVec3Field,
+  voronoi3D,
+  evalConstantBool,
+  evalConstantColor,
+  evalConstantFloat,
+  evalConstantInt,
+  evalConstantVec3,
+} from './fields';
+import {
+  computeBoundingBox,
+  curveToMesh,
+  curveToPoints,
+  defaultMaterial,
+  deleteGeometry,
+  distributePointsOnFaces,
+  extrudeGeoSet,
+  instanceOnPoints,
+  joinGeoSets,
+  makeConeMesh,
+  makeCubeMesh,
+  makeCurveBezier,
+  makeCurveCircle,
+  makeCurveLine,
+  makeCurveSpiral,
+  makeCylinderMesh,
+  makeGridMesh,
+  makeIcosphereMesh,
+  mergeByDistance,
+  meshToPoints,
+  realizeInstances,
+  resampleCurve,
+  setCurveRadius,
+  setCurveTilt,
+  setMaterialGeoSet,
+  setPositionGeoSet,
+  setShadeSmooth,
+  setWindAttribute,
+  storeNamedAttribute,
+  subdivideGeoSet,
+  surfaceVines,
+  transformGeoSet,
+  transformInstances,
+} from './meshOps';
+import { getGeoNodeDef } from './nodes';
+import { getGeoResolvers } from './resolvers';
+import {
+  emptyGeoSet,
+  type FieldContext,
+  type GeoEvalOptions,
+  type GeoEvalResult,
+  type GeoGraphData,
+  type GeoGraphEdge,
+  type GeoGraphNode,
+  type GeoMaterialSpec,
+  type GeoNodeStats,
+  type GeoSet,
+  type RGBA,
+  type Vec3,
+} from './types';
+
+const MAX_CACHE = 240;
+
+interface CacheEntry {
+  outputs: Record<string, any>;
+  stats: GeoNodeStats;
+}
+
+const nodeCache = new Map<string, CacheEntry>();
+
+export function clearGeoEvalCache(): void {
+  nodeCache.clear();
+}
+
+function stableHash(v: any): string {
+  try {
+    return JSON.stringify(v);
+  } catch {
+    return String(v);
+  }
+}
+
+function isGeoSet(v: any): v is GeoSet {
+  return Boolean(v && typeof v === 'object' && Array.isArray(v.meshes) && Array.isArray(v.instances));
+}
+
+function asGeoSet(v: any): GeoSet {
+  return isGeoSet(v) ? v : emptyGeoSet();
+}
+
+function asMaterial(v: any): GeoMaterialSpec {
+  if (v && typeof v === 'object' && typeof v.color === 'string' && typeof v.id === 'string') {
+    return v as GeoMaterialSpec;
+  }
+  return defaultMaterial('Material', '#9aa3ad');
+}
+
+export function computeGeoStats(geo: GeoSet | null | undefined, ms = 0): GeoNodeStats {
+  if (!geo) return { verts: 0, tris: 0, curves: 0, points: 0, instances: 0, ms };
+  let verts = 0;
+  let tris = 0;
+  for (const m of geo.meshes) {
+    verts += Math.floor(m.positions.length / 3);
+    tris += Math.floor(m.indices.length / 3);
+  }
+  const curves = geo.curves ? geo.curves.splines.length : 0;
+  const points = geo.points ? Math.floor(geo.points.positions.length / 3) : 0;
+  const instances = geo.instances.length;
+  // Include instance estimate in tris/verts if realized preview isn't built
+  for (const it of geo.instances) {
+    const sub = computeGeoStats(it.geo, 0);
+    verts += sub.verts;
+    tris += sub.tris;
+  }
+  return { verts, tris, curves, points, instances, ms };
+}
+
+function pickBestOutput(outputs: Record<string, any>): GeoSet | null {
+  for (const k of ['geometry', 'full', 'instances', 'mesh', 'curve', 'curves', 'points', 'box', 'output', 'bark', 'leaves']) {
+    if (isGeoSet(outputs[k])) return outputs[k];
+  }
+  for (const v of Object.values(outputs)) {
+    if (isGeoSet(v)) return v;
+  }
+  return null;
+}
+
+function getExternalStamp(node: GeoGraphNode): string {
+  const resolvers = getGeoResolvers();
+  if (!resolvers) return '';
+  if (node.data.nodeType === 'jforge_asset') {
+    return resolvers.getAssetStamp(String(node.data.params?.assetId || ''));
+  }
+  if (node.data.nodeType === 'jforge_texture') {
+    return resolvers.getTextureStamp(String(node.data.params?.textureId || ''));
+  }
+  return '';
+}
+
+function isCacheableOutput(outputs: Record<string, any>): boolean {
+  for (const v of Object.values(outputs)) {
+    if (v && typeof v === 'object' && v.__field === true) return false;
+  }
+  return true;
+}
+
+function topoSort(nodes: GeoGraphNode[], edges: GeoGraphEdge[]): GeoGraphNode[] {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const indeg = new Map<string, number>();
+  const adj = new Map<string, string[]>();
+  for (const n of nodes) {
+    indeg.set(n.id, 0);
+    adj.set(n.id, []);
+  }
+  for (const e of edges) {
+    if (!byId.has(e.source) || !byId.has(e.target) || e.source === e.target) continue;
+    adj.get(e.source)!.push(e.target);
+    indeg.set(e.target, (indeg.get(e.target) || 0) + 1);
+  }
+  const queue: GeoGraphNode[] = [];
+  for (const n of nodes) {
+    if ((indeg.get(n.id) || 0) === 0) queue.push(n);
+  }
+  const order: GeoGraphNode[] = [];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    order.push(cur);
+    for (const nxt of adj.get(cur.id) || []) {
+      const d = (indeg.get(nxt) || 0) - 1;
+      indeg.set(nxt, d);
+      if (d === 0) queue.push(byId.get(nxt)!);
+    }
+  }
+  // If a cycle somehow existed, append remaining deterministically
+  if (order.length < nodes.length) {
+    const seen = new Set(order.map((n) => n.id));
+    for (const n of nodes) {
+      if (!seen.has(n.id)) order.push(n);
+    }
+  }
+  return order;
+}
+
+function evaluateNode(
+  node: GeoGraphNode,
+  getInput: (portId: string) => any,
+  getMultiInput: (portId: string) => any[],
+  isConnected: (portId: string) => boolean,
+  graph: GeoGraphData,
+  opts: GeoEvalOptions
+): Record<string, any> {
+  const p = node.data.params || {};
+  const t = node.data.nodeType;
+  const globalSeed = Math.floor(opts.seed ?? 0);
+  const lod = Math.max(0, Math.min(2, Math.floor(opts.lod ?? 0)));
+  const resolvers = getGeoResolvers();
+
+  const numIn = (id: string, fallback: number) =>
+    isConnected(id) ? evalConstantFloat(getInput(id), fallback) : evalConstantFloat(p[id], fallback);
+  const intIn = (id: string, fallback: number) =>
+    isConnected(id) ? evalConstantInt(getInput(id), fallback) : evalConstantInt(p[id], fallback);
+  const boolIn = (id: string, fallback: boolean) =>
+    isConnected(id) ? evalConstantBool(getInput(id), fallback) : evalConstantBool(p[id], fallback);
+  const vecIn = (id: string, fallback: Vec3) =>
+    isConnected(id) ? evalConstantVec3(getInput(id), fallback) : evalConstantVec3(p[id], fallback);
+  const fieldIn = (id: string, fallback: any) => (isConnected(id) ? getInput(id) : p[id] ?? fallback);
+
+  // Mute passthrough
+  if (node.data.muted && t !== 'group_output' && t !== 'group_input' && t !== 'viewer') {
+    const def = getGeoNodeDef(node.data);
+    if (def) {
+      const firstGeoIn = def.inputs.find((i) => i.type === 'geometry');
+      const firstGeoOut = def.outputs.find((o) => o.type === 'geometry');
+      if (firstGeoIn && firstGeoOut) {
+        return { [firstGeoOut.id]: asGeoSet(getInput(firstGeoIn.id)) };
+      }
+      if (def.inputs.length > 0 && def.outputs.length > 0) {
+        return { [def.outputs[0].id]: getInput(def.inputs[0].id) };
+      }
+    }
+    return {};
+  }
+
+  switch (t) {
+    /* ----------------------------------------------------------- jForge */
+    case 'jforge_tree': {
+      const seed = intIn('seed', 1) + globalSeed;
+      const trunkLen = numIn('trunkLen', 3.4);
+      const trunkRad = numIn('trunkRad', 0.16);
+      const leafSize = numIn('leafSize', 0.65);
+      const age = numIn('age', 1);
+      if (!resolvers) {
+        const trunk = makeCylinderMesh(trunkRad * 0.4, trunkRad, trunkLen, 10);
+        const crown = transformGeoSet(makeIcosphereMesh(leafSize * 2.2, 2), [0, trunkLen * 0.9, 0], [0, 0, 0], [1, 0.85, 1]);
+        const bark = setMaterialGeoSet(trunk, defaultMaterial('Bark', '#6b4a32'));
+        const leaves = setMaterialGeoSet(crown, defaultMaterial('Leaves', p.leafColor || '#3f7d2e'));
+        const sk = makeCurveLine([0, 0, 0], [0, trunkLen, 0], 8);
+        return { geometry: joinGeoSets([bark, leaves]), bark, leaves, skeleton: sk };
+      }
+      const res = resolvers.buildTree({
+        preset: p.preset,
+        style: p.style,
+        seed,
+        lod,
+        trunkLen: isConnected('trunkLen') || p.trunkLen !== undefined ? trunkLen : undefined,
+        trunkRad: isConnected('trunkRad') || p.trunkRad !== undefined ? trunkRad : undefined,
+        levels: Number.isFinite(Number(p.levels)) ? Number(p.levels) : undefined,
+        leafSize: isConnected('leafSize') || p.leafSize !== undefined ? leafSize : undefined,
+        leafColor: p.leafColor || undefined,
+        age: Math.max(0.1, Math.min(1, age)),
+      });
+      if (res.branches) {
+        res.full.skeleton = res.branches;
+      }
+      return { geometry: res.full, bark: res.bark, leaves: res.leaves, skeleton: res.skeleton };
+    }
+
+    case 'jforge_rock': {
+      const size = numIn('size', 1.2);
+      const moss = numIn('moss', 0.25);
+      const seed = intIn('seed', 1) + globalSeed;
+      if (!resolvers) {
+        const base = makeIcosphereMesh(size * 0.5, 2);
+        const deformed = setPositionGeoSet(base, true, undefined, makeField('vector', (ctx) => {
+          const n = (fbm3D(ctx.position[0] * 1.6, ctx.position[1] * 1.6, ctx.position[2] * 1.6, { octaves: 3, seed }) - 0.5) * size * 0.35;
+          return [ctx.normal[0] * n, ctx.normal[1] * n * 0.7, ctx.normal[2] * n];
+        }));
+        return { geometry: setMaterialGeoSet(deformed, defaultMaterial('Rock', p.color || '#7a7d80', { flatShading: true })) };
+      }
+      return {
+        geometry: resolvers.buildRock({
+          preset: p.preset,
+          style: p.style,
+          seed,
+          lod,
+          size,
+          moss,
+          color: p.color || undefined,
+        }),
+      };
+    }
+
+    case 'jforge_grass': {
+      const count = intIn('count', 28);
+      const height = numIn('height', 0.45);
+      const seed = intIn('seed', 1) + globalSeed;
+      if (!resolvers) {
+        const blades: GeoSet[] = [];
+        const n = Math.max(3, Math.min(20, Math.round(count / 3)));
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * Math.PI * 2;
+          const b = makeConeMesh(0.035, height * (0.7 + hashFloat1(i, seed) * 0.6), 4);
+          blades.push(transformGeoSet(b, [Math.cos(a) * 0.08, 0, Math.sin(a) * 0.08], [15, (a * 180) / Math.PI, 0], [1, 1, 1]));
+        }
+        return { geometry: setMaterialGeoSet(joinGeoSets(blades), defaultMaterial('Grass', p.color || '#4f8c35', { doubleSide: true })) };
+      }
+      return {
+        geometry: resolvers.buildGrass({
+          preset: p.preset,
+          style: p.style,
+          seed,
+          lod,
+          count,
+          height,
+          color: p.color || undefined,
+        }),
+      };
+    }
+
+    case 'jforge_bush': {
+      const size = numIn('size', 0.85);
+      const density = numIn('density', 1.0);
+      const seed = intIn('seed', 1) + globalSeed;
+      if (!resolvers) {
+        const sph = transformGeoSet(makeIcosphereMesh(size * 0.5, 2), [0, size * 0.4, 0], [0, 0, 0], [1.2, 0.85, 1.1]);
+        return { geometry: setMaterialGeoSet(sph, defaultMaterial('Bush', p.color || '#3c6e2f', { flatShading: true })) };
+      }
+      return {
+        geometry: resolvers.buildBush({
+          preset: p.preset,
+          style: p.style,
+          seed,
+          lod,
+          size,
+          density,
+          color: p.color || undefined,
+        }),
+      };
+    }
+
+    case 'jforge_asset': {
+      const assetId = String(p.assetId || '');
+      if (!assetId || !resolvers) return { geometry: emptyGeoSet() };
+      const visited = new Set(opts.visitedAssets || []);
+      if (opts.activeAssetId) visited.add(opts.activeAssetId);
+      if (visited.has(assetId)) {
+        throw new Error('Cyclic library asset reference detected');
+      }
+      visited.add(assetId);
+      const built = resolvers.buildLibraryAsset(assetId, lod, visited);
+      return { geometry: built || emptyGeoSet() };
+    }
+
+    case 'jforge_texture': {
+      const texId = String(p.textureId || '');
+      const scale = Number(p.scale ?? 1) || 1;
+      const resolved = texId && resolvers ? resolvers.resolveTexture(texId) : null;
+      const vecF = isConnected('vector') ? toVec3Field(getInput('vector')) : null;
+      const mat = resolved?.material || defaultMaterial('TextureMat', '#8a949e');
+
+      const sampleAt = (ctx: FieldContext): [number, number] => {
+        const v = vecF ? vecF.eval(ctx) : [ctx.uv[0], ctx.uv[1], 0];
+        let u = (v[0] * scale) % 1;
+        let w = (v[1] * scale) % 1;
+        if (u < 0) u += 1;
+        if (w < 0) w += 1;
+        return [u, w];
+      };
+
+      const colorField = makeField<RGBA>('color', (ctx) => {
+        if (!resolved) return [0.55, 0.6, 0.58, 1];
+        const [u, w] = sampleAt(ctx);
+        const px = Math.min(resolved.width - 1, Math.floor(u * resolved.width));
+        const py = Math.min(resolved.height - 1, Math.floor(w * resolved.height));
+        const o = (py * resolved.width + px) * 4;
+        return [
+          resolved.albedo[o] / 255,
+          resolved.albedo[o + 1] / 255,
+          resolved.albedo[o + 2] / 255,
+          resolved.albedo[o + 3] / 255,
+        ];
+      });
+
+      const heightField = makeField<number>('float', (ctx) => {
+        if (!resolved) return 0.5;
+        const [u, w] = sampleAt(ctx);
+        const px = Math.min(resolved.width - 1, Math.floor(u * resolved.width));
+        const py = Math.min(resolved.height - 1, Math.floor(w * resolved.height));
+        const o = (py * resolved.width + px) * 4;
+        return resolved.heightData[o] / 255;
+      });
+
+      return { material: mat, color: colorField, height: heightField };
+    }
+
+    case 'surface_vines': {
+      return {
+        curves: surfaceVines(asGeoSet(getInput('target')), {
+          count: intIn('count', 7),
+          length: numIn('length', 4.5),
+          step: Number(p.step ?? 0.14),
+          spiral: numIn('spiral', 0.75),
+          upward: numIn('upward', 0.9),
+          noise: numIn('noise', 0.28),
+          offset: numIn('offset', 0.02),
+          seed: intIn('seed', 1) + globalSeed,
+        }),
+      };
+    }
+
+    /* -------------------------------------------------------- Primitive */
+    case 'mesh_grid':
+      return { geometry: makeGridMesh(numIn('sizeX', 4), numIn('sizeZ', 4), intIn('vertsX', 32), intIn('vertsZ', 32)) };
+    case 'mesh_cube': {
+      const s = vecIn('size', [1, 1, 1]);
+      return { geometry: makeCubeMesh(s[0], s[1], s[2], intIn('segs', 1)) };
+    }
+    case 'mesh_cylinder':
+      return { geometry: makeCylinderMesh(numIn('radiusTop', 0.4), numIn('radiusBottom', 0.5), numIn('height', 1.4), intIn('sides', 12), Number(p.heightSegs ?? 1)) };
+    case 'mesh_cone':
+      return { geometry: makeConeMesh(numIn('radius', 0.35), numIn('height', 1.2), intIn('sides', 6)) };
+    case 'mesh_icosphere':
+      return { geometry: makeIcosphereMesh(numIn('radius', 0.75), intIn('subdivisions', 2)) };
+    case 'curve_line':
+      return { geometry: makeCurveLine(vecIn('start', [0, 0, 0]), vecIn('end', [0, 2, 0]), intIn('count', 12)) };
+    case 'curve_bezier':
+      return {
+        geometry: makeCurveBezier(
+          vecIn('p0', [-1.4, 0.25, 0]),
+          vecIn('p1', [-0.5, 0.45, 0.35]),
+          vecIn('p2', [0.5, 0.25, -0.3]),
+          vecIn('p3', [1.5, 0.18, 0.15]),
+          intIn('resolution', 24)
+        ),
+      };
+    case 'curve_circle':
+      return { geometry: makeCurveCircle(numIn('radius', 0.6), intIn('resolution', 16)) };
+    case 'curve_spiral':
+      return {
+        geometry: makeCurveSpiral(
+          numIn('rotations', 2),
+          numIn('radiusStart', 0.6),
+          numIn('radiusEnd', 0.15),
+          numIn('height', 2),
+          intIn('resolution', 48)
+        ),
+      };
+
+    /* --------------------------------------------------------- Geometry */
+    case 'join_geometry': {
+      const list = getMultiInput('geometry').map(asGeoSet);
+      return { geometry: joinGeoSets(list) };
+    }
+    case 'transform_geometry':
+      return {
+        geometry: transformGeoSet(
+          asGeoSet(getInput('geometry')),
+          vecIn('translation', [0, 0, 0]),
+          vecIn('rotation', [0, 0, 0]),
+          vecIn('scale', [1, 1, 1])
+        ),
+      };
+    case 'set_position':
+      return {
+        geometry: setPositionGeoSet(
+          asGeoSet(getInput('geometry')),
+          isConnected('selection') ? getInput('selection') : undefined,
+          isConnected('position') ? getInput('position') : undefined,
+          fieldIn('offset', [0, 0, 0])
+        ),
+      };
+    case 'subdivide_mesh':
+      return { geometry: subdivideGeoSet(asGeoSet(getInput('geometry')), intIn('level', 1)) };
+    case 'extrude_mesh':
+      return {
+        geometry: extrudeGeoSet(
+          asGeoSet(getInput('geometry')),
+          isConnected('selection') ? getInput('selection') : undefined,
+          isConnected('offset') ? getInput('offset') : undefined,
+          numIn('offsetScale', 0.2),
+          Boolean(p.individual ?? true)
+        ),
+      };
+    case 'delete_geometry':
+      return {
+        geometry: deleteGeometry(
+          asGeoSet(getInput('geometry')),
+          fieldIn('selection', false),
+          (p.domain || 'face') as 'face' | 'point' | 'instance'
+        ),
+      };
+    case 'set_shade_smooth':
+      return { geometry: setShadeSmooth(asGeoSet(getInput('geometry')), boolIn('smooth', true)) };
+    case 'set_material':
+      return { geometry: setMaterialGeoSet(asGeoSet(getInput('geometry')), asMaterial(getInput('material'))) };
+    case 'merge_by_distance':
+      return { geometry: mergeByDistance(asGeoSet(getInput('geometry')), numIn('distance', 0.005)) };
+    case 'bounding_box': {
+      const res = computeBoundingBox(asGeoSet(getInput('geometry')));
+      return { geometry: res.boxGeo, min: res.min, max: res.max };
+    }
+    case 'set_wind':
+      return {
+        geometry: setWindAttribute(
+          asGeoSet(getInput('geometry')),
+          fieldIn('weight', 0.5),
+          fieldIn('flutter', 0.3)
+        ),
+      };
+
+    /* ------------------------------------------------------------ Curve */
+    case 'resample_curve':
+      return {
+        curve: resampleCurve(
+          asGeoSet(getInput('curve')),
+          (p.mode || 'count') as 'count' | 'length',
+          intIn('count', 20),
+          numIn('length', 0.25)
+        ),
+      };
+    case 'set_curve_radius':
+      return {
+        curve: setCurveRadius(
+          asGeoSet(getInput('curve')),
+          isConnected('selection') ? getInput('selection') : undefined,
+          fieldIn('radius', 0.2)
+        ),
+      };
+    case 'set_curve_tilt':
+      return {
+        curve: setCurveTilt(
+          asGeoSet(getInput('curve')),
+          isConnected('selection') ? getInput('selection') : undefined,
+          fieldIn('tilt', 0)
+        ),
+      };
+    case 'curve_to_mesh':
+      return {
+        geometry: curveToMesh(
+          asGeoSet(getInput('curve')),
+          isConnected('profile') ? asGeoSet(getInput('profile')) : null,
+          intIn('sides', 8),
+          numIn('radius', 0.1),
+          Boolean(p.fillCaps ?? true)
+        ),
+      };
+    case 'curve_to_points':
+      return {
+        points: curveToPoints(
+          asGeoSet(getInput('curve')),
+          (p.mode || 'count') as 'evaluated' | 'count' | 'length',
+          intIn('count', 16),
+          numIn('length', 0.3)
+        ),
+      };
+
+    /* -------------------------------------------------------- Instances */
+    case 'distribute_points':
+      return {
+        points: distributePointsOnFaces(
+          asGeoSet(getInput('mesh')),
+          {
+            mode: (p.mode || 'random') as 'random' | 'poisson',
+            density: numIn('density', 14),
+            distanceMin: numIn('distanceMin', 0.28),
+            seed: intIn('seed', 1) + globalSeed,
+          },
+          isConnected('selection') ? getInput('selection') : undefined,
+          isConnected('densityFactor') ? getInput('densityFactor') : undefined
+        ),
+      };
+    case 'mesh_to_points':
+      return {
+        points: meshToPoints(
+          asGeoSet(getInput('mesh')),
+          (p.mode || 'vertices') as 'vertices' | 'faces',
+          isConnected('selection') ? getInput('selection') : undefined
+        ),
+      };
+    case 'instance_on_points':
+      return {
+        instances: instanceOnPoints(
+          asGeoSet(getInput('points')),
+          asGeoSet(getInput('instance')),
+          isConnected('selection') ? getInput('selection') : undefined,
+          isConnected('rotation') ? getInput('rotation') : undefined,
+          fieldIn('scale', [1, 1, 1]),
+          {
+            alignToNormal: Boolean(p.alignToNormal ?? true),
+            pickRandom: Boolean(p.pickRandom ?? false),
+            scaleJitter: Number(p.scaleJitter ?? 0.25),
+            yawJitter: Number(p.yawJitter ?? 180),
+            seed: globalSeed + 1,
+          }
+        ),
+      };
+    case 'transform_instances':
+      return {
+        instances: transformInstances(
+          asGeoSet(getInput('instances')),
+          (p.mode || 'rotate') as 'translate' | 'rotate' | 'scale',
+          isConnected('selection') ? getInput('selection') : undefined,
+          fieldIn('vector', p.mode === 'scale' ? [1, 1, 1] : [0, 0, 0]),
+          Boolean(p.localSpace ?? true)
+        ),
+      };
+    case 'realize_instances':
+      return { geometry: realizeInstances(asGeoSet(getInput('geometry'))) };
+
+    /* ------------------------------------------------------------ Field */
+    case 'input_position':
+      return { position: makeField<Vec3>('vector', (ctx) => [ctx.position[0], ctx.position[1], ctx.position[2]]) };
+    case 'input_normal':
+      return { normal: makeField<Vec3>('vector', (ctx) => [ctx.normal[0], ctx.normal[1], ctx.normal[2]]) };
+    case 'input_index':
+      return { index: makeField<number>('int', (ctx) => ctx.index) };
+    case 'spline_parameter':
+      return {
+        factor: makeField<number>('float', (ctx) => ctx.splineFactor ?? 0),
+        length: makeField<number>('float', (ctx) => ctx.splineLength ?? 1),
+        index: makeField<number>('int', (ctx) => ctx.splineIndex ?? 0),
+      };
+    case 'noise_3d': {
+      const vecF = isConnected('vector') ? toVec3Field(getInput('vector')) : null;
+      const scaleF = toFloatField(fieldIn('scale', 2.0), 2.0);
+      const oct = intIn('detail', 3);
+      const rough = numIn('roughness', 0.5);
+      const mode = (p.mode || 'fbm') as 'fbm' | 'ridged' | 'billow';
+      const seed = Math.floor(Number(p.seed ?? 0)) + globalSeed;
+      return {
+        fac: makeField<number>('float', (ctx) => {
+          const v = vecF ? vecF.eval(ctx) : ctx.position;
+          const s = scaleF.eval(ctx);
+          return fbm3D(v[0] * s, v[1] * s, v[2] * s, { octaves: oct, roughness: rough, mode, seed });
+        }),
+        color: makeField<RGBA>('color', (ctx) => {
+          const v = vecF ? vecF.eval(ctx) : ctx.position;
+          const s = scaleF.eval(ctx);
+          const r = fbm3D(v[0] * s, v[1] * s, v[2] * s, { octaves: oct, roughness: rough, mode, seed });
+          const g = fbm3D(v[0] * s + 13.7, v[1] * s, v[2] * s, { octaves: oct, roughness: rough, mode, seed: seed + 11 });
+          const b = fbm3D(v[0] * s, v[1] * s + 27.3, v[2] * s, { octaves: oct, roughness: rough, mode, seed: seed + 23 });
+          return [r, g, b, 1];
+        }),
+      };
+    }
+    case 'voronoi_3d': {
+      const vecF = isConnected('vector') ? toVec3Field(getInput('vector')) : null;
+      const scaleF = toFloatField(fieldIn('scale', 4), 4);
+      const rand = numIn('randomness', 1);
+      const seed = Math.floor(Number(p.seed ?? 0)) + globalSeed;
+      return {
+        distance: makeField<number>('float', (ctx) => {
+          const v = vecF ? vecF.eval(ctx) : ctx.position;
+          const s = scaleF.eval(ctx);
+          return voronoi3D(v[0] * s, v[1] * s, v[2] * s, { randomness: rand, seed }).distance;
+        }),
+        edge: makeField<number>('float', (ctx) => {
+          const v = vecF ? vecF.eval(ctx) : ctx.position;
+          const s = scaleF.eval(ctx);
+          return voronoi3D(v[0] * s, v[1] * s, v[2] * s, { randomness: rand, seed }).edgeDistance;
+        }),
+        color: makeField<RGBA>('color', (ctx) => {
+          const v = vecF ? vecF.eval(ctx) : ctx.position;
+          const s = scaleF.eval(ctx);
+          const c = voronoi3D(v[0] * s, v[1] * s, v[2] * s, { randomness: rand, seed }).color;
+          return [c[0], c[1], c[2], 1];
+        }),
+      };
+    }
+    case 'random_value': {
+      const minF = toFloatField(fieldIn('min', 0.5), 0.5);
+      const maxF = toFloatField(fieldIn('max', 1.2), 1.2);
+      const seed = intIn('seed', 0) + globalSeed;
+      const dt = p.dataType || 'float';
+      if (dt === 'bool') {
+        return {
+          value: makeField<boolean>('bool', (ctx) => hashFloat1(ctx.id ?? ctx.index, seed) > 0.5),
+        };
+      }
+      if (dt === 'vector') {
+        return {
+          value: makeField<Vec3>('vector', (ctx) => {
+            const lo = minF.eval(ctx);
+            const hi = maxF.eval(ctx);
+            const idx = ctx.id ?? ctx.index;
+            return [
+              lo + (hi - lo) * hashFloat1(idx * 3, seed),
+              lo + (hi - lo) * hashFloat1(idx * 3 + 1, seed + 13),
+              lo + (hi - lo) * hashFloat1(idx * 3 + 2, seed + 29),
+            ];
+          }),
+        };
+      }
+      return {
+        value: makeField<number>('float', (ctx) => {
+          const lo = minF.eval(ctx);
+          const hi = maxF.eval(ctx);
+          return lo + (hi - lo) * hashFloat1(ctx.id ?? ctx.index, seed);
+        }),
+      };
+    }
+    case 'material_pbr': {
+      const col = isConnected('color') ? evalConstantColor(getInput('color'), hexToRgba('#4d7c3f')) : hexToRgba(String(p.color || '#4d7c3f'));
+      const colorHex = rgbaToHex(col);
+      return {
+        material: defaultMaterial(String(p.name || 'Material'), colorHex, {
+          id: `pbr_${node.id}_${colorHex}_${p.roughness}_${p.metalness}_${p.emissive}_${p.emissiveIntensity}_${p.doubleSide}_${p.flatShading}`,
+          roughness: Number(p.roughness ?? 0.72),
+          metalness: Number(p.metalness ?? 0),
+          emissive: p.emissive && Number(p.emissiveIntensity ?? 0) > 0 ? String(p.emissive) : undefined,
+          emissiveIntensity: Number(p.emissiveIntensity ?? 0),
+          doubleSide: Boolean(p.doubleSide),
+          flatShading: Boolean(p.flatShading),
+        }),
+      };
+    }
+    case 'value_float':
+      return { value: Number(p.value ?? 1) };
+    case 'value_vector':
+      return { vector: evalConstantVec3(p.value, [0, 1, 0]) };
+    case 'value_color':
+      return { color: hexToRgba(String(p.value || '#5fa34d')) };
+    case 'store_named_attribute':
+      return { geometry: storeNamedAttribute(asGeoSet(getInput('geometry')), String(p.name || 'mask'), fieldIn('value', 0)) };
+    case 'named_attribute': {
+      const name = String(p.name || 'mask').trim();
+      return {
+        value: makeField<number>('float', (ctx) => {
+          const arr = ctx.attributes?.[name];
+          return arr && ctx.index < arr.length ? arr[ctx.index] : 0;
+        }),
+      };
+    }
+
+    /* ------------------------------------------------------------- Math */
+    case 'math': {
+      const aF = toFloatField(fieldIn('a', 0), 0);
+      const bF = toFloatField(fieldIn('b', 1), 1);
+      const op = String(p.op || 'mul');
+      return {
+        value: makeField<number>('float', (ctx) => {
+          const a = aF.eval(ctx);
+          const b = bF.eval(ctx);
+          let r = 0;
+          switch (op) {
+            case 'add': r = a + b; break;
+            case 'sub': r = a - b; break;
+            case 'mul': r = a * b; break;
+            case 'div': r = Math.abs(b) > 1e-8 ? a / b : 0; break;
+            case 'pow': r = Math.pow(Math.max(0, a), b); break;
+            case 'min': r = Math.min(a, b); break;
+            case 'max': r = Math.max(a, b); break;
+            case 'sin': r = Math.sin(a); break;
+            case 'cos': r = Math.cos(a); break;
+            case 'abs': r = Math.abs(a); break;
+            case 'sqrt': r = Math.sqrt(Math.max(0, a)); break;
+            case 'smooth_min': r = Math.max(0, Math.min(1, a)); break;
+            default: r = a + b;
+          }
+          return Number.isFinite(r) ? r : 0;
+        }),
+      };
+    }
+    case 'vector_math': {
+      const aF = toVec3Field(fieldIn('a', [0, 0, 0]));
+      const bF = toVec3Field(fieldIn('b', [0, 0, 0]));
+      const sF = toFloatField(fieldIn('scale', 1), 1);
+      const op = String(p.op || 'scale');
+      return {
+        vector: makeField<Vec3>('vector', (ctx) => {
+          const a = aF.eval(ctx);
+          const b = bF.eval(ctx);
+          const s = sF.eval(ctx);
+          switch (op) {
+            case 'add': return [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+            case 'sub': return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+            case 'mul': return [a[0] * b[0], a[1] * b[1], a[2] * b[2]];
+            case 'scale': return [a[0] * s, a[1] * s, a[2] * s];
+            case 'normalize': {
+              const l = Math.hypot(a[0], a[1], a[2]) || 1;
+              return [a[0] / l, a[1] / l, a[2] / l];
+            }
+            case 'cross':
+              return [
+                a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0],
+              ];
+            default: return a;
+          }
+        }),
+        value: makeField<number>('float', (ctx) => {
+          const a = aF.eval(ctx);
+          const b = bF.eval(ctx);
+          if (op === 'dot') return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+          return Math.hypot(a[0], a[1], a[2]);
+        }),
+      };
+    }
+    case 'combine_xyz': {
+      const xF = toFloatField(fieldIn('x', 0), 0);
+      const yF = toFloatField(fieldIn('y', 0), 0);
+      const zF = toFloatField(fieldIn('z', 0), 0);
+      return {
+        vector: makeField<Vec3>('vector', (ctx) => [xF.eval(ctx), yF.eval(ctx), zF.eval(ctx)]),
+      };
+    }
+    case 'separate_xyz': {
+      const vF = toVec3Field(fieldIn('vector', [0, 0, 0]));
+      return {
+        x: makeField<number>('float', (ctx) => vF.eval(ctx)[0]),
+        y: makeField<number>('float', (ctx) => vF.eval(ctx)[1]),
+        z: makeField<number>('float', (ctx) => vF.eval(ctx)[2]),
+      };
+    }
+    case 'map_range': {
+      const vF = toFloatField(fieldIn('value', 0.5), 0.5);
+      const fMin = numIn('fromMin', 0);
+      const fMax = numIn('fromMax', 1);
+      const tMin = numIn('toMin', 0);
+      const tMax = numIn('toMax', 1);
+      const clamp = Boolean(p.clamp ?? true);
+      const span = fMax - fMin || 1e-6;
+      return {
+        result: makeField<number>('float', (ctx) => {
+          let f = (vF.eval(ctx) - fMin) / span;
+          if (clamp) f = Math.max(0, Math.min(1, f));
+          return tMin + (tMax - tMin) * f;
+        }),
+      };
+    }
+    case 'float_curve': {
+      const vF = toFloatField(fieldIn('value', 0.5), 0.5);
+      const fn = makeCurveFn(parseCurve(p.curve));
+      return {
+        value: makeField<number>('float', (ctx) => fn(vF.eval(ctx))),
+      };
+    }
+    case 'color_ramp': {
+      const facF = toFloatField(fieldIn('fac', 0.5), 0.5);
+      const stops = parseGradient(String(p.ramp || '[[0,"#243b21"],[1,"#a5cf59"]]'));
+      return {
+        color: makeField<RGBA>('color', (ctx) => {
+          const [r, g, b] = sampleGradient(stops, Math.max(0, Math.min(1, facF.eval(ctx))));
+          return [r / 255, g / 255, b / 255, 1];
+        }),
+        value: makeField<number>('float', (ctx) => Math.max(0, Math.min(1, facF.eval(ctx)))),
+      };
+    }
+    case 'compare': {
+      const aF = toFloatField(fieldIn('a', 0), 0);
+      const bF = toFloatField(fieldIn('b', 0.5), 0.5);
+      const op = String(p.op || 'gt');
+      return {
+        result: makeField<boolean>('bool', (ctx) => {
+          const a = aF.eval(ctx);
+          const b = bF.eval(ctx);
+          switch (op) {
+            case 'gt': return a > b;
+            case 'gte': return a >= b;
+            case 'lt': return a < b;
+            case 'lte': return a <= b;
+            case 'eq': return Math.abs(a - b) < 1e-4;
+            case 'neq': return Math.abs(a - b) >= 1e-4;
+            default: return a > b;
+          }
+        }),
+      };
+    }
+    case 'boolean_math': {
+      const aF = toBoolField(fieldIn('a', true), true);
+      const bF = toBoolField(fieldIn('b', true), true);
+      const op = String(p.op || 'and');
+      return {
+        result: makeField<boolean>('bool', (ctx) => {
+          const a = aF.eval(ctx);
+          const b = bF.eval(ctx);
+          if (op === 'or') return a || b;
+          if (op === 'not') return !a;
+          if (op === 'xor') return a !== b;
+          return a && b;
+        }),
+      };
+    }
+    case 'mix': {
+      const facF = toFloatField(fieldIn('factor', 0.5), 0.5);
+      const aF = toFloatField(fieldIn('a', 0), 0);
+      const bF = toFloatField(fieldIn('b', 1), 1);
+      return {
+        result: makeField<number>('float', (ctx) => {
+          const f = Math.max(0, Math.min(1, facF.eval(ctx)));
+          return aF.eval(ctx) * (1 - f) + bF.eval(ctx) * f;
+        }),
+      };
+    }
+    case 'switch': {
+      const on = boolIn('switch', false);
+      return { output: on ? getInput('true') : getInput('false') };
+    }
+    case 'align_euler': {
+      const vF = toVec3Field(fieldIn('vector', [0, 1, 0]));
+      const facF = toFloatField(fieldIn('factor', 1), 1);
+      const axis = (p.axis || 'Y') as 'X' | 'Y' | 'Z';
+      return {
+        rotation: makeField<Vec3>('vector', (ctx) => alignEulerToVector(axis, vF.eval(ctx), 'auto', facF.eval(ctx))),
+      };
+    }
+
+    /* ----------------------------------------------------------- Output */
+    case 'group_input': {
+      const out: Record<string, any> = {};
+      for (const inp of graph.exposedInputs || []) {
+        const override = opts.exposedInputs?.[inp.id];
+        const raw = override !== undefined ? override : inp.default;
+        if (inp.type === 'color' && typeof raw === 'string') out[inp.id] = hexToRgba(raw);
+        else out[inp.id] = raw;
+      }
+      return out;
+    }
+    case 'group_output':
+    case 'viewer':
+      return { geometry: asGeoSet(getInput('geometry')) };
+    case 'geo_group': {
+      const grp = node.data.group;
+      if (!grp) return {};
+      // Build an inline sub-graph injecting outer inputs as exposedInputs or synthetic nodes
+      const subNodes: GeoGraphNode[] = JSON.parse(JSON.stringify(grp.nodes));
+      const subEdges: GeoGraphEdge[] = JSON.parse(JSON.stringify(grp.edges));
+      const subVals = new Map<string, Record<string, any>>();
+      for (const gi of grp.inputs) {
+        if (isConnected(gi.id)) {
+          const synthId = `__grp_in_${gi.id}`;
+          const val = getInput(gi.id);
+          subVals.set(synthId, { out: val });
+          subEdges.push({ id: synthId, source: synthId, sourceHandle: 'out', target: gi.nodeId, targetHandle: gi.port });
+        }
+      }
+      const order = topoSort(subNodes, subEdges);
+      for (const sn of order) {
+        const sInEdges = subEdges.filter((e) => e.target === sn.id);
+        const sGetIn = (pid: string) => {
+          const e = sInEdges.find((x) => x.targetHandle === pid) || sInEdges[0];
+          if (!e) return undefined;
+          return subVals.get(e.source)?.[e.sourceHandle || 'geometry'];
+        };
+        const sGetMulti = (pid: string) =>
+          sInEdges.filter((x) => x.targetHandle === pid).map((e) => subVals.get(e.source)?.[e.sourceHandle || 'geometry']);
+        const sIsConn = (pid: string) => sInEdges.some((x) => x.targetHandle === pid);
+        subVals.set(sn.id, evaluateNode(sn, sGetIn, sGetMulti, sIsConn, graph, opts));
+      }
+      const out: Record<string, any> = {};
+      for (const go of grp.outputs) {
+        out[go.id] = subVals.get(go.nodeId)?.[go.port];
+      }
+      return out;
+    }
+    default:
+      return {};
+  }
+}
+
+export function evaluateGeoGraph(graph: GeoGraphData, opts: GeoEvalOptions = {}): GeoEvalResult {
+  const tStart = performance.now();
+  const nodes = graph?.nodes || [];
+  const edges = graph?.edges || [];
+  const order = topoSort(nodes, edges);
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const values = new Map<string, Record<string, any>>();
+  const keys = new Map<string, string>();
+  const nodeStats: Record<string, GeoNodeStats> = {};
+  const errors: Record<string, string> = {};
+  let cacheHits = 0;
+  let cacheMisses = 0;
+
+  const incomingByTarget = new Map<string, GeoGraphEdge[]>();
+  for (const e of edges) {
+    if (!byId.has(e.source) || !byId.has(e.target)) continue;
+    let list = incomingByTarget.get(e.target);
+    if (!list) {
+      list = [];
+      incomingByTarget.set(e.target, list);
+    }
+    list.push(e);
+  }
+  // Sort multi-edges deterministically by source Y position then id
+  for (const list of incomingByTarget.values()) {
+    list.sort((a, b) => {
+      const ya = byId.get(a.source)?.position.y ?? 0;
+      const yb = byId.get(b.source)?.position.y ?? 0;
+      return ya !== yb ? ya - yb : a.id.localeCompare(b.id);
+    });
+  }
+
+  for (const node of order) {
+    const inEdges = incomingByTarget.get(node.id) || [];
+    const extStamp = getExternalStamp(node);
+    const inKey = inEdges.map((e) => `${e.targetHandle}:${keys.get(e.source) || e.source}:${e.sourceHandle || ''}`).join('|');
+    const exposedSig = node.data.nodeType === 'group_input' ? stableHash(opts.exposedInputs || {}) + stableHash(graph.exposedInputs || []) : '';
+    const cacheKey = `${node.data.nodeType}|${node.data.muted ? 1 : 0}|${opts.seed ?? 0}|${opts.lod ?? 0}|${extStamp}|${stableHash(node.data.params || {})}|${exposedSig}|${node.data.group ? node.data.group.id : ''}|${inKey}`;
+    keys.set(node.id, `${node.id}:${cacheKey.length}:${hashString(cacheKey)}`);
+
+    const fullKey = `${node.id}::${cacheKey}`;
+    const cached = nodeCache.get(fullKey);
+    if (cached && node.data.nodeType !== 'group_input') {
+      // Refresh LRU order
+      nodeCache.delete(fullKey);
+      nodeCache.set(fullKey, cached);
+      values.set(node.id, cached.outputs);
+      nodeStats[node.id] = { ...cached.stats, ms: 0 };
+      cacheHits++;
+      continue;
+    }
+
+    cacheMisses++;
+    const nt0 = performance.now();
+    const getInput = (portId: string) => {
+      const edge = inEdges.find((e) => e.targetHandle === portId);
+      if (!edge) return undefined;
+      const src = values.get(edge.source);
+      if (!src) return undefined;
+      return edge.sourceHandle && edge.sourceHandle in src
+        ? src[edge.sourceHandle]
+        : Object.values(src)[0];
+    };
+    const getMultiInput = (portId: string) =>
+      inEdges
+        .filter((e) => e.targetHandle === portId)
+        .map((edge) => {
+          const src = values.get(edge.source);
+          if (!src) return undefined;
+          return edge.sourceHandle && edge.sourceHandle in src
+            ? src[edge.sourceHandle]
+            : Object.values(src)[0];
+        })
+        .filter((v) => v !== undefined);
+    const isConnected = (portId: string) => inEdges.some((e) => e.targetHandle === portId);
+
+    try {
+      const out = evaluateNode(node, getInput, getMultiInput, isConnected, graph, opts);
+      values.set(node.id, out);
+      const ms = Math.round((performance.now() - nt0) * 100) / 100;
+      const previewGeo = pickBestOutput(out);
+      const stats = computeGeoStats(previewGeo, ms);
+      nodeStats[node.id] = stats;
+
+      if (isCacheableOutput(out) && node.data.nodeType !== 'group_input') {
+        if (nodeCache.size >= MAX_CACHE) {
+          const firstKey = nodeCache.keys().next().value;
+          if (firstKey !== undefined) nodeCache.delete(firstKey);
+        }
+        nodeCache.set(fullKey, { outputs: out, stats });
+      }
+    } catch (err: any) {
+      errors[node.id] = err?.message || String(err);
+      values.set(node.id, {});
+      nodeStats[node.id] = { verts: 0, tris: 0, curves: 0, points: 0, instances: 0, ms: 0 };
+    }
+  }
+
+  const outNode = nodes.find((n) => n.data.nodeType === 'group_output');
+  const output = outNode ? asGeoSet(values.get(outNode.id)?.geometry) : emptyGeoSet();
+
+  let preview: GeoSet | null = null;
+  let previewNodeId: string | null = null;
+  if (opts.previewNodeId && values.has(opts.previewNodeId)) {
+    preview = pickBestOutput(values.get(opts.previewNodeId)!);
+    previewNodeId = opts.previewNodeId;
+  } else {
+    const viewerNode = nodes.find((n) => n.data.nodeType === 'viewer');
+    if (viewerNode && values.has(viewerNode.id)) {
+      const vg = pickBestOutput(values.get(viewerNode.id)!);
+      if (vg && (vg.meshes.length > 0 || vg.curves || vg.points || vg.instances.length > 0)) {
+        preview = vg;
+        previewNodeId = viewerNode.id;
+      }
+    }
+  }
+
+  return {
+    output,
+    preview,
+    previewNodeId,
+    nodeStats,
+    errors,
+    totalMs: Math.round((performance.now() - tStart) * 100) / 100,
+    cacheHits,
+    cacheMisses,
+  };
+}
+
+function hashString(s: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return (h >>> 0).toString(36);
+}
+
+/* ----------------------------------------------------- Spreadsheet Inspector */
+
+export type GeoSpreadsheetDomain = 'vertices' | 'points' | 'curves' | 'instances';
+
+export interface GeoSpreadsheetData {
+  domain: GeoSpreadsheetDomain;
+  columns: string[];
+  rows: (string | number)[][];
+  totalCount: number;
+}
+
+const r3 = (v: number) => Math.round(v * 1000) / 1000;
+
+export function extractGeoSpreadsheet(
+  geo: GeoSet | null | undefined,
+  domain: GeoSpreadsheetDomain,
+  limit = 60
+): GeoSpreadsheetData {
+  if (!geo) return { domain, columns: [], rows: [], totalCount: 0 };
+
+  if (domain === 'points') {
+    const p = geo.points;
+    if (!p) return { domain, columns: ['ID', 'Pos X', 'Pos Y', 'Pos Z', 'Norm Y', 'Radius'], rows: [], totalCount: 0 };
+    const total = p.positions.length / 3;
+    const rows: (string | number)[][] = [];
+    for (let i = 0; i < Math.min(total, limit); i++) {
+      rows.push([
+        p.ids[i],
+        r3(p.positions[i * 3]),
+        r3(p.positions[i * 3 + 1]),
+        r3(p.positions[i * 3 + 2]),
+        r3(p.normals[i * 3 + 1]),
+        r3(p.radii[i]),
+      ]);
+    }
+    return { domain, columns: ['ID', 'Pos X', 'Pos Y', 'Pos Z', 'Norm Y', 'Radius'], rows, totalCount: total };
+  }
+
+  if (domain === 'curves') {
+    const c = geo.curves;
+    if (!c) return { domain, columns: ['Spline', 'Points', 'Closed', 'Start X', 'Start Y', 'Start Z'], rows: [], totalCount: 0 };
+    const rows: (string | number)[][] = [];
+    for (let i = 0; i < Math.min(c.splines.length, limit); i++) {
+      const sp = c.splines[i];
+      rows.push([
+        i,
+        sp.points.length / 3,
+        sp.closed ? 'Yes' : 'No',
+        r3(sp.points[0] || 0),
+        r3(sp.points[1] || 0),
+        r3(sp.points[2] || 0),
+      ]);
+    }
+    return { domain, columns: ['Spline', 'Points', 'Closed', 'Start X', 'Start Y', 'Start Z'], rows, totalCount: c.splines.length };
+  }
+
+  if (domain === 'instances') {
+    const list = geo.instances;
+    const rows: (string | number)[][] = [];
+    for (let i = 0; i < Math.min(list.length, limit); i++) {
+      const it = list[i];
+      rows.push([
+        it.id,
+        r3(it.position[0]),
+        r3(it.position[1]),
+        r3(it.position[2]),
+        r3(it.scale[0]),
+        it.geo.meshes.length,
+      ]);
+    }
+    return { domain, columns: ['ID', 'Pos X', 'Pos Y', 'Pos Z', 'Scale', 'Meshes'], rows, totalCount: list.length };
+  }
+
+  // Vertices
+  const total = geo.meshes.reduce((s, m) => s + m.positions.length / 3, 0);
+  const rows: (string | number)[][] = [];
+  let idx = 0;
+  for (const m of geo.meshes) {
+    const vc = m.positions.length / 3;
+    for (let i = 0; i < vc && rows.length < limit; i++, idx++) {
+      rows.push([
+        idx,
+        m.partName || m.material.name,
+        r3(m.positions[i * 3]),
+        r3(m.positions[i * 3 + 1]),
+        r3(m.positions[i * 3 + 2]),
+        m.normals ? r3(m.normals[i * 3 + 1]) : 1,
+      ]);
+    }
+    if (rows.length >= limit) break;
+  }
+  return { domain, columns: ['Index', 'Part', 'Pos X', 'Pos Y', 'Pos Z', 'Norm Y'], rows, totalCount: total };
+}

@@ -1,7 +1,8 @@
 import type * as THREE from 'three';
 import type { LeafMesh } from './leafMesh';
+import type { GeoGraphData } from './geo/types';
 
-export type ForgeMode = 'grass' | 'bush' | 'tree' | 'rock';
+export type ForgeMode = 'grass' | 'bush' | 'tree' | 'rock' | 'nodes';
 export type ForgeStyle = 'cards' | 'lowpoly' | 'stylized';
 export type ViewMode = 'shaded' | 'wireframe' | 'overdraw' | 'uv';
 export type EnvName = 'studio' | 'sky';
@@ -409,6 +410,10 @@ export interface ForgeParams {
   clumpRes: number;
   clumpPad: number;
   clumpLodBest: boolean;
+  /** Geometry Nodes graph for mode === 'nodes'. */
+  geoGraph?: GeoGraphData | null;
+  /** Exposed Group Input values for mode === 'nodes'. */
+  geoInputs?: Record<string, any>;
   [key: string]: any;
 }
 
@@ -418,6 +423,7 @@ export interface UIState {
   bushPreset: string;
   grassPreset: string;
   clumpPreset: string;
+  geoPreset?: string;
   [key: string]: string;
 }
 
@@ -732,7 +738,7 @@ export interface InfoMessage {
   id: number;
 }
 
-export type ScreenName = 'welcome' | 'project' | 'studio' | 'texture';
+export type ScreenName = 'welcome' | 'project' | 'studio' | 'texture' | 'geonodes';
 
 export type TextureNodeType =
   | 'simplex'

@@ -1221,6 +1221,10 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
                             Core
                           </button>
                         </>
+                      ) : P.mode === 'nodes' ? (
+                        <span style={{ fontSize: 10, color: 'var(--muted)', alignSelf: 'center', marginRight: 4 }}>
+                          Use Texture Maker node
+                        </span>
                       ) : null}
 
                       <button

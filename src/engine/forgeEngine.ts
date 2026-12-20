@@ -46,6 +46,20 @@ import {
   textureRefDeps,
   setMeshBakeResolver,
 } from './textureGraph';
+import {
+  clearGeoEvalCache,
+  defaultMaterial as geoDefaultMaterial,
+  emptyGeoSet,
+  evaluateGeoGraph,
+  geoSetToThreeGroup,
+  GEO_TEMPLATES,
+  setGeoResolvers,
+  threeObjectToGeoSet,
+  type GeoEvalResult,
+  type GeoGraphData,
+  type GeoResolvedTexture,
+  type GeoSet,
+} from './geo';
 import type {
   ArrangeMode,
   AssetImages,
@@ -2069,7 +2083,7 @@ function clumpSig(src: Atlas) {
 }
 
 export function applyClumps() {
-  if (P.mode === 'rock') return;
+  if (P.mode === 'rock' || P.mode === 'nodes') return;
   const act = atlasKey();
   for (const k of ['grass', 'leaf'] as const) {
     const b = state.base[k];
@@ -5764,12 +5778,45 @@ const trisOf = (g: THREE.BufferGeometry) => (g.index ? g.index.count : g.attribu
 /** The grown branches behind a built tree object, used for export wind data and colliders (roots excluded). */
 export const skeletonOf = new WeakMap<THREE.Object3D, BranchSpec[]>();
 
+let lastGeoEval: GeoEvalResult | null = null;
+export function getLastGeoEval(): GeoEvalResult | null {
+  return lastGeoEval;
+}
+
 export function buildObject(lod: number, pieceOverride: number | null = null) {
   const rng = new RNG(P.seed);
   const pieces = pieceList(pieceOverride);
   const g = new THREE.Group();
   g.name = P.name;
   let meshes: (THREE.Mesh | null)[] = [];
+  if (P.mode === 'nodes') {
+    if (!P.geoGraph) {
+      P.geoGraph = GEO_TEMPLATES[uiState.geoPreset || 'Mossy Rock']?.() || GEO_TEMPLATES['Mossy Rock']();
+    }
+    const res = evaluateGeoGraph(P.geoGraph, {
+      seed: P.seed,
+      lod,
+      exposedInputs: P.geoInputs || {},
+      activeAssetId: ed.id || undefined,
+    });
+    lastGeoEval = res;
+    if (res.output.skeleton && Array.isArray(res.output.skeleton)) {
+      skeletonOf.set(g, res.output.skeleton);
+    }
+    const built = geoSetToThreeGroup(res.output);
+    const children = [...built.children];
+    for (const ch of children) {
+      if ((ch as any).isMesh) {
+        const m = ch as THREE.Mesh;
+        applyNormals(m);
+        if (!partsOf.has(m)) partsOf.set(m, { leaves: trisOf(m.geometry) });
+        m.geometry.name = P.name + '_' + (m.name || 'GeoMesh');
+        m.castShadow = m.receiveShadow = true;
+        g.add(m);
+      }
+    }
+    return g;
+  }
   if (P.mode === 'grass') {
     meshes = buildGrass(genGrass(rng, pieces), lod, pieces);
   } else if (P.mode === 'bush' && solidStyle()) {
@@ -6195,7 +6242,7 @@ function lodStats(previewTris: number): number[] | null {
 function updateStats(s: { tris: number; verts: number }) {
   if (scatterMode) return;
   const a = curAtlas();
-  const cards = P.mode !== 'rock' && P.style === 'cards';
+  const cards = P.mode !== 'rock' && P.mode !== 'nodes' && P.style === 'cards';
   const mset = new Set();
   if (current) current.traverse((o: any) => { if (o.isMesh) mset.add(o.userData.origMat || o.material); });
   let tex = 'none';
@@ -7043,7 +7090,7 @@ export function lodSwitches(height: number, tris: number[], fovDeg = 60, maxMetr
 /** Current asset's collision shapes, or null. Trees: capsules. Rocks: a convex hull from the lowest LOD. */
 export function collidersForCurrent(mode: CollisionMode) {
   if (mode === 'none') return null;
-  if (P.mode === 'rock') {
+  if (P.mode === 'rock' || P.mode === 'nodes') {
     const o = buildObject(Math.max(0, P.lodCount - 1));
     const hull = hullPoints(o, 64);
     o.traverse((x: any) => x.geometry && x.geometry.dispose());
@@ -7336,6 +7383,293 @@ setMeshBakeResolver((id, onReady) => {
   if (!ready) void ensureRuntime(a).then(() => onReady?.());
   return { key: `asset:${id}:${a.updated}`, build: (lod) => (ready ? buildAssetObject(a, lod) : null), dispose: (o) => disposeObj(o) };
 });
+
+/* ---- Geometry Nodes resolvers (keeps src/engine/geo decoupled from forgeEngine) ---- */
+const geoTexCache = new Map<string, { stamp: number; resolved: GeoResolvedTexture }>();
+
+function withTempForgeParams<T>(patch: Partial<ForgeParams>, fn: () => T): T {
+  const sp = { ...P };
+  const wasRockDraft = rockDraft;
+  const wasRockPreview = rockPreview;
+  const wasSwap = swapLock;
+  swapLock = true;
+  try {
+    Object.assign(P, patch);
+    rockDraft = P.mode === 'rock' && realRock();
+    rockPreview = rockDraft;
+    syncMaterials();
+    return fn();
+  } finally {
+    Object.assign(P, sp);
+    rockDraft = wasRockDraft;
+    rockPreview = wasRockPreview;
+    swapLock = wasSwap;
+    syncMaterials();
+  }
+}
+
+setGeoResolvers({
+  buildTree(opts) {
+    const presetPatch = (opts.preset && PRESETS[opts.preset]) || {};
+    const patch: Partial<ForgeParams> = {
+      mode: 'tree',
+      style: opts.style || 'lowpoly',
+      ...TREE_DEFAULTS,
+      ...presetPatch,
+      seed: opts.seed ?? 1,
+    };
+    if (opts.trunkLen !== undefined) patch.tTrunkLen = opts.trunkLen;
+    if (opts.trunkRad !== undefined) patch.tTrunkRad = opts.trunkRad;
+    if (opts.levels !== undefined) patch.tLevels = Math.max(1, Math.min(3, Math.round(opts.levels)));
+    if (opts.leafSize !== undefined) patch.tLeafSize = opts.leafSize;
+    if (opts.leafColor) {
+      patch.tLeafColor = opts.leafColor;
+      patch.tLeafColor2 = opts.leafColor;
+    }
+    if (opts.age !== undefined) patch.tAge = opts.age;
+
+    return withTempForgeParams(patch, () => {
+      const lod = Math.max(0, Math.min(2, opts.lod ?? 0));
+      const rng = new RNG(P.seed);
+      const t = genTree(rng);
+      const pieces = pieceList(null);
+      let meshes: (THREE.Mesh | null)[];
+      if (solidStyle()) {
+        meshes = buildTreeSolid(t, lod);
+        meshes.push(...treeExtras(t, meshes, lod));
+      } else {
+        if (P.tKind !== 'palm') shellBias(t.cards, t.center, t.radii);
+        meshes = [
+          buildBark([...t.branches, ...t.roots], lod),
+          ...buildDenseCards(t.cards, t.center, t.radii, lod, pieces, P.tLeafSize),
+        ];
+        meshes.push(...treeExtras(t, meshes, lod));
+      }
+      const fullGrp = new THREE.Group();
+      const barkGrp = new THREE.Group();
+      const leafGrp = new THREE.Group();
+      for (const m of meshes) {
+        if (!m) continue;
+        applyNormals(m);
+        const clone = m.clone();
+        fullGrp.add(clone);
+        if (m.name === 'Bark') barkGrp.add(m.clone());
+        else leafGrp.add(m.clone());
+      }
+      const full = threeObjectToGeoSet(fullGrp);
+      const bark = threeObjectToGeoSet(barkGrp);
+      const leaves = threeObjectToGeoSet(leafGrp);
+      // Dispose temporary generated geometries (materials were cloned inside threeObjectToGeoSet)
+      for (const m of meshes) {
+        if (m) m.geometry.dispose();
+      }
+      const splines = t.branches.map((br) => {
+        const pts = new Float32Array(br.pts.length * 3);
+        const radii = new Float32Array(br.pts.length);
+        const tilts = new Float32Array(br.pts.length);
+        for (let i = 0; i < br.pts.length; i++) {
+          pts[i * 3] = br.pts[i].x;
+          pts[i * 3 + 1] = br.pts[i].y;
+          pts[i * 3 + 2] = br.pts[i].z;
+          radii[i] = Math.max(0.005, br.rad[i] ?? 0.04);
+        }
+        return { points: pts, radii, tilts, closed: false };
+      });
+      const skeleton: GeoSet = {
+        ...emptyGeoSet(),
+        curves: splines.length > 0 ? { splines, attributes: {} } : null,
+      };
+      full.skeleton = t.branches;
+      return { full, bark, leaves, skeleton, branches: t.branches };
+    });
+  },
+
+  buildRock(opts) {
+    const presetPatch = (opts.preset && ROCK_PRESETS[opts.preset]) || {};
+    const patch: Partial<ForgeParams> = {
+      mode: 'rock',
+      style: opts.style || 'lowpoly',
+      ...ROCK_DEFAULTS,
+      ...presetPatch,
+      seed: opts.seed ?? 1,
+    };
+    if (opts.size !== undefined) patch.rSize = opts.size;
+    if (opts.moss !== undefined) patch.rMoss = opts.moss;
+    if (opts.color) patch.rColor = opts.color;
+    return withTempForgeParams(patch, () => {
+      const m = buildRocks(Math.max(0, Math.min(2, opts.lod ?? 0)));
+      applyNormals(m);
+      const grp = new THREE.Group();
+      grp.add(m);
+      const set = threeObjectToGeoSet(grp);
+      m.geometry.dispose();
+      return set;
+    });
+  },
+
+  buildGrass(opts) {
+    const presetPatch = (opts.preset && GRASS_PRESETS[opts.preset]) || {};
+    const patch: Partial<ForgeParams> = {
+      mode: 'grass',
+      style: opts.style || 'lowpoly',
+      ...GRASS_DEFAULTS,
+      ...presetPatch,
+      seed: opts.seed ?? 1,
+    };
+    if (opts.count !== undefined) patch.gCount = opts.count;
+    if (opts.height !== undefined) {
+      patch.gHMin = Math.max(0.05, opts.height * 0.65);
+      patch.gHMax = Math.max(0.08, opts.height * 1.15);
+    }
+    if (opts.color) {
+      patch.gColor = opts.color;
+      patch.gColor2 = opts.color;
+    }
+    return withTempForgeParams(patch, () => {
+      const rng = new RNG(P.seed);
+      const pieces = pieceList(null);
+      const meshes = buildGrass(genGrass(rng, pieces), Math.max(0, Math.min(2, opts.lod ?? 0)), pieces);
+      const grp = new THREE.Group();
+      for (const m of meshes) {
+        if (!m) continue;
+        applyNormals(m);
+        grp.add(m);
+      }
+      const set = threeObjectToGeoSet(grp);
+      for (const m of meshes) {
+        if (m) m.geometry.dispose();
+      }
+      return set;
+    });
+  },
+
+  buildBush(opts) {
+    const presetPatch = (opts.preset && BUSH_PRESETS[opts.preset]) || {};
+    const patch: Partial<ForgeParams> = {
+      mode: 'bush',
+      style: opts.style || 'lowpoly',
+      ...BUSH_DEFAULTS,
+      ...presetPatch,
+      seed: opts.seed ?? 1,
+    };
+    if (opts.size !== undefined) {
+      patch.bRxz = opts.size * 0.72;
+      patch.bRy = opts.size * 0.56;
+      patch.bLift = opts.size * 0.44;
+    }
+    if (opts.density !== undefined) patch.bDensity = opts.density;
+    if (opts.color) {
+      patch.tLeafColor = opts.color;
+      patch.tLeafColor2 = opts.color;
+    }
+    return withTempForgeParams(patch, () => {
+      const rng = new RNG(P.seed);
+      const lod = Math.max(0, Math.min(2, opts.lod ?? 0));
+      const b = genBush(rng);
+      const meshes = solidStyle()
+        ? buildBushSolid(b, lod)
+        : buildDenseCards(b.cards, b.center, b.radii, lod, pieceList(null), P.bSize);
+      const grp = new THREE.Group();
+      for (const m of meshes) {
+        if (!m) continue;
+        applyNormals(m);
+        grp.add(m);
+      }
+      const set = threeObjectToGeoSet(grp);
+      for (const m of meshes) {
+        if (m) m.geometry.dispose();
+      }
+      return set;
+    });
+  },
+
+  buildLibraryAsset(assetId, lod, visitedIds) {
+    const a = lib.assets.get(assetId);
+    if (!a) return null;
+    if (a.mode === 'nodes' && a.params?.geoGraph) {
+      const res = evaluateGeoGraph(a.params.geoGraph, {
+        seed: Number(a.params.seed ?? 1),
+        lod,
+        exposedInputs: a.params.geoInputs || {},
+        activeAssetId: a.id,
+        visitedAssets: visitedIds,
+      });
+      return res.output;
+    }
+    if (!runtimes.has(assetId)) {
+      void ensureRuntime(a).then(() => notify());
+      return null;
+    }
+    const obj = buildAssetObject(a, lod);
+    if (!obj) return null;
+    const set = threeObjectToGeoSet(obj);
+    disposeObj(obj);
+    return set;
+  },
+
+  resolveTexture(textureId) {
+    const rec = lib.textures.get(textureId);
+    if (!rec) return null;
+    const prev = geoTexCache.get(textureId);
+    if (prev && prev.stamp === rec.updated) return prev.resolved;
+    try {
+      const res = evaluateTextureGraph(rec.nodes, rec.edges, 256, { thumbs: false });
+      const getPx = (cv: HTMLCanvasElement) => {
+        const ctx = cv.getContext('2d');
+        if (!ctx) return new Uint8ClampedArray(256 * 256 * 4);
+        return ctx.getImageData(0, 0, cv.width, cv.height).data;
+      };
+      const albedo = getPx(res.channels.albedo);
+      const heightData = getPx(res.channels.height);
+      const makeMap = (cv: HTMLCanvasElement, srgb: boolean) => {
+        const tex = new THREE.CanvasTexture(cv);
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
+        tex.needsUpdate = true;
+        return tex;
+      };
+      const threeMat = new THREE.MeshStandardMaterial({
+        name: rec.name,
+        map: makeMap(res.channels.albedo, true),
+        normalMap: makeMap(res.channels.normal, false),
+        roughnessMap: makeMap(res.channels.roughness, false),
+        aoMap: makeMap(res.channels.ao, false),
+        roughness: 1,
+        metalness: 0,
+      });
+      threeMat.userData = { own: true };
+      const resolved: GeoResolvedTexture = {
+        material: geoDefaultMaterial(rec.name, '#ffffff', {
+          id: `tex_${rec.id}_${rec.updated}`,
+          threeMaterial: threeMat,
+          textureId: rec.id,
+          roughness: 1,
+          metalness: 0,
+        }),
+        width: res.channels.albedo.width,
+        height: res.channels.albedo.height,
+        albedo,
+        heightData,
+        stamp: rec.updated,
+      };
+      geoTexCache.set(textureId, { stamp: rec.updated, resolved });
+      return resolved;
+    } catch {
+      return null;
+    }
+  },
+
+  getAssetStamp(assetId) {
+    const a = lib.assets.get(assetId);
+    return a ? `${a.id}:${a.updated}:${runtimes.has(assetId) ? 1 : 0}` : '';
+  },
+
+  getTextureStamp(textureId) {
+    const t = lib.textures.get(textureId);
+    return t ? `${t.id}:${t.updated}` : '';
+  },
+});
+
 export const runtimes = new Map<string, RuntimeResources>();
 const rtPromises = new Map<string, Promise<RuntimeResources>>();
 let loadTok = 0;
@@ -7431,7 +7765,14 @@ const snapPiece = (p: Piece): PieceSnap => ({
 
 function snapshotParams(): Partial<ForgeParams> {
   const o: Record<string, any> = {};
-  for (const k in P) if (!VIEW_KEYS.includes(k)) o[k] = (P as any)[k];
+  for (const k in P) {
+    if (VIEW_KEYS.includes(k)) continue;
+    if ((k === 'geoGraph' || k === 'geoInputs') && (P as any)[k]) {
+      o[k] = JSON.parse(JSON.stringify((P as any)[k]));
+    } else {
+      o[k] = (P as any)[k];
+    }
+  }
   return o;
 }
 
@@ -9616,10 +9957,11 @@ export function setPreviewLod(i: number) {
    INSPECTOR SCHEMA & ACTIONS
    ==================================================================== */
 export const isRock = () => P.mode === 'rock';
+export const isNodes = () => P.mode === 'nodes';
 export const isSolid = () => P.style !== 'cards';
 export const isTree = () => P.mode === 'tree';
 export const isPalm = () => P.tKind === 'palm';
-export const imgShow = () => !isRock() && !isSolid();
+export const imgShow = () => !isRock() && !isNodes() && !isSolid();
 export const rockShow = () => isRock();
 export const realRock = () => rockStyle() === 'real';
 
@@ -9874,9 +10216,40 @@ export function applyRockPreset(v: string) {
   schedule();
 }
 
+export function applyGeoTemplate(name: string) {
+  const fn = GEO_TEMPLATES[name] || GEO_TEMPLATES['Mossy Rock'];
+  uiState.geoPreset = name in GEO_TEMPLATES ? name : 'Mossy Rock';
+  P.geoGraph = fn();
+  P.geoInputs = {};
+  clearGeoEvalCache();
+  needFrame = true;
+  onEdited();
+  notify();
+  schedule();
+}
+
+export function setGeoGraph(graph: GeoGraphData, opts: { record?: boolean; rebuild?: boolean; silent?: boolean } = {}) {
+  P.geoGraph = JSON.parse(JSON.stringify(graph));
+  if (opts.record !== false) onEdited();
+  if (!opts.silent) notify();
+  if (opts.rebuild !== false) schedule();
+}
+
+export function setGeoInputValue(inputId: string, value: any) {
+  P.geoInputs = { ...(P.geoInputs || {}), [inputId]: value };
+  onEdited();
+  notify();
+  schedule();
+}
+
 export function setType(v: ForgeMode) {
   P.mode = v;
   P.name = NAMES[v];
+  if (v === 'nodes' && !P.geoGraph) {
+    const preset = uiState.geoPreset && GEO_TEMPLATES[uiState.geoPreset] ? uiState.geoPreset : 'Mossy Rock';
+    P.geoGraph = GEO_TEMPLATES[preset]();
+    P.geoInputs = {};
+  }
   applyClumps();
   needFrame = true;
   notify();
@@ -10452,7 +10825,7 @@ export const SECTIONS: SectionDef[] = [
   {
     id: 'shading',
     title: 'Shading',
-    show: () => !isRock() && (!isSolid() || P.mode === 'grass'),
+    show: () => !isRock() && !isNodes() && (!isSolid() || P.mode === 'grass'),
     controls: [
       SL('roundness', 'Normal roundness', 0, 1, 0.01),
       BO('backfaces', 'Explicit back faces'),
@@ -10557,7 +10930,7 @@ export const SECTIONS: SectionDef[] = [
   {
     id: 'look',
     title: 'Low poly / stylized look',
-    show: () => isSolid() && !isRock(),
+    show: () => isSolid() && !isRock() && !isNodes(),
     open: true,
     controls: (() => {
       const tb = () => P.mode === 'tree' || P.mode === 'bush';
@@ -10583,7 +10956,7 @@ export const SECTIONS: SectionDef[] = [
     id: 'lookadv',
     title: 'Canopy geometry',
     adv: true,
-    show: () => isSolid() && !isRock() && P.mode !== 'grass',
+    show: () => isSolid() && !isRock() && !isNodes() && P.mode !== 'grass',
     controls: [
       SL('tBlobSub', 'Clump subdivision (0 = auto)', 0, 3, 1),
       SL('tFacetJit', 'Facet jitter', 0, 0.5, 0.01),
@@ -10721,6 +11094,7 @@ function scLayerDefaults(a: AssetRecord, i: number): ScatterLayerCfg {
   if (a.mode === 'grass') Object.assign(d, { density: 260, smin: 0.8, smax: 1.4, align: 0.7, sink: 0.03, spacing: 0.1, clump: 0.45, clumpSize: 6, slope: 42, tint: 0.22, shadow: false });
   else if (a.mode === 'bush') Object.assign(d, { density: 2.5, smin: 0.8, smax: 1.3, align: 0.4, sink: 0.04, spacing: 1.6, clump: 0.8, clumpSize: 12, slope: 35, tint: 0.14 });
   else if (a.mode === 'tree') Object.assign(d, { density: 0.6, smin: 0.85, smax: 1.3, align: 0.1, sink: 0.02, spacing: 4.5, clump: 0.85, clumpSize: 26, slope: 28, tint: 0.1 });
+  else if (a.mode === 'nodes') Object.assign(d, { density: 1.2, smin: 0.75, smax: 1.35, align: 0.25, sink: 0.05, spacing: 2.2, clump: 0.45, clumpSize: 16, slope: 40, tint: 0.1 });
   else Object.assign(d, { density: 1.4, smin: 0.5, smax: 1.5, align: 0.6, sink: 0.16, spacing: 1.5, clump: 0.3, clumpSize: 16, slope: 50, tint: 0.12 });
   return d;
 }
