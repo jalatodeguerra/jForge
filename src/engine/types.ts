@@ -437,7 +437,13 @@ export interface UIState {
 
 export interface AssetImages {
   grass?: string;
+  grassNormal?: string;
+  grassRoughness?: string;
+  grassAo?: string;
   leaf?: string;
+  leafNormal?: string;
+  leafRoughness?: string;
+  leafAo?: string;
   bark?: string;
   barkNormal?: string;
   barkRoughness?: string;
@@ -447,6 +453,21 @@ export interface AssetImages {
   rockRoughness?: string;
   rockAo?: string;
   core?: string;
+  coreNormal?: string;
+  coreRoughness?: string;
+  coreAo?: string;
+  snow?: string;
+  snowNormal?: string;
+  snowRoughness?: string;
+  snowAo?: string;
+  fruit?: string;
+  fruitNormal?: string;
+  fruitRoughness?: string;
+  fruitAo?: string;
+  moss?: string;
+  mossNormal?: string;
+  mossRoughness?: string;
+  mossAo?: string;
   [key: string]: string | undefined;
 }
 
@@ -609,7 +630,32 @@ export interface RuntimeResources {
   rockNormalTex: THREE.Texture | null;
   rockRoughnessTex: THREE.Texture | null;
   rockAoTex: THREE.Texture | null;
+  solidLeafTex?: THREE.Texture | null;
+  leafNormalTex?: THREE.Texture | null;
+  leafRoughnessTex?: THREE.Texture | null;
+  leafAoTex?: THREE.Texture | null;
+  solidGrassTex?: THREE.Texture | null;
+  solidGrassBuilt?: string | null;
+  grassCustom?: boolean;
+  grassNormalTex?: THREE.Texture | null;
+  grassRoughnessTex?: THREE.Texture | null;
+  grassAoTex?: THREE.Texture | null;
   coreTex?: THREE.Texture | null;
+  coreNormalTex?: THREE.Texture | null;
+  coreRoughnessTex?: THREE.Texture | null;
+  coreAoTex?: THREE.Texture | null;
+  snowTex?: THREE.Texture | null;
+  snowNormalTex?: THREE.Texture | null;
+  snowRoughnessTex?: THREE.Texture | null;
+  snowAoTex?: THREE.Texture | null;
+  fruitTex?: THREE.Texture | null;
+  fruitNormalTex?: THREE.Texture | null;
+  fruitRoughnessTex?: THREE.Texture | null;
+  fruitAoTex?: THREE.Texture | null;
+  mossTex?: THREE.Texture | null;
+  mossNormalTex?: THREE.Texture | null;
+  mossRoughnessTex?: THREE.Texture | null;
+  mossAoTex?: THREE.Texture | null;
   leafMesh?: LeafMesh | null;
 }
 
@@ -928,7 +974,7 @@ export interface TextureGraphRecord {
   filter?: 'linear' | 'nearest';
 }
 
-export type TextureApplyTarget = 'bark' | 'rock' | 'ground' | 'leaf' | 'grass' | 'clump' | 'card' | 'core';
+export type TextureApplyTarget = 'bark' | 'rock' | 'ground' | 'leaf' | 'grass' | 'clump' | 'card' | 'core' | 'snow' | 'fruit' | 'moss';
 
 export type TextureOutputChannel = 'albedo' | 'normal' | 'roughness' | 'ao' | 'height';
 

@@ -34,26 +34,46 @@ import { useForgeStore } from '../store/useForgeStore';
 import { GeoMaterialInputControl } from './GeoMaterialInputControl';
 import { ControlRow } from './InspectorControl';
 import type { TextureApplyTarget } from '../engine/types';
+import { PresetBrowser } from './PresetBrowser';
 import { ScatterPanel } from './ScatterPanel';
 
-const SLOT_LABEL: Record<string, string> = { bark: 'Bark', leaf: 'Leaf sheet', grass: 'Grass sheet', rock: 'Rock surface', core: 'Canopy core' };
-function slotsFor(mode: string): TextureApplyTarget[] {
+const SLOT_LABEL: Record<string, string> = { bark: 'Bark', leaf: 'Leaf sheet', grass: 'Grass sheet', rock: 'Rock surface', core: 'Canopy core', snow: 'Snow', fruit: 'Fruit / blossom', moss: 'Moss' };
+function slotLabelFor(slot: TextureApplyTarget): string {
+  if (P.style !== 'cards') {
+    if (slot === 'leaf') return 'Foliage';
+    if (slot === 'grass') return 'Grass';
+  }
+  return SLOT_LABEL[slot] || slot;
+}
+function slotsFor(mode: string, links: Partial<Record<string, unknown>>): TextureApplyTarget[] {
   // the canopy core slot shows once the core is on (cards style, not palms)
   const core: TextureApplyTarget[] = P.cCore && P.style === 'cards' && !(mode === 'tree' && P.tKind === 'palm') ? ['core'] : [];
-  return mode === 'tree' ? ['bark', 'leaf', ...core] : mode === 'bush' ? ['leaf', ...core] : mode === 'grass' ? ['grass'] : mode === 'rock' ? ['rock'] : [];
+  const snow: TextureApplyTarget[] = P.tSnow > 0 || !!links.snow ? ['snow'] : [];
+  const fruit: TextureApplyTarget[] = !(mode === 'tree' && P.tKind === 'palm') && (P.tFruit > 0 || !!links.fruit) ? ['fruit'] : [];
+  const moss: TextureApplyTarget[] = P.rMoss > 0 || !!links.moss ? ['moss'] : [];
+  return mode === 'tree'
+    ? ['bark', 'leaf', ...core, ...snow, ...fruit]
+    : mode === 'bush'
+      ? ['leaf', ...core, ...snow, ...fruit]
+      : mode === 'grass'
+        ? ['grass']
+        : mode === 'rock'
+          ? ['rock', ...moss, ...snow]
+          : [];
 }
 
 /** Slots that accept a texture dragged from the library; a linked texture keeps updating the asset as its graph changes. */
 const TextureSlots: React.FC<{ onEdit: (id: string) => void }> = ({ onEdit }) => {
   const [over, setOver] = useState<string | null>(null);
   const links = getTexLinks();
-  const slots = slotsFor(P.mode);
+  const slots = slotsFor(P.mode, links);
   if (!slots.length) return null;
   return (
     <div className="texslots" id="texSlots" aria-label="Texture slots">
       {slots.map((slot) => {
         const l = links[slot];
         const tex = l ? lib.textures.get(l.texId) : null;
+        const label = slotLabelFor(slot);
         return (
           <div
             key={slot}
@@ -76,7 +96,7 @@ const TextureSlots: React.FC<{ onEdit: (id: string) => void }> = ({ onEdit }) =>
               }
             }}
           >
-            <span className="slot-name">{SLOT_LABEL[slot]}</span>
+            <span className="slot-name">{label}</span>
             {tex ? (
               <>
                 {tex.thumb && <img src={tex.thumb} alt="" />}
@@ -86,7 +106,7 @@ const TextureSlots: React.FC<{ onEdit: (id: string) => void }> = ({ onEdit }) =>
                 <button type="button" className="btn sm" onClick={() => onEdit(tex.id)}>
                   Edit
                 </button>
-                <button type="button" className="iconbtn" aria-label={`Unlink ${SLOT_LABEL[slot]} texture`} title="Stop following this texture" onClick={() => unlinkTexture(slot)}>
+                <button type="button" className="iconbtn" aria-label={`Unlink ${label} texture`} title="Stop following this texture" onClick={() => unlinkTexture(slot)}>
                   ×
                 </button>
               </>
@@ -253,23 +273,11 @@ export const Inspector: React.FC = () => {
         </div>
       </div>
 
-      <div className="presetrow" id="presetWrap">
-        <span className="lbl">Preset</span>
-        <div className="sel-wrap">
-          <select
-            id="presetSel"
-            aria-label="Preset"
-            value={presetInfo.currentPreset}
-            onChange={(e) => handlePresetChange(e.target.value)}
-          >
-            {presetInfo.list.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
+      <PresetBrowser
+        mode={P.mode}
+        currentPreset={presetInfo.currentPreset}
+        onSelect={handlePresetChange}
+      />
 
       {P.mode === 'nodes' && (
         <div className="geo-studio-card" id="geoStudioCard">

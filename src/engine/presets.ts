@@ -347,6 +347,75 @@ export const P0: ForgeParams = {
   geoInputs: {},
 };
 
+const PS1_TREE_LOOK: Partial<ForgeParams> = {
+  style: 'lowpoly',
+  tSolidTex: true,
+  texFilter: 'nearest',
+  texMax: 64,
+  texPreview: true,
+  texAlphaBinary: true,
+  nMode: 'hard',
+};
+
+const PS1_CARDS_LOOK: Partial<ForgeParams> = {
+  style: 'cards',
+  tSolidTex: false,
+  texFilter: 'nearest',
+  texMax: 64,
+  texPreview: true,
+  texAlphaBinary: true,
+  alphaCov: false,
+  backfaces: true,
+  innerAO: 0.08,
+  gBaseAO: 0.92,
+  gNormalUp: 0.95,
+  colorVar: 0.15,
+  nMode: 'hard',
+  clumpOn: false,
+  cCore: false,
+  tint: '#ffffff',
+};
+
+const PS1_BUSH_LP_LOOK: Partial<ForgeParams> = {
+  style: 'lowpoly',
+  tSolidTex: false,
+  texFilter: 'nearest',
+  texMax: 64,
+  texPreview: true,
+  texAlphaBinary: true,
+  nMode: 'hard',
+  clumpOn: false,
+  cCore: false,
+  tint: '#ffffff',
+  tBlobSub: 1,
+  tBlobLump: 0.34,
+  tFacetJit: 0.24,
+  tFoliageShade: 'flat',
+};
+
+const PS1_GRASS_LP_LOOK: Partial<ForgeParams> = {
+  style: 'lowpoly',
+  tSolidTex: false,
+  texFilter: 'nearest',
+  texMax: 64,
+  texPreview: true,
+  texAlphaBinary: true,
+  nMode: 'hard',
+  clumpOn: false,
+  tint: '#ffffff',
+};
+
+const PS1_ROCK_LOOK: Partial<ForgeParams> = {
+  style: 'lowpoly',
+  rUseTex: true,
+  texFilter: 'nearest',
+  texMax: 64,
+  texPreview: true,
+  texAlphaBinary: false,
+  nMode: 'hard',
+  rBevelSegLow: 1,
+};
+
 export const PRESETS: Record<string, Partial<ForgeParams>> = {
   Broadleaf: {},
   Oak: {
@@ -585,7 +654,7 @@ export const PRESETS: Record<string, Partial<ForgeParams>> = {
     tLeafSheet: 'needles',
   },
   'PS1 Oak': {
-    tSolidTex: true, texFilter: 'nearest', texMax: 64, texPreview: true, texAlphaBinary: true, nMode: 'hard',
+    ...PS1_TREE_LOOK,
     tCanopy: 'pads', tLeafSheet: 'broad', tBarkStyle: 'brown', tTrunkLen: 2.6, tTrunkRad: 0.34, tFlare: 1.0,
     tButtress: 5, tButtressH: 0.18, tButtressAmt: 0.55, tRoots: 5, tRootLen: 3.4, tRootThick: 0.55,
     tLevels: 3, tC1: 6, tC2: 4, tC3: 2, tChildStart: 0.44, tAngle: 58, tAngleVar: 16, tLenRatio: 0.78,
@@ -593,14 +662,14 @@ export const PRESETS: Record<string, Partial<ForgeParams>> = {
     tSkirtJagged: 0.5, tRadial: 6, tSegs: 7, tLeafColor: '#35742c', tLeafColor2: '#82be44', tLeaves: 8,
   },
   'PS1 Pine': {
-    tSolidTex: true, texFilter: 'nearest', texMax: 64, texPreview: true, texAlphaBinary: true, nMode: 'hard',
+    ...PS1_TREE_LOOK,
     tCanopy: 'skirts', tLeafSheet: 'needles', tBarkStyle: 'pine', tBarkU: 3, tTrunkLen: 7.2, tTrunkRad: 0.22,
     tFlare: 0.75, tTiers: 7, tConeR: 2.0, tConeOverlap: 1.25, tConeDroop: 0.6, tSkirtJagged: 0.62,
     tChildStart: 0.16, tDeadLow: 0.28, tStubs: 0.65, tC1: 18, tC2: 3, tAngle: 76, tLenRatio: 0.32,
     tShape: 'conical', tRadial: 5, tSegs: 8, tLeafColor: '#1f4d28', tLeafColor2: '#4e8442', tLeaves: 10,
   },
   'PS1 Autumn Maple': {
-    tSolidTex: true, texFilter: 'nearest', texMax: 64, texPreview: true, texAlphaBinary: true, nMode: 'hard',
+    ...PS1_TREE_LOOK,
     tCanopy: 'pads', tLeafSheet: 'broad', tSeason: 'autumn', tAutumnRed: 0.65, tBarkStyle: 'dark',
     tTrunkLen: 2.8, tTrunkRad: 0.28, tFlare: 0.85, tButtress: 4, tButtressAmt: 0.4, tRoots: 4, tRootLen: 3.0,
     tLevels: 3, tC1: 7, tC2: 4, tC3: 2, tChildStart: 0.42, tAngle: 54, tAngleVar: 14, tLenRatio: 0.72,
@@ -608,7 +677,7 @@ export const PRESETS: Record<string, Partial<ForgeParams>> = {
     tSkirtJagged: 0.48, tRadial: 6, tSegs: 7, tLeafColor: '#b53a16', tLeafColor2: '#f2a92c', tLeaves: 9,
   },
   'PS1 Cherry Blossom': {
-    tSolidTex: true, texFilter: 'nearest', texMax: 64, texPreview: true, texAlphaBinary: true, nMode: 'hard',
+    ...PS1_TREE_LOOK,
     tCanopy: 'pads', tLeafSheet: 'small', tSeason: 'blossom', tBarkStyle: 'dark', tBarkTint: '#8a6c68',
     tTrunkLen: 2.3, tTrunkRad: 0.24, tFlare: 0.7, tBend: 22, tBendAt: 0.5, tTrunkGnarl: 0.12, tLevels: 3,
     tC1: 6, tC2: 4, tC3: 2, tChildStart: 0.44, tAngle: 60, tAngleVar: 16, tLenRatio: 0.84, tRadRatio: 0.55,
@@ -616,7 +685,7 @@ export const PRESETS: Record<string, Partial<ForgeParams>> = {
     tRadial: 6, tSegs: 8, tLeafColor: '#d97fa3', tLeafColor2: '#ffe2ee', tLeaves: 9,
   },
   'PS1 Weeping Willow': {
-    tSolidTex: true, texFilter: 'nearest', texMax: 64, texPreview: true, texAlphaBinary: true, nMode: 'hard',
+    ...PS1_TREE_LOOK,
     tCanopy: 'pads', tLeafSheet: 'small', tBarkStyle: 'dark', tTrunkLen: 3.0, tTrunkRad: 0.32, tFlare: 0.9,
     tRoots: 5, tRootLen: 3.2, tBend: 14, tTrunkGnarl: 0.12, tLevels: 2, tC1: 9, tC2: 5, tChildStart: 0.58,
     tAngle: 54, tAngleVar: 12, tLenRatio: 0.9, tRadRatio: 0.5, tUpPull: 0.08, tTwigDroop: 0.55, tGnarl: 0.14,
@@ -624,7 +693,7 @@ export const PRESETS: Record<string, Partial<ForgeParams>> = {
     tLeafColor: '#366328', tLeafColor2: '#82b048', tLeaves: 14, tLeafHang: 0.75,
   },
   'PS1 Birch': {
-    tSolidTex: true, texFilter: 'nearest', texMax: 64, texPreview: true, texAlphaBinary: true, nMode: 'hard',
+    ...PS1_TREE_LOOK,
     tCanopy: 'pads', tLeafSheet: 'small', tBarkStyle: 'birch', tBarkV: 0.32, tTrunks: 2, tTrunkSpread: 11,
     tTrunkLen: 6.4, tTrunkRad: 0.14, tFlare: 0.4, tLevels: 2, tC1: 12, tC2: 4, tChildStart: 0.36, tAngle: 38,
     tLenRatio: 0.44, tShape: 'flame', tUpPull: 0.06, tGnarl: 0.12, tBlobs: 15, tBlobSize: 0.85, tBlobVar: 0.28,
@@ -632,21 +701,21 @@ export const PRESETS: Record<string, Partial<ForgeParams>> = {
     tLeaves: 11,
   },
   'PS1 Palm': {
-    tSolidTex: true, texFilter: 'nearest', texMax: 64, texPreview: true, texAlphaBinary: true, nMode: 'hard',
+    ...PS1_TREE_LOOK,
     tKind: 'palm', tFrondForm: 'feather', tLeafSheet: 'frond', tBarkStyle: 'palm', tBarkU: 2.5, tBarkV: 1.2,
     tTrunkLen: 6.2, tTrunkRad: 0.2, tTaper: 0.68, tFlare: 0.65, tBend: 36, tBendDir: 25, tBendAt: 0.55,
     tTrunkSpread: 14, tTrunkGnarl: 0.04, tRadial: 6, tSegs: 10, tFronds: 13, tFrondLen: 2.7, tFrondDroop: 88,
     tFrondRise: 38, tFrondSegs: 5, tLeafWidth: 1.4, tLeafColor: '#367d2a', tLeafColor2: '#8cd446',
   },
   'PS1 Fan Palm': {
-    tSolidTex: true, texFilter: 'nearest', texMax: 64, texPreview: true, texAlphaBinary: true, nMode: 'hard',
+    ...PS1_TREE_LOOK,
     tKind: 'palm', tFrondForm: 'fan', tLeafSheet: 'fan', tBarkStyle: 'palm', tBarkU: 2.5, tBarkV: 1.2,
     tTrunkLen: 5.5, tTrunkRad: 0.24, tTaper: 0.72, tFlare: 0.75, tBend: 12, tRadial: 6, tSegs: 9, tFronds: 18,
     tFrondLen: 2.1, tFrondRise: 42, tFrondDroop: 40, tFrondSegs: 4, tLeafWidth: 1.05, tLeafColor: '#458530',
     tLeafColor2: '#a5dc58',
   },
   'PS1 Swamp Cypress': {
-    tSolidTex: true, texFilter: 'nearest', texMax: 64, texPreview: true, texAlphaBinary: true, nMode: 'hard',
+    ...PS1_TREE_LOOK,
     tCanopy: 'pads', tLeafSheet: 'small', tBarkStyle: 'dark', tBarkTint: '#b4bea2', tTrunkLen: 6.8,
     tTrunkRad: 0.44, tTaper: 0.18, tFlare: 1.5, tButtress: 6, tButtressH: 0.28, tButtressAmt: 0.85,
     tRoots: 6, tRootLen: 4.4, tRootThick: 0.52, tRootSpread: 0.65, tLevels: 2, tC1: 14, tC2: 4,
@@ -656,7 +725,7 @@ export const PRESETS: Record<string, Partial<ForgeParams>> = {
     tLeaves: 10,
   },
   'PS1 Dead Haunted': {
-    tSolidTex: true, texFilter: 'nearest', texMax: 64, texPreview: true, texAlphaBinary: true, nMode: 'hard',
+    ...PS1_TREE_LOOK,
     tBarkStyle: 'dark', tBarkTint: '#bfb8ad', tTrunkLen: 3.8, tTrunkRad: 0.36, tFlare: 1.45, tButtress: 6,
     tButtressH: 0.26, tButtressAmt: 0.8, tRoots: 6, tRootLen: 4.2, tRootThick: 0.52, tRootSpread: 0.72,
     tBend: 24, tWobbleAmt: 0.24, tWobbleFreq: 1.3, tTwist: 75, tTrunkGnarl: 0.18, tLevels: 3, tC1: 6, tC2: 4,
@@ -665,7 +734,7 @@ export const PRESETS: Record<string, Partial<ForgeParams>> = {
     tSegs: 6,
   },
   'PS1 Savanna Acacia': {
-    tSolidTex: true, texFilter: 'nearest', texMax: 64, texPreview: true, texAlphaBinary: true, nMode: 'hard',
+    ...PS1_TREE_LOOK,
     tCanopy: 'pads', tLeafSheet: 'small', tBarkStyle: 'brown', tBarkTint: '#bfa892', tTrunks: 2,
     tTrunkSpread: 22, tTrunkLen: 3.6, tTrunkRad: 0.2, tFlare: 0.7, tRoots: 4, tRootLen: 2.8, tLevels: 2,
     tC1: 6, tC2: 4, tChildStart: 0.68, tAngle: 56, tAngleVar: 12, tLenRatio: 0.78, tRadRatio: 0.5,
@@ -673,7 +742,7 @@ export const PRESETS: Record<string, Partial<ForgeParams>> = {
     tSkirtJagged: 0.45, tRadial: 6, tSegs: 7, tLeafColor: '#6a8832', tLeafColor2: '#b8c858', tLeaves: 8,
   },
   'PS1 Bamboo Grove': {
-    tSolidTex: true, texFilter: 'nearest', texMax: 64, texPreview: true, texAlphaBinary: true, nMode: 'hard',
+    ...PS1_TREE_LOOK,
     tCanopy: 'pads', tLeafSheet: 'bamboo', tBarkStyle: 'bamboo', tTrunks: 6, tClumpR: 0.65, tTrunkSpread: 10,
     tTrunkLen: 6.8, tTrunkRad: 0.06, tFlare: 0, tTaper: 0.55, tNodes: 0, tNodeBulge: 0.12, tLevels: 2,
     tC1: 7, tC2: 3, tChildStart: 0.52, tAngle: 48, tLenRatio: 0.22, tRadRatio: 0.35, tShape: 'uniform',
@@ -681,6 +750,114 @@ export const PRESETS: Record<string, Partial<ForgeParams>> = {
     tRadial: 4, tSegs: 7, tLeafColor: '#3a6e24', tLeafColor2: '#8ec446', tLeaves: 6,
   },
 };
+
+// Complete all 40 reviewed PS1 tree presets (self-contained, reusing base presets above)
+Object.assign(PRESETS, {
+  // PS1 Winter (8)
+  'PS1 Snow Spruce': { ...PRESETS['Winter spruce'], ...PS1_TREE_LOOK },
+  'PS1 Tall Snow Spire': { ...PRESETS['Winter spire'], ...PS1_TREE_LOOK },
+  'PS1 Windswept Snow Pine': { ...PRESETS['Windswept pine'], ...PS1_TREE_LOOK },
+  'PS1 Twin Snow Pine': { ...PRESETS['Twin winter pine'], ...PS1_TREE_LOOK },
+  'PS1 Squat Snow Cedar': { ...PRESETS['Squat winter cedar'], ...PS1_TREE_LOOK },
+  'PS1 Snow Redwood': { ...PRESETS['Winter redwood'], ...PS1_TREE_LOOK },
+  'PS1 Curved Snow Bonsai': {
+    ...PRESETS['Twin winter pine'], ...PS1_TREE_LOOK,
+    tTrunks: 1, tTrunkSpread: 0, tBend: 28, tWobbleAmt: 0.18, tTrunkLen: 6.4, tChildStart: 0.56, tBlobs: 10, tBlobSize: 1.15,
+  },
+  'PS1 Frosted Pine Snag': {
+    ...PRESETS['Winter redwood'], ...PS1_TREE_LOOK,
+    tTrunkLen: 5.6, tTrunkRad: 0.24, tBend: 34, tBendAt: 0.48, tDeadLow: 0.72, tStubs: 0.85, tC1: 12, tBlobs: 5, tBlobSize: 1.05, tBarkStyle: 'dark', tSnow: 0.82,
+  },
+  // PS1 Woodland (4 additional)
+  'PS1 Stone Pine': {
+    ...PRESETS['PS1 Oak'], ...PS1_TREE_LOOK,
+    tBarkStyle: 'pine', tBarkU: 3, tTrunkLen: 6.4, tTrunkRad: 0.26, tFlare: 0.6, tButtress: 0, tRoots: 3, tLevels: 2,
+    tC1: 8, tC2: 4, tChildStart: 0.72, tAngle: 56, tLenRatio: 0.65, tShape: 'inverse', tLeafSheet: 'needles',
+    tBlobs: 13, tBlobSize: 1.35, tConeDroop: 0.25, tLeafColor: '#285226', tLeafColor2: '#669442',
+  },
+  'PS1 Tall Cypress': {
+    ...PRESETS['PS1 Pine'], ...PS1_TREE_LOOK,
+    tCanopy: 'skirts', tTrunkLen: 7.8, tTrunkRad: 0.18, tFlare: 0.5, tDeadLow: 0, tStubs: 0, tChildStart: 0.1,
+    tTiers: 10, tConeR: 0.95, tConeOverlap: 1.35, tConeDroop: 0.32, tSkirtJagged: 0.5, tBarkStyle: 'dark',
+    tLeafColor: '#2a6636', tLeafColor2: '#5a9c52',
+  },
+  'PS1 Ancient Beech': {
+    ...PRESETS['PS1 Oak'], ...PS1_TREE_LOOK,
+    tTrunkLen: 3.1, tTrunkRad: 0.46, tFlare: 1.3, tButtress: 7, tButtressH: 0.24, tButtressAmt: 0.85,
+    tRoots: 7, tRootLen: 4.2, tBarkStyle: 'dark', tBarkTint: '#c2bcb2', tBlobs: 20, tBlobSize: 1.25,
+    tLeafColor: '#2f6a28', tLeafColor2: '#88c448',
+  },
+  'PS1 Emerald Cedar': {
+    ...PRESETS['PS1 Pine'], ...PS1_TREE_LOOK,
+    tTrunkLen: 5.2, tTrunkRad: 0.28, tDeadLow: 0, tStubs: 0, tChildStart: 0.18, tTiers: 6, tConeR: 2.55,
+    tConeOverlap: 1.28, tConeDroop: 0.56, tSkirtJagged: 0.7, tBarkStyle: 'dark', tLeafColor: '#19472e', tLeafColor2: '#428056',
+  },
+  // PS1 Autumn & Fantasy (6 additional)
+  'PS1 Golden Birch Clump': {
+    ...PRESETS['PS1 Birch'], ...PS1_TREE_LOOK,
+    tTrunks: 3, tTrunkSpread: 14, tSeason: 'autumn', tLeafColor: '#c47b14', tLeafColor2: '#ffe04a',
+  },
+  'PS1 Weeping Sakura': {
+    ...PRESETS['PS1 Weeping Willow'], ...PS1_TREE_LOOK,
+    tSeason: 'blossom', tBarkTint: '#856764', tLeafColor: '#d9769e', tLeafColor2: '#ffe4ef',
+  },
+  'PS1 Golden Larch': {
+    ...PRESETS['PS1 Pine'], ...PS1_TREE_LOOK,
+    tBarkStyle: 'dark', tDeadLow: 0.2, tStubs: 0.3, tTiers: 8, tConeR: 1.65, tLeafColor: '#b87616', tLeafColor2: '#f2c844',
+  },
+  'PS1 Frostblue Pine': {
+    ...PRESETS['PS1 Pine'], ...PS1_TREE_LOOK,
+    tBarkStyle: 'dark', tBarkTint: '#94a2b8', tDeadLow: 0.18, tTiers: 7, tConeR: 1.85, tSnow: 0.28,
+    tLeafColor: '#1b4764', tLeafColor2: '#52a6c4',
+  },
+  'PS1 Arcane Violet Oak': {
+    ...PRESETS['PS1 Oak'], ...PS1_TREE_LOOK,
+    tBend: 20, tTwist: 65, tBarkStyle: 'dark', tBarkTint: '#9288a4', tLeafColor: '#512872', tLeafColor2: '#b26ee0',
+  },
+  'PS1 Bloodwood Tree': {
+    ...PRESETS['PS1 Oak'], ...PS1_TREE_LOOK,
+    tBarkStyle: 'birch', tBarkTint: '#e6dcd0', tBend: 18, tGnarl: 0.3, tBlobs: 15, tLeafColor: '#7e181e', tLeafColor2: '#e03e34',
+  },
+  // PS1 Tropical & Desert (4 additional)
+  'PS1 Twin Beach Palms': {
+    ...PRESETS['PS1 Palm'], ...PS1_TREE_LOOK,
+    tTrunks: 2, tTrunkSpread: 20, tBend: 28, tTrunkLen: 5.8, tFronds: 11,
+  },
+  'PS1 Oasis Fan Palms': {
+    ...PRESETS['PS1 Fan Palm'], ...PS1_TREE_LOOK,
+    tTrunks: 4, tTrunkSpread: 24, tTrunkLen: 1.9, tTrunkRad: 0.13, tFronds: 12, tFrondLen: 1.45,
+  },
+  'PS1 Giant Baobab': {
+    ...PRESETS['Baobab'], ...PS1_TREE_LOOK,
+    tTrunkLen: 4.5, tTrunkRad: 0.78, tFlare: 0.7, tRadial: 7, tSegs: 7, tC1: 10, tC2: 5, tCanopy: 'pads',
+    tLeafSheet: 'small', tBlobs: 16, tBlobSize: 1.05, tConeDroop: 0.25, tBarkStyle: 'brown', tBarkTint: '#cfc0ae',
+    tLeafColor: '#4e7426', tLeafColor2: '#9ec44a',
+  },
+  'PS1 Jungle Banyan': {
+    ...PRESETS['PS1 Oak'], ...PS1_TREE_LOOK,
+    tTrunkLen: 3.4, tTrunkRad: 0.45, tButtress: 7, tButtressH: 0.34, tButtressAmt: 1.05, tRoots: 8, tRootLen: 5.2,
+    tRootThick: 0.58, tBlobs: 20, tBlobSize: 1.25, tBarkStyle: 'dark', tBarkTint: '#a0aa90',
+    tLeafColor: '#1f642c', tLeafColor2: '#62bf48',
+  },
+  // PS1 Swamp & Deadwood (6 additional)
+  'PS1 Bare Winter Birch': { ...PRESETS['Winter birch'], ...PS1_TREE_LOOK },
+  'PS1 Gnarled Snow Dead': { ...PRESETS['Gnarled winter tree'], ...PS1_TREE_LOOK },
+  'PS1 Splintered Snow Snag': { ...PRESETS['Winter snag'], ...PS1_TREE_LOOK },
+  'PS1 Charred Wildfire Snag': {
+    ...PRESETS['Winter snag'], ...PS1_TREE_LOOK,
+    tSnow: 0, tBarkStyle: 'dark', tBarkTint: '#5a5450', tTrunkLen: 5.4, tSnapTop: 1, tStubs: 0.85, tBend: 16,
+  },
+  'PS1 Desert Bleached Dead': {
+    ...PRESETS['PS1 Dead Haunted'], ...PS1_TREE_LOOK,
+    tBarkStyle: 'brown', tBarkTint: '#e2d6c4', tBend: 30, tWobbleAmt: 0.28, tTrunkLen: 3.2, tStubs: 0.45,
+  },
+  'PS1 Ancient Mossy Stump': {
+    ...PRESETS['Winter snag'], ...PS1_TREE_LOOK,
+    tSnow: 0, tTrunkLen: 1.7, tTrunkRad: 0.58, tTaper: 0.88, tFlare: 1.4, tButtress: 7, tButtressH: 0.45,
+    tButtressAmt: 0.9, tRoots: 7, tRootLen: 4.5, tRootThick: 0.6, tSnapTop: 0.85, tLevels: 1, tC1: 2,
+    tStubs: 1, tLeaves: 0, tBarkStyle: 'dark', tBarkTint: '#b4bea0', tRadial: 7, tSegs: 5,
+  },
+});
 
 export const BUSH_PRESETS: Record<string, Partial<ForgeParams>> = {
   Shrub: {},
@@ -706,6 +883,87 @@ export const BUSH_PRESETS: Record<string, Partial<ForgeParams>> = {
   },
 };
 
+Object.assign(BUSH_PRESETS, {
+  // PS1 Cutout (10)
+  'PS1 Woodland Shrub': {
+    ...BUSH_PRESETS['Shrub'], ...PS1_CARDS_LOOK,
+    bDensity: 1, tLeafSheet: 'broad', bCount: 38, bSize: 0.62, bCross: true, bRxz: 0.68, bRy: 0.52, bLift: 0.4,
+  },
+  'PS1 Boxwood Hedge': {
+    ...BUSH_PRESETS['Boxwood hedge'], ...PS1_CARDS_LOOK,
+    bDensity: 1, tLeafSheet: 'small', bCount: 72, bSize: 0.38, bRxz: 0.56, bRy: 0.66, bLift: 0.48, bShell: 0.88,
+    bCross: true, cCore: true, cCoreDark: 0.72, tint: '#d4f0c0',
+  },
+  'PS1 Forest Fern Mound': {
+    ...BUSH_PRESETS['Fern mound'], ...PS1_CARDS_LOOK,
+    bDensity: 1, tLeafSheet: 'frond', bCount: 54, bSize: 0.92, bRxz: 0.85, bRy: 0.42, bLift: 0.22, bOutward: 0.92,
+    bFold: 0.18, bCross: false, tint: '#ecffc4',
+  },
+  'PS1 Spreading Juniper': {
+    ...BUSH_PRESETS['Juniper'], ...PS1_CARDS_LOOK,
+    bDensity: 1, tLeafSheet: 'needles', bCount: 84, bSize: 0.56, bRxz: 0.92, bRy: 0.36, bLift: 0.24, bOutward: 0.78,
+    bCross: true, tint: '#d8f5e8',
+  },
+  'PS1 Tangled Bramble': {
+    ...BUSH_PRESETS['Bramble'], ...PS1_CARDS_LOOK,
+    bDensity: 1, tLeafSheet: 'small', bCount: 88, bSize: 0.62, bSizeVar: 0.45, bRxz: 0.96, bRy: 0.5, bLift: 0.34,
+    bShell: 0.35, bCross: true, tint: '#d6e2a8',
+  },
+  'PS1 Tropical Fan Bush': {
+    ...BUSH_PRESETS['Shrub'], ...PS1_CARDS_LOOK,
+    bDensity: 1, tLeafSheet: 'fan', bCount: 44, bSize: 0.88, bRxz: 0.78, bRy: 0.48, bLift: 0.28, bOutward: 0.88,
+    bFold: 0.15, bCross: false, tint: '#ecffc0',
+  },
+  'PS1 Bamboo Shoot Clump': {
+    ...BUSH_PRESETS['Shrub'], ...PS1_CARDS_LOOK,
+    bDensity: 1, tLeafSheet: 'bamboo', bCount: 44, bSize: 0.68, bRxz: 0.46, bRy: 0.78, bLift: 0.52, bOutward: 0.55,
+    bCross: true, tint: '#e6ff9a',
+  },
+  'PS1 Dry Desert Scrub': {
+    ...BUSH_PRESETS['Shrub'], ...PS1_CARDS_LOOK,
+    bDensity: 1, tLeafSheet: 'small', bCount: 68, bSize: 0.54, bSizeVar: 0.4, bRxz: 0.82, bRy: 0.46, bLift: 0.28,
+    bShell: 0.45, bCross: true, tint: '#ffe28a',
+  },
+  'PS1 Frosted Pine Bush': {
+    ...BUSH_PRESETS['Shrub'], ...PS1_CARDS_LOOK,
+    bDensity: 1, tLeafSheet: 'needles', bCount: 84, bSize: 0.54, bRxz: 0.74, bRy: 0.5, bLift: 0.36, bCross: true,
+    tint: '#e8f4ff',
+  },
+  'PS1 Swamp Mossy Bush': {
+    ...BUSH_PRESETS['Shrub'], ...PS1_CARDS_LOOK,
+    bDensity: 1, tLeafSheet: 'broad', bCount: 66, bSize: 0.64, bRxz: 0.86, bRy: 0.46, bLift: 0.34, bCross: true,
+    tint: '#b8e09e',
+  },
+  // PS1 Low-Poly (6)
+  'PS1 Snowy Winter Bush': {
+    ...BUSH_PRESETS['Shrub'], ...PS1_BUSH_LP_LOOK,
+    bCount: 110, bRxz: 0.75, bRy: 0.54, bLift: 0.36, tBlobSize: 1.02, tLeafColor: '#22543c', tLeafColor2: '#f4f9ff',
+  },
+  'PS1 Autumn Flame Shrub': {
+    ...BUSH_PRESETS['Shrub'], ...PS1_BUSH_LP_LOOK,
+    bCount: 120, bRxz: 0.78, bRy: 0.54, bLift: 0.38, tBlobSize: 1, tLeafColor: '#9c2016', tLeafColor2: '#f5b82e',
+  },
+  'PS1 Sakura Blossom Bush': {
+    ...BUSH_PRESETS['Shrub'], ...PS1_BUSH_LP_LOOK,
+    bCount: 115, bRxz: 0.72, bRy: 0.52, bLift: 0.38, tBlobSize: 1.05, tLeafColor: '#c45484', tLeafColor2: '#ffe4f0',
+  },
+  'PS1 Chunky Emerald Bush': {
+    ...BUSH_PRESETS['Shrub'], ...PS1_BUSH_LP_LOOK,
+    bCount: 96, bRxz: 0.75, bRy: 0.55, bLift: 0.4, tBlobSize: 1.15, tBlobLump: 0.4, tFacetJit: 0.3,
+    tLeafColor: '#1f6426', tLeafColor2: '#8ee044',
+  },
+  'PS1 Box Topiary Hedge': {
+    ...BUSH_PRESETS['Shrub'], ...PS1_BUSH_LP_LOOK,
+    bCount: 144, bRxz: 0.52, bRy: 0.72, bLift: 0.52, bShell: 0.85, tBlobSize: 0.88, tBlobLump: 0.2, tFacetJit: 0.15,
+    tLeafColor: '#205226', tLeafColor2: '#5ea446',
+  },
+  'PS1 Arcane Violet Shrub': {
+    ...BUSH_PRESETS['Shrub'], ...PS1_BUSH_LP_LOOK,
+    bCount: 108, bRxz: 0.76, bRy: 0.52, bLift: 0.38, tBlobSize: 1.05, tBlobLump: 0.42, tFacetJit: 0.32,
+    tLeafColor: '#421d68', tLeafColor2: '#c27ef2',
+  },
+});
+
 export const GRASS_PRESETS: Record<string, Partial<ForgeParams>> = {
   'Meadow tuft': {},
   'Tall reeds': {
@@ -730,6 +988,93 @@ export const GRASS_PRESETS: Record<string, Partial<ForgeParams>> = {
   },
 };
 
+Object.assign(GRASS_PRESETS, {
+  // PS1 Cutout (8)
+  'PS1 Meadow Grass Tuft': {
+    ...GRASS_PRESETS['Meadow tuft'], ...PS1_CARDS_LOOK,
+    gCount: 30, gRadius: 0.22, gHMin: 0.34, gHMax: 0.68, gWidth: 0.09, gLean: 20, gBend: 36, gSegs: 2,
+  },
+  'PS1 Tall Marsh Reeds': {
+    ...GRASS_PRESETS['Tall reeds'], ...PS1_CARDS_LOOK,
+    gCount: 28, gRadius: 0.24, gHMin: 0.85, gHMax: 1.45, gWidth: 0.08, gLean: 12, gBend: 44, gSegs: 3, gTaper: 0.45,
+    tint: '#ebffb0',
+  },
+  'PS1 Short Lawn Patch': {
+    ...GRASS_PRESETS['Lawn patch'], ...PS1_CARDS_LOOK,
+    gCount: 56, gRadius: 0.36, gHMin: 0.14, gHMax: 0.25, gWidth: 0.068, gLean: 16, gBend: 22, gSegs: 2,
+    tint: '#deffa8',
+  },
+  'PS1 Dry Savanna Grass': {
+    ...GRASS_PRESETS['Savanna dry'], ...PS1_CARDS_LOOK,
+    gCount: 36, gRadius: 0.28, gHMin: 0.42, gHMax: 0.88, gWidth: 0.08, gLean: 28, gBend: 55, gSegs: 3, gTaper: 0.4,
+    tint: '#ffe68c',
+  },
+  'PS1 Swamp Sedge': {
+    ...GRASS_PRESETS['Sedge'], ...PS1_CARDS_LOOK,
+    gCount: 34, gRadius: 0.2, gHMin: 0.36, gHMax: 0.68, gWidth: 0.088, gLean: 34, gBend: 66, gSegs: 3,
+    tint: '#a8d8a0',
+  },
+  'PS1 Frosted Winter Grass': {
+    ...GRASS_PRESETS['Meadow tuft'], ...PS1_CARDS_LOOK,
+    gCount: 32, gRadius: 0.24, gHMin: 0.3, gHMax: 0.58, gWidth: 0.088, gLean: 26, gBend: 42, gSegs: 2,
+    tint: '#e4f4ff',
+  },
+  'PS1 Billboard Tuft': {
+    ...GRASS_PRESETS['Meadow tuft'], ...PS1_CARDS_LOOK,
+    clumpOn: true, clumpLayout: 'tuft', clumpLeaves: 6, clumpVars: 4, clumpLeafSize: 0.92, clumpSpread: 38,
+    clumpLean: 1.3, clumpHue: 8, clumpVal: 0.12, clumpAO: 0.08, gBaseAO: 0.95, gCount: 14, gRadius: 0.28,
+    gHMin: 0.4, gHMax: 0.66, gUseAspect: true, gLean: 8, gBend: 18, gSegs: 2,
+  },
+  'PS1 Wildflower Clump': {
+    ...GRASS_PRESETS['Meadow tuft'], ...PS1_CARDS_LOOK,
+    clumpOn: true, clumpLayout: 'tuft', clumpLeaves: 6, clumpVars: 5, clumpLeafSize: 0.78, clumpSpread: 48,
+    clumpLean: 1.5, clumpHue: 34, clumpSat: 0.3, clumpVal: 0.22, clumpTint: 0.25, clumpAO: 0.08, gBaseAO: 0.95,
+    gCount: 14, gRadius: 0.32, gHMin: 0.36, gHMax: 0.62, gUseAspect: true, gLean: 10, gBend: 22, gSegs: 2,
+    tint: '#fff6c8',
+  },
+  // PS1 Low-Poly (8)
+  'PS1 Low-Poly Meadow': {
+    ...GRASS_PRESETS['Meadow tuft'], ...PS1_GRASS_LP_LOOK,
+    gCount: 28, gRadius: 0.24, gHMin: 0.32, gHMax: 0.62, gWidth: 0.065, gLean: 24, gBend: 38, gSegs: 2,
+    gColor: '#266324', gColor2: '#9ee048',
+  },
+  'PS1 Snow-Tipped Tundra': {
+    ...GRASS_PRESETS['Meadow tuft'], ...PS1_GRASS_LP_LOOK,
+    gCount: 30, gRadius: 0.25, gHMin: 0.26, gHMax: 0.52, gWidth: 0.068, gLean: 28, gBend: 35, gSegs: 2,
+    gColor: '#3a5458', gColor2: '#f2f8ff',
+  },
+  'PS1 Autumn Rust Grass': {
+    ...GRASS_PRESETS['Meadow tuft'], ...PS1_GRASS_LP_LOOK,
+    gCount: 34, gRadius: 0.26, gHMin: 0.38, gHMax: 0.78, gWidth: 0.06, gLean: 26, gBend: 48, gSegs: 3,
+    gColor: '#7a2c14', gColor2: '#f2b034',
+  },
+  'PS1 Golden Wheat Sheaf': {
+    ...GRASS_PRESETS['Meadow tuft'], ...PS1_GRASS_LP_LOOK,
+    gCount: 32, gRadius: 0.22, gHMin: 0.72, gHMax: 1.15, gWidth: 0.045, gLean: 10, gBend: 36, gSegs: 3,
+    gColor: '#8c6b1c', gColor2: '#fae072',
+  },
+  'PS1 Wide Jungle Fern': {
+    ...GRASS_PRESETS['Meadow tuft'], ...PS1_GRASS_LP_LOOK,
+    gCount: 18, gRadius: 0.24, gHMin: 0.38, gHMax: 0.68, gWidth: 0.11, gLean: 34, gBend: 55, gSegs: 3, gTaper: 0.25,
+    gColor: '#1a5824', gColor2: '#6ec440',
+  },
+  'PS1 Desert Spiky Agave': {
+    ...GRASS_PRESETS['Meadow tuft'], ...PS1_GRASS_LP_LOOK,
+    gCount: 20, gRadius: 0.14, gHMin: 0.32, gHMax: 0.58, gWidth: 0.095, gLean: 42, gBend: 10, gSegs: 2,
+    gColor: '#2b5946', gColor2: '#8ec498',
+  },
+  'PS1 Dead Withered Grass': {
+    ...GRASS_PRESETS['Meadow tuft'], ...PS1_GRASS_LP_LOOK,
+    gCount: 26, gRadius: 0.26, gHMin: 0.26, gHMax: 0.6, gWidth: 0.052, gLean: 32, gBend: 62, gSegs: 3,
+    gColor: '#483e32', gColor2: '#a89a82',
+  },
+  'PS1 Arcane Glowing Grass': {
+    ...GRASS_PRESETS['Meadow tuft'], ...PS1_GRASS_LP_LOOK,
+    gCount: 26, gRadius: 0.24, gHMin: 0.36, gHMax: 0.74, gWidth: 0.065, gLean: 20, gBend: 42, gSegs: 3,
+    gColor: '#4e28a4', gColor2: '#88f0ff',
+  },
+});
+
 export const ROCK_PRESETS: Record<string, Partial<ForgeParams>> = {
   Boulder: {},
   'Round stone': { rPlanes: 26, rJitter: 0.2, rDepth: 0.08, rChips: 0, rBevel: 0.16, rSY: 0.62, rCracks: 0, rAmp: 0.02 },
@@ -749,6 +1094,88 @@ export const ROCK_PRESETS: Record<string, Partial<ForgeParams>> = {
   'Pebble pile': { rCount: 14, rSize: 0.35, rPileR: 0.9, rPlanes: 12, rChips: 1, rBevel: 0.12, rSink: 0.12 },
   'Rock cluster': { rCount: 5, rSize: 0.9, rPileR: 1.2, rPileVar: 0.8 },
 };
+
+Object.assign(ROCK_PRESETS, {
+  // PS1 Natural (8)
+  'PS1 Classic Boulder': {
+    ...ROCK_PRESETS['Boulder'], ...PS1_ROCK_LOOK,
+    rPlanes: 14, rChips: 3, rBevel: 0.05, rColor: '#8c8a86', rTopColor: '#c4c0b4', rEdge: 0.45, rTexScale: 1.2,
+  },
+  'PS1 Mossy Forest Boulder': {
+    ...ROCK_PRESETS['Mossy boulder'], ...PS1_ROCK_LOOK,
+    rPlanes: 15, rMoss: 0.95, rMossHeight: 0.52, rMossColor: '#4d7a2a', rColor: '#767570', rTopColor: '#9e9c92', rTexScale: 1.1,
+  },
+  'PS1 Snow-Capped Alpine': {
+    ...ROCK_PRESETS['Boulder'], ...PS1_ROCK_LOOK,
+    rSize: 1.5, rPlanes: 16, rChips: 3, rColor: '#545c68', rTopColor: '#a6b2c2', rMoss: 0.95, rMossColor: '#f5f9ff',
+    rMossHeight: 0.52, rEdge: 0.5, rTexScale: 1.2,
+  },
+  'PS1 Smooth River Stone': {
+    ...ROCK_PRESETS['Round stone'], ...PS1_ROCK_LOOK,
+    rPlanes: 18, rSY: 0.58, rSX: 1.15, rColor: '#7d8286', rTopColor: '#b4bcc2', rBevel: 0.14, rTexScale: 1,
+  },
+  'PS1 Flat Stepping Slab': {
+    ...ROCK_PRESETS['Slab'], ...PS1_ROCK_LOOK,
+    rSX: 1.65, rSY: 0.3, rSZ: 1.15, rPlanes: 12, rChips: 4, rColor: '#8d887e', rTopColor: '#c8c2b0',
+    rMoss: 0.35, rMossColor: '#5e7e34', rTexScale: 1.3,
+  },
+  'PS1 Rock Cluster': {
+    ...ROCK_PRESETS['Rock cluster'], ...PS1_ROCK_LOOK,
+    rCount: 5, rSize: 1.15, rPileR: 1.05, rPileVar: 0.72, rPlanes: 12, rColor: '#888680', rTopColor: '#c2beb0',
+    rMoss: 0.45, rMossColor: '#5c8436', rTexScale: 1.2,
+  },
+  'PS1 River Pebble Pile': {
+    ...ROCK_PRESETS['Pebble pile'], ...PS1_ROCK_LOOK,
+    rCount: 12, rSize: 0.5, rPileR: 0.9, rPlanes: 10, rChips: 1, rColor: '#92969c', rTopColor: '#d0d4d8', rTexScale: 1.3,
+  },
+  'PS1 Tall Cliff Outcrop': {
+    ...ROCK_PRESETS['Cliff chunk'], ...PS1_ROCK_LOOK,
+    rSize: 2.4, rSX: 1.35, rSY: 1.3, rSZ: 0.95, rStack: 3, rPlanes: 14, rColor: '#76726c', rTopColor: '#b4ae9e',
+    rMoss: 0.55, rMossColor: '#527430', rTexScale: 1.5,
+  },
+  // PS1 Exotic (8)
+  'PS1 Red Canyon Mesa': {
+    ...ROCK_PRESETS['Layered cliff'], ...PS1_ROCK_LOOK,
+    rSize: 2.1, rSX: 1.25, rSY: 1.05, rSZ: 0.85, rStack: 3, rPlanes: 15, rColor: '#b8623c', rTopColor: '#e8a870',
+    rCavity: 0.7, rTexScale: 1.3,
+  },
+  'PS1 Desert Sandstone': {
+    ...ROCK_PRESETS['Boulder'], ...PS1_ROCK_LOOK,
+    rSize: 1.4, rSX: 1.25, rSY: 0.72, rSZ: 0.95, rPlanes: 13, rChips: 4, rColor: '#c8a468', rTopColor: '#f0d89e',
+    rEdge: 0.55, rTexScale: 1.2,
+  },
+  'PS1 Rocky Mountain Spire': {
+    ...ROCK_PRESETS['Spire'], ...PS1_ROCK_LOOK,
+    rSize: 1.6, rSY: 2.4, rSX: 0.78, rSZ: 0.65, rPlanes: 12, rChips: 3, rColor: '#888c94', rTopColor: '#d0d6e0',
+    rEdge: 0.55, rTexScale: 1.4,
+  },
+  'PS1 Hex Basalt Columns': {
+    ...ROCK_PRESETS['Basalt columns'], ...PS1_ROCK_LOOK,
+    rKind: 'columns', rSize: 1.6, rColR: 0.11, rDepth: 0.32, rColor: '#666a74', rTopColor: '#b4b8bc',
+    rMoss: 0.45, rMossColor: '#7ea84c', rTexScale: 1.3,
+  },
+  'PS1 Snowy Basalt Columns': {
+    ...ROCK_PRESETS['Basalt columns'], ...PS1_ROCK_LOOK,
+    rKind: 'columns', rSize: 1.6, rSY: 1.15, rColR: 0.11, rDepth: 0.35, rColor: '#566072', rTopColor: '#b2c0d4',
+    rMoss: 0.92, rMossColor: '#eef5ff', rMossHeight: 0.55, rTexScale: 1.3,
+  },
+  'PS1 Volcanic Obsidian': {
+    ...ROCK_PRESETS['Boulder'], ...PS1_ROCK_LOOK,
+    rSize: 1.45, rSX: 1.05, rSY: 1.15, rSZ: 0.9, rPlanes: 11, rChips: 5, rBevel: 0.04, rColor: '#565460',
+    rTopColor: '#c0704e', rEdge: 0.85, rCavity: 0.45, rFaceVar: 0.16, rTexScale: 1.2,
+  },
+  'PS1 Glacial Ice Boulder': {
+    ...ROCK_PRESETS['Spire'], ...PS1_ROCK_LOOK,
+    rSize: 1.4, rSX: 1.05, rSY: 1.35, rSZ: 0.9, rPlanes: 11, rChips: 4, rBevel: 0.03, rColor: '#6cb8dc',
+    rTopColor: '#e8f8ff', rMoss: 0.65, rMossColor: '#f2fbff', rMossHeight: 0.48, rEdge: 0.75, rTexScale: 1,
+  },
+  'PS1 Arcane Crystal Spire': {
+    ...ROCK_PRESETS['Spire'], ...PS1_ROCK_LOOK,
+    rCount: 3, rSize: 1.35, rPileR: 0.48, rPileVar: 0.65, rSY: 2.2, rSX: 0.55, rSZ: 0.5, rPlanes: 9, rChips: 2,
+    rBevel: 0.03, rBevelSegLow: 0, rColor: '#b070f5', rTopColor: '#ffd8ff', rTop: 0.55, rEdge: 0.95,
+    rCavity: 0.2, rFaceVar: 0.16, rTexScale: 0.8,
+  },
+});
 
 export const ROCK_DEFAULTS: Partial<ForgeParams> = Object.fromEntries(
   Object.entries(P0).filter(([k]) => /^r[A-Z]/.test(k))
@@ -900,3 +1327,249 @@ export const SC_DENSITY: Record<ForgeMode, [number, number, number]> = {
   rock: [0, 30, 0.25],
   nodes: [0, 30, 0.25],
 };
+
+export type PresetPack = 'classic' | 'winter' | 'ps1';
+
+export interface PresetMeta {
+  name: string;
+  displayName: string;
+  pack: PresetPack;
+  category: string;
+  swatches: [string, string];
+  renderStyle?: ForgeStyle;
+  tags: string;
+}
+
+export const PRESET_CATEGORY_ORDER: Record<ForgeMode, string[]> = {
+  tree: [
+    'PS1 Winter',
+    'PS1 Woodland',
+    'PS1 Autumn & Fantasy',
+    'PS1 Tropical & Desert',
+    'PS1 Swamp & Deadwood',
+    'Winter',
+    'Classic',
+  ],
+  bush: ['PS1 Cutout', 'PS1 Low-Poly', 'Classic'],
+  grass: ['PS1 Cutout', 'PS1 Low-Poly', 'Classic'],
+  rock: ['PS1 Natural', 'PS1 Exotic', 'Classic'],
+  nodes: ['Templates'],
+};
+
+const TREE_PS1_CATEGORY: Record<string, string> = {
+  'PS1 Snow Spruce': 'PS1 Winter',
+  'PS1 Tall Snow Spire': 'PS1 Winter',
+  'PS1 Windswept Snow Pine': 'PS1 Winter',
+  'PS1 Twin Snow Pine': 'PS1 Winter',
+  'PS1 Squat Snow Cedar': 'PS1 Winter',
+  'PS1 Snow Redwood': 'PS1 Winter',
+  'PS1 Curved Snow Bonsai': 'PS1 Winter',
+  'PS1 Frosted Pine Snag': 'PS1 Winter',
+  'PS1 Oak': 'PS1 Woodland',
+  'PS1 Pine': 'PS1 Woodland',
+  'PS1 Birch': 'PS1 Woodland',
+  'PS1 Weeping Willow': 'PS1 Woodland',
+  'PS1 Stone Pine': 'PS1 Woodland',
+  'PS1 Tall Cypress': 'PS1 Woodland',
+  'PS1 Ancient Beech': 'PS1 Woodland',
+  'PS1 Emerald Cedar': 'PS1 Woodland',
+  'PS1 Autumn Maple': 'PS1 Autumn & Fantasy',
+  'PS1 Golden Birch Clump': 'PS1 Autumn & Fantasy',
+  'PS1 Cherry Blossom': 'PS1 Autumn & Fantasy',
+  'PS1 Weeping Sakura': 'PS1 Autumn & Fantasy',
+  'PS1 Golden Larch': 'PS1 Autumn & Fantasy',
+  'PS1 Frostblue Pine': 'PS1 Autumn & Fantasy',
+  'PS1 Arcane Violet Oak': 'PS1 Autumn & Fantasy',
+  'PS1 Bloodwood Tree': 'PS1 Autumn & Fantasy',
+  'PS1 Palm': 'PS1 Tropical & Desert',
+  'PS1 Twin Beach Palms': 'PS1 Tropical & Desert',
+  'PS1 Fan Palm': 'PS1 Tropical & Desert',
+  'PS1 Oasis Fan Palms': 'PS1 Tropical & Desert',
+  'PS1 Savanna Acacia': 'PS1 Tropical & Desert',
+  'PS1 Giant Baobab': 'PS1 Tropical & Desert',
+  'PS1 Bamboo Grove': 'PS1 Tropical & Desert',
+  'PS1 Jungle Banyan': 'PS1 Tropical & Desert',
+  'PS1 Swamp Cypress': 'PS1 Swamp & Deadwood',
+  'PS1 Bare Winter Birch': 'PS1 Swamp & Deadwood',
+  'PS1 Gnarled Snow Dead': 'PS1 Swamp & Deadwood',
+  'PS1 Splintered Snow Snag': 'PS1 Swamp & Deadwood',
+  'PS1 Dead Haunted': 'PS1 Swamp & Deadwood',
+  'PS1 Charred Wildfire Snag': 'PS1 Swamp & Deadwood',
+  'PS1 Desert Bleached Dead': 'PS1 Swamp & Deadwood',
+  'PS1 Ancient Mossy Stump': 'PS1 Swamp & Deadwood',
+};
+
+const WINTER_TREES = new Set([
+  'Winter spruce',
+  'Winter spire',
+  'Windswept pine',
+  'Twin winter pine',
+  'Squat winter cedar',
+  'Winter birch',
+  'Gnarled winter tree',
+  'Winter snag',
+  'Winter redwood',
+]);
+
+const ROCK_PS1_NATURAL = new Set([
+  'PS1 Classic Boulder',
+  'PS1 Mossy Forest Boulder',
+  'PS1 Snow-Capped Alpine',
+  'PS1 Smooth River Stone',
+  'PS1 Flat Stepping Slab',
+  'PS1 Rock Cluster',
+  'PS1 River Pebble Pile',
+  'PS1 Tall Cliff Outcrop',
+]);
+
+const CARD_SWATCH_OVERRIDES: Record<string, [string, string]> = {
+  'PS1 Woodland Shrub': ['#2d6b26', '#7ec248'],
+  'PS1 Boxwood Hedge': ['#2b5e22', '#70ae42'],
+  'PS1 Forest Fern Mound': ['#337828', '#a0df54'],
+  'PS1 Spreading Juniper': ['#265c42', '#70b892'],
+  'PS1 Tangled Bramble': ['#425e28', '#98b454'],
+  'PS1 Tropical Fan Bush': ['#2f7a26', '#9ae44e'],
+  'PS1 Bamboo Shoot Clump': ['#4c7a24', '#c2eb5c'],
+  'PS1 Dry Desert Scrub': ['#8a7428', '#e6c85e'],
+  'PS1 Frosted Pine Bush': ['#2e5b4f', '#cce8ff'],
+  'PS1 Swamp Mossy Bush': ['#2d5e30', '#86bf6c'],
+  'PS1 Meadow Grass Tuft': ['#2f6f26', '#92d848'],
+  'PS1 Tall Marsh Reeds': ['#42742c', '#d0e86c'],
+  'PS1 Short Lawn Patch': ['#387a24', '#a8e858'],
+  'PS1 Dry Savanna Grass': ['#96782a', '#f2cf66'],
+  'PS1 Swamp Sedge': ['#2d6636', '#7ab872'],
+  'PS1 Frosted Winter Grass': ['#4a6b70', '#dceeff'],
+  'PS1 Billboard Tuft': ['#367028', '#a2d84a'],
+  'PS1 Wildflower Clump': ['#5c822c', '#f8d85a'],
+};
+
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+  const n = parseInt(full, 16);
+  if (!Number.isFinite(n)) return [120, 128, 120];
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  const c = (v: number) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+  return `#${c(r)}${c(g)}${c(b)}`;
+}
+
+function tintHex(base: string, tint: string): string {
+  const [br, bg, bb] = hexToRgb(base);
+  const [tr, tg, tb] = hexToRgb(tint);
+  return rgbToHex((br * tr) / 255, (bg * tg) / 255, (bb * tb) / 255);
+}
+
+const META_CACHE = new Map<string, PresetMeta>();
+
+export function getPresetMeta(mode: ForgeMode, name: string): PresetMeta {
+  const key = `${mode}:${name}`;
+  const hit = META_CACHE.get(key);
+  if (hit) return hit;
+
+  let pack: PresetPack = 'classic';
+  let category = 'Classic';
+  let displayName = name;
+  let swatches: [string, string] = ['#5e8a38', '#a8d45c'];
+  let renderStyle: ForgeStyle | undefined;
+  let extraTags = '';
+
+  if (mode === 'tree') {
+    const pr = PRESETS[name] || {};
+    renderStyle = pr.style;
+    if (name.startsWith('PS1 ')) {
+      pack = 'ps1';
+      displayName = name.slice(4);
+      category = TREE_PS1_CATEGORY[name] || 'PS1 Woodland';
+      extraTags = `${pr.tLeafSheet || ''} ${pr.tCanopy || ''} ${pr.tBarkStyle || ''} ${pr.tSeason || ''} ${pr.tSnow ? 'snow winter' : ''}`;
+    } else if (WINTER_TREES.has(name)) {
+      pack = 'winter';
+      category = 'Winter';
+      extraTags = `snow frost ${pr.tBarkStyle || ''}`;
+    } else {
+      extraTags = `${pr.tLeafSheet || ''} ${pr.tBarkStyle || ''} ${pr.tSeason || ''} ${pr.tKind || ''}`;
+    }
+    const bare = pr.tLeaves === 0 || (pr.tWinterKeep === 0 && pr.tSeason === 'winter');
+    if (bare) {
+      const bark =
+        pr.tBarkStyle === 'birch'
+          ? '#d9d4c8'
+          : pr.tBarkTint && pr.tBarkTint !== '#ffffff'
+            ? pr.tBarkTint
+            : pr.tTrunkColor || '#5e4c3c';
+      swatches = [bark, (pr.tSnow ?? 0) > 0.2 ? '#edf4ff' : '#8a7c70'];
+    } else if ((pr.tSnow ?? 0) > 0.35) {
+      swatches = [pr.tLeafColor || '#254a31', '#edf4ff'];
+    } else {
+      swatches = [pr.tLeafColor || '#3f7d2e', pr.tLeafColor2 || '#a6cf5c'];
+    }
+  } else if (mode === 'bush') {
+    const pr = BUSH_PRESETS[name] || {};
+    renderStyle = pr.style;
+    if (name.startsWith('PS1 ')) {
+      pack = 'ps1';
+      displayName = name.slice(4);
+      category = pr.style === 'lowpoly' ? 'PS1 Low-Poly' : 'PS1 Cutout';
+      extraTags = `${pr.tLeafSheet || ''} ${pr.style === 'lowpoly' ? 'lowpoly faceted' : 'cards cutout alpha'}`;
+    } else {
+      extraTags = `${pr.tLeafSheet || ''}`;
+    }
+    if (CARD_SWATCH_OVERRIDES[name]) {
+      swatches = CARD_SWATCH_OVERRIDES[name];
+    } else if (pr.style === 'cards' && pr.tint && pr.tint !== '#ffffff') {
+      swatches = [tintHex('#3a7a30', pr.tint), tintHex('#8ad04c', pr.tint)];
+    } else {
+      swatches = [pr.tLeafColor || '#3f7d2e', pr.tLeafColor2 || '#a6cf5c'];
+    }
+  } else if (mode === 'grass') {
+    const pr = GRASS_PRESETS[name] || {};
+    renderStyle = pr.style;
+    if (name.startsWith('PS1 ')) {
+      pack = 'ps1';
+      displayName = name.slice(4);
+      category = pr.style === 'lowpoly' ? 'PS1 Low-Poly' : 'PS1 Cutout';
+      extraTags = `${pr.clumpOn ? 'clump billboard sprite' : ''} ${pr.style === 'lowpoly' ? 'lowpoly faceted' : 'cards cutout alpha'}`;
+    }
+    if (CARD_SWATCH_OVERRIDES[name]) {
+      swatches = CARD_SWATCH_OVERRIDES[name];
+    } else if (pr.style === 'cards' && pr.tint && pr.tint !== '#ffffff') {
+      swatches = [tintHex('#2f6b24', pr.tint), tintHex('#8cc848', pr.tint)];
+    } else {
+      swatches = [pr.gColor || '#37702a', pr.gColor2 || '#b5d65e'];
+    }
+  } else if (mode === 'rock') {
+    const pr = ROCK_PRESETS[name] || {};
+    renderStyle = pr.style;
+    if (name.startsWith('PS1 ')) {
+      pack = 'ps1';
+      displayName = name.slice(4);
+      category = ROCK_PS1_NATURAL.has(name) ? 'PS1 Natural' : 'PS1 Exotic';
+      extraTags = `${pr.rKind || 'faceted'} ${(pr.rMoss ?? 0) >= 0.4 ? 'moss snow cap' : ''} stone boulder`;
+    } else {
+      extraTags = `${pr.rKind || 'faceted'} stone`;
+    }
+    if ((pr.rMoss ?? 0) >= 0.4) {
+      swatches = [pr.rColor || '#807e78', pr.rMossColor || '#5f7d33'];
+    } else {
+      swatches = [pr.rColor || '#8f8a82', pr.rTopColor || '#d6c9a0'];
+    }
+  } else {
+    category = 'Templates';
+    swatches = ['#4d6b56', '#b6f36b'];
+    extraTags = 'geometry nodes template';
+  }
+
+  const meta: PresetMeta = {
+    name,
+    displayName,
+    pack,
+    category,
+    swatches,
+    renderStyle,
+    tags: `${name} ${displayName} ${pack} ${category} ${renderStyle || ''} ${extraTags}`.toLowerCase(),
+  };
+  META_CACHE.set(key, meta);
+  return meta;
+}

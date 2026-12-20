@@ -1461,6 +1461,102 @@ export const TEXTURE_TEMPLATES: Record<
     return { nodes, edges };
   },
 
+  Snow: () => {
+    const nodes: TextureGraphNode[] = [
+      createTextureNode('simplex', { x: 40, y: 40 }, { scale: 5, octaves: 5, persistence: 0.5, mode: 'fbm', seed: 7 }, 'n_drift'),
+      createTextureNode('voronoi', { x: 40, y: 290 }, { scale: 26, jitter: 0.9, mode: 'f1', seed: 19 }, 'n_sparkle'),
+      createTextureNode('blend', { x: 340, y: 140 }, { mode: 'mix', opacity: 0.18 }, 'n_height'),
+      createTextureNode(
+        'colorize',
+        { x: 640, y: 20 },
+        { colorA: '#c8d8ee', colorB: '#ebf2fc', colorC: '#ffffff', midpoint: 0.45, contrast: 1.0 },
+        'n_color'
+      ),
+      createTextureNode('normal', { x: 640, y: 240 }, { strength: 2.2, invertY: 'no' }, 'n_normal'),
+      createTextureNode('levels', { x: 640, y: 460 }, { inMin: 0, inMax: 1, outMin: 0.48, outMax: 0.82 }, 'n_rough'),
+      createTextureNode('ao', { x: 640, y: 680 }, { radius: 7, strength: 0.7 }, 'n_ao'),
+      createTextureNode('output', { x: 960, y: 240 }, {}, 'n_out'),
+    ];
+    const edges: TextureGraphEdge[] = [
+      mkEdge('n_drift', 'n_height', 'a'),
+      mkEdge('n_sparkle', 'n_height', 'b'),
+      mkEdge('n_height', 'n_color', 'in'),
+      mkEdge('n_height', 'n_normal', 'in'),
+      mkEdge('n_height', 'n_rough', 'in'),
+      mkEdge('n_height', 'n_ao', 'in'),
+      mkEdge('n_color', 'n_out', 'albedo'),
+      mkEdge('n_normal', 'n_out', 'normal'),
+      mkEdge('n_rough', 'n_out', 'roughness'),
+      mkEdge('n_ao', 'n_out', 'ao'),
+      mkEdge('n_height', 'n_out', 'height'),
+    ];
+    return { nodes, edges };
+  },
+
+  Moss: () => {
+    const nodes: TextureGraphNode[] = [
+      createTextureNode('voronoi', { x: 40, y: 40 }, { scale: 9, jitter: 0.9, mode: 'f1', seed: 31 }, 'n_clump'),
+      createTextureNode('simplex', { x: 40, y: 290 }, { scale: 7, octaves: 6, persistence: 0.6, mode: 'fbm', seed: 47 }, 'n_fuzz'),
+      createTextureNode('blend', { x: 340, y: 140 }, { mode: 'mix', opacity: 0.55 }, 'n_height'),
+      createTextureNode(
+        'colorize',
+        { x: 640, y: 20 },
+        { colorA: '#1d3612', colorB: '#4a7526', colorC: '#8cb342', midpoint: 0.52, contrast: 1.15 },
+        'n_color'
+      ),
+      createTextureNode('normal', { x: 640, y: 240 }, { strength: 5.5, invertY: 'no' }, 'n_normal'),
+      createTextureNode('levels', { x: 640, y: 460 }, { inMin: 0, inMax: 1, outMin: 0.82, outMax: 0.98 }, 'n_rough'),
+      createTextureNode('ao', { x: 640, y: 680 }, { radius: 9, strength: 1.4 }, 'n_ao'),
+      createTextureNode('output', { x: 960, y: 240 }, {}, 'n_out'),
+    ];
+    const edges: TextureGraphEdge[] = [
+      mkEdge('n_clump', 'n_height', 'a'),
+      mkEdge('n_fuzz', 'n_height', 'b'),
+      mkEdge('n_height', 'n_color', 'in'),
+      mkEdge('n_height', 'n_normal', 'in'),
+      mkEdge('n_height', 'n_rough', 'in'),
+      mkEdge('n_height', 'n_ao', 'in'),
+      mkEdge('n_color', 'n_out', 'albedo'),
+      mkEdge('n_normal', 'n_out', 'normal'),
+      mkEdge('n_rough', 'n_out', 'roughness'),
+      mkEdge('n_ao', 'n_out', 'ao'),
+      mkEdge('n_height', 'n_out', 'height'),
+    ];
+    return { nodes, edges };
+  },
+
+  'Berry / Fruit': () => {
+    const nodes: TextureGraphNode[] = [
+      createTextureNode('simplex', { x: 40, y: 40 }, { scale: 5, octaves: 4, persistence: 0.55, mode: 'fbm', seed: 17 }, 'n_mottle'),
+      createTextureNode('voronoi', { x: 40, y: 290 }, { scale: 22, jitter: 0.85, mode: 'cell', seed: 29 }, 'n_speck'),
+      createTextureNode('blend', { x: 340, y: 140 }, { mode: 'overlay', opacity: 0.22 }, 'n_height'),
+      createTextureNode(
+        'colorize',
+        { x: 640, y: 20 },
+        { colorA: '#6b1018', colorB: '#c8282b', colorC: '#f47b4e', midpoint: 0.52, contrast: 1.1 },
+        'n_color'
+      ),
+      createTextureNode('normal', { x: 640, y: 240 }, { strength: 1.8, invertY: 'no' }, 'n_normal'),
+      createTextureNode('levels', { x: 640, y: 460 }, { inMin: 0, inMax: 1, outMin: 0.25, outMax: 0.48 }, 'n_rough'),
+      createTextureNode('ao', { x: 640, y: 680 }, { radius: 6, strength: 0.6 }, 'n_ao'),
+      createTextureNode('output', { x: 960, y: 240 }, {}, 'n_out'),
+    ];
+    const edges: TextureGraphEdge[] = [
+      mkEdge('n_mottle', 'n_height', 'a'),
+      mkEdge('n_speck', 'n_height', 'b'),
+      mkEdge('n_height', 'n_color', 'in'),
+      mkEdge('n_height', 'n_normal', 'in'),
+      mkEdge('n_height', 'n_rough', 'in'),
+      mkEdge('n_height', 'n_ao', 'in'),
+      mkEdge('n_color', 'n_out', 'albedo'),
+      mkEdge('n_normal', 'n_out', 'normal'),
+      mkEdge('n_rough', 'n_out', 'roughness'),
+      mkEdge('n_ao', 'n_out', 'ao'),
+      mkEdge('n_height', 'n_out', 'height'),
+    ];
+    return { nodes, edges };
+  },
+
   'Brick Wall': () => {
     const nodes: TextureGraphNode[] = [
       createTextureNode(

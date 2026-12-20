@@ -178,7 +178,7 @@ export const TOOLS = [
         edges: { type: 'array', items: { type: 'object', additionalProperties: true } },
         applyTo: {
           type: 'string',
-          enum: ['bark', 'leaf', 'grass', 'rock', 'ground'],
+          enum: ['bark', 'leaf', 'grass', 'rock', 'ground', 'core', 'snow', 'fruit', 'moss'],
           description: 'Optional target slot on the current asset (or scatter ground) to apply the texture to.',
         },
       },
