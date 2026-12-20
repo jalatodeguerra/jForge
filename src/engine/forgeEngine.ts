@@ -3420,7 +3420,12 @@ function snowOn(m: THREE.Mesh, mode: 'shell' | 'tint', mat?: THREE.Material): TH
 }
 
 /** Fruit (hanging spheres) or blossoms (five-petal stars) at the leaf tips. */
-function buildBlooms(cards: CardSpec[], lod: number, crown?: { center: THREE.Vector3; radii: THREE.Vector3 }): THREE.Mesh | null {
+function buildBlooms(
+  cards: CardSpec[],
+  lod: number,
+  crown?: { center: THREE.Vector3; radii: THREE.Vector3 },
+  snapMesh?: THREE.Mesh | null
+): THREE.Mesh | null {
   const dens = clamp(P.tFruit, 0, 1);
   if (dens <= 0 || lod >= 2 || !cards.length) return null;
   const rng = new RNG(P.seed * 83 + 11);
@@ -3432,6 +3437,22 @@ function buildBlooms(cards: CardSpec[], lod: number, crown?: { center: THREE.Vec
   const ip = ico.attributes.position;
   const blossom = P.tFruitKind === 'blossom';
   const hasTex = !!state.fruitTex;
+  const snapPts: { p: THREE.Vector3; n: THREE.Vector3 }[] = [];
+  if (snapMesh?.geometry) {
+    const pos = snapMesh.geometry.attributes.position;
+    const norm = snapMesh.geometry.attributes.normal;
+    if (pos) {
+      const allPts: { p: THREE.Vector3; n: THREE.Vector3 }[] = [];
+      for (let i = 0; i < pos.count; i++) {
+        const p = V(pos.getX(i), pos.getY(i), pos.getZ(i));
+        const n = norm ? V(norm.getX(i), norm.getY(i), norm.getZ(i)).normalize() : UP.clone();
+        allPts.push({ p, n });
+        if (p.y >= 0.06 && n.y >= -0.15) snapPts.push({ p, n });
+      }
+      if (!snapPts.length) snapPts.push(...allPts);
+    }
+  }
+  const hasSnap = snapPts.length > 0;
   // Card trees: only cards that the LOD keeps carry blooms (they are drawn larger there).
   // Solid canopies have no cards to follow, so they just thin out.
   const keep = [1, 0.5, 0.25][lod];
@@ -3439,20 +3460,31 @@ function buildBlooms(cards: CardSpec[], lod: number, crown?: { center: THREE.Vec
   for (const c of cards) {
     const roll = rng.next();
     const jit = rng.next();
-    const sz = size * (0.8 + 0.4 * rng.next()) * (crown ? 1.5 : 1);
+    const sz = size * (0.8 + 0.4 * rng.next()) * (hasSnap ? 1.15 : crown ? 1.5 : 1);
     if (c.fill || roll > dens * (blossom ? 0.3 : 0.08) * (crown ? keep : 1)) continue;
     if (!crown && lod > 0 && (c.rnd ?? 0) > keep) continue;
     // Solid canopies hide the leaf cards: put the bloom on the canopy's surface instead.
     let at = c.base;
-    if (crown) {
+    if (hasSnap) {
+      let best = snapPts[0];
+      let bestD = Infinity;
+      for (const s of snapPts) {
+        const d2 = s.p.distanceToSquared(c.base);
+        if (d2 < bestD) {
+          bestD = d2;
+          best = s;
+        }
+      }
+      at = best.p.clone().addScaledVector(best.n, sz * 0.35);
+    } else if (crown) {
       const d = c.base.clone().sub(crown.center).divide(crown.radii);
       const l = d.length();
       if (l > 1e-4) at = crown.center.clone().add(d.multiplyScalar(1.12 / l).multiply(crown.radii));
     }
     const col = hasTex ? new THREE.Color(1, 1, 1).multiplyScalar(0.88 + 0.22 * jit) : base.clone().multiplyScalar(0.85 + 0.3 * jit);
     if (!blossom) {
-      // Hangs a little below the leaf base
-      const ctr = at.clone().add(V(0, crown ? -sz * 0.4 : -sz * 1.3, 0));
+      // Hangs a little below the leaf base (or sits snug on a solid bush facet)
+      const ctr = hasSnap ? at : at.clone().add(V(0, crown ? -sz * 0.4 : -sz * 1.3, 0));
       for (let i = 0; i < ip.count; i += 3) {
         const ids: number[] = [];
         let u0 = 0;
@@ -3594,7 +3626,12 @@ function bushExtras(b: ReturnType<typeof genBush>, meshes: (THREE.Mesh | null)[]
       } else if (nm === 'CanopyCore' || nm === 'LeafMesh') snowOn(m, 'tint');
     }
   }
-  const bl = buildBlooms(b.cards, lod, solidStyle() ? { center: b.center, radii: b.radii } : undefined);
+  const bl = buildBlooms(
+    b.cards,
+    lod,
+    solidStyle() ? { center: b.center, radii: b.radii } : undefined,
+    solidStyle() ? meshes[0] : null
+  );
   if (bl) out.push(bl);
   return out;
 }
@@ -12464,6 +12501,18 @@ const PS1_LOOK_RESET = {
   nMode: P0.nMode,
 };
 
+const PS1_LOOK_ON: Partial<ForgeParams> = {
+  texFilter: 'nearest',
+  texMax: 64,
+  texPreview: true,
+  texAlphaBinary: true,
+  nMode: 'hard',
+};
+
+const TREE_SHARED_RESET: Partial<ForgeParams> = {
+  tint: P0.tint,
+};
+
 const BUSH_SHARED_RESET: Partial<ForgeParams> = {
   tSolidTex: P0.tSolidTex,
   tBlobSub: P0.tBlobSub,
@@ -12501,21 +12550,25 @@ const GRASS_SHARED_RESET: Partial<ForgeParams> = {
 
 export function applyTreePreset(v: string) {
   const prevWasPs1 = !!(PRESETS[uiState.preset] && 'texFilter' in PRESETS[uiState.preset]);
+  const manualPs1 = !prevWasPs1 && isPs1Look();
   const nextHasLook = !!(PRESETS[v] && 'texFilter' in PRESETS[v]);
   uiState.preset = v;
   // A drawing stays: presets only change how it grows
   const keepSketch = { tSketch: P.tSketch, tSketchDepth: P.tSketchDepth };
-  Object.assign(P, TREE_DEFAULTS, prevWasPs1 && !nextHasLook ? PS1_LOOK_RESET : {}, PRESETS[v], keepSketch);
+  Object.assign(P, TREE_DEFAULTS, TREE_SHARED_RESET, prevWasPs1 && !nextHasLook ? PS1_LOOK_RESET : {}, PRESETS[v], keepSketch);
+  if (manualPs1 && !nextHasLook && P.style !== 'cards') P.tSolidTex = true;
   needFrame = true;
   notify();
   schedule();
 }
 export function applyBushPreset(v: string) {
   const prevWasPs1 = !!(BUSH_PRESETS[uiState.bushPreset] && 'texFilter' in BUSH_PRESETS[uiState.bushPreset]);
+  const manualPs1 = !prevWasPs1 && isPs1Look();
   const next = BUSH_PRESETS[v] || {};
   const nextHasLook = 'texFilter' in next;
   uiState.bushPreset = v;
   Object.assign(P, BUSH_DEFAULTS, BUSH_SHARED_RESET, prevWasPs1 && !nextHasLook ? PS1_LOOK_RESET : {}, next);
+  if (manualPs1 && !nextHasLook && P.style !== 'cards') P.tSolidTex = !!state.solidLeafTex;
   applyClumps();
   needFrame = true;
   notify();
@@ -12523,10 +12576,12 @@ export function applyBushPreset(v: string) {
 }
 export function applyGrassPreset(v: string) {
   const prevWasPs1 = !!(GRASS_PRESETS[uiState.grassPreset] && 'texFilter' in GRASS_PRESETS[uiState.grassPreset]);
+  const manualPs1 = !prevWasPs1 && isPs1Look();
   const next = GRASS_PRESETS[v] || {};
   const nextHasLook = 'texFilter' in next;
   uiState.grassPreset = v;
   Object.assign(P, GRASS_DEFAULTS, GRASS_SHARED_RESET, prevWasPs1 && !nextHasLook ? PS1_LOOK_RESET : {}, next);
+  if (manualPs1 && !nextHasLook && P.style !== 'cards') P.tSolidTex = true;
   applyClumps();
   needFrame = true;
   notify();
@@ -12534,6 +12589,7 @@ export function applyGrassPreset(v: string) {
 }
 export function applyRockPreset(v: string) {
   const prevWasPs1 = !!(ROCK_PRESETS[uiState.rockPreset] && 'texFilter' in ROCK_PRESETS[uiState.rockPreset]);
+  const manualPs1 = !prevWasPs1 && isPs1Look();
   const next = ROCK_PRESETS[v] || {};
   const nextHasLook = 'texFilter' in next;
   const keepTex = !prevWasPs1 && !('rUseTex' in next) ? P.rUseTex : undefined;
@@ -12541,6 +12597,7 @@ export function applyRockPreset(v: string) {
   uiState.rockPreset = v;
   Object.assign(P, ROCK_DEFAULTS, snowReset, prevWasPs1 && !nextHasLook ? PS1_LOOK_RESET : {}, next);
   if (keepTex !== undefined) P.rUseTex = keepTex;
+  if (manualPs1 && !nextHasLook && P.style !== 'cards') P.rUseTex = true;
   needFrame = true;
   notify();
   schedule();
@@ -12586,11 +12643,43 @@ export function setType(v: ForgeMode) {
   schedule();
 }
 
+export function isPs1Look(): boolean {
+  return P.texFilter === 'nearest' && P.texMax <= 128 && !!P.texPreview;
+}
+
+export function setPs1Look(on: boolean) {
+  if (on) {
+    if (P.mode !== 'nodes') {
+      P.style = 'lowpoly';
+      if (P.mode === 'rock') P.rUseTex = true;
+      else if (P.mode === 'bush') P.tSolidTex = !!state.solidLeafTex;
+      else P.tSolidTex = true;
+    }
+    Object.assign(P, PS1_LOOK_ON);
+  } else {
+    Object.assign(P, PS1_LOOK_RESET);
+    if (P.mode === 'rock' && P.style !== 'cards' && !ed.images.rock && !ed.texLinks?.rock && !ROCK_PRESETS[uiState.rockPreset]?.rUseTex) {
+      P.rUseTex = false;
+    }
+  }
+  notify();
+  schedule();
+}
+
+export function togglePs1Look() {
+  setPs1Look(!isPs1Look());
+}
+
 export function setStyle(v: ForgeStyle) {
+  const wasPs1 = isPs1Look();
+  const prevStyle = P.style;
   P.style = v;
+  if (wasPs1 && (v === 'cards' || v === 'stylized' || (v === 'lowpoly' && prevStyle === 'lowpoly'))) {
+    Object.assign(P, PS1_LOOK_RESET);
+  }
   if (v === 'cards') {
     P.rUseTex = true;
-  } else if (!ed.images.rock && !ed.texLinks?.rock && !ROCK_PRESETS[uiState.rockPreset]?.rUseTex) {
+  } else if (!isPs1Look() && !ed.images.rock && !ed.texLinks?.rock && !ROCK_PRESETS[uiState.rockPreset]?.rUseTex) {
     P.rUseTex = false;
   }
   if (v !== 'cards' && P.mode !== 'rock' && P.mode !== 'nodes') {
@@ -12598,7 +12687,11 @@ export function setStyle(v: ForgeStyle) {
       (P.mode === 'tree' && (state.barkCustom || !!state.solidLeafTex)) ||
       (P.mode === 'bush' && !!state.solidLeafTex) ||
       (P.mode === 'grass' && state.grassCustom);
-    if (hasCustom) P.tSolidTex = true;
+    const presetWantsSolidTex =
+      (P.mode === 'tree' && !!PRESETS[uiState.preset]?.tSolidTex) ||
+      (P.mode === 'bush' && !!BUSH_PRESETS[uiState.bushPreset]?.tSolidTex) ||
+      (P.mode === 'grass' && !!GRASS_PRESETS[uiState.grassPreset]?.tSolidTex);
+    if (hasCustom || presetWantsSolidTex) P.tSolidTex = true;
   }
   needFrame = true;
   notify();
@@ -14951,6 +15044,9 @@ if (typeof window !== 'undefined') {
       },
       setType,
       setStyle,
+      isPs1Look,
+      setPs1Look,
+      togglePs1Look,
       showInfo,
       memberScreenPos,
       pickAt: (x: number, y: number) => pickMemberAtFn(x, y),

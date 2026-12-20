@@ -137,7 +137,7 @@ export const PresetBrowser: React.FC<PresetBrowserProps> = ({ mode, currentPrese
   const currentMeta = allItems[currentIndex] || getPresetMeta(mode, currentPreset);
 
   const packCounts = useMemo(() => {
-    const counts = { all: allItems.length, ps1: 0, winter: 0, classic: 0 };
+    const counts = { all: allItems.length, ps1: 0, taiga: 0, winter: 0, classic: 0 };
     for (const it of allItems) counts[it.pack] += 1;
     return counts;
   }, [allItems]);
@@ -145,11 +145,13 @@ export const PresetBrowser: React.FC<PresetBrowserProps> = ({ mode, currentPrese
   const effectivePack: 'all' | PresetPack =
     mode === 'nodes'
       ? 'all'
-      : pack === 'winter' && packCounts.winter === 0
+      : pack === 'taiga' && packCounts.taiga === 0
         ? 'all'
-        : pack === 'ps1' && packCounts.ps1 === 0
+        : pack === 'winter' && packCounts.winter === 0
           ? 'all'
-          : pack;
+          : pack === 'ps1' && packCounts.ps1 === 0
+            ? 'all'
+            : pack;
 
   const packFiltered = useMemo(
     () => (effectivePack === 'all' ? allItems : allItems.filter((it) => it.pack === effectivePack)),
@@ -308,9 +310,10 @@ export const PresetBrowser: React.FC<PresetBrowserProps> = ({ mode, currentPrese
         </span>
         <span className="pb-card-txt">
           <span className="pb-card-nm">{it.displayName}</span>
-          {(it.pack === 'ps1' || it.pack === 'winter' || showStylePill) && (
+          {(it.pack === 'ps1' || it.pack === 'taiga' || it.pack === 'winter' || showStylePill) && (
             <span className="pb-card-meta">
               {it.pack === 'ps1' && <span className="pb-badge ps1">PS1</span>}
+              {it.pack === 'taiga' && <span className="pb-badge taiga">Taiga</span>}
               {it.pack === 'winter' && <span className="pb-badge winter">Winter</span>}
               {showStylePill && (
                 <span className="pb-badge style">
@@ -419,6 +422,18 @@ export const PresetBrowser: React.FC<PresetBrowserProps> = ({ mode, currentPrese
                     }}
                   >
                     PS1 <small>{packCounts.ps1}</small>
+                  </button>
+                )}
+                {packCounts.taiga > 0 && (
+                  <button
+                    type="button"
+                    className={`taiga${effectivePack === 'taiga' ? ' on' : ''}`}
+                    onClick={() => {
+                      setPack('taiga');
+                      setCategory('All');
+                    }}
+                  >
+                    Taiga <small>{packCounts.taiga}</small>
                   </button>
                 )}
                 {packCounts.winter > 0 && (
@@ -592,6 +607,7 @@ export const PresetBrowser: React.FC<PresetBrowserProps> = ({ mode, currentPrese
         />
         <span className="pb-trigger-name">{currentMeta.displayName}</span>
         {currentMeta.pack === 'ps1' && <span className="pb-badge ps1">PS1</span>}
+        {currentMeta.pack === 'taiga' && <span className="pb-badge taiga">Taiga</span>}
         {currentMeta.pack === 'winter' && <span className="pb-badge winter">Winter</span>}
         <span className="pb-trigger-icon">
           <GridIcon />
