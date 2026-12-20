@@ -2998,8 +2998,10 @@ export function genGrass(rng: RNG, pieces: Piece[]) {
 }
 
 function buildGrass(blades: ReturnType<typeof genGrass>, lod: number, pieces: Piece[]) {
-  const keep = [1, 0.55, 0.3][lod];
-  const segs = Math.max(1, P.gSegs - lod * Math.ceil(P.gSegs / 3));
+  const d = realDetail();
+  const keep = [1, 0.55, 0.3][lod] * (d < 1 ? lerp(0.22, 1, d) : 1);
+  const rawSegs = Math.max(1, P.gSegs - lod * Math.ceil(P.gSegs / 3));
+  const segs = d < 1 ? Math.max(1, Math.round(rawSegs * lerp(0.25, 1, d))) : rawSegs;
   const wsc = 1 / Math.sqrt(keep);
   const mb = new MeshBuilder(true);
   const col = new THREE.Color();
@@ -3101,7 +3103,11 @@ export function genBush(rng: RNG) {
   const cards: CardSpec[] = [];
   const center = V(0, P.bLift, 0);
   const radii = V(P.bRxz, P.bRy, P.bRxz);
-  for (let i = 0, bn = Math.round(P.bCount * P.bDensity); i < bn; i++) {
+  const d = realDetail();
+  const effDens = d < 1 ? Math.max(0.05, P.bDensity * lerp(0.14, 1, d * d)) : P.bDensity;
+  const bn = d < 1 ? Math.max(4, Math.round(P.bCount * effDens)) : Math.round(P.bCount * P.bDensity);
+  const sizeScale = d < 1 ? Math.min(2.4, Math.sqrt(P.bDensity / effDens)) : 1;
+  for (let i = 0; i < bn; i++) {
     const u = randUnit(rng);
     const r = lerp(Math.cbrt(rng.next()), 1, P.bShell);
     const pos = V(u.x * radii.x * r, u.y * radii.y * r, u.z * radii.z * r).add(center);
@@ -3110,7 +3116,7 @@ export function genBush(rng: RNG) {
     if (out.lengthSq() < 1e-6) out.copy(UP);
     out.normalize();
     const dir = randUnit(rng).lerp(out, P.bOutward).normalize();
-    const h = (P.bSize / Math.sqrt(P.bDensity)) * rng.jitter(1, P.bSizeVar);
+    const h = (P.bSize / Math.sqrt(P.bDensity)) * sizeScale * rng.jitter(1, P.bSizeVar);
     const base = pos.clone().addScaledVector(dir, -h * 0.35);
     cards.push({ base, dir, roll: rng.next() * Math.PI * 2, h, tint: cardTint(rng), pr: rng.next(), rnd: rng.next() });
   }
@@ -3955,11 +3961,14 @@ export function genTree(rng: RNG) {
     /** A drawn branch: its path, and whether drawn branches grow from it (then it sprouts no generated ones) */
     drawn: { path: THREE.Vector3[]; kids: boolean } | null = null
   ) {
-    const segs = drawn
+    const dSeg = realDetail();
+    const minSeg = level === 0 ? 3 : 2;
+    const rawSegs = drawn
       ? drawn.path.length - 1
       : P.tSegPerM > 0
-        ? Math.max(3, Math.round(length * P.tSegPerM * Math.pow(P.tSegPerMDecay, level)))
-        : Math.max(3, Math.round(P.tSegs * Math.pow(0.7, level)));
+        ? Math.max(minSeg, Math.round(length * P.tSegPerM * Math.pow(P.tSegPerMDecay, level)))
+        : Math.max(minSeg, Math.round(P.tSegs * Math.pow(0.7, level)));
+    const segs = !drawn && dSeg < 1 ? Math.max(minSeg, Math.round(rawSegs * lerp(0.25, 1, dSeg))) : rawSegs;
     const pts = [start.clone()];
     const rad = [radius];
     const d = dir.clone().normalize();
@@ -4111,7 +4120,13 @@ export function genTree(rng: RNG) {
     const isTip = level === levels;
     const isParent = P.tLeavesOnParent && level === levels - 1 && level > 0;
     if (!palm && P.tLeaves > 0 && !br.bare && (isTip || isParent)) {
-      const n = Math.round(P.tLeaves * (isTip ? 1 : 0.5) * P.tLeafDensity);
+      const d = realDetail();
+      const effDens = d < 1 ? Math.max(0.05, P.tLeafDensity * lerp(0.12, 1, d * d)) : P.tLeafDensity;
+      const n =
+        d < 1
+          ? Math.max(isTip ? 1 : 0, Math.round(P.tLeaves * (isTip ? 1 : 0.5) * effDens))
+          : Math.round(P.tLeaves * (isTip ? 1 : 0.5) * P.tLeafDensity);
+      const sizeScale = d < 1 ? Math.min(2.6, Math.sqrt(P.tLeafDensity / effDens)) : 1;
       for (let k = 0; k < n; k++) {
         const tip = k === 0 && isTip;
         const t = tip ? 1 : lerp(P.tLeafStart, 1, rng.next());
@@ -4125,7 +4140,7 @@ export function genTree(rng: RNG) {
           base: s.p,
           dir: ld,
           roll: rng.next() * Math.PI * 2,
-          h: (P.tLeafSize / Math.sqrt(P.tLeafDensity)) * rng.jitter(1, P.tLeafVar),
+          h: (P.tLeafSize / Math.sqrt(P.tLeafDensity)) * sizeScale * rng.jitter(1, P.tLeafVar),
           w: P.tLeafWidth,
           tint: cardTint(rng),
           pr: rng.next(),
@@ -4235,7 +4250,7 @@ export function genTree(rng: RNG) {
           dir,
           side,
           bend: P.tFrondDroop * DEG * rng.jitter(1, 0.25) * lerp(1.1, 0.7, k / n),
-          segs: P.tFrondSegs,
+          segs: realDetail() < 1 ? Math.max(2, Math.round(P.tFrondSegs * lerp(0.3, 1, realDetail()))) : P.tFrondSegs,
           h: len,
           w: P.tLeafWidth,
           tint: cardTint(rng),
@@ -4258,7 +4273,8 @@ export function genTree(rng: RNG) {
   }
   if (!palm && P.tLeaves > 0 && P.tFill > 0 && cards.length) {
     const frng = new RNG(P.seed * 3 + 7);
-    const nFill = age < 1 ? Math.round(P.tFill * age) : P.tFill;
+    const nFillBase = age < 1 ? Math.round(P.tFill * age) : P.tFill;
+    const nFill = realDetail() < 1 ? Math.round(nFillBase * realDetail()) : nFillBase;
     for (let i = 0; i < nFill; i++) {
       const u = randUnit(frng);
       const pos = center.clone().add(u.clone().multiply(radii).multiplyScalar(frng.range(0.15, 0.65)));
@@ -4361,7 +4377,8 @@ function addCardX(
 ) {
   const { center, fold, cross, atlas, enAt, vc } = ctx;
   const jf = (k: number) => 1 + P.cVar * (hashV(c.base, k) * 2 - 1);
-  const lk = [1, 0.6, 0.35][lod];
+  const d = realDetail();
+  const lk = [1, 0.6, 0.35][lod] * (d < 1 ? lerp(0.25, 1, d) : 1);
   const segsL = Math.max(1, Math.round(P.cSegsL * lk));
   const segsW = Math.max(1, Math.round(P.cSegsW * lk));
   let R = segsL + 1;
@@ -4496,7 +4513,8 @@ function buildCards(
   const mb = new MeshBuilder(true);
   const tint = new THREE.Color(P.tint);
   const col = new THREE.Color();
-  const fold = P.mode === 'bush' ? P.bFold : P.tFold;
+  const d = realDetail();
+  const fold = d <= 0.35 ? 0 : P.mode === 'bush' ? P.bFold : P.tFold;
   const cross = P.mode === 'bush' ? P.bCross : P.tCross;
   const custom = cardsCustom();
   const atlas = curAtlas();
@@ -4853,7 +4871,9 @@ function autoCoreTex(atlas: Atlas) {
 // sky. Colour, darkening and normals follow the same rules as the cards around
 // it, so the core reads as more leaves rather than a separate blob.
 function buildCanopyCore(h: CanopyHull, lod: number, center: THREE.Vector3, radii: THREE.Vector3) {
-  const m = hullSurface(h, P.cCoreSize, [2, 2, 1][lod]);
+  const d = realDetail();
+  const coreSub = d < 0.35 ? 0 : d < 0.7 ? 1 : [2, 2, 1][lod];
+  const m = hullSurface(h, P.cCoreSize, coreSub);
   const enAt = canopyNormalFn(center, radii, h);
   const aoAt = canopyAOFn(center, radii, h);
   const textured = P.cCoreTex !== 'flat';
@@ -5070,7 +5090,9 @@ function nodeRings(S: RingSample[], sp: number, bulge: number): RingSample[] {
 function buildBark(branches: BranchSpec[], lod: number, o: { radial?: number; skipTwigs?: boolean; flat?: boolean; useBarkMat?: boolean } = {}) {
   const mb = new MeshBuilder(false);
   const parts: Record<string, number> = { trunk: 0, branches: 0, roots: 0 };
-  const radialBase = Math.max(3, Math.round((o.radial || P.tRadial) * (o.radial ? [1, 0.75, 0.6] : [1, 0.6, 0.4])[lod]));
+  const d = realDetail();
+  const rawRadial = o.radial ? o.radial : d < 1 ? Math.max(3, Math.round(P.tRadial * lerp(0.35, 1, d))) : P.tRadial;
+  const radialBase = Math.max(3, Math.round(rawRadial * (o.radial ? [1, 0.75, 0.6] : [1, 0.6, 0.4])[lod]));
   const step = lod + 1;
   const butt = P.tButtress > 0 && P.tButtressAmt > 0;
   const flut = P.tFlutes > 0 && P.tFluteDepth > 0;
@@ -5087,7 +5109,7 @@ function buildBark(branches: BranchSpec[], lod: number, o: { radial?: number; sk
   };
   for (const br of branches) {
     if (!br.root && !br.drawn && lod === 2 && br.level === P.tLevels && P.tLevels >= 2) continue;
-    if (!br.root && !br.drawn && o.skipTwigs && br.level === P.tLevels) continue;
+    if (!br.root && !br.drawn && (o.skipTwigs || (d <= 0.35 && P.tLevels >= 2 && P.tLeaves > 0)) && br.level === P.tLevels) continue;
     let radial = Math.max(3, Math.round(radialBase * Math.pow(P.tRadialFall, br.level)));
     if (br.root) radial = Math.max(4, Math.round(radialBase * 0.8));
     const n = br.pts.length;
@@ -5096,7 +5118,7 @@ function buildBark(branches: BranchSpec[], lod: number, o: { radial?: number; sk
     if (idx[idx.length - 1] !== n - 1) idx.push(n - 1);
     const isTrunk = !br.root && br.level === 0;
     const feat = isTrunk && (P.tOval > 0 || flut || butt || P.tTwist !== 0);
-    if (feat && (flut || butt)) {
+    if (feat && (flut || butt) && d >= 0.85) {
       radial = Math.max(radial, Math.round(Math.max(flut ? nF * 3 : 0, butt ? nB * 4 : 0) * [1, 0.75, 0.6][lod]));
     }
     let S = idx.map((i) => ({
@@ -6148,6 +6170,7 @@ export function buildRockMeshes(lod: number): THREE.Mesh[] {
       const lodK = Math.sqrt(1 / Math.max(0.01, [1, P.rLod1, P.rLod2][lod]));
       const draftK = rockDraft && rockPreview ? 2 : 1;
       let cell: number;
+      const d = realDetail();
       if (P.rTris > 0) {
         let area = 0;
         for (const ch of chunks) {
@@ -6158,16 +6181,22 @@ export function buildRockMeshes(lod: number): THREE.Mesh[] {
             }
           }
         }
-        cell = Math.sqrt((2.7 * area) / (P.rTris / n));
+        const targetTris = d < 1 ? Math.max(40, Math.round(P.rTris * d * d)) : P.rTris;
+        cell = Math.sqrt((2.7 * area) / (targetTris / n));
       } else {
+        const effRes = d < 1 ? Math.max(6, Math.round(lerp(8, Math.max(10, P.rRes), d * d))) : Math.max(6, P.rRes);
         cell =
           Math.max(ext.x, ext.y, ext.z) /
-          (Math.max(10, P.rRes) * Math.max(0.35, 1 / Math.cbrt(n)) * (P.rKind === 'columns' ? 0.75 : 1));
+          (effRes * Math.max(0.35, 1 / Math.cbrt(n)) * (P.rKind === 'columns' ? 0.75 : 1));
       }
       cell *= lodK * draftK;
       cell = Math.max(cell, Math.max(ext.x, ext.y, ext.z) / 240);
       while ((ext.x / cell) * (ext.z / cell) * 4 * n > ROCK_TRI_BUDGET * (lod ? 0.4 : 1)) cell *= 1.15;
-      const { pos, idx } = surfaceNets(f, bmin, bmax, cell);
+      let { pos, idx } = surfaceNets(f, bmin, bmax, cell);
+      if (idx.length === 0) {
+        cell *= 0.7;
+        ({ pos, idx } = surfaceNets(f, bmin, bmax, cell));
+      }
       const h = cell * 0.5;
       let y0 = Infinity;
       let y1 = -Infinity;
@@ -12698,7 +12727,61 @@ export function setStyle(v: ForgeStyle) {
   schedule();
 }
 
+function realDetail(): number {
+  return P.style === 'cards' ? clamp(P.polyDetail ?? 1, 0.05, 1) : 1;
+}
+
+export function applyPolyPreset(level: 'full' | 'mid' | 'low' | 'ultra') {
+  if (level === 'full') {
+    P.polyDetail = 1;
+    P.nMode = 'default';
+  } else if (level === 'mid') {
+    P.polyDetail = 0.55;
+    P.nMode = 'default';
+  } else if (level === 'low') {
+    P.polyDetail = 0.25;
+    P.nMode = 'hard';
+  } else {
+    P.polyDetail = 0.1;
+    P.nMode = 'hard';
+  }
+  draftRock();
+  schedule();
+  notify();
+}
+
 export const SECTIONS: SectionDef[] = [
+  {
+    id: 'poly',
+    title: 'Polygons & faces',
+    show: () => P.style === 'cards' && P.mode !== 'nodes',
+    open: true,
+    controls: [
+      IN('polyPresets', 'Quick poly level'),
+      SL('polyDetail', 'Polygon detail', 0.05, 1, 0.05),
+      SL('tRadial', 'Trunk radial faces', 3, 24, 1, { show: isTree }),
+      SL('tSegs', 'Branch length segs', 2, 30, 1, { show: isTree }),
+      SL('tLevels', 'Branch levels', 0, 3, 1, { show: () => isTree() && !isPalm() }),
+      SL('tLeafDensity', 'Leaf card density', 0.08, 5, 0.02, { show: () => isTree() && !isPalm() }),
+      SL('tFrondSegs', 'Frond segments', 2, 16, 1, { show: () => isTree() && isPalm() }),
+      SL('bCount', 'Leaf cards', 1, 1500, 1, { show: () => P.mode === 'bush' }),
+      SL('bDensity', 'Card density', 0.08, 5, 0.02, { show: () => P.mode === 'bush' }),
+      SL('cSegsL', 'Card length segs', 1, 8, 1, {
+        show: () => (P.mode === 'bush' || (isTree() && !isPalm())) && P.cShape !== 'mesh',
+      }),
+      SL('cSegsW', 'Card width segs', 1, 6, 1, {
+        show: () => (P.mode === 'bush' || (isTree() && !isPalm())) && P.cShape !== 'mesh',
+      }),
+      SL('gCount', 'Blade count', 1, 400, 1, { show: () => P.mode === 'grass' }),
+      SL('gSegs', 'Blade segments', 1, 10, 1, { show: () => P.mode === 'grass' }),
+      SL('rPlanes', 'Cut planes (facets)', 4, 40, 1, { show: () => P.mode === 'rock' }),
+      SL('rTris', 'Triangle target (0 = auto)', 0, 200000, 50, { show: () => P.mode === 'rock' }),
+      SL('rRes', 'Mesh resolution', 6, 220, 1, { show: () => P.mode === 'rock' && !(P.rTris > 0) }),
+      BO('backfaces', 'Back faces', { show: () => !isRock() }),
+      OP('nMode', 'Face shading', { Smooth: 'default', Auto: 'auto', 'Hard faces': 'hard' }, { show: () => P.mode !== 'grass' }),
+      SL('nAngle', 'Smooth angle °', 0, 180, 1, { show: () => P.mode !== 'grass' && P.nMode === 'auto' }),
+    ],
+  },
   {
     id: 'img',
     title: 'Image / sprite sheet',
@@ -12911,7 +12994,7 @@ export const SECTIONS: SectionDef[] = [
       SL('bSizeVar', 'Size variation', 0, 1, 0.01),
       SL('bShell', 'Surface vs volume', 0, 1, 0.01),
       SL('bOutward', 'Face outward', 0, 1, 0.01),
-      SL('bDensity', 'Density (more, smaller)', 0.3, 5, 0.05),
+      SL('bDensity', 'Density (more, smaller)', 0.08, 5, 0.02),
       SL('bFold', 'Card fold', 0, 0.6, 0.01),
       BO('bCross', 'Crossed cards'),
     ],
@@ -12956,7 +13039,7 @@ export const SECTIONS: SectionDef[] = [
       SL('tTaper', 'Tip radius ratio', 0.02, 1, 0.01),
       SL('tNodes', 'Joints every (m), 0 = off', 0, 2, 0.05),
       SL('tNodeBulge', 'Joint ring bulge', 0, 0.5, 0.01, { show: () => P.tNodes > 0 }),
-      SL('tSegs', 'Length segments', 3, 30, 1),
+      SL('tSegs', 'Length segments', 2, 30, 1),
       SL('tRadial', 'Radial segments', 3, 24, 1),
     ],
   },
@@ -13117,7 +13200,7 @@ export const SECTIONS: SectionDef[] = [
       SL('tLeafAngle', 'Angle from twig °', 0, 110, 1),
       BO('tLeavesOnParent', 'Also on parent branches'),
       SL('tLeafHang', 'Hang down', 0, 1, 0.01),
-      SL('tLeafDensity', 'Density (more, smaller)', 0.3, 5, 0.05),
+      SL('tLeafDensity', 'Density (more, smaller)', 0.08, 5, 0.02),
       SL('tFold', 'Card fold', 0, 0.6, 0.01),
       BO('tCross', 'Crossed cards'),
       SL('tFill', 'Inner filler cards', 0, 80, 1),
@@ -13334,8 +13417,8 @@ export const SECTIONS: SectionDef[] = [
       SL('rBevelSegLow', 'Bevel segments', 0, 4, 1, { show: () => rockStyle() === 'lowpoly' }),
       SL('rBevelSeg', 'Bevel segments', 0, 4, 1, { show: () => rockStyle() === 'stylized' }),
       SL('rLodCuts', 'LOD2 cuts kept', 0.2, 1, 0.05, { show: () => !realRock() }),
-      SL('rTris', 'Triangle target (0 = use resolution)', 0, 200000, 500, { show: realRock }),
-      SL('rRes', 'Resolution (cells across)', 16, 220, 1, { show: () => realRock() && !(P.rTris > 0) }),
+      SL('rTris', 'Triangle target (0 = use resolution)', 0, 200000, 50, { show: realRock }),
+      SL('rRes', 'Resolution (cells across)', 6, 220, 1, { show: () => realRock() && !(P.rTris > 0) }),
       SL('rLod1', 'LOD1 triangles (fraction)', 0.02, 1, 0.01, { show: realRock }),
       SL('rLod2', 'LOD2 triangles (fraction)', 0.01, 1, 0.01, { show: realRock }),
     ],
@@ -15047,6 +15130,7 @@ if (typeof window !== 'undefined') {
       isPs1Look,
       setPs1Look,
       togglePs1Look,
+      applyPolyPreset,
       showInfo,
       memberScreenPos,
       pickAt: (x: number, y: number) => pickMemberAtFn(x, y),

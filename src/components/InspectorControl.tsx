@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  applyPolyPreset,
   BUDGET_KEYS,
   clamp,
   commitControl,
@@ -7,6 +8,7 @@ import {
   decimalsOf,
   finishControl,
   getObj,
+  P,
   partsTotal,
 } from '../engine/forgeEngine';
 import type { ControlDef } from '../engine/types';
@@ -278,6 +280,54 @@ const BudgetInfoControl: React.FC<{ control: ControlDef }> = ({ control }) => {
   );
 };
 
+const POLY_PRESETS: ['full' | 'mid' | 'low' | 'ultra', string][] = [
+  ['full', 'Full'],
+  ['mid', 'Mid'],
+  ['low', 'Low'],
+  ['ultra', 'Ultra'],
+];
+
+const PolyPresetsControl: React.FC<{ control: ControlDef }> = ({ control }) => {
+  const t = partsTotal(current);
+  let tot = 0;
+  for (const k in t) tot += t[k];
+  const d = P.polyDetail ?? 1;
+  const activeKey =
+    d >= 0.95 && P.nMode === 'default'
+      ? 'full'
+      : Math.abs(d - 0.55) < 0.03 && P.nMode === 'default'
+        ? 'mid'
+        : Math.abs(d - 0.25) < 0.03 && P.nMode === 'hard'
+          ? 'low'
+          : d <= 0.12 && P.nMode === 'hard'
+            ? 'ultra'
+            : '';
+
+  return (
+    <div className="row">
+      <div className="lbl">
+        <span>{control.label}</span>
+        <span className="val" style={{ cursor: 'default', fontFamily: 'var(--mono)' }}>
+          {Math.round(tot).toLocaleString()} tris
+        </span>
+      </div>
+      <div className="seg full" role="group" aria-label={control.label}>
+        {POLY_PRESETS.map(([k, lbl]) => (
+          <button
+            key={k}
+            type="button"
+            data-poly-preset={k}
+            className={activeKey === k ? 'on' : ''}
+            onClick={() => applyPolyPreset(k)}
+          >
+            {lbl}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+};
+
 export const ControlRow: React.FC<ControlRowProps> = ({ control }) => {
   if (control.show && !control.show()) return null;
 
@@ -305,7 +355,11 @@ export const ControlRow: React.FC<ControlRowProps> = ({ control }) => {
     case 't':
       return <TextControl control={control as ControlDef} />;
     case 'i':
-      return <BudgetInfoControl control={control as ControlDef} />;
+      return control.key === 'polyPresets' ? (
+        <PolyPresetsControl control={control as ControlDef} />
+      ) : (
+        <BudgetInfoControl control={control as ControlDef} />
+      );
     case 'k':
       return <CurveEditor control={control as ControlDef} />;
     default:

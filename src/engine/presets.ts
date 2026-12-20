@@ -272,6 +272,7 @@ export const P0: ForgeParams = {
   tDeadLow: 0,
   nMode: 'default',
   nAngle: 40,
+  polyDetail: 1,
   // pieces
   pieceMode: 'mix',
   split: true,
