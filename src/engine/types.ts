@@ -66,7 +66,7 @@ export interface ForgeParams {
   tBlobLump: number;
   tTiers: number;
   tConeR: number;
-  tCanopy: 'auto' | 'blobs' | 'hull' | 'cones';
+  tCanopy: 'auto' | 'blobs' | 'hull' | 'cones' | 'skirts' | 'pads';
   gColor: string;
   gColor2: string;
   seed: number;
@@ -331,6 +331,14 @@ export interface ForgeParams {
   tTrunkShade: 'auto' | 'flat' | 'smooth';
   tConeOverlap: number;
   tConeDroop: number;
+  /** Enable textured bark and procedural textured foliage in low-poly / stylized modes. */
+  tSolidTex: boolean;
+  /** Rim serration / jagged bough lobe amplitude (0..1) for skirts and pads canopies. */
+  tSkirtJagged: number;
+  /** Snap trunk top into a jagged splintered deadwood snag crown (0..1). */
+  tSnapTop: number;
+  /** Trunk height fraction (0..1) below which branches are bare/dead. */
+  tDeadLow: number;
   nMode: 'default' | 'auto' | 'hard';
   nAngle: number;
   // pieces

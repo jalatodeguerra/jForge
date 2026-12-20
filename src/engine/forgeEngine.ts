@@ -595,7 +595,7 @@ export function makeLeafAtlas(kind = 'broad'): Atlas {
   return a;
 }
 
-export function makeBarkTex(style = 'brown') {
+export function makeBarkTex(style = 'brown', snow = 0, snowColor = '#f4f8ff') {
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 512;
@@ -704,7 +704,259 @@ export function makeBarkTex(style = 'brown') {
       wrapLine(px, py, rng.sym() * 6, len);
     }
   }
+  if (snow > 0) {
+    const s = clamp(snow, 0, 1);
+    const sc = new THREE.Color(snowColor);
+    const sr = Math.round(sc.r * 255);
+    const sg = Math.round(sc.g * 255);
+    const sb = Math.round(sc.b * 255);
+    const frostR = Math.round(lerp(sr, 165, 0.35));
+    const frostG = Math.round(lerp(sg, 185, 0.35));
+    const frostB = Math.round(lerp(sb, 208, 0.35));
+    const sRng = new RNG(97);
+    const birch = style === 'birch';
+    if (!birch) {
+      x.fillStyle = `rgba(${frostR},${frostG},${frostB},${0.1 * s})`;
+      x.fillRect(0, 0, 256, 512);
+    }
+    const nStreaks = Math.round((birch ? 55 : 100) + (birch ? 90 : 190) * s);
+    for (let i = 0; i < nStreaks; i++) {
+      const px = sRng.next() * 256;
+      const py = sRng.next() * 512;
+      const len = sRng.range(18, birch ? 65 : 95);
+      const a = sRng.range(0.14, birch ? 0.32 : 0.48) * s;
+      x.strokeStyle = i % 3 === 0 ? `rgba(${sr},${sg},${sb},${a})` : `rgba(${frostR},${frostG},${frostB},${a * 0.85})`;
+      x.lineWidth = sRng.range(2, birch ? 6 : 10);
+      wrapLine(px, py, sRng.sym() * 4, len);
+    }
+    const nPatch = Math.round((birch ? 18 : 40) + (birch ? 35 : 115) * s);
+    for (let i = 0; i < nPatch; i++) {
+      const px = sRng.next() * 256;
+      const py = sRng.next() * 512;
+      const rx = sRng.range(4, birch ? 11 : 18);
+      const ry = sRng.range(6, birch ? 16 : 28);
+      const a = sRng.range(0.22, birch ? 0.42 : 0.65) * s;
+      x.fillStyle = i % 2 === 0 ? `rgba(${sr},${sg},${sb},${a})` : `rgba(${frostR},${frostG},${frostB},${a * 0.9})`;
+      for (const ox of [-256, 0, 256]) {
+        for (const oy of [-512, 0, 512]) {
+          x.beginPath();
+          x.ellipse(px + ox, py + oy, rx, ry, 0, 0, Math.PI * 2);
+          x.fill();
+        }
+      }
+    }
+  }
   return finishTex(new THREE.CanvasTexture(c), true);
+}
+
+/**
+ * Procedural seamless conifer bough skirt / pad texture (`v = 1` apex/snow, `v = 0` jagged needle fringe).
+ * Wraps horizontally so cones, skirts, and pads tile seamlessly with alpha-cutout hanging tips.
+ */
+function makeSkirtTex(
+  leafColor: string,
+  leafColor2: string,
+  snow: number,
+  snowColor: string,
+  season: ForgeParams['tSeason']
+) {
+  const W = 256;
+  const H = 256;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const x = c.getContext('2d')!;
+  const rng = new RNG(211);
+  const c1 = new THREE.Color(leafColor);
+  const c2 = new THREE.Color(leafColor2);
+  if (season !== 'summer' && season !== 'winter') {
+    const [r1, g1, b1] = seasonPx(c1.r, c1.g, c1.b, season);
+    const [r2, g2, b2] = seasonPx(c2.r, c2.g, c2.b, season);
+    c1.setRGB(r1, g1, b1);
+    c2.setRGB(r2, g2, b2);
+  }
+  const colToArr = (col: THREE.Color, mul = 1) => [
+    Math.round(clamp(col.r * mul, 0, 1) * 255),
+    Math.round(clamp(col.g * mul, 0, 1) * 255),
+    Math.round(clamp(col.b * mul, 0, 1) * 255),
+  ];
+  const rgb = (a: number[], alpha = 1) =>
+    alpha >= 1 ? `rgb(${a[0]},${a[1]},${a[2]})` : `rgba(${a[0]},${a[1]},${a[2]},${alpha})`;
+  const darkBase = colToArr(c1, 0.72);
+  const midLeaf = colToArr(c1, 1.05);
+  const lightLeaf = colToArr(c2, 1.15);
+  const s = clamp(snow, 0, 1);
+
+  // Seamless jagged needle lobe fringe along bottom (`v = 0`)
+  const edgeY = (u: number) => {
+    const lobe = Math.pow(0.5 + 0.5 * Math.sin(u * Math.PI * 2 * 6 + 0.4), 0.72);
+    const sub = 0.5 + 0.5 * Math.sin(u * Math.PI * 2 * 18 + 1.7);
+    const jag = 0.5 + 0.5 * Math.sin(u * Math.PI * 2 * 30 + 2.9);
+    return H * (0.62 + 0.24 * lobe + 0.065 * sub + 0.025 * jag);
+  };
+  const snowY = (u: number) => {
+    const base = H * lerp(0.14, 0.7, s);
+    const lobeS = Math.sin(u * Math.PI * 2 * 6 + 0.4);
+    const bump = Math.sin(u * Math.PI * 2 * 12 + 2.1);
+    const fine = Math.sin(u * Math.PI * 2 * 24 + 0.9);
+    return clamp(base + H * (0.095 * lobeS + 0.045 * bump + 0.02 * fine) * Math.min(1, s * 1.45), 0, H * 0.87);
+  };
+
+  x.clearRect(0, 0, W, H);
+  // Base dark pine interior silhouette
+  x.beginPath();
+  x.moveTo(0, 0);
+  x.lineTo(W, 0);
+  for (let px = W; px >= 0; px -= 2) x.lineTo(px, edgeY(px / W));
+  x.closePath();
+  const baseGrad = x.createLinearGradient(0, 0, 0, H);
+  baseGrad.addColorStop(0, rgb(colToArr(c1, 0.45)));
+  baseGrad.addColorStop(0.55, rgb(darkBase));
+  baseGrad.addColorStop(1, rgb(midLeaf));
+  x.fillStyle = baseGrad;
+  x.fill();
+
+  // Dense downward-fanning needle sprays across opaque body and protruding fringe tips
+  x.lineCap = 'round';
+  for (let i = 0; i < 460; i++) {
+    const px = rng.next() * W;
+    const ey = edgeY(px / W);
+    const frac = rng.next();
+    const py = lerp(0, ey - 8, frac);
+    const len = lerp(16, 30, frac) * rng.range(0.75, 1.28);
+    const fan = rng.sym() * 0.65;
+    const mix = clamp(frac * 0.7 + rng.next() * 0.45, 0, 1);
+    const rr = Math.round(lerp(darkBase[0], lightLeaf[0], mix) * rng.range(0.82, 1.12));
+    const gg = Math.round(lerp(darkBase[1], lightLeaf[1], mix) * rng.range(0.82, 1.12));
+    const bb = Math.round(lerp(darkBase[2], lightLeaf[2], mix) * rng.range(0.82, 1.12));
+    x.strokeStyle = `rgb(${clamp(rr, 0, 255)},${clamp(gg, 0, 255)},${clamp(bb, 0, 255)})`;
+    x.lineWidth = rng.range(2.2, 5.4);
+    for (const ox of [-W, 0, W]) {
+      x.beginPath();
+      x.moveTo(px + ox, py);
+      x.lineTo(px + ox + Math.sin(fan) * len * 0.72, Math.min(H - 1, py + Math.cos(fan) * len));
+      x.stroke();
+    }
+  }
+  // Sharp hanging needle spikes along the lobe fringe
+  for (let i = 0; i < 120; i++) {
+    const px = (i / 120) * W + rng.sym() * 1.5;
+    const ey = edgeY(px / W);
+    const len = rng.range(6, 19);
+    const fan = rng.sym() * 0.32;
+    const bright = i % 3 === 0 ? lightLeaf : midLeaf;
+    x.strokeStyle = rgb(bright);
+    x.lineWidth = rng.range(2.0, 4.2);
+    for (const ox of [-W, 0, W]) {
+      x.beginPath();
+      x.moveTo(px + ox, ey - 10);
+      x.lineTo(px + ox + Math.sin(fan) * len * 0.6, Math.min(H - 1, ey + len * 0.72));
+      x.stroke();
+    }
+  }
+
+  if (s > 0) {
+    const sc = new THREE.Color(snowColor);
+    const snowTop = colToArr(sc, 1.0);
+    const snowMid = [
+      Math.round(lerp(snowTop[0], 195, 0.25)),
+      Math.round(lerp(snowTop[1], 210, 0.25)),
+      Math.round(lerp(snowTop[2], 228, 0.25)),
+    ];
+    const snowShad = [
+      Math.round(lerp(snowTop[0], 122, 0.5)),
+      Math.round(lerp(snowTop[1], 144, 0.5)),
+      Math.round(lerp(snowTop[2], 168, 0.5)),
+    ];
+
+    // Cool blue-gray shadow lip right underneath snow blanket
+    x.beginPath();
+    x.moveTo(0, 0);
+    x.lineTo(W, 0);
+    for (let px = W; px >= 0; px -= 2) {
+      const u = px / W;
+      x.lineTo(px, Math.min(edgeY(u) - 4, snowY(u) + 12));
+    }
+    x.closePath();
+    x.fillStyle = rgb(snowShad, 0.85);
+    x.fill();
+
+    // Thick clumpy snow blanket down to snowY(u)
+    x.beginPath();
+    x.moveTo(0, 0);
+    x.lineTo(W, 0);
+    for (let px = W; px >= 0; px -= 2) {
+      const u = px / W;
+      x.lineTo(px, Math.min(edgeY(u) - 7, snowY(u)));
+    }
+    x.closePath();
+    const sGrad = x.createLinearGradient(0, 0, 0, H * 0.85);
+    sGrad.addColorStop(0, rgb(snowTop));
+    sGrad.addColorStop(0.65, rgb(snowTop));
+    sGrad.addColorStop(1, rgb(snowMid));
+    x.fillStyle = sGrad;
+    x.fill();
+
+    // Subtle chunky texture mottling inside snow cap
+    for (let i = 0; i < 140; i++) {
+      const px = rng.next() * W;
+      const sy = snowY(px / W);
+      const py = rng.next() * sy;
+      x.fillStyle = i % 2 === 0 ? rgb(snowTop, 0.55) : rgb(snowMid, 0.45);
+      const rx = rng.range(5, 16);
+      const ry = rng.range(4, 12);
+      for (const ox of [-W, 0, W]) {
+        x.beginPath();
+        x.ellipse(px + ox, py, rx, ry, 0, 0, Math.PI * 2);
+        x.fill();
+      }
+    }
+
+    // Small dark pine needle tufts poking up through lighter snow
+    if (s < 0.88) {
+      const nPoke = Math.round(lerp(65, 12, s));
+      for (let i = 0; i < nPoke; i++) {
+        const px = rng.next() * W;
+        const sy = snowY(px / W);
+        const py = sy - rng.range(4, 34 * (1 - s * 0.5));
+        if (py < 18) continue;
+        x.strokeStyle = i % 2 === 0 ? rgb(darkBase) : rgb(midLeaf);
+        x.lineWidth = rng.range(2.2, 4.8);
+        const len = rng.range(7, 17);
+        const fan = rng.sym() * 0.55;
+        for (const ox of [-W, 0, W]) {
+          x.beginPath();
+          x.moveTo(px + ox, py);
+          x.lineTo(px + ox + Math.sin(fan) * len, py + Math.cos(fan) * len);
+          x.stroke();
+        }
+      }
+    }
+
+    // Scattered frost specks along hanging needle tips beneath snow edge
+    const nFrost = Math.round(55 + 95 * s);
+    for (let i = 0; i < nFrost; i++) {
+      const px = rng.next() * W;
+      const u = px / W;
+      const sy = snowY(u);
+      const ey = edgeY(u);
+      if (ey <= sy + 4) continue;
+      const py = lerp(sy - 4, ey - 2, Math.pow(rng.next(), 1.35));
+      x.fillStyle = i % 3 === 0 ? rgb(snowTop, 0.9) : rgb(snowMid, 0.72);
+      const r = rng.range(1.8, 4.4);
+      for (const ox of [-W, 0, W]) {
+        x.fillRect(px + ox - r * 0.6, py - r * 0.5, r * 1.2, r * 1.6);
+      }
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.flipY = true;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 export function rectPiece(x0: number, y0: number, x1: number, y1: number, W: number, H: number): Piece {
@@ -1186,7 +1438,7 @@ function lowResOf(src: THREE.Texture): THREE.Texture {
   if (!W || !H) return src;
   const [w, h] = texTarget(W, H, P.previewLod | 0);
   if (w >= W && h >= H) return src;
-  const key = `${w}x${h}|${src.version}`;
+  const key = `${w}x${h}|${src.version}|${P.texAlphaBinary ? P.alphaCut : ''}`;
   const hit = lowResCache.get(src);
   if (hit && hit.key === key) return hit.tex;
   let t: THREE.Texture;
@@ -1202,6 +1454,26 @@ function lowResOf(src: THREE.Texture): THREE.Texture {
       x.drawImage(img, 0, 0, w, h);
     } catch {
       return src;
+    }
+    if (P.texAlphaBinary) {
+      try {
+        const id = x.getImageData(0, 0, w, h);
+        const d = id.data;
+        let hasAlpha = false;
+        for (let i = 3; i < d.length; i += 4) {
+          if (d[i] < 250) {
+            hasAlpha = true;
+            break;
+          }
+        }
+        if (hasAlpha) {
+          const cut = P.alphaCut * 255;
+          for (let i = 3; i < d.length; i += 4) d[i] = d[i] >= cut ? 255 : 0;
+          x.putImageData(id, 0, 0);
+        }
+      } catch {
+        // tainted canvas — leave untouched
+      }
     }
     t = new THREE.CanvasTexture(c);
   }
@@ -1321,6 +1593,11 @@ export async function patchGLB(buf: ArrayBuffer, lod = 0) {
     } else {
       const im = json.images[src];
       if (im.bufferView == null) continue;
+      if (nearestOn()) {
+        const si = json.textures[ti].sampler;
+        const smp = json.samplers?.[si] || {};
+        json.samplers[si] = { ...smp, magFilter: 9728, minFilter: 9984 };
+      }
       const bv = json.bufferViews[im.bufferView];
       const raw = bin.subarray(bv.byteOffset || 0, (bv.byteOffset || 0) + bv.byteLength);
       const bmp = await createImageBitmap(new Blob([raw], { type: im.mimeType || 'image/png' }));
@@ -1331,6 +1608,12 @@ export async function patchGLB(buf: ArrayBuffer, lod = 0) {
       const x = c.getContext('2d')!;
       x.imageSmoothingQuality = 'high';
       x.drawImage(bmp, 0, 0, w, h);
+      if (P.texAlphaBinary && m.alphaMode === 'MASK') {
+        const id = x.getImageData(0, 0, w, h);
+        const cut = P.alphaCut * 255;
+        for (let i = 3; i < id.data.length; i += 4) id.data[i] = id.data[i] >= cut ? 255 : 0;
+        x.putImageData(id, 0, 0);
+      }
       const jpg = P.texOpaqueFmt === 'jpeg' && (!m.alphaMode || m.alphaMode === 'OPAQUE');
       const blob = await new Promise<Blob>((r) => c.toBlob((bl) => r(bl!), jpg ? 'image/jpeg' : 'image/png', P.texJpegQ));
       const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -1405,6 +1688,8 @@ export const state: {
   rockRoughnessTex: THREE.Texture | null;
   rockAoTex: THREE.Texture | null;
   coreTex: THREE.Texture | null;
+  skirtTex: THREE.Texture | null;
+  skirtBuilt: string | null;
   /** Custom leaf model (cShape 'mesh') */
   leafMesh: LeafMesh | null;
 } = (() => {
@@ -1423,6 +1708,8 @@ export const state: {
     rockRoughnessTex: null,
     rockAoTex: null,
     coreTex: null,
+    skirtTex: null,
+    skirtBuilt: null,
     leafMesh: null,
   };
 })();
@@ -1435,6 +1722,7 @@ export const mats = {
   leaf: new THREE.MeshStandardMaterial({ name: 'LeafCard', vertexColors: true, roughness: 0.8, metalness: 0 }),
   bark: new THREE.MeshStandardMaterial({ name: 'Bark', roughness: 0.95, metalness: 0 }),
   solid: new THREE.MeshStandardMaterial({ name: 'Foliage', vertexColors: true, roughness: 0.85, metalness: 0 }),
+  solidTex: new THREE.MeshStandardMaterial({ name: 'SolidFoliage', vertexColors: true, roughness: 0.88, metalness: 0, side: THREE.DoubleSide }),
   core: new THREE.MeshStandardMaterial({ name: 'CanopyCore', vertexColors: true, roughness: 0.9, metalness: 0 }),
   trunk: new THREE.MeshStandardMaterial({ name: 'Trunk', roughness: 0.9, metalness: 0 }),
   rock: new THREE.MeshStandardMaterial({ name: 'Rock', vertexColors: true, roughness: 0.92, metalness: 0 }),
@@ -1450,10 +1738,24 @@ export function syncMaterials(preview = true) {
     setLeafBase(makeLeafAtlas(P.tLeafSheet));
     changed = true;
   }
-  if (!state.barkCustom && state.barkBuilt !== P.tBarkStyle) {
+  const barkKey = `${P.tBarkStyle}|${Math.round(clamp(P.tSnow, 0, 1) * 10)}|${P.tSnowColor}`;
+  if (!state.barkCustom && state.barkBuilt !== barkKey) {
     if (state.bark) state.bark.dispose();
-    state.bark = makeBarkTex(P.tBarkStyle);
-    state.barkBuilt = P.tBarkStyle;
+    state.bark = makeBarkTex(P.tBarkStyle, clamp(P.tSnow, 0, 1), P.tSnowColor);
+    state.barkBuilt = barkKey;
+  }
+  if (P.tSolidTex && P.mode === 'tree') {
+    const skirtKey = `${P.tLeafColor}|${P.tLeafColor2}|${Math.round(clamp(P.tSnow, 0, 1) * 20)}|${P.tSnowColor}|${P.tSeason}`;
+    if (!state.skirtTex || state.skirtBuilt !== skirtKey) {
+      if (state.skirtTex) state.skirtTex.dispose();
+      state.skirtTex = makeSkirtTex(P.tLeafColor, P.tLeafColor2, clamp(P.tSnow, 0, 1), P.tSnowColor, P.tSeason);
+      state.skirtBuilt = skirtKey;
+    }
+    const sm = mats.solidTex;
+    sm.map = state.skirtTex;
+    sm.alphaTest = P.alphaCut;
+    sm.alphaToCoverage = !!P.alphaCov && !P.texAlphaBinary;
+    sm.needsUpdate = true;
   }
   for (const k of ['grass', 'leaf'] as const) {
     const m = mats[k];
@@ -2324,6 +2626,10 @@ interface BranchSpec {
   stub?: boolean;
   /** Drawn with the pen: always built, never broken off */
   drawn?: boolean;
+  /** Bare/dead lower branch: kept visible without foliage */
+  bare?: boolean;
+  /** Main trunk snapped at the top into a jagged snag */
+  snapped?: boolean;
 }
 
 function sampleBranch(br: BranchSpec, t: number) {
@@ -2484,7 +2790,8 @@ function snowOn(m: THREE.Mesh, mode: 'shell' | 'tint', mat?: THREE.Material): TH
     const h = Math.abs(Math.sin(pos.getX(r) * 12.9898 + pos.getZ(r) * 78.233 + pos.getY(r) * 37.719) * 43758.5453) % 1;
     return h <= amt;
   };
-  const thick = 0.012 + 0.05 * amt;
+  const thick = 0.004 + 0.014 * amt;
+  const barkThr = 1 - amt * 0.58;
   const uv = g.attributes.uv;
   const P3 = new Float32Array(triN * 9);
   const N3 = new Float32Array(triN * 9);
@@ -2492,16 +2799,29 @@ function snowOn(m: THREE.Mesh, mode: 'shell' | 'tint', mat?: THREE.Material): TH
   let o = 0;
   for (let t = 0; t < triN; t++) {
     const a = vi(t * 3), b = vi(t * 3 + 1), c = vi(t * 3 + 2);
-    if ((nor.getY(a) + nor.getY(b) + nor.getY(c)) / 3 <= thr) continue;
-    // Roots and the flare at the ground would turn into white spikes; the ground has the snow there.
-    if (!cards && Math.min(pos.getY(a), pos.getY(b), pos.getY(c)) < 0.15) continue;
+    if ((nor.getY(a) + nor.getY(b) + nor.getY(c)) / 3 <= (cards ? thr : barkThr)) continue;
+    // Skip triangles strictly underground while letting roots and buttress flares hold snow cleanly.
+    if (!cards && Math.max(pos.getY(a), pos.getY(b), pos.getY(c)) <= 0.01) continue;
     if (cards && !holds(a)) continue;
+    const tUse = cards ? thr : barkThr;
     for (const i of [a, b, c]) {
-      const w = smooth01(thr, Math.min(1, thr + 0.3), nor.getY(i));
-      const off = cards ? 0.006 + 0.01 * w : lerp(-0.004, thick, w);
-      P3[o * 3] = pos.getX(i) + nor.getX(i) * off;
-      P3[o * 3 + 1] = pos.getY(i) + nor.getY(i) * off + (cards ? 0.004 : 0);
-      P3[o * 3 + 2] = pos.getZ(i) + nor.getZ(i) * off;
+      const w = smooth01(tUse, Math.min(1, tUse + 0.3), nor.getY(i));
+      if (cards) {
+        const off = 0.006 + 0.01 * w;
+        P3[o * 3] = pos.getX(i) + nor.getX(i) * off;
+        P3[o * 3 + 1] = pos.getY(i) + nor.getY(i) * off + 0.004;
+        P3[o * 3 + 2] = pos.getZ(i) + nor.getZ(i) * off;
+      } else {
+        const yScale = clamp(pos.getY(i) / 0.18, 0.3, 1);
+        const off = (0.002 + thick * w) * yScale;
+        const lx = nor.getX(i) * 0.35;
+        const ly = nor.getY(i) * 0.35 + 0.65;
+        const lz = nor.getZ(i) * 0.35;
+        const ll = Math.hypot(lx, ly, lz) || 1;
+        P3[o * 3] = pos.getX(i) + (lx / ll) * off;
+        P3[o * 3 + 1] = Math.max(0.004, pos.getY(i) + (ly / ll) * off);
+        P3[o * 3 + 2] = pos.getZ(i) + (lz / ll) * off;
+      }
       N3[o * 3] = nor.getX(i);
       N3[o * 3 + 1] = nor.getY(i);
       N3[o * 3 + 2] = nor.getZ(i);
@@ -3031,6 +3351,9 @@ export function genTree(rng: RNG) {
       } else if (P.tBrTaperPow !== 1 || P.tBrTipMul !== 1) {
         r = radius * lerp(1, P.tTaper * P.tBrTipMul, Math.pow(t, P.tBrTaperPow));
       }
+      if (level === 0 && P.tSnapTop > 0 && t > 0.65) {
+        r = lerp(r, Math.max(r, radius * 0.42), P.tSnapTop * smooth01(0.65, 1, t));
+      }
       rad.push(r);
     }
     if (level === 0 && P.tFlare > 0) {
@@ -3060,14 +3383,20 @@ export function genTree(rng: RNG) {
       par: from?.par,
       pt: from?.pt,
     };
+    if (level === 0 && P.tSnapTop > 0) br.snapped = true;
+    if (!drawn && level >= 1 && P.tDeadLow > 0) {
+      if (level === 1 ? (from?.pt ?? 1) < P.tDeadLow : !!from?.par?.bare) br.bare = true;
+    }
     if (drawn) br.drawn = true;
-    else if (level >= 1 && level <= 2 && srng.next() < P.tStubs * 0.45) br.stub = true;
+    else if (br.bare && P.tStubs > 0 && srng.next() < Math.min(0.95, P.tStubs * 0.95)) br.stub = true;
+    else if (!br.bare && level >= 1 && level <= 2 && srng.next() < P.tStubs * 0.45) br.stub = true;
     branches.push(br);
     if (level < levels && !drawn?.kids) {
       const n = kids[level] || 0;
       const cl = level + 1;
       const st = P.tChildStart + (cl === 2 ? P.tStart2 : cl === 3 ? P.tStart3 : 0);
-      const en = (P as any)['tEnd' + cl] as number;
+      let en = (P as any)['tEnd' + cl] as number;
+      if (level === 0 && P.tSnapTop > 0) en = Math.min(en, 1 - P.tSnapTop * 0.22);
       const lenMul = cl === 2 ? P.tLenRatio2 : cl === 3 ? P.tLenRatio3 : 1;
       const radMul = cl === 2 ? P.tRadRatio2 : cl === 3 ? P.tRadRatio3 : 1;
       const angAdd = cl === 2 ? P.tAngle2 : cl === 3 ? P.tAngle3 : 0;
@@ -3109,7 +3438,7 @@ export function genTree(rng: RNG) {
     }
     const isTip = level === levels;
     const isParent = P.tLeavesOnParent && level === levels - 1 && level > 0;
-    if (!palm && P.tLeaves > 0 && (isTip || isParent)) {
+    if (!palm && P.tLeaves > 0 && !br.bare && (isTip || isParent)) {
       const n = Math.round(P.tLeaves * (isTip ? 1 : 0.5) * P.tLeafDensity);
       for (let k = 0; k < n; k++) {
         const tip = k === 0 && isTip;
@@ -4066,7 +4395,7 @@ function nodeRings(S: RingSample[], sp: number, bulge: number): RingSample[] {
   return out;
 }
 
-function buildBark(branches: BranchSpec[], lod: number, o: { radial?: number; skipTwigs?: boolean; flat?: boolean } = {}) {
+function buildBark(branches: BranchSpec[], lod: number, o: { radial?: number; skipTwigs?: boolean; flat?: boolean; useBarkMat?: boolean } = {}) {
   const mb = new MeshBuilder(false);
   const parts: Record<string, number> = { trunk: 0, branches: 0, roots: 0 };
   const radialBase = Math.max(3, Math.round((o.radial || P.tRadial) * (o.radial ? [1, 0.75, 0.6] : [1, 0.6, 0.4])[lod]));
@@ -4189,6 +4518,39 @@ function buildBark(branches: BranchSpec[], lod: number, o: { radial?: number; sk
         }
       }
     }
+    if (isTrunk && P.tSnapTop > 0 && S.length >= 2) {
+      const { p, r, T } = S[S.length - 1];
+      const B = V().crossVectors(T, N!);
+      const splRng = new RNG(P.seed * 131 + 17);
+      const heights: number[] = [];
+      const rScales: number[] = [];
+      for (let j = 0; j < radial; j++) {
+        heights.push(r * (0.5 + 2.6 * P.tSnapTop) * ((j % 2 === 0 ? 0.78 : 0.08) + splRng.next() * 0.62));
+        rScales.push(j % 2 === 0 ? 0.62 + splRng.next() * 0.24 : 0.85 + splRng.next() * 0.14);
+      }
+      const lastRing = base + (S.length - 1) * (radial + 1);
+      const splRing = mb.count;
+      for (let j = 0; j <= radial; j++) {
+        const jj = j % radial;
+        const ang = (j / radial) * Math.PI * 2;
+        const dir = N!.clone().multiplyScalar(Math.cos(ang)).addScaledVector(B, Math.sin(ang));
+        const sp = p.clone().addScaledVector(dir, r * rScales[jj]).addScaledVector(T, heights[jj]);
+        mb.vert(sp, dir.clone().lerp(T, 0.35).normalize(), (j / radial) * P.tBarkU, (len + heights[jj]) * P.tBarkV);
+      }
+      for (let j = 0; j < radial; j++) {
+        const a = lastRing + j;
+        const b = a + 1;
+        const c = splRing + j;
+        const d = c + 1;
+        mb.tri(a, b, c);
+        mb.tri(b, d, c);
+      }
+      const capPt = p.clone().addScaledVector(T, -r * 0.15);
+      const capId = mb.vert(capPt, T.clone().negate(), 0.5 * P.tBarkU, len * P.tBarkV);
+      for (let j = 0; j < radial; j++) {
+        mb.tri(splRing + j, splRing + j + 1, capId);
+      }
+    }
     parts[br.root ? 'roots' : isTrunk ? 'trunk' : 'branches'] += (mb.i.length - tri0) / 3;
   }
   let g = mb.build();
@@ -4196,8 +4558,9 @@ function buildBark(branches: BranchSpec[], lod: number, o: { radial?: number; sk
     g = g.toNonIndexed();
     g.computeVertexNormals();
   }
-  const m = new THREE.Mesh(g, o.radial ? mats.trunk : mats.bark);
-  m.name = o.radial ? 'Trunk' : 'Bark';
+  const useBark = !!o.useBarkMat || !o.radial;
+  const m = new THREE.Mesh(g, useBark ? mats.bark : mats.trunk);
+  m.name = useBark ? 'Bark' : 'Trunk';
   partsOf.set(m, parts);
   return m;
 }
@@ -5330,8 +5693,24 @@ function canopyColor(out: THREE.Color, y: number, localT: number, shade: number,
   return out.copy(new THREE.Color(P.tLeafColor)).lerp(new THREE.Color(P.tLeafColor2), t * t * (3 - 2 * t)).multiplyScalar(shade);
 }
 
+function wrapTriU(u0: number, u: number, period: number) {
+  let d = u - u0;
+  while (d > period * 0.5) d -= period;
+  while (d < -period * 0.5) d += period;
+  return u0 + d;
+}
+
+function sphereUV(p: THREE.Vector3, c: THREE.Vector3, n?: THREE.Vector3): [number, number] {
+  const dx = p.x - c.x;
+  const dz = p.z - c.z;
+  const u = (Math.atan2(dz, dx) / (Math.PI * 2) + 0.5) * 2;
+  const ny = n ? n.y : (p.y - c.y) / Math.max(1e-4, Math.hypot(dx, p.y - c.y, dz));
+  return [u, lerp(0.42, 0.98, clamp(ny * 0.5 + 0.5, 0, 1))];
+}
+
 function addBlobs(mb: MeshBuilder, blobs: { c: THREE.Vector3; r: number; seed: number }[], lod: number) {
   const flat = shadeFlat('tFoliageShade', P.style === 'lowpoly');
+  const tex = !!P.tSolidTex;
   const detail = P.tBlobSub > 0 ? Math.max(0, P.tBlobSub - lod) : flat ? [1, 1, 0][lod] : [2, 1, 1][lod];
   const box = new THREE.Box3();
   for (const b of blobs) box.expandByPoint(b.c.clone().addScalar(b.r)).expandByPoint(b.c.clone().addScalar(-b.r));
@@ -5354,8 +5733,17 @@ function addBlobs(mb: MeshBuilder, blobs: { c: THREE.Vector3; r: number; seed: n
       for (const [a, c2, d] of faces) {
         const fn = V().crossVectors(pts[c2].clone().sub(pts[a]), pts[d].clone().sub(pts[a])).normalize();
         const cy = (pts[a].y + pts[c2].y + pts[d].y) / 3;
-        canopyColor(col, cy, (cy - b.c.y) / (b.r * 1.64) + 0.5, shade, box);
-        for (const i of [a, c2, d]) mb.vert(pts[i], fn, 0, 0, col);
+        if (tex) {
+          const s = shade * lerp(0.76, 1.02, clamp(fn.y * 0.5 + 0.5, 0, 1));
+          col.setRGB(s, s * 1.01, Math.min(1, s * 1.03));
+        } else canopyColor(col, cy, (cy - b.c.y) / (b.r * 1.64) + 0.5, shade, box);
+        const uv0 = tex ? sphereUV(pts[a], b.c, fn) : [0, 0];
+        for (const [idx, i] of [a, c2, d].entries()) {
+          if (tex) {
+            const uv = sphereUV(pts[i], b.c, fn);
+            mb.vert(pts[i], fn, idx === 0 ? uv0[0] : wrapTriU(uv0[0], uv[0], 2), uv[1], col);
+          } else mb.vert(pts[i], fn, 0, 0, col);
+        }
         const k = mb.count;
         mb.tri(k - 3, k - 2, k - 1);
       }
@@ -5367,18 +5755,35 @@ function addBlobs(mb: MeshBuilder, blobs: { c: THREE.Vector3; r: number; seed: n
         vn[c2].add(fn);
         vn[d].add(fn);
       }
-      const o = mb.count;
-      pts.forEach((p, i) => {
-        canopyColor(col, p.y, (p.y - b.c.y) / (b.r * 1.64) + 0.5, shade, box);
-        mb.vert(p, vn[i].normalize(), 0, 0, col);
-      });
-      for (const [a, c2, d] of faces) mb.tri(o + a, o + c2, o + d);
+      if (tex) {
+        for (const [a, c2, d] of faces) {
+          const na = vn[a].clone().normalize();
+          const uv0 = sphereUV(pts[a], b.c, na);
+          for (const [idx, i] of [a, c2, d].entries()) {
+            const n = vn[i].clone().normalize();
+            const s = shade * lerp(0.76, 1.02, clamp(n.y * 0.5 + 0.5, 0, 1));
+            col.setRGB(s, s * 1.01, Math.min(1, s * 1.03));
+            const uv = sphereUV(pts[i], b.c, n);
+            mb.vert(pts[i], n, idx === 0 ? uv0[0] : wrapTriU(uv0[0], uv[0], 2), uv[1], col);
+          }
+          const k = mb.count;
+          mb.tri(k - 3, k - 2, k - 1);
+        }
+      } else {
+        const o = mb.count;
+        pts.forEach((p, i) => {
+          canopyColor(col, p.y, (p.y - b.c.y) / (b.r * 1.64) + 0.5, shade, box);
+          mb.vert(p, vn[i].normalize(), 0, 0, col);
+        });
+        for (const [a, c2, d] of faces) mb.tri(o + a, o + c2, o + d);
+      }
     }
   }
 }
 
 function addCones(mb: MeshBuilder, tiers: { c: THREE.Vector3; r: number; h: number; seed: number }[], lod: number) {
   const flat = shadeFlat('tFoliageShade', P.style === 'lowpoly');
+  const tex = !!P.tSolidTex;
   const segs = flat ? [7, 6, 5][lod] : [14, 10, 8][lod];
   const box = new THREE.Box3();
   for (const t of tiers) {
@@ -5393,6 +5798,7 @@ function addCones(mb: MeshBuilder, tiers: { c: THREE.Vector3; r: number; h: numb
     const shade = rng.range(0.9, 1.05);
     const ax = rng.sym();
     const az = rng.sym();
+    const uReps = Math.max(2, Math.round(t.r * 1.7));
     for (let i = 0; i < segs; i++) {
       const a = ph + (i / segs) * Math.PI * 2;
       const rr = t.r * (1 + (flat ? rng.sym() * 0.12 : 0));
@@ -5403,30 +5809,296 @@ function addCones(mb: MeshBuilder, tiers: { c: THREE.Vector3; r: number; h: numb
     for (let i = 0; i < segs; i++) {
       const r0 = ring[i];
       const r1 = ring[(i + 1) % segs];
+      const u0 = (i / segs) * uReps;
+      const u1 = ((i + 1) / segs) * uReps;
+      const uA = (u0 + u1) * 0.5;
       const fn = V().crossVectors(apex.clone().sub(r0), r1.clone().sub(r0)).normalize();
       if (flat) {
-        canopyColor(col, (r0.y + r1.y + apex.y) / 3, 0.45, shade, box);
-        for (const p of [r0, apex, r1]) mb.vert(p, fn, 0, 0, col);
+        if (tex) col.setRGB(shade * 0.96, shade * 0.98, Math.min(1, shade * 1.02));
+        else canopyColor(col, (r0.y + r1.y + apex.y) / 3, 0.45, shade, box);
+        mb.vert(r0, fn, u0, tex ? 0.02 : 0, col);
+        mb.vert(apex, fn, uA, tex ? 0.98 : 0, col);
+        mb.vert(r1, fn, u1, tex ? 0.02 : 0, col);
       } else {
         const sn = (p: THREE.Vector3) => {
           const rad = V(p.x - t.c.x, 0, p.z - t.c.z).normalize();
           return rad.multiplyScalar(t.h).add(V(0, t.r, 0)).normalize();
         };
-        canopyColor(col, r0.y, 0.1, shade, box);
-        mb.vert(r0, sn(r0), 0, 0, col);
-        canopyColor(col, apex.y, 1, shade, box);
-        mb.vert(apex, sn(r0).lerp(sn(r1), 0.5).normalize(), 0, 0, col);
-        canopyColor(col, r1.y, 0.1, shade, box);
-        mb.vert(r1, sn(r1), 0, 0, col);
+        if (tex) col.setRGB(shade * 0.85, shade * 0.88, Math.min(1, shade * 0.92));
+        else canopyColor(col, r0.y, 0.1, shade, box);
+        mb.vert(r0, sn(r0), u0, tex ? 0.02 : 0, col);
+        if (tex) col.setRGB(shade, shade * 1.01, Math.min(1, shade * 1.03));
+        else canopyColor(col, apex.y, 1, shade, box);
+        mb.vert(apex, sn(r0).lerp(sn(r1), 0.5).normalize(), uA, tex ? 0.98 : 0, col);
+        if (tex) col.setRGB(shade * 0.85, shade * 0.88, Math.min(1, shade * 0.92));
+        else canopyColor(col, r1.y, 0.1, shade, box);
+        mb.vert(r1, sn(r1), u1, tex ? 0.02 : 0, col);
       }
       let k = mb.count;
       mb.tri(k - 3, k - 2, k - 1);
       const bn = V().crossVectors(r0.clone().sub(under), r1.clone().sub(under)).normalize();
-      canopyColor(col, r0.y, 0, shade * 0.7, box);
-      for (const p of [under, r0, r1]) mb.vert(p, bn, 0, 0, col);
+      if (tex) col.setRGB(0.45 * shade, 0.48 * shade, 0.5 * shade);
+      else canopyColor(col, r0.y, 0, shade * 0.7, box);
+      for (const p of [under, r0, r1]) mb.vert(p, bn, tex ? 0.5 : 0, tex ? 0.5 : 0, col);
       k = mb.count;
       mb.tri(k - 3, k - 2, k - 1);
     }
+  }
+}
+
+function buildJaggedUmbrella(
+  mb: MeshBuilder,
+  o: {
+    center: THREE.Vector3;
+    axis: THREE.Vector3;
+    r: number;
+    h: number;
+    lobes: number;
+    shoulderR: number;
+    shoulderH: number;
+    shoulderV: number;
+    apexH: number;
+    droopLobe: number;
+    droopNotch: number;
+    jagged: number;
+    uReps: number;
+    flat: boolean;
+    tex: boolean;
+    box: THREE.Box3;
+    seed: number;
+  }
+) {
+  const rng = new RNG(o.seed);
+  const axis = o.axis.clone().normalize();
+  const right = anyPerp(axis);
+  const fwd = V().crossVectors(axis, right).normalize();
+  const N = o.lobes * 2;
+  const ph = rng.next() * Math.PI * 2;
+  const jag = clamp(o.jagged, 0, 1);
+  const shade = rng.range(0.93, 1.05);
+  const rim: THREE.Vector3[] = [];
+  const mid: THREE.Vector3[] = [];
+  for (let i = 0; i < N; i++) {
+    const a = ph + (i / N) * Math.PI * 2 + rng.sym() * (Math.PI / N) * 0.25 * jag;
+    const lobe = i % 2 === 0;
+    const rad = V().addScaledVector(right, Math.cos(a)).addScaledVector(fwd, Math.sin(a));
+    const rr = o.r * (lobe ? 1 + jag * 0.3 : 1 - jag * 0.28) * rng.range(0.9, 1.12);
+    const dy = (lobe ? -o.droopLobe : -o.droopNotch) * rng.range(0.82, 1.2);
+    rim.push(o.center.clone().addScaledVector(rad, rr).addScaledVector(axis, dy));
+    const mr = o.r * o.shoulderR * (lobe ? 1 + jag * 0.14 : 1 - jag * 0.1) * rng.range(0.92, 1.08);
+    const my = o.h * o.shoulderH + (lobe ? -o.h * 0.03 : o.h * 0.03) * jag + rng.sym() * o.h * 0.04;
+    mid.push(o.center.clone().addScaledVector(rad, mr).addScaledVector(axis, my));
+  }
+  const apex = o.center.clone().addScaledVector(axis, o.h * o.apexH).addScaledVector(right, rng.sym() * o.r * 0.05).addScaledVector(fwd, rng.sym() * o.r * 0.05);
+  const under = o.center.clone().addScaledVector(axis, o.h * 0.12);
+  const col = new THREE.Color();
+  const cApex = new THREE.Color(Math.min(1, shade), Math.min(1, shade * 1.01), Math.min(1, shade * 1.03));
+  const cMid = new THREE.Color(0.92 * shade, 0.94 * shade, Math.min(1, 0.98 * shade));
+  const cRim = new THREE.Color(0.76 * shade, 0.8 * shade, 0.86 * shade);
+
+  const smoothN = (p: THREE.Vector3) => {
+    const d = p.clone().sub(o.center);
+    const hProj = d.dot(axis);
+    const radial = d.addScaledVector(axis, -hProj);
+    const l = radial.length();
+    if (l > 1e-4) radial.multiplyScalar(o.h / l);
+    return radial.addScaledVector(axis, Math.max(0.2, o.r * 0.85)).normalize();
+  };
+
+  const emitTri = (
+    p0: THREE.Vector3, u0: number, v0: number, c0: THREE.Color,
+    p1: THREE.Vector3, u1: number, v1: number, c1: THREE.Color,
+    p2: THREE.Vector3, u2: number, v2: number, c2: THREE.Color,
+    colAvgY: number, localT: number
+  ) => {
+    const fn = V().crossVectors(p1.clone().sub(p0), p2.clone().sub(p0));
+    if (fn.lengthSq() < 1e-12) return;
+    fn.normalize();
+    if (o.flat) {
+      if (o.tex) {
+        col.copy(c0).lerp(c1, 0.33).lerp(c2, 0.33);
+      } else {
+        canopyColor(col, colAvgY, localT, shade, o.box);
+      }
+      mb.vert(p0, fn, u0, v0, col);
+      mb.vert(p1, fn, u1, v1, col);
+      mb.vert(p2, fn, u2, v2, col);
+    } else {
+      if (o.tex) {
+        mb.vert(p0, smoothN(p0), u0, v0, c0);
+        mb.vert(p1, smoothN(p1), u1, v1, c1);
+        mb.vert(p2, smoothN(p2), u2, v2, c2);
+      } else {
+        canopyColor(col, p0.y, localT, shade, o.box);
+        mb.vert(p0, smoothN(p0), u0, v0, col);
+        canopyColor(col, p1.y, localT, shade, o.box);
+        mb.vert(p1, smoothN(p1), u1, v1, col);
+        canopyColor(col, p2.y, localT, shade, o.box);
+        mb.vert(p2, smoothN(p2), u2, v2, col);
+      }
+    }
+    const k = mb.count;
+    mb.tri(k - 3, k - 2, k - 1);
+  };
+
+  for (let i = 0; i < N; i++) {
+    const j = (i + 1) % N;
+    const u0 = (i / N) * o.uReps;
+    const u1 = ((i + 1) / N) * o.uReps;
+    const uA = (u0 + u1) * 0.5;
+    // Upper cap: mid[i] -> mid[j] -> apex (CCW outward)
+    emitTri(
+      mid[i], u0, o.shoulderV, cMid,
+      mid[j], u1, o.shoulderV, cMid,
+      apex, uA, 0.98, cApex,
+      (mid[i].y + mid[j].y + apex.y) / 3, 0.8
+    );
+    // Lower skirt: rim[i] -> rim[j] -> mid[j] and rim[i] -> mid[j] -> mid[i]
+    emitTri(
+      rim[i], u0, 0.0, cRim,
+      rim[j], u1, 0.0, cRim,
+      mid[j], u1, o.shoulderV, cMid,
+      (rim[i].y + rim[j].y + mid[j].y) / 3, 0.35
+    );
+    emitTri(
+      rim[i], u0, 0.0, cRim,
+      mid[j], u1, o.shoulderV, cMid,
+      mid[i], u0, o.shoulderV, cMid,
+      (rim[i].y + mid[j].y + mid[i].y) / 3, 0.42
+    );
+    // Underside cap only for untextured solid mode (textured mode uses DoubleSide alpha fringe)
+    if (!o.tex) {
+      const bn = V().crossVectors(rim[j].clone().sub(under), rim[i].clone().sub(under)).normalize();
+      canopyColor(col, rim[i].y, 0, shade * 0.65, o.box);
+      for (const p of [under, rim[j], rim[i]]) mb.vert(p, bn, 0, 0, col);
+      const k = mb.count;
+      mb.tri(k - 3, k - 2, k - 1);
+    }
+  }
+}
+
+function addSkirts(mb: MeshBuilder, t: ReturnType<typeof genTree>, lod: number, _ageK: number) {
+  const flat = shadeFlat('tFoliageShade', P.style === 'lowpoly');
+  const tex = !!P.tSolidTex;
+  const lobes = flat ? [6, 5, 4][lod] : [9, 7, 5][lod];
+  const trunks = t.branches.filter((b) => b.level === 0);
+  const n = Math.max(1, Math.round(P.tTiers));
+  const frac0 = clamp(Math.max(P.tChildStart, P.tDeadLow), 0.08, 0.86);
+  const specs: {
+    center: THREE.Vector3;
+    axis: THREE.Vector3;
+    r: number;
+    h: number;
+    apexH: number;
+    seed: number;
+  }[] = [];
+  const box = new THREE.Box3();
+  trunks.forEach((trunk, ti) => {
+    const rng = new RNG(P.seed * 31 + ti * 13 + 7);
+    const rScale = clamp(trunk.length / Math.max(0.5, P.tTrunkLen), 0.35, 1.35);
+    const span = Math.max(0.4, (1 - frac0) * trunk.length);
+    const tierStep = span / n;
+    for (let i = 0; i < n; i++) {
+      const f = n > 1 ? i / (n - 1) : 0;
+      const frac = lerp(frac0, 0.93, f);
+      const s = sampleBranch(trunk, frac);
+      const axis = s.T.clone().lerp(UP, 0.45).normalize();
+      const r = Math.max(0.22, P.tConeR * rScale * lerp(1.0, 0.28, f) * rng.jitter(1, 0.09));
+      const h = Math.max(0.24, tierStep * (0.95 + 0.55 * P.tConeOverlap) * lerp(1.08, 0.84, f));
+      const apexH = i === n - 1 ? 1.05 : 0.92;
+      const center = s.p.clone().addScaledVector(axis, -h * 0.16);
+      specs.push({ center, axis, r, h, apexH, seed: P.seed * 23 + ti * 101 + i });
+      box.expandByPoint(center.clone().addScalar(r)).expandByPoint(center.clone().addScaledVector(axis, h * apexH));
+    }
+  });
+  for (const sp of specs) {
+    buildJaggedUmbrella(mb, {
+      center: sp.center,
+      axis: sp.axis,
+      r: sp.r,
+      h: sp.h,
+      lobes,
+      shoulderR: 0.62,
+      shoulderH: 0.44,
+      shoulderV: 0.58,
+      apexH: sp.apexH,
+      droopLobe: sp.h * (0.12 + P.tConeDroop * 0.34),
+      droopNotch: sp.h * (0.02 + P.tConeDroop * 0.14),
+      jagged: P.tSkirtJagged,
+      uReps: Math.max(2, Math.round(sp.r * 1.7)),
+      flat,
+      tex,
+      box,
+      seed: sp.seed,
+    });
+  }
+}
+
+function addPads(mb: MeshBuilder, t: ReturnType<typeof genTree>, lod: number, ageK: number) {
+  const flat = shadeFlat('tFoliageShade', P.style === 'lowpoly');
+  const tex = !!P.tSolidTex;
+  const lobes = flat ? [6, 5, 4][lod] : [8, 6, 5][lod];
+  const isDead = (br: BranchSpec): boolean => {
+    for (let a: BranchSpec | undefined = br; a; a = a.par) if (a.bare || a.stub) return true;
+    return false;
+  };
+  const live = t.branches.filter((br) => br.level > 0 && !isDead(br));
+  const cand: THREE.Vector3[] = [];
+  if (live.length) {
+    let deep = 0;
+    for (const br of live) deep = Math.max(deep, br.level);
+    for (const br of live) {
+      if (br.level === deep) {
+        cand.push(sampleBranch(br, 1).p);
+        cand.push(sampleBranch(br, 0.68).p);
+      } else if (deep >= 2 && br.level === deep - 1) {
+        cand.push(sampleBranch(br, 1).p);
+      }
+    }
+  } else {
+    for (const tr of t.branches.filter((b) => b.level === 0 && !b.snapped)) {
+      cand.push(tr.pts[tr.pts.length - 1]);
+    }
+  }
+  if (!cand.length) return;
+  const k = Math.max(1, Math.round(P.tBlobs * [1, 0.7, 0.45][lod]));
+  const pts = fps(cand, k);
+  const rng = new RNG(P.seed * 41 + 19);
+  const trunkCenter = V();
+  const trunks = t.branches.filter((b) => b.level === 0);
+  for (const tr of trunks) trunkCenter.add(tr.pts[0]);
+  if (trunks.length) trunkCenter.multiplyScalar(1 / trunks.length);
+  const box = new THREE.Box3();
+  const items = pts.map((p, i) => {
+    const r = Math.max(0.24, P.tBlobSize * ageK * rng.jitter(1, P.tBlobVar));
+    const h = r * lerp(0.3, 0.52, 1 - P.tConeDroop * 0.35);
+    const out = V(p.x - trunkCenter.x, 0, p.z - trunkCenter.z);
+    if (out.lengthSq() > 1e-4) out.normalize();
+    const axis = UP.clone().lerp(out, 0.14).normalize();
+    const center = p.clone().addScaledVector(axis, -h * 0.12);
+    box.expandByPoint(center.clone().addScalar(r)).expandByPoint(center.clone().addScaledVector(axis, h));
+    return { center, axis, r, h, seed: P.seed * 29 + i };
+  });
+  for (const sp of items) {
+    buildJaggedUmbrella(mb, {
+      center: sp.center,
+      axis: sp.axis,
+      r: sp.r,
+      h: sp.h,
+      lobes,
+      shoulderR: 0.68,
+      shoulderH: 0.56,
+      shoulderV: 0.55,
+      apexH: 1.0,
+      droopLobe: sp.h * (0.14 + P.tConeDroop * 0.38),
+      droopNotch: sp.h * (0.04 + P.tConeDroop * 0.18),
+      jagged: P.tSkirtJagged,
+      uReps: Math.max(2, Math.round(sp.r * 2.0)),
+      flat,
+      tex,
+      box,
+      seed: sp.seed,
+    });
   }
 }
 
@@ -5557,6 +6229,7 @@ function addSolidFronds(mb: MeshBuilder, cards: CardSpec[], lod: number) {
 
 function addHullCanopy(mb: MeshBuilder, t: ReturnType<typeof genTree>, lod: number) {
   const flat = shadeFlat('tFoliageShade', P.style === 'lowpoly');
+  const tex = !!P.tSolidTex;
   const rng = new RNG(P.seed + 9);
   const cand = t.cards.filter((c) => !c.fill).map((c) => c.base.clone().addScaledVector(c.dir, c.h * 0.5));
   if (cand.length < 4) for (const br of t.branches) cand.push(br.pts[br.pts.length - 1]);
@@ -5586,8 +6259,18 @@ function addHullCanopy(mb: MeshBuilder, t: ReturnType<typeof genTree>, lod: numb
       if (fn.lengthSq() < 1e-12) continue;
       fn.normalize();
       const cy = (pts[a].y + pts[b].y + pts[c].y) / 3;
-      canopyColor(col, cy, lt(cy) * 0.6 + 0.4 * clamp(fn.y * 0.5 + 0.5, 0, 1), rng.range(0.93, 1.05), box);
-      for (const i of [a, b, c]) mb.vert(pts[i], fn, 0, 0, col);
+      const sh = rng.range(0.93, 1.05);
+      if (tex) {
+        const s = sh * lerp(0.76, 1.02, clamp(fn.y * 0.5 + 0.5, 0, 1));
+        col.setRGB(s, s * 1.01, Math.min(1, s * 1.03));
+      } else canopyColor(col, cy, lt(cy) * 0.6 + 0.4 * clamp(fn.y * 0.5 + 0.5, 0, 1), sh, box);
+      const uv0 = tex ? sphereUV(pts[a], cen, fn) : [0, 0];
+      for (const [idx, i] of [a, b, c].entries()) {
+        if (tex) {
+          const uv = sphereUV(pts[i], cen, fn);
+          mb.vert(pts[i], fn, idx === 0 ? uv0[0] : wrapTriU(uv0[0], uv[0], 2), uv[1], col);
+        } else mb.vert(pts[i], fn, 0, 0, col);
+      }
       const kk = mb.count;
       mb.tri(kk - 3, kk - 2, kk - 1);
     }
@@ -5597,6 +6280,20 @@ function addHullCanopy(mb: MeshBuilder, t: ReturnType<typeof genTree>, lod: numb
   const nb = neighbours(m.pts.length, m.faces);
   taubin(m.pts, nb, 3);
   const vn = vertexNormals(m.pts.length, m.faces, faceNormalsRaw(m.pts, m.faces));
+  if (tex) {
+    for (const [a, b, c] of m.faces) {
+      const uv0 = sphereUV(m.pts[a], cen, vn[a]);
+      for (const [idx, i] of [a, b, c].entries()) {
+        const s = lerp(0.76, 1.02, clamp(vn[i].y * 0.5 + 0.5, 0, 1));
+        col.setRGB(s, s * 1.01, Math.min(1, s * 1.03));
+        const uv = sphereUV(m.pts[i], cen, vn[i]);
+        mb.vert(m.pts[i], vn[i], idx === 0 ? uv0[0] : wrapTriU(uv0[0], uv[0], 2), uv[1], col);
+      }
+      const kk = mb.count;
+      mb.tri(kk - 3, kk - 2, kk - 1);
+    }
+    return;
+  }
   const o = mb.count;
   m.pts.forEach((p, i) => {
     canopyColor(col, p.y, lt(p.y) * 0.6 + 0.4 * clamp(vn[i].y * 0.5 + 0.5, 0, 1), 1, box);
@@ -5609,11 +6306,21 @@ function buildTreeSolid(t: ReturnType<typeof genTree>, lod: number) {
   const levels = P.tKind === 'palm' ? 0 : P.tLevels;
   // Bare in winter: the whole branch structure shows, and no canopy is built
   const bare = seasonOn() && P.tSeason === 'winter' && P.tWinterKeep < 0.5;
-  const conesCanopy = !bare && P.tKind !== 'palm' && P.tLeaves > 0 && (P.tCanopy === 'cones' || (P.tCanopy === 'auto' && P.tShape === 'conical'));
+  const canopy = P.tCanopy === 'auto' ? (P.tShape === 'conical' ? 'cones' : 'blobs') : P.tCanopy;
+  const trunkOnlyCanopy = !bare && P.tKind !== 'palm' && P.tLeaves > 0 && (canopy === 'cones' || canopy === 'skirts');
+  const isDeadOrBare = (b: BranchSpec) => !!(b.bare || b.stub || (b.par && (b.par.bare || b.par.stub)));
+  const barkBranches = trunkOnlyCanopy
+    ? t.branches.filter((b) => b.level === 0 || isDeadOrBare(b))
+    : t.branches;
   const bark = buildBark(
-    [...(conesCanopy ? t.branches.filter((b) => b.level === 0) : t.branches), ...t.roots],
+    [...barkBranches, ...t.roots],
     lod,
-    { radial: P.style === 'lowpoly' ? 5 : 7, skipTwigs: !bare && P.tLeaves > 0 && levels >= 2, flat: shadeFlat('tTrunkShade', P.style === 'lowpoly') }
+    {
+      radial: P.tSolidTex ? Math.max(3, Math.min(P.tRadial, 8)) : P.style === 'lowpoly' ? 5 : 7,
+      useBarkMat: !!P.tSolidTex,
+      skipTwigs: !bare && P.tLeaves > 0 && levels >= 2 && !trunkOnlyCanopy,
+      flat: shadeFlat('tTrunkShade', P.style === 'lowpoly'),
+    }
   );
   if (bare) return [bark];
   // A young tree has a smaller canopy
@@ -5622,12 +6329,15 @@ function buildTreeSolid(t: ReturnType<typeof genTree>, lod: number) {
   const rng = new RNG(P.seed + 5);
   if (P.tKind === 'palm') addSolidFronds(mb, t.cards, lod);
   else if (P.tLeaves > 0) {
-    const canopy = P.tCanopy === 'auto' ? (P.tShape === 'conical' ? 'cones' : 'blobs') : P.tCanopy;
-    if (canopy === 'cones') {
+    if (canopy === 'skirts') {
+      addSkirts(mb, t, lod, ageK);
+    } else if (canopy === 'pads') {
+      addPads(mb, t, lod, ageK);
+    } else if (canopy === 'cones') {
       const trunk = t.branches[0];
       const top = trunk.pts[trunk.pts.length - 1].y;
       const n = Math.max(1, Math.round(P.tTiers));
-      const y0 = Math.min(P.tTrunkLen * Math.max(0.12, P.tChildStart), top * 0.85);
+      const y0 = Math.min(P.tTrunkLen * Math.max(0.12, P.tChildStart, P.tDeadLow), top * 0.85);
       const tiers: { c: THREE.Vector3; r: number; h: number; seed: number }[] = [];
       for (let i = 0; i < n; i++) {
         const f = n > 1 ? i / (n - 1) : 0;
@@ -5649,6 +6359,7 @@ function buildTreeSolid(t: ReturnType<typeof genTree>, lod: number) {
       for (const br of t.branches) deep = Math.max(deep, br.level);
       const hidden = levels >= 2 && deep === levels;
       for (const br of t.branches) {
+        if (br.bare || br.stub) continue;
         if (br.level === deep) {
           if (hidden) {
             cand.push(sampleBranch(br, 0.25).p);
@@ -5672,8 +6383,9 @@ function buildTreeSolid(t: ReturnType<typeof genTree>, lod: number) {
   }
   const out: THREE.Mesh[] = [bark];
   if (mb.count) {
-    const m = new THREE.Mesh(mb.build(), mats.solid);
-    m.name = 'Foliage';
+    const fMat = P.tSolidTex && P.tKind !== 'palm' ? mats.solidTex : mats.solid;
+    const m = new THREE.Mesh(mb.build(), fMat);
+    m.name = fMat === mats.solidTex ? 'SolidFoliage' : 'Foliage';
     out.push(m);
   }
   return out;
@@ -10789,6 +11501,8 @@ export const SECTIONS: SectionDef[] = [
       SL('tWeld', 'Weld branch base into parent', 0, 1, 0.01),
       SL('tCollar', 'Branch collar (smooth joins)', 0, 1, 0.01),
       SL('tStubs', 'Dead stubs (broken branches)', 0, 1, 0.01),
+      SL('tDeadLow', 'Bare / dead lower branches', 0, 1, 0.01),
+      SL('tSnapTop', 'Broken trunk top (snag)', 0, 1, 0.01),
     ],
   },
   {
@@ -11088,10 +11802,17 @@ export const SECTIONS: SectionDef[] = [
       const t = () => P.mode === 'tree';
       const g = () => P.mode === 'grass';
       return [
+        BO('tSolidTex', 'Textured bark & foliage (PS1 / low-poly)', { show: t }),
         CO('tLeafColor', 'Leaf colour (shadow)', { show: tb }),
         CO('tLeafColor2', 'Leaf colour (light)', { show: tb }),
         CO('tTrunkColor', 'Trunk colour', { show: t }),
-        OP('tCanopy', 'Canopy form', { Auto: 'auto', 'Round clumps': 'blobs', 'Single crown': 'hull', 'Cone tiers': 'cones' }, { show: t }),
+        OP(
+          'tCanopy',
+          'Canopy form',
+          { Auto: 'auto', 'Round clumps': 'blobs', 'Single crown': 'hull', 'Cone tiers': 'cones', 'Conifer skirts': 'skirts', 'Layered pads': 'pads' },
+          { show: t }
+        ),
+        SL('tSkirtJagged', 'Skirt / pad jaggedness', 0, 1, 0.01, { show: () => t() && (P.tCanopy === 'skirts' || P.tCanopy === 'pads') }),
         SL('tBlobs', 'Clumps', 1, 60, 1, { show: t }),
         SL('tBlobSize', 'Clump size', 0.1, 4, 0.01, { show: tb }),
         SL('tBlobVar', 'Clump size variation', 0, 1, 0.01, { show: tb }),
@@ -11200,6 +11921,16 @@ export const SECTIONS: SectionDef[] = [
       OP('texOpaqueFmt', 'Bark / rock format', { 'JPEG (smaller)': 'jpeg', 'PNG (lossless)': 'png' }),
       SL('texJpegQ', 'JPEG quality', 0.4, 1, 0.01),
       BO('texAlphaBinary', 'Hard alpha edges'),
+      AC('ps1Look', 'Apply PS1 look (64 px nearest)', () => {
+        Object.assign(P, { texFilter: 'nearest', texMax: 64, texPreview: true, texAlphaBinary: true, nMode: 'hard' });
+        schedule();
+        notify();
+      }),
+      AC('smoothLook', 'Reset smooth textures', () => {
+        Object.assign(P, { texFilter: 'linear', texMax: 1024, texPreview: false, texAlphaBinary: false, nMode: 'default' });
+        schedule();
+        notify();
+      }),
       AC('check', 'Check export size', actions.check),
     ],
   },
