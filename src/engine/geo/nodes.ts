@@ -139,16 +139,16 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
     label: 'Texture Maker',
     category: 'jForge',
     description: 'Sample a saved Texture Maker PBR material and height/color fields',
-    inputs: [{ id: 'vector', label: 'UV', type: 'vector', field: true }],
+    inputs: [
+      { id: 'vector', label: 'UV', type: 'vector', field: true },
+      { id: 'scale', label: 'Scale', type: 'float', default: 1, min: 0.1, max: 16, step: 0.1 },
+    ],
     outputs: [
       { id: 'material', label: 'Material', type: 'material' },
       { id: 'color', label: 'Color', type: 'color', field: true },
       { id: 'height', label: 'Height', type: 'float', field: true },
     ],
-    params: [
-      { key: 'textureId', label: 'Texture', type: 'texture', default: '' },
-      { key: 'scale', label: 'Scale', type: 'range', min: 0.1, max: 16, step: 0.1, default: 1 },
-    ],
+    params: [{ key: 'textureId', label: 'Texture', type: 'texture', default: '' }],
   },
   surface_vines: {
     type: 'surface_vines',
@@ -281,6 +281,72 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
     outputs: [{ id: 'geometry', label: 'Curve', type: 'geometry' }],
     params: [],
   },
+  mesh_uv_sphere: {
+    type: 'mesh_uv_sphere',
+    label: 'UV Sphere',
+    category: 'Primitive',
+    inputs: [
+      { id: 'radius', label: 'Radius', type: 'float', default: 0.75, min: 0.02, max: 8, step: 0.02 },
+      { id: 'segs', label: 'Segments', type: 'int', default: 24, min: 4, max: 64, step: 1 },
+      { id: 'rings', label: 'Rings', type: 'int', default: 16, min: 3, max: 48, step: 1 },
+    ],
+    outputs: [{ id: 'geometry', label: 'Mesh', type: 'geometry' }],
+    params: [],
+  },
+  mesh_torus: {
+    type: 'mesh_torus',
+    label: 'Torus',
+    category: 'Primitive',
+    inputs: [
+      { id: 'majorRadius', label: 'Major Rad', type: 'float', default: 0.85, min: 0.05, max: 8, step: 0.05 },
+      { id: 'minorRadius', label: 'Minor Rad', type: 'float', default: 0.25, min: 0.01, max: 3, step: 0.02 },
+      { id: 'majorSegs', label: 'Major Segs', type: 'int', default: 24, min: 6, max: 64, step: 1 },
+      { id: 'minorSegs', label: 'Minor Segs', type: 'int', default: 12, min: 4, max: 48, step: 1 },
+    ],
+    outputs: [{ id: 'geometry', label: 'Mesh', type: 'geometry' }],
+    params: [],
+  },
+  curve_star: {
+    type: 'curve_star',
+    label: 'Curve Star',
+    category: 'Primitive',
+    inputs: [
+      { id: 'points', label: 'Points', type: 'int', default: 6, min: 3, max: 24, step: 1 },
+      { id: 'outerRadius', label: 'Outer Rad', type: 'float', default: 0.35, min: 0.02, max: 4, step: 0.02 },
+      { id: 'innerRadius', label: 'Inner Rad', type: 'float', default: 0.22, min: 0.01, max: 4, step: 0.02 },
+      { id: 'twist', label: 'Twist °', type: 'float', default: 0, min: -180, max: 180, step: 5 },
+    ],
+    outputs: [{ id: 'geometry', label: 'Curve', type: 'geometry' }],
+    params: [],
+  },
+  curve_arc: {
+    type: 'curve_arc',
+    label: 'Curve Arc',
+    category: 'Primitive',
+    inputs: [
+      { id: 'radius', label: 'Radius', type: 'float', default: 2.0, min: 0.1, max: 12, step: 0.05 },
+      { id: 'startDeg', label: 'Start °', type: 'float', default: 0, min: -360, max: 360, step: 5 },
+      { id: 'sweepDeg', label: 'Sweep °', type: 'float', default: 180, min: 10, max: 360, step: 5 },
+      { id: 'resolution', label: 'Resolution', type: 'int', default: 24, min: 4, max: 128, step: 1 },
+    ],
+    outputs: [{ id: 'geometry', label: 'Curve', type: 'geometry' }],
+    params: [],
+  },
+  points_grid: {
+    type: 'points_grid',
+    label: 'Points Grid',
+    category: 'Primitive',
+    inputs: [
+      { id: 'countX', label: 'Count X', type: 'int', default: 4, min: 1, max: 24, step: 1 },
+      { id: 'countY', label: 'Count Y', type: 'int', default: 1, min: 1, max: 24, step: 1 },
+      { id: 'countZ', label: 'Count Z', type: 'int', default: 4, min: 1, max: 24, step: 1 },
+      { id: 'sizeX', label: 'Size X', type: 'float', default: 4, min: 0.1, max: 24, step: 0.1 },
+      { id: 'sizeY', label: 'Size Y', type: 'float', default: 2, min: 0.1, max: 24, step: 0.1 },
+      { id: 'sizeZ', label: 'Size Z', type: 'float', default: 4, min: 0.1, max: 24, step: 0.1 },
+    ],
+    outputs: [{ id: 'points', label: 'Points', type: 'geometry' }],
+    params: [],
+  },
 
   /* ----------------------------------------------------------- Geometry */
   join_geometry: {
@@ -381,6 +447,7 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
     category: 'Geometry',
     inputs: [
       { id: 'geometry', label: 'Geometry', type: 'geometry' },
+      { id: 'selection', label: 'Selection', type: 'bool', field: true, default: true },
       { id: 'material', label: 'Material', type: 'material' },
     ],
     outputs: [{ id: 'geometry', label: 'Geometry', type: 'geometry' }],
@@ -421,6 +488,252 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
     ],
     outputs: [{ id: 'geometry', label: 'Geometry', type: 'geometry' }],
     params: [],
+  },
+  geometry_proximity: {
+    type: 'geometry_proximity',
+    label: 'Geometry Proximity',
+    category: 'Geometry',
+    description: 'Distance & nearest position to a target mesh or point cloud',
+    inputs: [
+      { id: 'target', label: 'Target', type: 'geometry' },
+      { id: 'sourcePosition', label: 'Source Pos', type: 'vector', field: true },
+    ],
+    outputs: [
+      { id: 'position', label: 'Position', type: 'vector', field: true },
+      { id: 'distance', label: 'Distance', type: 'float', field: true },
+    ],
+    params: [
+      {
+        key: 'element',
+        label: 'Target Elem',
+        type: 'select',
+        options: [
+          { value: 'faces', label: 'Faces' },
+          { value: 'points', label: 'Points' },
+        ],
+        default: 'faces',
+      },
+    ],
+  },
+  raycast: {
+    type: 'raycast',
+    label: 'Raycast',
+    category: 'Geometry',
+    description: 'Cast rays against a target mesh using Möller-Trumbore intersection',
+    inputs: [
+      { id: 'target', label: 'Target Geo', type: 'geometry' },
+      { id: 'sourcePosition', label: 'Origin', type: 'vector', field: true },
+      { id: 'rayDirection', label: 'Direction', type: 'vector', field: true, default: [0, -1, 0] },
+      { id: 'rayLength', label: 'Ray Len', type: 'float', default: 10, min: 0.1, max: 100, step: 0.5 },
+    ],
+    outputs: [
+      { id: 'isHit', label: 'Is Hit', type: 'bool', field: true },
+      { id: 'hitPosition', label: 'Hit Pos', type: 'vector', field: true },
+      { id: 'hitNormal', label: 'Hit Normal', type: 'vector', field: true },
+      { id: 'hitDistance', label: 'Hit Dist', type: 'float', field: true },
+    ],
+    params: [],
+  },
+  sample_nearest_surface: {
+    type: 'sample_nearest_surface',
+    label: 'Sample Nearest Surface',
+    category: 'Geometry',
+    description: 'Interpolate nearest triangle position, normal, and named attribute',
+    inputs: [
+      { id: 'mesh', label: 'Mesh', type: 'geometry' },
+      { id: 'samplePosition', label: 'Sample Pos', type: 'vector', field: true },
+    ],
+    outputs: [
+      { id: 'position', label: 'Position', type: 'vector', field: true },
+      { id: 'normal', label: 'Normal', type: 'vector', field: true },
+      { id: 'value', label: 'Value', type: 'float', field: true },
+    ],
+    params: [{ key: 'attrName', label: 'Attribute', type: 'string', default: '' }],
+  },
+  mesh_boolean: {
+    type: 'mesh_boolean',
+    label: 'SDF Boolean',
+    category: 'Geometry',
+    description: 'Smooth CSG union, difference, or intersect using Naive Surface Nets',
+    inputs: [
+      { id: 'meshA', label: 'Mesh A', type: 'geometry' },
+      { id: 'meshB', label: 'Mesh B', type: 'geometry' },
+    ],
+    outputs: [{ id: 'geometry', label: 'Mesh', type: 'geometry' }],
+    params: [
+      {
+        key: 'op',
+        label: 'Operation',
+        type: 'select',
+        options: [
+          { value: 'union', label: 'Union' },
+          { value: 'difference', label: 'Difference' },
+          { value: 'intersect', label: 'Intersect' },
+        ],
+        default: 'union',
+      },
+      { key: 'resolution', label: 'Resolution', type: 'int', min: 12, max: 52, step: 2, default: 26 },
+      { key: 'smoothK', label: 'Smooth Blend', type: 'range', min: 0, max: 0.6, step: 0.02, default: 0.08 },
+      { key: 'smoothPasses', label: 'Relax Passes', type: 'int', min: 0, max: 6, step: 1, default: 1 },
+    ],
+  },
+  voxel_remesh: {
+    type: 'voxel_remesh',
+    label: 'Voxel Remesh',
+    category: 'Geometry',
+    description: 'Remesh meshes, curves, and points into a unified organic surface',
+    inputs: [{ id: 'geometry', label: 'Geometry', type: 'geometry' }],
+    outputs: [{ id: 'geometry', label: 'Mesh', type: 'geometry' }],
+    params: [
+      { key: 'resolution', label: 'Resolution', type: 'int', min: 12, max: 52, step: 2, default: 26 },
+      { key: 'pointRadius', label: 'Radius Scale', type: 'range', min: 0.25, max: 4, step: 0.05, default: 1.4 },
+      { key: 'smoothPasses', label: 'Relax Passes', type: 'int', min: 0, max: 6, step: 1, default: 2 },
+      { key: 'flatShading', label: 'Flat Shaded', type: 'bool', default: false },
+    ],
+  },
+  simple_deform: {
+    type: 'simple_deform',
+    label: 'Simple Deform',
+    category: 'Geometry',
+    inputs: [
+      { id: 'geometry', label: 'Geometry', type: 'geometry' },
+      { id: 'factor', label: 'Factor', type: 'float', default: 1.2, min: -6.28, max: 6.28, step: 0.05 },
+    ],
+    outputs: [{ id: 'geometry', label: 'Geometry', type: 'geometry' }],
+    params: [
+      {
+        key: 'mode',
+        label: 'Mode',
+        type: 'select',
+        options: [
+          { value: 'twist', label: 'Twist (rad)' },
+          { value: 'bend', label: 'Bend (rad)' },
+          { value: 'taper', label: 'Taper' },
+          { value: 'stretch', label: 'Stretch' },
+        ],
+        default: 'twist',
+      },
+      {
+        key: 'axis',
+        label: 'Axis',
+        type: 'select',
+        options: [
+          { value: 'Y', label: 'Y' },
+          { value: 'X', label: 'X' },
+          { value: 'Z', label: 'Z' },
+        ],
+        default: 'Y',
+      },
+    ],
+  },
+  solidify_mesh: {
+    type: 'solidify_mesh',
+    label: 'Solidify Mesh',
+    category: 'Geometry',
+    inputs: [
+      { id: 'geometry', label: 'Mesh', type: 'geometry' },
+      { id: 'thickness', label: 'Thickness', type: 'float', default: 0.08, min: -1, max: 1, step: 0.01 },
+      { id: 'offset', label: 'Offset', type: 'float', default: -1, min: -1, max: 1, step: 0.1 },
+    ],
+    outputs: [{ id: 'geometry', label: 'Mesh', type: 'geometry' }],
+    params: [],
+  },
+  scale_elements: {
+    type: 'scale_elements',
+    label: 'Scale Elements',
+    category: 'Geometry',
+    inputs: [
+      { id: 'geometry', label: 'Mesh', type: 'geometry' },
+      { id: 'selection', label: 'Selection', type: 'bool', field: true, default: true },
+      { id: 'scale', label: 'Scale', type: 'float', field: true, default: 0.85, min: 0.05, max: 2.5, step: 0.02 },
+    ],
+    outputs: [{ id: 'geometry', label: 'Mesh', type: 'geometry' }],
+    params: [],
+  },
+  flip_faces: {
+    type: 'flip_faces',
+    label: 'Flip Faces',
+    category: 'Geometry',
+    inputs: [{ id: 'geometry', label: 'Mesh', type: 'geometry' }],
+    outputs: [{ id: 'geometry', label: 'Mesh', type: 'geometry' }],
+    params: [],
+  },
+  convex_hull: {
+    type: 'convex_hull',
+    label: 'Convex Hull',
+    category: 'Geometry',
+    inputs: [{ id: 'geometry', label: 'Geometry', type: 'geometry' }],
+    outputs: [{ id: 'geometry', label: 'Hull', type: 'geometry' }],
+    params: [],
+  },
+  set_vertex_color: {
+    type: 'set_vertex_color',
+    label: 'Set Vertex Color',
+    category: 'Geometry',
+    description: 'Write linear vertex colors from any color field (e.g. Color Ramp)',
+    inputs: [
+      { id: 'geometry', label: 'Mesh', type: 'geometry' },
+      { id: 'selection', label: 'Selection', type: 'bool', field: true, default: true },
+      { id: 'color', label: 'Color', type: 'color', field: true, default: '#6da84b' },
+      { id: 'factor', label: 'Factor', type: 'float', field: true, default: 1, min: 0, max: 1, step: 0.02 },
+    ],
+    outputs: [{ id: 'geometry', label: 'Mesh', type: 'geometry' }],
+    params: [
+      {
+        key: 'blendMode',
+        label: 'Blend',
+        type: 'select',
+        options: [
+          { value: 'replace', label: 'Replace' },
+          { value: 'mix', label: 'Mix' },
+          { value: 'multiply', label: 'Multiply' },
+          { value: 'add', label: 'Add' },
+        ],
+        default: 'replace',
+      },
+    ],
+  },
+  uv_project: {
+    type: 'uv_project',
+    label: 'UV Project',
+    category: 'Geometry',
+    inputs: [
+      { id: 'geometry', label: 'Mesh', type: 'geometry' },
+      { id: 'scale', label: 'Scale', type: 'float', default: 1, min: 0.05, max: 16, step: 0.05 },
+    ],
+    outputs: [{ id: 'geometry', label: 'Mesh', type: 'geometry' }],
+    params: [
+      {
+        key: 'projection',
+        label: 'Mode',
+        type: 'select',
+        options: [
+          { value: 'box', label: 'Box (Triplanar)' },
+          { value: 'planar_y', label: 'Planar Y' },
+          { value: 'planar_z', label: 'Planar Z' },
+          { value: 'cylindrical', label: 'Cylindrical' },
+          { value: 'spherical', label: 'Spherical' },
+        ],
+        default: 'box',
+      },
+      { key: 'offsetU', label: 'Offset U', type: 'range', min: -5, max: 5, step: 0.05, default: 0 },
+      { key: 'offsetV', label: 'Offset V', type: 'range', min: -5, max: 5, step: 0.05, default: 0 },
+    ],
+  },
+  repeat_group: {
+    type: 'repeat_group',
+    label: 'Repeat Group',
+    category: 'Geometry',
+    description: 'Run a saved Node Group repeatedly, feeding each output into the next iteration',
+    inputs: [
+      { id: 'geometry', label: 'Geometry', type: 'geometry' },
+      { id: 'iterations', label: 'Iterations', type: 'int', default: 3, min: 1, max: 16, step: 1 },
+    ],
+    outputs: [{ id: 'geometry', label: 'Geometry', type: 'geometry' }],
+    params: [
+      { key: 'groupId', label: 'Node Group', type: 'group_select', default: '' },
+      { key: 'keepAll', label: 'Join All Steps', type: 'bool', default: false },
+    ],
   },
 
   /* -------------------------------------------------------------- Curve */
@@ -507,6 +820,31 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
         default: 'count',
       },
     ],
+  },
+  trim_curve: {
+    type: 'trim_curve',
+    label: 'Trim Curve',
+    category: 'Curve',
+    description: 'Trim spline segments by normalized start/end arc length factor',
+    inputs: [
+      { id: 'curve', label: 'Curve', type: 'geometry' },
+      { id: 'start', label: 'Start', type: 'float', default: 0, min: 0, max: 1, step: 0.02 },
+      { id: 'end', label: 'End', type: 'float', default: 0.75, min: 0, max: 1, step: 0.02 },
+    ],
+    outputs: [{ id: 'curve', label: 'Curve', type: 'geometry' }],
+    params: [],
+  },
+  smooth_curve: {
+    type: 'smooth_curve',
+    label: 'Smooth Curve',
+    category: 'Curve',
+    description: 'Subdivide and smooth spline paths using Chaikin corner cutting',
+    inputs: [
+      { id: 'curve', label: 'Curve', type: 'geometry' },
+      { id: 'iterations', label: 'Iterations', type: 'int', default: 2, min: 1, max: 5, step: 1 },
+    ],
+    outputs: [{ id: 'curve', label: 'Curve', type: 'geometry' }],
+    params: [],
   },
 
   /* ---------------------------------------------------------- Instances */
@@ -610,6 +948,44 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
     outputs: [{ id: 'geometry', label: 'Geometry', type: 'geometry' }],
     params: [],
   },
+  array_duplicate: {
+    type: 'array_duplicate',
+    label: 'Array Duplicate',
+    category: 'Instances',
+    description: 'Duplicate geometry in a linear or radial array of instances',
+    inputs: [
+      { id: 'geometry', label: 'Geometry', type: 'geometry' },
+      { id: 'count', label: 'Count', type: 'int', default: 5, min: 1, max: 256, step: 1 },
+      { id: 'offset', label: 'Offset', type: 'vector', default: [1.5, 0, 0] },
+      { id: 'rotDeg', label: 'Rotate °', type: 'vector', default: [0, 0, 0] },
+      { id: 'scale', label: 'Scale Step', type: 'float', default: 1.0, min: 0.1, max: 2.0, step: 0.02 },
+      { id: 'radius', label: 'Radius', type: 'float', default: 2.0, min: 0, max: 20, step: 0.1 },
+    ],
+    outputs: [{ id: 'instances', label: 'Instances', type: 'geometry' }],
+    params: [
+      {
+        key: 'mode',
+        label: 'Mode',
+        type: 'select',
+        options: [
+          { value: 'linear', label: 'Linear' },
+          { value: 'radial', label: 'Radial' },
+        ],
+        default: 'linear',
+      },
+      {
+        key: 'axis',
+        label: 'Radial Axis',
+        type: 'select',
+        options: [
+          { value: 'Y', label: 'Y' },
+          { value: 'X', label: 'X' },
+          { value: 'Z', label: 'Z' },
+        ],
+        default: 'Y',
+      },
+    ],
+  },
 
   /* -------------------------------------------------------------- Field */
   input_position: {
@@ -693,6 +1069,76 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
     ],
     params: [{ key: 'seed', label: 'Seed', type: 'int', min: 0, max: 9999, step: 1, default: 0 }],
   },
+  wave_texture: {
+    type: 'wave_texture',
+    label: 'Wave Texture (3D)',
+    category: 'Field',
+    description: 'Procedural 3D bands or rings wave field',
+    inputs: [
+      { id: 'vector', label: 'Vector', type: 'vector', field: true },
+      { id: 'scale', label: 'Scale', type: 'float', field: true, default: 4, min: 0.1, max: 32, step: 0.1 },
+      { id: 'distortion', label: 'Distortion', type: 'float', field: true, default: 1.5, min: 0, max: 12, step: 0.1 },
+      { id: 'detail', label: 'Detail', type: 'int', default: 2, min: 1, max: 6, step: 1 },
+    ],
+    outputs: [
+      { id: 'fac', label: 'Fac', type: 'float', field: true },
+      { id: 'color', label: 'Color', type: 'color', field: true },
+    ],
+    params: [
+      {
+        key: 'mode',
+        label: 'Mode',
+        type: 'select',
+        options: [
+          { value: 'bands', label: 'Bands' },
+          { value: 'rings', label: 'Rings' },
+        ],
+        default: 'bands',
+      },
+      {
+        key: 'axis',
+        label: 'Axis',
+        type: 'select',
+        options: [
+          { value: 'Y', label: 'Y' },
+          { value: 'X', label: 'X' },
+          { value: 'Z', label: 'Z' },
+          { value: 'diagonal', label: 'Diagonal' },
+        ],
+        default: 'Y',
+      },
+      { key: 'seed', label: 'Seed', type: 'int', min: 0, max: 9999, step: 1, default: 0 },
+    ],
+  },
+  gradient_texture: {
+    type: 'gradient_texture',
+    label: 'Gradient Texture (3D)',
+    category: 'Field',
+    description: 'Procedural linear, spherical, quadratic sphere, or radial gradient field',
+    inputs: [
+      { id: 'vector', label: 'Vector', type: 'vector', field: true },
+      { id: 'center', label: 'Center', type: 'vector', default: [0, 0, 0] },
+      { id: 'radius', label: 'Radius', type: 'float', default: 1.5, min: 0.05, max: 20, step: 0.05 },
+    ],
+    outputs: [
+      { id: 'fac', label: 'Fac', type: 'float', field: true },
+      { id: 'color', label: 'Color', type: 'color', field: true },
+    ],
+    params: [
+      {
+        key: 'mode',
+        label: 'Mode',
+        type: 'select',
+        options: [
+          { value: 'linear', label: 'Linear' },
+          { value: 'spherical', label: 'Spherical' },
+          { value: 'quadratic_sphere', label: 'Quad Sphere' },
+          { value: 'radial', label: 'Radial' },
+        ],
+        default: 'linear',
+      },
+    ],
+  },
   random_value: {
     type: 'random_value',
     label: 'Random Value',
@@ -721,14 +1167,18 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
     type: 'material_pbr',
     label: 'PBR Material',
     category: 'Field',
-    inputs: [{ id: 'color', label: 'Color', type: 'color', default: '#4d7c3f' }],
+    description: 'Build a PBR material from wireable inputs or tint/override an incoming base material',
+    inputs: [
+      { id: 'baseMaterial', label: 'Base Mat', type: 'material' },
+      { id: 'color', label: 'Color', type: 'color', default: '#4d7c3f' },
+      { id: 'roughness', label: 'Roughness', type: 'float', default: 0.72, min: 0, max: 1, step: 0.02 },
+      { id: 'metalness', label: 'Metalness', type: 'float', default: 0.0, min: 0, max: 1, step: 0.02 },
+      { id: 'emissive', label: 'Emissive', type: 'color', default: '#000000' },
+      { id: 'emissiveIntensity', label: 'Glow', type: 'float', default: 0, min: 0, max: 4, step: 0.05 },
+    ],
     outputs: [{ id: 'material', label: 'Material', type: 'material' }],
     params: [
       { key: 'name', label: 'Name', type: 'string', default: 'Material', inspectorOnly: true },
-      { key: 'roughness', label: 'Roughness', type: 'range', min: 0, max: 1, step: 0.02, default: 0.72 },
-      { key: 'metalness', label: 'Metalness', type: 'range', min: 0, max: 1, step: 0.02, default: 0.0 },
-      { key: 'emissive', label: 'Emissive', type: 'color', default: '#000000' },
-      { key: 'emissiveIntensity', label: 'Glow', type: 'range', min: 0, max: 4, step: 0.05, default: 0 },
       { key: 'doubleSide', label: 'Double Side', type: 'bool', default: false },
       { key: 'flatShading', label: 'Flat Shaded', type: 'bool', default: false },
     ],
@@ -775,6 +1225,38 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
     inputs: [],
     outputs: [{ id: 'value', label: 'Attribute', type: 'float', field: true }],
     params: [{ key: 'name', label: 'Name', type: 'string', default: 'mask' }],
+  },
+  attribute_statistic: {
+    type: 'attribute_statistic',
+    label: 'Attribute Statistic',
+    category: 'Field',
+    description: 'Compute min, max, mean, and range of a field across a geometry domain',
+    inputs: [
+      { id: 'geometry', label: 'Geometry', type: 'geometry' },
+      { id: 'attribute', label: 'Attribute', type: 'float', field: true, default: 0 },
+    ],
+    outputs: [
+      { id: 'min', label: 'Min', type: 'float' },
+      { id: 'max', label: 'Max', type: 'float' },
+      { id: 'mean', label: 'Mean', type: 'float' },
+      { id: 'range', label: 'Range', type: 'float' },
+    ],
+    params: [],
+  },
+  capture_attribute: {
+    type: 'capture_attribute',
+    label: 'Capture Attribute',
+    category: 'Field',
+    description: 'Freeze a field evaluation onto geometry vertices/points for downstream nodes',
+    inputs: [
+      { id: 'geometry', label: 'Geometry', type: 'geometry' },
+      { id: 'value', label: 'Value', type: 'float', field: true, default: 0 },
+    ],
+    outputs: [
+      { id: 'geometry', label: 'Geometry', type: 'geometry' },
+      { id: 'attribute', label: 'Attribute', type: 'float', field: true },
+    ],
+    params: [],
   },
 
   /* --------------------------------------------------------------- Math */
@@ -878,7 +1360,22 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
       { id: 'toMax', label: 'To Max', type: 'float', default: 1 },
     ],
     outputs: [{ id: 'result', label: 'Result', type: 'float', field: true }],
-    params: [{ key: 'clamp', label: 'Clamp', type: 'bool', default: true }],
+    params: [
+      {
+        key: 'interpolation',
+        label: 'Interp',
+        type: 'select',
+        options: [
+          { value: 'linear', label: 'Linear' },
+          { value: 'smoothstep', label: 'Smooth Step' },
+          { value: 'smootherstep', label: 'Smoother Step' },
+          { value: 'stepped', label: 'Stepped' },
+        ],
+        default: 'linear',
+      },
+      { key: 'steps', label: 'Steps', type: 'int', min: 2, max: 32, step: 1, default: 4, inspectorOnly: true },
+      { key: 'clamp', label: 'Clamp', type: 'bool', default: true },
+    ],
   },
   float_curve: {
     type: 'float_curve',
@@ -966,7 +1463,19 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
       { id: 'b', label: 'B', type: 'float', field: true, default: 1 },
     ],
     outputs: [{ id: 'result', label: 'Result', type: 'float', field: true }],
-    params: [],
+    params: [
+      {
+        key: 'dataType',
+        label: 'Type',
+        type: 'select',
+        options: [
+          { value: 'float', label: 'Float' },
+          { value: 'vector', label: 'Vector' },
+          { value: 'color', label: 'Color' },
+        ],
+        default: 'float',
+      },
+    ],
   },
   switch: {
     type: 'switch',

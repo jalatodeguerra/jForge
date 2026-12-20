@@ -58,8 +58,40 @@ function makeThreeMaterial(spec: GeoMaterialSpec): THREE.Material {
   if (spec.threeMaterial) {
     const c = spec.threeMaterial.clone();
     c.userData = { ...(c.userData || {}), own: true };
-    if (spec.flatShading !== undefined && 'flatShading' in c) {
+    if (spec.overrideThreeProps) {
+      const std = c as THREE.MeshStandardMaterial;
+      if ('color' in std && std.color && spec.color) {
+        std.color.set(spec.color);
+      }
+      if ('roughness' in std && Number.isFinite(spec.roughness)) {
+        std.roughness = spec.roughness;
+      }
+      if ('metalness' in std && Number.isFinite(spec.metalness)) {
+        std.metalness = spec.metalness;
+      }
+      if ('emissive' in std && std.emissive) {
+        if (spec.emissive && (spec.emissiveIntensity ?? 0) > 0) {
+          std.emissive.set(spec.emissive);
+          std.emissiveIntensity = spec.emissiveIntensity ?? 1;
+        } else {
+          std.emissive.set('#000000');
+          std.emissiveIntensity = 0;
+        }
+      }
+      c.side = spec.doubleSide ? THREE.DoubleSide : THREE.FrontSide;
+      if (spec.flatShading !== undefined && 'flatShading' in std) {
+        std.flatShading = spec.flatShading;
+      }
+      c.needsUpdate = true;
+    } else if (spec.flatShading !== undefined && 'flatShading' in c) {
       (c as THREE.MeshStandardMaterial).flatShading = spec.flatShading;
+      c.needsUpdate = true;
+    }
+    if (spec.vertexColors && 'vertexColors' in c) {
+      (c as THREE.MeshStandardMaterial).vertexColors = true;
+      if ('color' in c && (c as THREE.MeshStandardMaterial).color) {
+        (c as THREE.MeshStandardMaterial).color.set(spec.color || '#ffffff');
+      }
       c.needsUpdate = true;
     }
     return c;
@@ -1295,14 +1327,127 @@ export function setShadeSmooth(geo: GeoSet, smooth: boolean): GeoSet {
   return out;
 }
 
-export function setMaterialGeoSet(geo: GeoSet, material: GeoMaterialSpec): GeoSet {
+function extractSubMeshByTris(src: GeoMesh, tris: number[], mat: GeoMaterialSpec): GeoMesh {
+  const remap = new Map<number, number>();
+  const pos: number[] = [];
+  const norms: number[] | null = src.normals ? [] : null;
+  const uvs: number[] | null = src.uvs ? [] : null;
+  const cols: number[] | null = src.colors ? [] : null;
+  const attrKeys = Object.keys(src.attributes || {});
+  const attrOut: Record<string, number[]> = {};
+  for (const k of attrKeys) attrOut[k] = [];
+  const indices: number[] = [];
+
+  for (let ti = 0; ti < tris.length; ti++) {
+    const t = tris[ti] * 3;
+    for (let k = 0; k < 3; k++) {
+      const oldIdx = src.indices[t + k];
+      let newIdx = remap.get(oldIdx);
+      if (newIdx === undefined) {
+        newIdx = pos.length / 3;
+        remap.set(oldIdx, newIdx);
+        pos.push(src.positions[oldIdx * 3], src.positions[oldIdx * 3 + 1], src.positions[oldIdx * 3 + 2]);
+        if (norms && src.normals) {
+          norms.push(src.normals[oldIdx * 3], src.normals[oldIdx * 3 + 1], src.normals[oldIdx * 3 + 2]);
+        }
+        if (uvs && src.uvs) {
+          uvs.push(src.uvs[oldIdx * 2], src.uvs[oldIdx * 2 + 1]);
+        }
+        if (cols && src.colors) {
+          cols.push(src.colors[oldIdx * 3], src.colors[oldIdx * 3 + 1], src.colors[oldIdx * 3 + 2]);
+        }
+        for (const ak of attrKeys) {
+          attrOut[ak].push(src.attributes[ak][oldIdx] ?? 0);
+        }
+      }
+      indices.push(newIdx);
+    }
+  }
+
+  const attributes: Record<string, Float32Array> = {};
+  for (const ak of attrKeys) attributes[ak] = new Float32Array(attrOut[ak]);
+
+  return {
+    positions: new Float32Array(pos),
+    normals: norms ? new Float32Array(norms) : undefined,
+    uvs: uvs ? new Float32Array(uvs) : undefined,
+    colors: cols ? new Float32Array(cols) : undefined,
+    indices: new Uint32Array(indices),
+    material: mat,
+    flatShading: src.flatShading,
+    attributes,
+    partName: src.partName,
+  };
+}
+
+export function setMaterialGeoSet(
+  geo: GeoSet,
+  material: GeoMaterialSpec,
+  selectionVal?: any
+): GeoSet {
   const out = cloneGeoSet(geo);
-  for (const m of out.meshes) {
-    m.material = { ...material, flatShading: m.flatShading ?? material.flatShading };
+  if (selectionVal === undefined) {
+    for (const m of out.meshes) {
+      m.material = { ...material, flatShading: m.flatShading ?? material.flatShading };
+    }
+  } else {
+    const selF = toBoolField(selectionVal, true);
+    const nextMeshes: GeoMesh[] = [];
+    for (const m of out.meshes) {
+      const tc = Math.floor(m.indices.length / 3);
+      if (tc === 0) {
+        nextMeshes.push(m);
+        continue;
+      }
+      const norms = m.normals || computeMeshNormals(m);
+      const selTris: number[] = [];
+      const keepTris: number[] = [];
+      for (let t = 0; t < tc; t++) {
+        const i0 = m.indices[t * 3];
+        const i1 = m.indices[t * 3 + 1];
+        const i2 = m.indices[t * 3 + 2];
+        const ax = m.positions[i0 * 3], ay = m.positions[i0 * 3 + 1], az = m.positions[i0 * 3 + 2];
+        const bx = m.positions[i1 * 3], by = m.positions[i1 * 3 + 1], bz = m.positions[i1 * 3 + 2];
+        const cx = m.positions[i2 * 3], cy = m.positions[i2 * 3 + 1], cz = m.positions[i2 * 3 + 2];
+        const e1x = bx - ax, e1y = by - ay, e1z = bz - az;
+        const e2x = cx - ax, e2y = cy - ay, e2z = cz - az;
+        let nx = e1y * e2z - e1z * e2y;
+        let ny = e1z * e2x - e1x * e2z;
+        let nz = e1x * e2y - e1y * e2x;
+        const nl = Math.hypot(nx, ny, nz);
+        if (nl > 1e-8) {
+          nx /= nl; ny /= nl; nz /= nl;
+        } else {
+          nx = norms[i0 * 3]; ny = norms[i0 * 3 + 1]; nz = norms[i0 * 3 + 2];
+        }
+        const ctx: FieldContext = {
+          index: t,
+          count: tc,
+          position: [(ax + bx + cx) / 3, (ay + by + cy) / 3, (az + bz + cz) / 3],
+          normal: [nx, ny, nz],
+          uv: m.uvs ? [m.uvs[i0 * 2], m.uvs[i0 * 2 + 1]] : [0, 0],
+          attributes: m.attributes,
+        };
+        if (selF.eval(ctx)) selTris.push(t);
+        else keepTris.push(t);
+      }
+      if (selTris.length === tc) {
+        m.material = { ...material, flatShading: m.flatShading ?? material.flatShading };
+        nextMeshes.push(m);
+      } else if (selTris.length === 0) {
+        nextMeshes.push(m);
+      } else {
+        nextMeshes.push(extractSubMeshByTris(m, keepTris, m.material));
+        nextMeshes.push(
+          extractSubMeshByTris(m, selTris, { ...material, flatShading: m.flatShading ?? material.flatShading })
+        );
+      }
+    }
+    out.meshes = nextMeshes;
   }
   out.instances = out.instances.map((it) => ({
     ...it,
-    geo: setMaterialGeoSet(it.geo, material),
+    geo: setMaterialGeoSet(it.geo, material, selectionVal),
   }));
   return out;
 }

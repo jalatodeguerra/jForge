@@ -3,11 +3,11 @@ import { Handle, Position, useReactFlow, type Node, type NodeProps } from '@xyfl
 import {
   GEO_CATEGORY_COLORS,
   getGeoNodeDef,
+  loadGeoGroupLibrary,
   SOCKET_COLORS,
   type GeoExposedInput,
   type GeoGraphNodeData,
   type GeoNodeStats,
-  type GeoParamDef,
   type GeoPortDef,
   type Vec3,
 } from '../engine/geo';
@@ -73,6 +73,33 @@ const GeoTextureSelect: React.FC<{
   );
 };
 
+const GeoGroupSelect: React.FC<{
+  value: string;
+  onChange: (id: string) => void;
+  label: string;
+}> = ({ value, onChange, label }) => {
+  const version = useForgeStore((s) => s.version);
+  void version;
+  const list = loadGeoGroupLibrary();
+  const missing = value && !list.some((g) => g.id === value);
+  return (
+    <select
+      className="tex-node-select nodrag nopan"
+      aria-label={label}
+      value={value || ''}
+      onChange={(e) => onChange(e.target.value)}
+    >
+      <option value="">Pick node group…</option>
+      {missing && <option value={value}>(missing)</option>}
+      {list.map((g) => (
+        <option key={g.id} value={g.id}>
+          {g.name}
+        </option>
+      ))}
+    </select>
+  );
+};
+
 export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selected }) => {
   const { deleteElements } = useReactFlow();
   const actions = useContext(GeoNodeActionsContext);
@@ -99,7 +126,7 @@ export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selec
   const renderInlineControl = (
     key: string,
     label: string,
-    type: 'range' | 'int' | 'bool' | 'select' | 'color' | 'vec3' | 'string' | 'curve' | 'gradient' | 'asset' | 'texture',
+    type: 'range' | 'int' | 'bool' | 'select' | 'color' | 'vec3' | 'string' | 'curve' | 'gradient' | 'asset' | 'texture' | 'group_select',
     val: any,
     meta: { min?: number; max?: number; step?: number; default?: any; options?: { value: string; label: string }[] } = {}
   ) => {
@@ -135,6 +162,19 @@ export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selec
         <div key={key} className="tex-node-param-row">
           <span className="tex-node-param-lbl">{label}</span>
           <GeoTextureSelect
+            label={label}
+            value={String(val || '')}
+            onChange={(v) => actions?.onParamChange(id, key, v)}
+          />
+        </div>
+      );
+    }
+
+    if (type === 'group_select') {
+      return (
+        <div key={key} className="tex-node-param-row">
+          <span className="tex-node-param-lbl">{label}</span>
+          <GeoGroupSelect
             label={label}
             value={String(val || '')}
             onChange={(v) => actions?.onParamChange(id, key, v)}

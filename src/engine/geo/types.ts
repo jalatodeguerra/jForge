@@ -60,6 +60,7 @@ export interface GeoMaterialSpec {
   flatShading?: boolean;
   threeMaterial?: THREE.Material;
   textureId?: string;
+  overrideThreeProps?: boolean;
 }
 
 export interface GeoMesh {
@@ -145,7 +146,8 @@ export type GeoParamType =
   | 'curve'
   | 'gradient'
   | 'asset'
-  | 'texture';
+  | 'texture'
+  | 'group_select';
 
 export interface GeoParamOption {
   value: string;
@@ -164,11 +166,40 @@ export interface GeoParamDef {
   inspectorOnly?: boolean;
 }
 
+export interface GeoMaterialInputValue {
+  mode: 'pbr' | 'texture';
+  textureId?: string;
+  color: string;
+  roughness: number;
+  metalness: number;
+  emissive?: string;
+  emissiveIntensity?: number;
+  doubleSide?: boolean;
+  flatShading?: boolean;
+}
+
+export function defaultMaterialInputValue(
+  overrides: Partial<GeoMaterialInputValue> = {}
+): GeoMaterialInputValue {
+  return {
+    mode: 'pbr',
+    textureId: '',
+    color: '#7a8a78',
+    roughness: 0.72,
+    metalness: 0,
+    emissive: '#000000',
+    emissiveIntensity: 0,
+    doubleSide: false,
+    flatShading: false,
+    ...overrides,
+  };
+}
+
 export interface GeoExposedInput {
   id: string;
   label: string;
-  type: 'float' | 'int' | 'bool' | 'color' | 'vector';
-  default: number | boolean | string | Vec3;
+  type: 'float' | 'int' | 'bool' | 'color' | 'vector' | 'material';
+  default: number | boolean | string | Vec3 | GeoMaterialInputValue;
   min?: number;
   max?: number;
   step?: number;

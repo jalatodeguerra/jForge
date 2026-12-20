@@ -25,8 +25,13 @@ import {
   STYLE_LABEL,
   uiState,
 } from '../engine/forgeEngine';
-import { GEO_TEMPLATE_NAMES } from '../engine/geo';
+import {
+  defaultMaterialInputValue,
+  GEO_TEMPLATE_NAMES,
+  type GeoMaterialInputValue,
+} from '../engine/geo';
 import { useForgeStore } from '../store/useForgeStore';
+import { GeoMaterialInputControl } from './GeoMaterialInputControl';
 import { ControlRow } from './InspectorControl';
 import type { TextureApplyTarget } from '../engine/types';
 import { ScatterPanel } from './ScatterPanel';
@@ -302,6 +307,21 @@ export const Inspector: React.FC = () => {
                         onChange={(e) => setGeoInputValue(inp.id, e.target.value)}
                       />
                     </div>
+                  );
+                }
+                if (inp.type === 'material') {
+                  const matVal: GeoMaterialInputValue =
+                    raw && typeof raw === 'object' && !Array.isArray(raw)
+                      ? defaultMaterialInputValue(raw as Partial<GeoMaterialInputValue>)
+                      : defaultMaterialInputValue(typeof raw === 'string' ? { color: raw } : {});
+                  return (
+                    <GeoMaterialInputControl
+                      key={inp.id}
+                      label={inp.label}
+                      value={matVal}
+                      onChange={(next) => setGeoInputValue(inp.id, next)}
+                      onEditTexture={openTextureMaker}
+                    />
                   );
                 }
                 if (inp.type === 'float' || inp.type === 'int') {

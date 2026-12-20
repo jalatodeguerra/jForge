@@ -1,5 +1,5 @@
 import { createGeoNode } from './nodes';
-import type { GeoGraphData, GeoGraphEdge } from './types';
+import { defaultMaterialInputValue, type GeoGraphData, type GeoGraphEdge } from './types';
 
 let _edgeSeq = 1;
 const edge = (
@@ -73,53 +73,53 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
   },
 
   'Vine-Wrapped Tree': () => {
-    const inp = createGeoNode('group_input', { x: -240, y: 80 }, { id: 'gi' });
-    const tree = createGeoNode('jforge_tree', { x: 20, y: 0 }, {
+    const inp = createGeoNode('group_input', { x: -280, y: 120 }, { id: 'gi' });
+    const tree = createGeoNode('jforge_tree', { x: 20, y: -20 }, {
       id: 'tree',
       params: { preset: 'Oak', style: 'lowpoly', levels: 2, trunkLen: 3.4, trunkRad: 0.2, leafSize: 0.7, age: 1, seed: 5 },
     });
-    const vines = createGeoNode('surface_vines', { x: 300, y: 200 }, {
+    const vines = createGeoNode('surface_vines', { x: 340, y: 220 }, {
       id: 'vines',
       params: { count: 7, length: 4.8, spiral: 0.85, upward: 0.9, noise: 0.26, offset: 0.02, step: 0.14, seed: 4 },
     });
-    const sp = createGeoNode('spline_parameter', { x: 300, y: 460 }, { id: 'sp' });
-    const taper = createGeoNode('float_curve', { x: 520, y: 440 }, {
+    const sp = createGeoNode('spline_parameter', { x: 20, y: 580 }, { id: 'sp' });
+    const taper = createGeoNode('float_curve', { x: 320, y: 580 }, {
       id: 'taper',
       params: { curve: '[[0,0.8],[0.5,0.55],[1,0.18]]' },
     });
-    const mulRad = createGeoNode('math', { x: 760, y: 440 }, {
+    const mulRad = createGeoNode('math', { x: 640, y: 580 }, {
       id: 'mulrad',
       params: { op: 'mul', b: 0.045 },
     });
-    const setRad = createGeoNode('set_curve_radius', { x: 560, y: 180 }, { id: 'setrad' });
-    const toMesh = createGeoNode('curve_to_mesh', { x: 820, y: 180 }, {
+    const setRad = createGeoNode('set_curve_radius', { x: 660, y: 220 }, { id: 'setrad' });
+    const toMesh = createGeoNode('curve_to_mesh', { x: 960, y: 220 }, {
       id: 'c2m',
       params: { radius: 1, sides: 6, fillCaps: true },
     });
-    const vineMat = createGeoNode('material_pbr', { x: 820, y: 380 }, {
+    const vineMat = createGeoNode('material_pbr', { x: 960, y: 520 }, {
       id: 'vmat',
       params: { name: 'Vine', color: '#2f5d2b', roughness: 0.85, metalness: 0 },
     });
-    const setVineMat = createGeoNode('set_material', { x: 1060, y: 180 }, { id: 'svmat' });
-    const c2p = createGeoNode('curve_to_points', { x: 820, y: 600 }, {
+    const setVineMat = createGeoNode('set_material', { x: 1280, y: 220 }, { id: 'svmat' });
+    const c2p = createGeoNode('curve_to_points', { x: 660, y: 840 }, {
       id: 'c2p',
       params: { mode: 'length', length: 0.36, count: 14 },
     });
-    const bud = createGeoNode('mesh_cone', { x: 820, y: 780 }, {
+    const bud = createGeoNode('mesh_cone', { x: 660, y: 1120 }, {
       id: 'bud',
       params: { radius: 0.075, height: 0.18, sides: 5 },
     });
-    const budMat = createGeoNode('material_pbr', { x: 1040, y: 780 }, {
+    const budMat = createGeoNode('material_pbr', { x: 960, y: 1120 }, {
       id: 'bmat',
       params: { name: 'VineLeaf', color: '#589c3b', roughness: 0.72, metalness: 0, flatShading: true },
     });
-    const setBudMat = createGeoNode('set_material', { x: 1260, y: 680 }, { id: 'sbmat' });
-    const inst = createGeoNode('instance_on_points', { x: 1260, y: 420 }, {
+    const setBudMat = createGeoNode('set_material', { x: 1280, y: 1020 }, { id: 'sbmat' });
+    const inst = createGeoNode('instance_on_points', { x: 1580, y: 640 }, {
       id: 'inst',
       params: { alignToNormal: true, scaleJitter: 0.35, yawJitter: 180 },
     });
-    const join = createGeoNode('join_geometry', { x: 1500, y: 60 }, { id: 'join' });
-    const out = createGeoNode('group_output', { x: 1740, y: 60 }, { id: 'out' });
+    const join = createGeoNode('join_geometry', { x: 1880, y: 40 }, { id: 'join' });
+    const out = createGeoNode('group_output', { x: 2180, y: 40 }, { id: 'out' });
 
     return {
       exposedInputs: [
@@ -276,65 +276,76 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
   },
 
   'Crystal Cluster': () => {
-    const inp = createGeoNode('group_input', { x: 560, y: 180 }, { id: 'gi' });
-    const base = createGeoNode('mesh_icosphere', { x: -100, y: 0 }, {
+    const inp = createGeoNode('group_input', { x: -160, y: 200 }, { id: 'gi' });
+    const base = createGeoNode('mesh_icosphere', { x: -160, y: -60 }, {
       id: 'base',
       params: { radius: 0.75, subdivisions: 2 },
     });
-    const baseXform = createGeoNode('transform_geometry', { x: 140, y: 0 }, {
+    const baseXform = createGeoNode('transform_geometry', { x: 160, y: -60 }, {
       id: 'basex',
       params: { translation: [0, 0.15, 0], rotation: [0, 0, 0], scale: [1.35, 0.45, 1.2] },
     });
-    const baseMat = createGeoNode('material_pbr', { x: 140, y: 200 }, {
-      id: 'bmat',
-      params: { name: 'Stone', color: '#3b3e46', roughness: 0.9, metalness: 0.05, flatShading: true },
-    });
-    const setBaseMat = createGeoNode('set_material', { x: 380, y: 0 }, { id: 'sbm' });
+    const setBaseMat = createGeoNode('set_material', { x: 480, y: -40 }, { id: 'sbm' });
 
-    const nrm = createGeoNode('input_normal', { x: 140, y: 400 }, { id: 'nrm' });
-    const sep = createGeoNode('separate_xyz', { x: 360, y: 400 }, { id: 'sep' });
-    const cmp = createGeoNode('compare', { x: 580, y: 400 }, { id: 'cmp', params: { op: 'gt', b: 0.25 } });
-    const dist = createGeoNode('distribute_points', { x: 820, y: 180 }, {
+    const nrm = createGeoNode('input_normal', { x: 160, y: 280 }, { id: 'nrm' });
+    const sep = createGeoNode('separate_xyz', { x: 440, y: 280 }, { id: 'sep' });
+    const cmp = createGeoNode('compare', { x: 740, y: 280 }, { id: 'cmp', params: { op: 'gt', b: 0.25 } });
+    const dist = createGeoNode('distribute_points', { x: 1040, y: 120 }, {
       id: 'dist',
       params: { mode: 'poisson', density: 12, distanceMin: 0.28, seed: 12 },
     });
 
-    const crystal = createGeoNode('mesh_cone', { x: 580, y: 600 }, {
+    const crystal = createGeoNode('mesh_cone', { x: 480, y: 560 }, {
       id: 'crys',
       params: { radius: 0.2, height: 1.15, sides: 6 },
     });
-    const crysMat = createGeoNode('material_pbr', { x: 580, y: 800 }, {
-      id: 'cmat',
-      params: { name: 'Amethyst', color: '#9c6ade', roughness: 0.18, metalness: 0.25, emissive: '#5b2ca8', emissiveIntensity: 0.65, flatShading: true },
-    });
-    const setCrysMat = createGeoNode('set_material', { x: 820, y: 600 }, { id: 'scm' });
-    const rScale = createGeoNode('random_value', { x: 820, y: 800 }, {
+    const setCrysMat = createGeoNode('set_material', { x: 780, y: 560 }, { id: 'scm' });
+    const rScale = createGeoNode('random_value', { x: 780, y: 800 }, {
       id: 'rscl',
       params: { dataType: 'float', min: 0.45, max: 1.4, seed: 8 },
     });
-    const inst = createGeoNode('instance_on_points', { x: 1080, y: 260 }, {
+    const inst = createGeoNode('instance_on_points', { x: 1340, y: 260 }, {
       id: 'inst',
       params: { alignToNormal: true, scaleJitter: 0.25, yawJitter: 180 },
     });
-    const join = createGeoNode('join_geometry', { x: 1320, y: 60 }, { id: 'join' });
-    const out = createGeoNode('group_output', { x: 1560, y: 60 }, { id: 'out' });
+    const join = createGeoNode('join_geometry', { x: 1640, y: 60 }, { id: 'join' });
+    const out = createGeoNode('group_output', { x: 1940, y: 60 }, { id: 'out' });
 
     return {
       exposedInputs: [
         { id: 'crystal_density', label: 'Crystal Density', type: 'float', default: 12, min: 2, max: 40, step: 1 },
+        {
+          id: 'base_mat',
+          label: 'Base Material',
+          type: 'material',
+          default: defaultMaterialInputValue({ color: '#3b3e46', roughness: 0.9, metalness: 0.05, flatShading: true }),
+        },
+        {
+          id: 'crystal_mat',
+          label: 'Crystal Material',
+          type: 'material',
+          default: defaultMaterialInputValue({
+            color: '#9c6ade',
+            roughness: 0.18,
+            metalness: 0.25,
+            emissive: '#5b2ca8',
+            emissiveIntensity: 0.65,
+            flatShading: true,
+          }),
+        },
       ],
-      nodes: [inp, base, baseXform, baseMat, setBaseMat, nrm, sep, cmp, dist, crystal, crysMat, setCrysMat, rScale, inst, join, out],
+      nodes: [inp, base, baseXform, setBaseMat, nrm, sep, cmp, dist, crystal, setCrysMat, rScale, inst, join, out],
       edges: [
         edge('gi', 'crystal_density', 'dist', 'density'),
+        edge('gi', 'base_mat', 'sbm', 'material'),
+        edge('gi', 'crystal_mat', 'scm', 'material'),
         edge('base', 'geometry', 'basex', 'geometry'),
         edge('basex', 'geometry', 'sbm', 'geometry'),
-        edge('bmat', 'material', 'sbm', 'material'),
         edge('nrm', 'normal', 'sep', 'vector'),
         edge('sep', 'y', 'cmp', 'a'),
         edge('sbm', 'geometry', 'dist', 'mesh'),
         edge('cmp', 'result', 'dist', 'selection'),
         edge('crys', 'geometry', 'scm', 'geometry'),
-        edge('cmat', 'material', 'scm', 'material'),
         edge('dist', 'points', 'inst', 'points'),
         edge('scm', 'geometry', 'inst', 'instance'),
         edge('rscl', 'value', 'inst', 'scale'),
@@ -361,11 +372,7 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
     });
     const comb = createGeoNode('combine_xyz', { x: 440, y: 200 }, { id: 'comb' });
     const setPos = createGeoNode('set_position', { x: 660, y: 0 }, { id: 'setpos' });
-    const mat = createGeoNode('material_pbr', { x: 660, y: 220 }, {
-      id: 'gmat',
-      params: { name: 'Ground', color: '#4c6638', roughness: 0.94, metalness: 0 },
-    });
-    const setMat = createGeoNode('set_material', { x: 900, y: 0 }, { id: 'setmat' });
+    const setMat = createGeoNode('set_material', { x: 920, y: 0 }, { id: 'setmat' });
 
     const distG = createGeoNode('distribute_points', { x: 1120, y: 160 }, {
       id: 'distg',
@@ -400,17 +407,23 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
       exposedInputs: [
         { id: 'noise_scale', label: 'Terrain Scale', type: 'float', default: 0.45, min: 0.1, max: 2, step: 0.05 },
         { id: 'height', label: 'Height', type: 'float', default: 1.4, min: 0, max: 4, step: 0.1 },
+        {
+          id: 'ground_mat',
+          label: 'Ground Material',
+          type: 'material',
+          default: defaultMaterialInputValue({ color: '#4c6638', roughness: 0.94, metalness: 0 }),
+        },
       ],
-      nodes: [inp, grid, noise, mul, comb, setPos, mat, setMat, distG, grass, instG, distR, rock, instR, join, out],
+      nodes: [inp, grid, noise, mul, comb, setPos, setMat, distG, grass, instG, distR, rock, instR, join, out],
       edges: [
         edge('gi', 'noise_scale', 'noise', 'scale'),
         edge('gi', 'height', 'mul', 'b'),
+        edge('gi', 'ground_mat', 'setmat', 'material'),
         edge('noise', 'fac', 'mul', 'a'),
         edge('mul', 'value', 'comb', 'y'),
         edge('grid', 'geometry', 'setpos', 'geometry'),
         edge('comb', 'vector', 'setpos', 'offset'),
         edge('setpos', 'geometry', 'setmat', 'geometry'),
-        edge('gmat', 'material', 'setmat', 'material'),
         edge('setmat', 'geometry', 'distg', 'mesh'),
         edge('distg', 'points', 'instg', 'points'),
         edge('grass', 'geometry', 'instg', 'instance'),
@@ -421,6 +434,316 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
         edge('instg', 'instances', 'join', 'geometry'),
         edge('instr', 'instances', 'join', 'geometry'),
         edge('join', 'geometry', 'out', 'geometry'),
+      ],
+    };
+  },
+
+  'Sculpted Archway': () => {
+    const inp = createGeoNode('group_input', { x: -280, y: 120 }, { id: 'gi' });
+    const arc = createGeoNode('curve_arc', { x: 20, y: -60 }, {
+      id: 'arc',
+      params: { radius: 2.0, startDeg: 0, sweepDeg: 180, resolution: 28 },
+    });
+    const star = createGeoNode('curve_star', { x: 20, y: 200 }, {
+      id: 'star',
+      params: { points: 6, outerRadius: 0.34, innerRadius: 0.24, twist: 0 },
+    });
+    const c2m = createGeoNode('curve_to_mesh', { x: 340, y: 40 }, {
+      id: 'c2m',
+      params: { radius: 1, sides: 8, fillCaps: true },
+    });
+    const arcLift = createGeoNode('transform_geometry', { x: 660, y: 40 }, {
+      id: 'arcx',
+      params: { translation: [0, 1.8, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+    });
+    const pillar = createGeoNode('mesh_cylinder', { x: 20, y: 480 }, {
+      id: 'pil',
+      params: { radiusTop: 0.26, radiusBottom: 0.32, height: 1.8, sides: 8, heightSegs: 2 },
+    });
+    const pilLeft = createGeoNode('transform_geometry', { x: 340, y: 480 }, {
+      id: 'pilx',
+      params: { translation: [-2.0, 0.9, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+    });
+    const pilPair = createGeoNode('array_duplicate', { x: 660, y: 480 }, {
+      id: 'pilpair',
+      params: { mode: 'linear', count: 2, offset: [4.0, 0, 0], rotDeg: [0, 0, 0], scale: 1, radius: 2 },
+    });
+    const join = createGeoNode('join_geometry', { x: 980, y: 180 }, { id: 'join' });
+    const real = createGeoNode('realize_instances', { x: 1280, y: 180 }, { id: 'real' });
+    const uvp = createGeoNode('uv_project', { x: 1580, y: 180 }, {
+      id: 'uvp',
+      params: { projection: 'box', scale: 1.0, offsetU: 0, offsetV: 0 },
+    });
+    const wave = createGeoNode('wave_texture', { x: 1280, y: 460 }, {
+      id: 'wave',
+      params: { mode: 'bands', axis: 'diagonal', scale: 2.6, distortion: 1.4, detail: 2, seed: 3 },
+    });
+    const ramp = createGeoNode('color_ramp', { x: 1580, y: 460 }, {
+      id: 'ramp',
+      params: { ramp: '[[0,"#6d5a46"],[0.5,"#b59a78"],[1,"#dfcbb0"]]' },
+    });
+    const vcol = createGeoNode('set_vertex_color', { x: 1900, y: 200 }, {
+      id: 'vcol',
+      params: { blendMode: 'replace', factor: 1 },
+    });
+    const arr = createGeoNode('array_duplicate', { x: 2220, y: 200 }, {
+      id: 'arr',
+      params: { mode: 'linear', count: 3, offset: [0, 0, 2.3], rotDeg: [0, 0, 0], scale: 1, radius: 2 },
+    });
+    const out = createGeoNode('group_output', { x: 2540, y: 200 }, { id: 'out' });
+
+    return {
+      exposedInputs: [
+        { id: 'wave_scale', label: 'Wave Scale', type: 'float', default: 2.6, min: 0.5, max: 8.0, step: 0.1 },
+        { id: 'arch_count', label: 'Arch Count', type: 'int', default: 3, min: 1, max: 8, step: 1 },
+      ],
+      nodes: [inp, arc, star, c2m, arcLift, pillar, pilLeft, pilPair, join, real, uvp, wave, ramp, vcol, arr, out],
+      edges: [
+        edge('gi', 'wave_scale', 'wave', 'scale'),
+        edge('gi', 'arch_count', 'arr', 'count'),
+        edge('arc', 'geometry', 'c2m', 'curve'),
+        edge('star', 'geometry', 'c2m', 'profile'),
+        edge('c2m', 'geometry', 'arcx', 'geometry'),
+        edge('pil', 'geometry', 'pilx', 'geometry'),
+        edge('pilx', 'geometry', 'pilpair', 'geometry'),
+        edge('arcx', 'geometry', 'join', 'geometry'),
+        edge('pilpair', 'instances', 'join', 'geometry'),
+        edge('join', 'geometry', 'real', 'geometry'),
+        edge('real', 'geometry', 'uvp', 'geometry'),
+        edge('wave', 'fac', 'ramp', 'fac'),
+        edge('uvp', 'geometry', 'vcol', 'geometry'),
+        edge('ramp', 'color', 'vcol', 'color'),
+        edge('vcol', 'geometry', 'arr', 'geometry'),
+        edge('arr', 'instances', 'out', 'geometry'),
+      ],
+    };
+  },
+
+  'Metaball Stylized Tree': () => {
+    const inp = createGeoNode('group_input', { x: -280, y: 80 }, { id: 'gi' });
+    const tree = createGeoNode('jforge_tree', { x: 20, y: 0 }, {
+      id: 'tree',
+      params: { preset: 'Oak', style: 'lowpoly', levels: 2, trunkLen: 3.0, trunkRad: 0.24, leafSize: 0.78, age: 1, seed: 3 },
+    });
+    const c2p = createGeoNode('curve_to_points', { x: 340, y: 180 }, {
+      id: 'c2p',
+      params: { mode: 'length', count: 16, length: 0.28 },
+    });
+    const remesh = createGeoNode('voxel_remesh', { x: 640, y: 180 }, {
+      id: 'remesh',
+      params: { resolution: 22, pointRadius: 1.65, smoothPasses: 2, flatShading: false },
+    });
+    const noise = createGeoNode('noise_3d', { x: 340, y: 460 }, {
+      id: 'noise',
+      params: { scale: 2.2, detail: 2, roughness: 0.5, seed: 5 },
+    });
+    const mr = createGeoNode('map_range', { x: 640, y: 460 }, {
+      id: 'mr',
+      params: { fromMin: 0, fromMax: 1, toMin: -0.05, toMax: 0.05, interpolation: 'smoothstep', clamp: true },
+    });
+    const nrm = createGeoNode('input_normal', { x: 340, y: 740 }, { id: 'nrm' });
+    const vscl = createGeoNode('vector_math', { x: 640, y: 720 }, {
+      id: 'vscl',
+      params: { op: 'scale' },
+    });
+    const setPos = createGeoNode('set_position', { x: 960, y: 220 }, { id: 'setpos' });
+    const ramp = createGeoNode('color_ramp', { x: 960, y: 500 }, {
+      id: 'ramp',
+      params: { ramp: '[[0,"#3e2b1d"],[0.55,"#634631"],[1,"#8c6b4d"]]' },
+    });
+    const vcol = createGeoNode('set_vertex_color', { x: 1280, y: 220 }, {
+      id: 'vcol',
+      params: { blendMode: 'replace', factor: 1 },
+    });
+    const join = createGeoNode('join_geometry', { x: 1600, y: 60 }, { id: 'join' });
+    const out = createGeoNode('group_output', { x: 1900, y: 60 }, { id: 'out' });
+
+    return {
+      exposedInputs: [
+        { id: 'trunk_len', label: 'Trunk Height', type: 'float', default: 3.0, min: 1.5, max: 5.5, step: 0.1 },
+        { id: 'leaf_size', label: 'Leaf Size', type: 'float', default: 0.78, min: 0.35, max: 1.3, step: 0.05 },
+        { id: 'bark_bump', label: 'Bark Noise Scale', type: 'float', default: 2.2, min: 0.5, max: 8.0, step: 0.1 },
+      ],
+      nodes: [inp, tree, c2p, remesh, noise, mr, nrm, vscl, setPos, ramp, vcol, join, out],
+      edges: [
+        edge('gi', 'trunk_len', 'tree', 'trunkLen'),
+        edge('gi', 'leaf_size', 'tree', 'leafSize'),
+        edge('gi', 'bark_bump', 'noise', 'scale'),
+        edge('tree', 'skeleton', 'c2p', 'curve'),
+        edge('c2p', 'points', 'remesh', 'geometry'),
+        edge('noise', 'fac', 'mr', 'value'),
+        edge('nrm', 'normal', 'vscl', 'a'),
+        edge('mr', 'result', 'vscl', 'scale'),
+        edge('remesh', 'geometry', 'setpos', 'geometry'),
+        edge('vscl', 'vector', 'setpos', 'offset'),
+        edge('noise', 'fac', 'ramp', 'fac'),
+        edge('setpos', 'geometry', 'vcol', 'geometry'),
+        edge('ramp', 'color', 'vcol', 'color'),
+        edge('vcol', 'geometry', 'join', 'geometry'),
+        edge('tree', 'leaves', 'join', 'geometry'),
+        edge('join', 'geometry', 'out', 'geometry'),
+      ],
+    };
+  },
+
+  'Proximity Clearing': () => {
+    const inp = createGeoNode('group_input', { x: -280, y: 240 }, { id: 'gi' });
+    const grid = createGeoNode('mesh_grid', { x: 20, y: -40 }, {
+      id: 'grid',
+      params: { sizeX: 8, sizeZ: 8, vertsX: 28, vertsZ: 28 },
+    });
+    const noise = createGeoNode('noise_3d', { x: 20, y: 220 }, {
+      id: 'noise',
+      params: { scale: 0.45, detail: 3, roughness: 0.5, seed: 9 },
+    });
+    const mul = createGeoNode('math', { x: 320, y: 220 }, {
+      id: 'mul',
+      params: { op: 'mul', b: 0.65 },
+    });
+    const comb = createGeoNode('combine_xyz', { x: 620, y: 220 }, { id: 'comb' });
+    const setPos = createGeoNode('set_position', { x: 920, y: 0 }, { id: 'setpos' });
+    const rock = createGeoNode('jforge_rock', { x: 20, y: 540 }, {
+      id: 'rock',
+      params: { preset: 'Boulder', style: 'lowpoly', size: 1.6, moss: 0.3, seed: 4 },
+    });
+    const rockX = createGeoNode('transform_geometry', { x: 340, y: 540 }, {
+      id: 'rockx',
+      params: { translation: [0, 0.35, 0], rotation: [0, 20, 0], scale: [1, 1, 1] },
+    });
+    const prox = createGeoNode('geometry_proximity', { x: 640, y: 540 }, {
+      id: 'prox',
+      params: { element: 'faces' },
+    });
+    const mr = createGeoNode('map_range', { x: 940, y: 520 }, {
+      id: 'mr',
+      params: { fromMin: 0.25, fromMax: 1.8, toMin: 0, toMax: 1, interpolation: 'smoothstep', clamp: true },
+    });
+    const ramp = createGeoNode('color_ramp', { x: 1240, y: 360 }, {
+      id: 'ramp',
+      params: { ramp: '[[0,"#6e5438"],[0.4,"#8b7248"],[0.72,"#557a33"],[1,"#3d682a"]]' },
+    });
+    const vcol = createGeoNode('set_vertex_color', { x: 1560, y: 60 }, {
+      id: 'vcol',
+      params: { blendMode: 'replace', factor: 1 },
+    });
+    const cmp = createGeoNode('compare', { x: 1240, y: 660 }, {
+      id: 'cmp',
+      params: { op: 'gt', b: 0.45 },
+    });
+    const dist = createGeoNode('distribute_points', { x: 1560, y: 460 }, {
+      id: 'dist',
+      params: { mode: 'poisson', density: 12, distanceMin: 0.45, seed: 6 },
+    });
+    const grass = createGeoNode('jforge_grass', { x: 1560, y: 780 }, {
+      id: 'grass',
+      params: { preset: 'Meadow', style: 'lowpoly', count: 18, height: 0.42, seed: 8 },
+    });
+    const inst = createGeoNode('instance_on_points', { x: 1880, y: 500 }, {
+      id: 'inst',
+      params: { alignToNormal: false, scaleJitter: 0.35, yawJitter: 180 },
+    });
+    const join = createGeoNode('join_geometry', { x: 2200, y: 120 }, { id: 'join' });
+    const out = createGeoNode('group_output', { x: 2500, y: 120 }, { id: 'out' });
+
+    return {
+      exposedInputs: [
+        { id: 'clearing_radius', label: 'Clearing Radius', type: 'float', default: 1.8, min: 0.6, max: 4.0, step: 0.1 },
+        { id: 'grass_density', label: 'Grass Density', type: 'float', default: 12, min: 2, max: 36, step: 1 },
+      ],
+      nodes: [inp, grid, noise, mul, comb, setPos, rock, rockX, prox, mr, ramp, vcol, cmp, dist, grass, inst, join, out],
+      edges: [
+        edge('gi', 'clearing_radius', 'mr', 'fromMax'),
+        edge('gi', 'grass_density', 'dist', 'density'),
+        edge('noise', 'fac', 'mul', 'a'),
+        edge('mul', 'value', 'comb', 'y'),
+        edge('grid', 'geometry', 'setpos', 'geometry'),
+        edge('comb', 'vector', 'setpos', 'offset'),
+        edge('rock', 'geometry', 'rockx', 'geometry'),
+        edge('rockx', 'geometry', 'prox', 'target'),
+        edge('prox', 'distance', 'mr', 'value'),
+        edge('mr', 'result', 'ramp', 'fac'),
+        edge('setpos', 'geometry', 'vcol', 'geometry'),
+        edge('ramp', 'color', 'vcol', 'color'),
+        edge('mr', 'result', 'cmp', 'a'),
+        edge('vcol', 'geometry', 'dist', 'mesh'),
+        edge('cmp', 'result', 'dist', 'selection'),
+        edge('dist', 'points', 'inst', 'points'),
+        edge('grass', 'geometry', 'inst', 'instance'),
+        edge('vcol', 'geometry', 'join', 'geometry'),
+        edge('rockx', 'geometry', 'join', 'geometry'),
+        edge('inst', 'instances', 'join', 'geometry'),
+        edge('join', 'geometry', 'out', 'geometry'),
+      ],
+    };
+  },
+
+  'Twisted Tower': () => {
+    const inp = createGeoNode('group_input', { x: -280, y: 120 }, { id: 'gi' });
+    const cube = createGeoNode('mesh_cube', { x: 20, y: -20 }, {
+      id: 'cube',
+      params: { size: [1.8, 5.5, 1.8], segs: 4 },
+    });
+    const lift = createGeoNode('transform_geometry', { x: 340, y: -20 }, {
+      id: 'lift',
+      params: { translation: [0, 2.75, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+    });
+    const twist = createGeoNode('simple_deform', { x: 660, y: -20 }, {
+      id: 'twist',
+      params: { mode: 'twist', axis: 'Y', factor: 1.8 },
+    });
+    const taper = createGeoNode('simple_deform', { x: 980, y: -20 }, {
+      id: 'taper',
+      params: { mode: 'taper', axis: 'Y', factor: -0.45 },
+    });
+    const extrude = createGeoNode('extrude_mesh', { x: 1300, y: -20 }, {
+      id: 'extrude',
+      params: { offsetScale: 0.08, individual: true },
+    });
+    const scaleEl = createGeoNode('scale_elements', { x: 1620, y: -20 }, {
+      id: 'scaleel',
+      params: { scale: 0.86 },
+    });
+    const uvp = createGeoNode('uv_project', { x: 1940, y: -20 }, {
+      id: 'uvp',
+      params: { projection: 'box', scale: 1.0, offsetU: 0, offsetV: 0 },
+    });
+    const pos = createGeoNode('input_position', { x: 980, y: 340 }, { id: 'pos' });
+    const sep = createGeoNode('separate_xyz', { x: 1280, y: 340 }, { id: 'sep' });
+    const mr = createGeoNode('map_range', { x: 1600, y: 340 }, {
+      id: 'mr',
+      params: { fromMin: 0, fromMax: 5.5, toMin: 0, toMax: 1, interpolation: 'smootherstep', clamp: true },
+    });
+    const ramp = createGeoNode('color_ramp', { x: 1920, y: 340 }, {
+      id: 'ramp',
+      params: { ramp: '[[0,"#2a3545"],[0.5,"#4a6c8e"],[1,"#a8d4f0"]]' },
+    });
+    const vcol = createGeoNode('set_vertex_color', { x: 2260, y: 60 }, {
+      id: 'vcol',
+      params: { blendMode: 'replace', factor: 1 },
+    });
+    const out = createGeoNode('group_output', { x: 2580, y: 60 }, { id: 'out' });
+
+    return {
+      exposedInputs: [
+        { id: 'twist_angle', label: 'Twist Angle', type: 'float', default: 1.8, min: -4.5, max: 4.5, step: 0.1 },
+        { id: 'taper_amount', label: 'Taper Amount', type: 'float', default: -0.45, min: -0.85, max: 0.85, step: 0.05 },
+      ],
+      nodes: [inp, cube, lift, twist, taper, extrude, scaleEl, uvp, pos, sep, mr, ramp, vcol, out],
+      edges: [
+        edge('gi', 'twist_angle', 'twist', 'factor'),
+        edge('gi', 'taper_amount', 'taper', 'factor'),
+        edge('cube', 'geometry', 'lift', 'geometry'),
+        edge('lift', 'geometry', 'twist', 'geometry'),
+        edge('twist', 'geometry', 'taper', 'geometry'),
+        edge('taper', 'geometry', 'extrude', 'geometry'),
+        edge('extrude', 'geometry', 'scaleel', 'geometry'),
+        edge('scaleel', 'geometry', 'uvp', 'geometry'),
+        edge('pos', 'position', 'sep', 'vector'),
+        edge('sep', 'y', 'mr', 'value'),
+        edge('mr', 'result', 'ramp', 'fac'),
+        edge('uvp', 'geometry', 'vcol', 'geometry'),
+        edge('ramp', 'color', 'vcol', 'color'),
+        edge('vcol', 'geometry', 'out', 'geometry'),
       ],
     };
   },
