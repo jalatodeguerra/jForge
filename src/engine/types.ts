@@ -341,6 +341,7 @@ export interface ForgeParams {
   tDeadLow: number;
   nMode: 'default' | 'auto' | 'hard';
   nAngle: number;
+  polyDetail: number;
   // pieces
   pieceMode: 'mix' | 'single';
   split: boolean;

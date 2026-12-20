@@ -23,6 +23,46 @@ export interface Biome {
   fog?: number;
 }
 
+const REALISTIC_BIOME_PARAMS: Partial<ForgeParams> = {
+  style: 'cards',
+  tSolidTex: false,
+  texFilter: 'linear',
+  texMax: 2048,
+  texPreview: false,
+  texAlphaBinary: false,
+  nMode: 'default',
+};
+
+const PS1_VEG_PARAMS: Partial<ForgeParams> = {
+  style: 'lowpoly',
+  tSolidTex: true,
+  texFilter: 'nearest',
+  texMax: 64,
+  texPreview: true,
+  texAlphaBinary: true,
+  nMode: 'hard',
+};
+
+const PS1_BUSH_PARAMS: Partial<ForgeParams> = {
+  style: 'lowpoly',
+  tSolidTex: false,
+  texFilter: 'nearest',
+  texMax: 64,
+  texPreview: true,
+  texAlphaBinary: true,
+  nMode: 'hard',
+};
+
+const PS1_ROCK_PARAMS: Partial<ForgeParams> = {
+  style: 'lowpoly',
+  rUseTex: true,
+  texFilter: 'nearest',
+  texMax: 64,
+  texPreview: true,
+  texAlphaBinary: true,
+  nMode: 'hard',
+};
+
 export const BIOMES: Biome[] = [
   {
     key: 'forest',
@@ -156,5 +196,71 @@ export const BIOMES: Biome[] = [
     ],
     terrain: { color: '#d8be7c', color2: '#5a8e38', height: 2.5, variation: 0.6 },
     fog: 220,
+  },
+  {
+    key: 'taiga',
+    label: 'Taiga Forest',
+    blurb: 'Siberian larch, Scots pine, fir and silver birch over lingonberry shrubs, boreal sedge and lichen boulders.',
+    items: [
+      { mode: 'tree', preset: 'Siberian Larch (Summer)', name: 'Siberian Larch', seed: 601, params: REALISTIC_BIOME_PARAMS, layer: { density: 0.45 } },
+      { mode: 'tree', preset: 'Siberian Larch (Golden)', name: 'Golden Larch', seed: 602, params: REALISTIC_BIOME_PARAMS, layer: { density: 0.25 } },
+      { mode: 'tree', preset: 'Scots Pine (Taiga)', name: 'Scots Pine', seed: 603, params: REALISTIC_BIOME_PARAMS, layer: { density: 0.35 } },
+      { mode: 'tree', preset: 'Siberian Fir', name: 'Siberian Fir', seed: 605, params: REALISTIC_BIOME_PARAMS, layer: { density: 0.4 } },
+      { mode: 'tree', preset: 'Russian Silver Birch', name: 'Silver Birch', seed: 607, params: REALISTIC_BIOME_PARAMS, layer: { density: 0.25 } },
+      { mode: 'bush', preset: 'Taiga Lingonberry Shrub', name: 'Lingonberry Shrub', seed: 701, params: REALISTIC_BIOME_PARAMS, layer: { density: 1.5, clump: 0.7 } },
+      { mode: 'grass', preset: 'Taiga Boreal Sedge', name: 'Boreal Sedge', seed: 703, params: REALISTIC_BIOME_PARAMS, layer: { density: 180 } },
+      { mode: 'rock', preset: 'Taiga Lichen Boulder', name: 'Lichen Boulder', seed: 704, params: REALISTIC_BIOME_PARAMS, layer: { density: 0.6 } },
+    ],
+    terrain: { color: '#445832', color2: '#6d5e3c', height: 4.2, rough: 0.55, variation: 0.65 },
+    fog: 210,
+  },
+  {
+    key: 'siberian_winter',
+    label: 'Siberian Winter',
+    blurb: 'Snow-laden Siberian firs, narrow snow candles, bare larch and berry rowans over frost grass and snow boulders.',
+    items: [
+      { mode: 'tree', preset: 'Siberian Snow Candle', name: 'Snow Candle Spruce', seed: 609, params: REALISTIC_BIOME_PARAMS, layer: { density: 0.45 } },
+      { mode: 'tree', preset: 'Heavy-Snow Siberian Fir', name: 'Heavy-Snow Fir', seed: 610, params: REALISTIC_BIOME_PARAMS, layer: { density: 0.4 } },
+      { mode: 'tree', preset: 'Bare Winter Larch', name: 'Bare Winter Larch', seed: 611, params: REALISTIC_BIOME_PARAMS, layer: { density: 0.25 } },
+      { mode: 'tree', preset: 'Siberian Rowan (Berries)', name: 'Siberian Rowan', seed: 613, params: REALISTIC_BIOME_PARAMS, layer: { density: 0.2 } },
+      { mode: 'bush', preset: 'Siberian Snow Shrub', name: 'Snow Shrub', seed: 711, params: REALISTIC_BIOME_PARAMS, layer: { density: 1.2, clump: 0.65 } },
+      { mode: 'grass', preset: 'Siberian Frost Grass', name: 'Frost Grass', seed: 713, params: REALISTIC_BIOME_PARAMS, layer: { density: 140 } },
+      { mode: 'rock', preset: 'Siberian Snow Boulder', name: 'Snow Boulder', seed: 714, params: REALISTIC_BIOME_PARAMS, layer: { density: 0.65 } },
+    ],
+    terrain: { color: '#dde6f0', color2: '#99a9ba', height: 4.8, rough: 0.55, variation: 0.6 },
+    fog: 165,
+  },
+  {
+    key: 'ps1_taiga',
+    label: 'PS1 Taiga',
+    blurb: 'Retro 64px nearest-filtered taiga forest built from the same unified Siberian presets.',
+    items: [
+      { mode: 'tree', preset: 'Siberian Larch (Summer)', name: 'PS1 Siberian Larch', seed: 601, params: PS1_VEG_PARAMS, layer: { density: 0.45 } },
+      { mode: 'tree', preset: 'Siberian Larch (Golden)', name: 'PS1 Golden Larch', seed: 602, params: PS1_VEG_PARAMS, layer: { density: 0.25 } },
+      { mode: 'tree', preset: 'Scots Pine (Taiga)', name: 'PS1 Scots Pine', seed: 603, params: PS1_VEG_PARAMS, layer: { density: 0.35 } },
+      { mode: 'tree', preset: 'Siberian Fir', name: 'PS1 Siberian Fir', seed: 605, params: PS1_VEG_PARAMS, layer: { density: 0.4 } },
+      { mode: 'tree', preset: 'Russian Silver Birch', name: 'PS1 Silver Birch', seed: 607, params: PS1_VEG_PARAMS, layer: { density: 0.25 } },
+      { mode: 'bush', preset: 'Taiga Lingonberry Shrub', name: 'PS1 Lingonberry Shrub', seed: 701, params: PS1_BUSH_PARAMS, layer: { density: 1.5, clump: 0.7 } },
+      { mode: 'grass', preset: 'Taiga Boreal Sedge', name: 'PS1 Boreal Sedge', seed: 703, params: PS1_VEG_PARAMS, layer: { density: 180 } },
+      { mode: 'rock', preset: 'Taiga Lichen Boulder', name: 'PS1 Lichen Boulder', seed: 704, params: PS1_ROCK_PARAMS, layer: { density: 0.6 } },
+    ],
+    terrain: { color: '#3b4e2b', color2: '#625435', height: 4.2, rough: 0.55, variation: 0.65 },
+    fog: 165,
+  },
+  {
+    key: 'ps1_siberian_winter',
+    label: 'PS1 Siberian Winter',
+    blurb: 'Retro 64px nearest-filtered snowy Siberian forest built from the same unified winter taiga presets.',
+    items: [
+      { mode: 'tree', preset: 'Siberian Snow Candle', name: 'PS1 Snow Candle', seed: 609, params: PS1_VEG_PARAMS, layer: { density: 0.45 } },
+      { mode: 'tree', preset: 'Heavy-Snow Siberian Fir', name: 'PS1 Heavy-Snow Fir', seed: 610, params: PS1_VEG_PARAMS, layer: { density: 0.4 } },
+      { mode: 'tree', preset: 'Bare Winter Larch', name: 'PS1 Bare Winter Larch', seed: 611, params: PS1_VEG_PARAMS, layer: { density: 0.25 } },
+      { mode: 'tree', preset: 'Siberian Rowan (Berries)', name: 'PS1 Siberian Rowan', seed: 613, params: PS1_VEG_PARAMS, layer: { density: 0.2 } },
+      { mode: 'bush', preset: 'Siberian Snow Shrub', name: 'PS1 Snow Shrub', seed: 711, params: PS1_BUSH_PARAMS, layer: { density: 1.2, clump: 0.65 } },
+      { mode: 'grass', preset: 'Siberian Frost Grass', name: 'PS1 Frost Grass', seed: 713, params: PS1_VEG_PARAMS, layer: { density: 140 } },
+      { mode: 'rock', preset: 'Siberian Snow Boulder', name: 'PS1 Snow Boulder', seed: 714, params: PS1_ROCK_PARAMS, layer: { density: 0.65 } },
+    ],
+    terrain: { color: '#dce4ee', color2: '#94a4b6', height: 4.8, rough: 0.55, variation: 0.6 },
+    fog: 140,
   },
 ];

@@ -272,6 +272,7 @@ export const P0: ForgeParams = {
   tDeadLow: 0,
   nMode: 'default',
   nAngle: 40,
+  polyDetail: 1,
   // pieces
   pieceMode: 'mix',
   split: true,
@@ -857,6 +858,129 @@ Object.assign(PRESETS, {
     tButtressAmt: 0.9, tRoots: 7, tRootLen: 4.5, tRootThick: 0.6, tSnapTop: 0.85, tLevels: 1, tC1: 2,
     tStubs: 1, tLeaves: 0, tBarkStyle: 'dark', tBarkTint: '#b4bea0', tRadial: 7, tSegs: 5,
   },
+  // Taiga Summer & Autumn (8 unified — style-agnostic)
+  'Siberian Larch (Summer)': {
+    ...PRESETS['Spruce / Fir'],
+    tTrunkLen: 9.2, tTrunkRad: 0.2, tChildStart: 0.26, tDeadLow: 0.22, tStubs: 0.4, tC1: 38, tC2: 4,
+    tAngle: 84, tLenRatio: 0.34, tTwigDroop: 0.14, tLeaves: 11, tLeafSize: 0.56, tLeafSheet: 'needles',
+    tBarkStyle: 'dark', tBarkTint: '#b8a898', tLeafColor: '#4e8030', tLeafColor2: '#a8d058', tint: '#e4f8a8',
+    tCanopy: 'skirts', tTiers: 9, tConeR: 1.65, tConeOverlap: 1.15, tConeDroop: 0.48, tSkirtJagged: 0.72,
+    tSolidTex: true,
+  },
+  'Siberian Larch (Golden)': {
+    ...PRESETS['Spruce / Fir'],
+    tTrunkLen: 9.2, tTrunkRad: 0.2, tChildStart: 0.26, tDeadLow: 0.22, tStubs: 0.4, tC1: 38, tC2: 4,
+    tAngle: 84, tLenRatio: 0.34, tTwigDroop: 0.14, tLeaves: 11, tLeafSize: 0.56, tLeafSheet: 'needles',
+    tBarkStyle: 'dark', tBarkTint: '#b8a898', tSeason: 'autumn', tAutumnRed: 0.08, tLeafColor: '#c27a12',
+    tLeafColor2: '#ffe04a', tint: '#ffe678', tCanopy: 'skirts', tTiers: 9, tConeR: 1.65, tConeOverlap: 1.15,
+    tConeDroop: 0.48, tSkirtJagged: 0.72, tSolidTex: true,
+  },
+  'Scots Pine (Taiga)': {
+    ...PRESETS['Pine'],
+    tTrunkLen: 10.5, tTrunkRad: 0.22, tFlare: 0.55, tChildStart: 0.68, tDeadLow: 0.46, tStubs: 0.62,
+    tC1: 14, tC2: 6, tAngle: 64, tLenRatio: 0.44, tGnarl: 0.22, tTrunkGnarl: 0.08, tLeaves: 14, tLeafSize: 0.82,
+    tLeafSheet: 'needles', tBarkStyle: 'pine', tBarkU: 3, tBarkTint: '#df8c58', tTrunkColor: '#b85c30',
+    tLeafColor: '#316a38', tLeafColor2: '#7cb25a', tint: '#e4f6d8', tCanopy: 'pads', tBlobs: 12, tBlobSize: 1.18,
+    tConeDroop: 0.28, tSkirtJagged: 0.6, tSolidTex: true,
+  },
+  'Siberian Cedar Pine': {
+    ...PRESETS['Pine'],
+    tTrunkLen: 8.6, tTrunkRad: 0.36, tFlare: 0.95, tButtress: 5, tButtressAmt: 0.55, tRoots: 5, tRootLen: 3.6,
+    tChildStart: 0.36, tDeadLow: 0.2, tStubs: 0.35, tC1: 22, tC2: 5, tAngle: 72, tLenRatio: 0.48,
+    tShape: 'spherical', tGnarl: 0.16, tLeaves: 15, tLeafSize: 0.8, tLeafSheet: 'needles', tBarkStyle: 'dark',
+    tBarkTint: '#9a8c82', tLeafColor: '#286450', tLeafColor2: '#6aad8c', tint: '#dcf4e6', tCanopy: 'pads',
+    tBlobs: 18, tBlobSize: 1.28, tConeDroop: 0.42, tSkirtJagged: 0.65, tSolidTex: true,
+  },
+  'Siberian Fir': {
+    ...PRESETS['Spruce / Fir'],
+    tTrunkLen: 9.2, tTrunkRad: 0.18, tChildStart: 0.06, tC1: 52, tC2: 4, tAngle: 86, tLenRatio: 0.28,
+    tTwigDroop: 0.1, tLeaves: 13, tLeafSize: 0.56, tLeafSheet: 'needles', tBarkStyle: 'dark',
+    tLeafColor: '#235e46', tLeafColor2: '#5ca47e', tint: '#dcf6ea', tCanopy: 'skirts', tTiers: 10, tConeR: 1.5,
+    tConeOverlap: 1.32, tConeDroop: 0.58, tSkirtJagged: 0.62, tSolidTex: true,
+  },
+  'Siberian Candle Spruce': {
+    ...PRESETS['Spruce / Fir'],
+    tTrunkLen: 9.8, tTrunkRad: 0.16, tChildStart: 0.14, tC1: 54, tC2: 3, tAngle: 98, tLenRatio: 0.19,
+    tTwigDroop: 0.16, tLeaves: 12, tLeafSize: 0.48, tLeafSheet: 'needles', tBarkStyle: 'dark',
+    tLeafColor: '#28644c', tLeafColor2: '#64a278', tint: '#dff4e4', tCanopy: 'skirts', tTiers: 11, tConeR: 0.92,
+    tConeOverlap: 1.38, tConeDroop: 0.72, tSkirtJagged: 0.58, tSolidTex: true,
+  },
+  'Russian Silver Birch': {
+    ...PRESETS['Birch'],
+    tTrunkLen: 8.2, tTrunkRad: 0.12, tTrunks: 2, tTrunkSpread: 10, tChildStart: 0.34, tC1: 16, tC2: 6,
+    tAngle: 40, tLenRatio: 0.42, tTwigDroop: 0.28, tLeafHang: 0.58, tLeaves: 13, tLeafSize: 0.38,
+    tLeafSheet: 'small', tBarkStyle: 'birch', tBarkV: 0.32, tLeafColor: '#4c8a2c', tLeafColor2: '#bee268',
+    tint: '#e8fab4', tCanopy: 'pads', tBlobs: 14, tBlobSize: 0.92, tConeDroop: 0.55, tSolidTex: true,
+  },
+  'Siberian Autumn Aspen': {
+    ...PRESETS['Birch'],
+    tTrunkLen: 8.6, tTrunkRad: 0.16, tChildStart: 0.46, tC1: 14, tC2: 5, tAngle: 42, tLenRatio: 0.44,
+    tShape: 'spherical', tTwigDroop: 0.06, tLeaves: 12, tLeafSize: 0.42, tLeafSheet: 'small',
+    tBarkStyle: 'birch', tBarkTint: '#bcc2b2', tTrunkColor: '#9ca494', tSeason: 'autumn', tAutumnRed: 0.75,
+    tLeafColor: '#b52818', tLeafColor2: '#f69c28', tint: '#ffaa64', tCanopy: 'pads', tBlobs: 14, tBlobSize: 1,
+    tConeDroop: 0.25, tSolidTex: true,
+  },
+  // Siberian Winter & Subarctic (8 unified — style-agnostic)
+  'Siberian Snow Candle': {
+    ...PRESETS['Winter spire'],
+    tTrunkLen: 9.6, tTrunkRad: 0.16, tChildStart: 0.12, tC1: 48, tC2: 4, tAngle: 98, tLenRatio: 0.2,
+    tTwigDroop: 0.18, tLeaves: 12, tLeafSize: 0.52, tLeafSheet: 'needles', tBarkStyle: 'dark',
+    tLeafColor: '#1d4434', tLeafColor2: '#467458', tSnow: 0.88, tCanopy: 'skirts', tTiers: 11, tConeR: 0.95,
+    tConeOverlap: 1.38, tConeDroop: 0.78, tSkirtJagged: 0.58, tSolidTex: true,
+  },
+  'Heavy-Snow Siberian Fir': {
+    ...PRESETS['Winter spruce'],
+    tTrunkLen: 8.2, tTrunkRad: 0.24, tFlare: 0.85, tChildStart: 0.08, tC1: 44, tC2: 4, tAngle: 88,
+    tLenRatio: 0.34, tTwigDroop: 0.14, tLeaves: 13, tLeafSize: 0.6, tLeafSheet: 'needles', tBarkStyle: 'dark',
+    tLeafColor: '#183f30', tLeafColor2: '#447656', tSnow: 0.92, tCanopy: 'skirts', tTiers: 9, tConeR: 2.05,
+    tConeOverlap: 1.32, tConeDroop: 0.76, tSkirtJagged: 0.64, tSolidTex: true,
+  },
+  'Bare Winter Larch': {
+    ...PRESETS['Spruce / Fir'],
+    tTrunkLen: 8.8, tTrunkRad: 0.2, tFlare: 0.65, tLevels: 2, tChildStart: 0.22, tDeadLow: 0.35, tStubs: 0.45,
+    tC1: 30, tC2: 4, tAngle: 86, tLenRatio: 0.34, tTwigDroop: 0.18, tGnarl: 0.12, tLeaves: 0,
+    tSeason: 'winter', tWinterKeep: 0, tBarkStyle: 'dark', tBarkTint: '#bcb4a8', tSnow: 0.62, tSolidTex: true,
+  },
+  'Snow Scots Pine': {
+    ...PRESETS['Pine'],
+    tTrunkLen: 10, tTrunkRad: 0.24, tFlare: 0.7, tChildStart: 0.64, tDeadLow: 0.48, tStubs: 0.65, tC1: 14,
+    tC2: 5, tAngle: 66, tLenRatio: 0.46, tGnarl: 0.22, tLeaves: 14, tLeafSize: 0.82, tLeafSheet: 'needles',
+    tBarkStyle: 'pine', tBarkU: 3, tBarkTint: '#d88856', tLeafColor: '#21482c', tLeafColor2: '#4f7c52',
+    tSnow: 0.82, tCanopy: 'pads', tBlobs: 13, tBlobSize: 1.22, tConeDroop: 0.42, tSkirtJagged: 0.6,
+    tSolidTex: true,
+  },
+  'Siberian Rowan (Berries)': {
+    ...PRESETS['Apple'],
+    tTrunks: 2, tTrunkSpread: 14, tTrunkLen: 3.6, tTrunkRad: 0.12, tLevels: 3, tC1: 7, tC2: 4, tC3: 3,
+    tChildStart: 0.42, tAngle: 48, tLenRatio: 0.65, tGnarl: 0.16, tLeaves: 7, tLeafSize: 0.38,
+    tLeafSheet: 'small', tBarkStyle: 'dark', tBarkTint: '#9c928c', tSeason: 'autumn', tAutumnRed: 0.65,
+    tLeafColor: '#8e3824', tLeafColor2: '#d87a38', tSnow: 0.45, tFruit: 0.92, tFruitKind: 'fruit',
+    tFruitColor: '#e62418', tFruitSize: 0.11, tCanopy: 'pads', tBlobs: 11, tBlobSize: 0.78, tSolidTex: true,
+  },
+  'Drunken Permafrost Larch': {
+    ...PRESETS['Windswept pine'],
+    tTrunkLen: 7.4, tTrunkRad: 0.19, tFlare: 0.75, tBend: 40, tBendDir: 20, tBendAt: 0.32, tWobbleAmt: 0.24,
+    tWobbleFreq: 1.5, tKinks: 2, tKinkAmt: 0.34, tChildStart: 0.28, tDeadLow: 0.32, tStubs: 0.45, tC1: 30,
+    tC2: 4, tAngle: 82, tLenRatio: 0.32, tTwigDroop: 0.16, tLeaves: 10, tLeafSize: 0.52, tLeafSheet: 'needles',
+    tBarkStyle: 'dark', tBarkTint: '#b4aaa0', tLeafColor: '#6c6e2a', tLeafColor2: '#c4b044', tSnow: 0.62,
+    tCanopy: 'skirts', tTiers: 8, tConeR: 1.3, tConeOverlap: 1.15, tConeDroop: 0.56, tSkirtJagged: 0.72,
+    tSolidTex: true,
+  },
+  'Dwarf Siberian Pine': {
+    ...PRESETS['Twin winter pine'],
+    tTrunks: 3, tTrunkSpread: 38, tTrunkLen: 2, tTrunkRad: 0.11, tFlare: 0.6, tBend: 46, tBendAt: 0.42,
+    tWobbleAmt: 0.22, tGnarl: 0.32, tLevels: 2, tC1: 8, tC2: 4, tChildStart: 0.34, tAngle: 68, tLenRatio: 0.62,
+    tLeaves: 12, tLeafSize: 0.52, tLeafSheet: 'needles', tBarkStyle: 'pine', tLeafColor: '#1d4a34',
+    tLeafColor2: '#4d825a', tSnow: 0.55, tCanopy: 'pads', tBlobs: 14, tBlobSize: 0.72, tConeDroop: 0.38,
+    tSkirtJagged: 0.62, tSolidTex: true,
+  },
+  'Frost-Split Taiga Snag': {
+    ...PRESETS['Winter snag'],
+    tTrunkLen: 6.2, tTrunkRad: 0.26, tTaper: 0.48, tFlare: 1.15, tButtress: 5, tRoots: 5, tRootLen: 3.4,
+    tBend: 24, tBendAt: 0.45, tWobbleAmt: 0.16, tSnapTop: 0.9, tLevels: 2, tC1: 12, tC2: 3, tChildStart: 0.24,
+    tAngle: 72, tLenRatio: 0.4, tGnarl: 0.26, tStubs: 0.92, tDeadLow: 1, tLeaves: 0, tSeason: 'winter',
+    tWinterKeep: 0, tBarkStyle: 'dark', tBarkTint: '#d6d2cc', tSnow: 0.72, tSolidTex: true,
+  },
 });
 
 export const BUSH_PRESETS: Record<string, Partial<ForgeParams>> = {
@@ -961,6 +1085,31 @@ Object.assign(BUSH_PRESETS, {
     ...BUSH_PRESETS['Shrub'], ...PS1_BUSH_LP_LOOK,
     bCount: 108, bRxz: 0.76, bRy: 0.52, bLift: 0.38, tBlobSize: 1.05, tBlobLump: 0.42, tFacetJit: 0.32,
     tLeafColor: '#421d68', tLeafColor2: '#c27ef2',
+  },
+  // Taiga understory (4 unified — style-agnostic)
+  'Taiga Lingonberry Shrub': {
+    ...BUSH_PRESETS['Shrub'],
+    tLeafSheet: 'small', bRxz: 0.72, bRy: 0.36, bLift: 0.26, bCount: 150, bSize: 0.34, bSizeVar: 0.28,
+    bShell: 0.65, bOutward: 0.72, tLeafColor: '#245c32', tLeafColor2: '#66a856', tFruit: 0.82,
+    tFruitKind: 'fruit', tFruitColor: '#df241c', tFruitSize: 0.05, tBlobSize: 1.02, tBlobLump: 0.35, tFacetJit: 0.22,
+  },
+  'Taiga Bilberry Bush': {
+    ...BUSH_PRESETS['Shrub'],
+    tLeafSheet: 'small', bRxz: 0.78, bRy: 0.42, bLift: 0.3, bCount: 145, bSize: 0.36, bSizeVar: 0.32,
+    bShell: 0.58, bOutward: 0.7, tLeafColor: '#3a6c2e', tLeafColor2: '#b8943c', tint: '#ece8b8', tFruit: 0.78,
+    tFruitKind: 'fruit', tFruitColor: '#48429e', tFruitSize: 0.05, tBlobSize: 1.04, tBlobLump: 0.35, tFacetJit: 0.22,
+  },
+  'Siberian Snow Shrub': {
+    ...BUSH_PRESETS['Juniper'],
+    tLeafSheet: 'needles', bRxz: 0.88, bRy: 0.38, bLift: 0.26, bCount: 145, bSize: 0.4, bSizeVar: 0.3,
+    bShell: 0.62, bOutward: 0.75, tLeafColor: '#1e5238', tLeafColor2: '#4d8a62', tSnow: 0.52,
+    tBlobSize: 1.06, tBlobLump: 0.35, tFacetJit: 0.22,
+  },
+  'Taiga Bog Rosemary': {
+    ...BUSH_PRESETS['Shrub'],
+    tLeafSheet: 'needles', bRxz: 0.68, bRy: 0.44, bLift: 0.32, bCount: 135, bSize: 0.34, bSizeVar: 0.28,
+    bShell: 0.6, bOutward: 0.68, tLeafColor: '#3e7668', tLeafColor2: '#9fd0c2', tint: '#cde8e2',
+    tSnow: 0.24, tBlobSize: 1.0, tBlobLump: 0.34, tFacetJit: 0.2,
   },
 });
 
@@ -1073,6 +1222,23 @@ Object.assign(GRASS_PRESETS, {
     gCount: 26, gRadius: 0.24, gHMin: 0.36, gHMax: 0.74, gWidth: 0.065, gLean: 20, gBend: 42, gSegs: 3,
     gColor: '#4e28a4', gColor2: '#88f0ff',
   },
+  // Taiga understory (4 unified — style-agnostic)
+  'Taiga Reindeer Moss': {
+    gCount: 74, gRadius: 0.34, gHMin: 0.09, gHMax: 0.2, gWidth: 0.092, gLean: 46, gBend: 20, gSegs: 3,
+    gTaper: 0.25, gColor: '#9eae98', gColor2: '#f0f5ea', tint: '#d8e4e6', tSolidTex: true,
+  },
+  'Permafrost Tussock': {
+    gCount: 56, gRadius: 0.22, gHMin: 0.28, gHMax: 0.58, gWidth: 0.044, gLean: 34, gBend: 62, gSegs: 4,
+    gTaper: 0.55, gColor: '#967632', gColor2: '#f2cf66', tint: '#ffd670', tSolidTex: true,
+  },
+  'Taiga Boreal Sedge': {
+    gCount: 48, gRadius: 0.22, gHMin: 0.38, gHMax: 0.72, gWidth: 0.052, gLean: 28, gBend: 64, gSegs: 4,
+    gTaper: 0.5, gColor: '#3f8242', gColor2: '#a4d46c', tint: '#c8f0c0', tSolidTex: true,
+  },
+  'Siberian Frost Grass': {
+    gCount: 46, gRadius: 0.25, gHMin: 0.24, gHMax: 0.48, gWidth: 0.056, gLean: 26, gBend: 32, gSegs: 3,
+    gTaper: 0.42, gColor: '#5c8498', gColor2: '#f2f9ff', tint: '#b8e0ff', tSolidTex: true,
+  },
 });
 
 export const ROCK_PRESETS: Record<string, Partial<ForgeParams>> = {
@@ -1174,6 +1340,28 @@ Object.assign(ROCK_PRESETS, {
     rCount: 3, rSize: 1.35, rPileR: 0.48, rPileVar: 0.65, rSY: 2.2, rSX: 0.55, rSZ: 0.5, rPlanes: 9, rChips: 2,
     rBevel: 0.03, rBevelSegLow: 0, rColor: '#b070f5', rTopColor: '#ffd8ff', rTop: 0.55, rEdge: 0.95,
     rCavity: 0.2, rFaceVar: 0.16, rTexScale: 0.8,
+  },
+  // Taiga understory (4 unified — style-agnostic)
+  'Taiga Lichen Boulder': {
+    ...ROCK_PRESETS['Granite'],
+    rSize: 1.55, rPlanes: 18, rChips: 4, rBevel: 0.06, rColor: '#6d7074', rTopColor: '#aeb4aa',
+    rSpeckle: 0.45, rMoss: 0.85, rMossHeight: 0.48, rMossColor: '#9eae6c', rCracks: 0.03,
+  },
+  'Siberian Snow Boulder': {
+    ...ROCK_PRESETS['Boulder'],
+    rSize: 1.5, rPlanes: 17, rChips: 3, rBevel: 0.06, rColor: '#505864', rTopColor: '#98a6b8',
+    rMoss: 0.45, rMossColor: '#cad8e8', rMossHeight: 0.55, tSnow: 0.82,
+  },
+  'Permafrost Frost Slab': {
+    ...ROCK_PRESETS['Slab'],
+    rSize: 1.45, rSX: 1.65, rSY: 0.34, rSZ: 1.15, rPlanes: 14, rChips: 4, rBottom: 0.78,
+    rColor: '#5c646e', rTopColor: '#b0bcc8', rCracks: 0.035, tSnow: 0.52,
+  },
+  'Taiga Mossy Outcrop': {
+    ...ROCK_PRESETS['Cliff chunk'],
+    rSize: 2.3, rSX: 1.3, rSY: 1.35, rSZ: 0.92, rStack: 3, rPlanes: 16, rBottom: 0.88,
+    rColor: '#5e6264', rTopColor: '#989e92', rMoss: 0.92, rMossHeight: 0.52, rMossColor: '#3f722e',
+    rCracks: 0.025,
   },
 });
 
@@ -1328,7 +1516,7 @@ export const SC_DENSITY: Record<ForgeMode, [number, number, number]> = {
   nodes: [0, 30, 0.25],
 };
 
-export type PresetPack = 'classic' | 'winter' | 'ps1';
+export type PresetPack = 'classic' | 'taiga' | 'winter' | 'ps1';
 
 export interface PresetMeta {
   name: string;
@@ -1347,14 +1535,56 @@ export const PRESET_CATEGORY_ORDER: Record<ForgeMode, string[]> = {
     'PS1 Autumn & Fantasy',
     'PS1 Tropical & Desert',
     'PS1 Swamp & Deadwood',
+    'Taiga Summer & Autumn',
+    'Siberian Winter & Subarctic',
     'Winter',
     'Classic',
   ],
-  bush: ['PS1 Cutout', 'PS1 Low-Poly', 'Classic'],
-  grass: ['PS1 Cutout', 'PS1 Low-Poly', 'Classic'],
-  rock: ['PS1 Natural', 'PS1 Exotic', 'Classic'],
+  bush: ['PS1 Cutout', 'PS1 Low-Poly', 'Taiga', 'Classic'],
+  grass: ['PS1 Cutout', 'PS1 Low-Poly', 'Taiga', 'Classic'],
+  rock: ['PS1 Natural', 'PS1 Exotic', 'Taiga', 'Classic'],
   nodes: ['Templates'],
 };
+
+const TREE_TAIGA_CATEGORY: Record<string, string> = {
+  'Siberian Larch (Summer)': 'Taiga Summer & Autumn',
+  'Siberian Larch (Golden)': 'Taiga Summer & Autumn',
+  'Scots Pine (Taiga)': 'Taiga Summer & Autumn',
+  'Siberian Cedar Pine': 'Taiga Summer & Autumn',
+  'Siberian Fir': 'Taiga Summer & Autumn',
+  'Siberian Candle Spruce': 'Taiga Summer & Autumn',
+  'Russian Silver Birch': 'Taiga Summer & Autumn',
+  'Siberian Autumn Aspen': 'Taiga Summer & Autumn',
+  'Siberian Snow Candle': 'Siberian Winter & Subarctic',
+  'Heavy-Snow Siberian Fir': 'Siberian Winter & Subarctic',
+  'Bare Winter Larch': 'Siberian Winter & Subarctic',
+  'Snow Scots Pine': 'Siberian Winter & Subarctic',
+  'Siberian Rowan (Berries)': 'Siberian Winter & Subarctic',
+  'Drunken Permafrost Larch': 'Siberian Winter & Subarctic',
+  'Dwarf Siberian Pine': 'Siberian Winter & Subarctic',
+  'Frost-Split Taiga Snag': 'Siberian Winter & Subarctic',
+};
+
+const TAIGA_BUSHES = new Set([
+  'Taiga Lingonberry Shrub',
+  'Taiga Bilberry Bush',
+  'Siberian Snow Shrub',
+  'Taiga Bog Rosemary',
+]);
+
+const TAIGA_GRASSES = new Set([
+  'Taiga Reindeer Moss',
+  'Permafrost Tussock',
+  'Taiga Boreal Sedge',
+  'Siberian Frost Grass',
+]);
+
+const TAIGA_ROCKS = new Set([
+  'Taiga Lichen Boulder',
+  'Siberian Snow Boulder',
+  'Permafrost Frost Slab',
+  'Taiga Mossy Outcrop',
+]);
 
 const TREE_PS1_CATEGORY: Record<string, string> = {
   'PS1 Snow Spruce': 'PS1 Winter',
@@ -1484,6 +1714,10 @@ export function getPresetMeta(mode: ForgeMode, name: string): PresetMeta {
       displayName = name.slice(4);
       category = TREE_PS1_CATEGORY[name] || 'PS1 Woodland';
       extraTags = `${pr.tLeafSheet || ''} ${pr.tCanopy || ''} ${pr.tBarkStyle || ''} ${pr.tSeason || ''} ${pr.tSnow ? 'snow winter' : ''}`;
+    } else if (name in TREE_TAIGA_CATEGORY) {
+      pack = 'taiga';
+      category = TREE_TAIGA_CATEGORY[name];
+      extraTags = `taiga siberia siberian boreal subarctic russia ${pr.tLeafSheet || ''} ${pr.tCanopy || ''} ${pr.tBarkStyle || ''} ${pr.tSeason || ''} ${pr.tSnow ? 'snow winter frost' : ''} ${(pr.tFruit ?? 0) > 0 ? 'berry berries rowan fruit' : ''} realistic lowpoly stylized ps1`;
     } else if (WINTER_TREES.has(name)) {
       pack = 'winter';
       category = 'Winter';
@@ -1513,11 +1747,19 @@ export function getPresetMeta(mode: ForgeMode, name: string): PresetMeta {
       displayName = name.slice(4);
       category = pr.style === 'lowpoly' ? 'PS1 Low-Poly' : 'PS1 Cutout';
       extraTags = `${pr.tLeafSheet || ''} ${pr.style === 'lowpoly' ? 'lowpoly faceted' : 'cards cutout alpha'}`;
+    } else if (TAIGA_BUSHES.has(name)) {
+      pack = 'taiga';
+      category = 'Taiga';
+      extraTags = `taiga siberia siberian boreal subarctic russia ${pr.tLeafSheet || ''} ${(pr.tFruit ?? 0) > 0 ? 'berry berries fruit' : ''} ${(pr.tSnow ?? 0) > 0 ? 'snow winter frost' : ''} realistic lowpoly stylized ps1`;
     } else {
       extraTags = `${pr.tLeafSheet || ''}`;
     }
     if (CARD_SWATCH_OVERRIDES[name]) {
       swatches = CARD_SWATCH_OVERRIDES[name];
+    } else if ((pr.tFruit ?? 0) > 0.35 && pr.tFruitColor) {
+      swatches = [pr.tLeafColor || '#245834', pr.tFruitColor];
+    } else if ((pr.tSnow ?? 0) > 0.35) {
+      swatches = [pr.tLeafColor || '#1f4d36', '#edf4ff'];
     } else if (pr.style === 'cards' && pr.tint && pr.tint !== '#ffffff') {
       swatches = [tintHex('#3a7a30', pr.tint), tintHex('#8ad04c', pr.tint)];
     } else {
@@ -1531,6 +1773,10 @@ export function getPresetMeta(mode: ForgeMode, name: string): PresetMeta {
       displayName = name.slice(4);
       category = pr.style === 'lowpoly' ? 'PS1 Low-Poly' : 'PS1 Cutout';
       extraTags = `${pr.clumpOn ? 'clump billboard sprite' : ''} ${pr.style === 'lowpoly' ? 'lowpoly faceted' : 'cards cutout alpha'}`;
+    } else if (TAIGA_GRASSES.has(name)) {
+      pack = 'taiga';
+      category = 'Taiga';
+      extraTags = `taiga siberia siberian boreal subarctic russia permafrost lichen moss tundra sedge frost realistic lowpoly stylized ps1`;
     }
     if (CARD_SWATCH_OVERRIDES[name]) {
       swatches = CARD_SWATCH_OVERRIDES[name];
@@ -1547,10 +1793,16 @@ export function getPresetMeta(mode: ForgeMode, name: string): PresetMeta {
       displayName = name.slice(4);
       category = ROCK_PS1_NATURAL.has(name) ? 'PS1 Natural' : 'PS1 Exotic';
       extraTags = `${pr.rKind || 'faceted'} ${(pr.rMoss ?? 0) >= 0.4 ? 'moss snow cap' : ''} stone boulder`;
+    } else if (TAIGA_ROCKS.has(name)) {
+      pack = 'taiga';
+      category = 'Taiga';
+      extraTags = `taiga siberia siberian boreal subarctic russia permafrost lichen granite moss ${(pr.tSnow ?? 0) > 0 ? 'snow frost winter' : ''} stone boulder realistic lowpoly stylized ps1`;
     } else {
       extraTags = `${pr.rKind || 'faceted'} stone`;
     }
-    if ((pr.rMoss ?? 0) >= 0.4) {
+    if ((pr.tSnow ?? 0) > 0.35) {
+      swatches = [pr.rColor || '#5c646e', '#edf4ff'];
+    } else if ((pr.rMoss ?? 0) >= 0.4) {
       swatches = [pr.rColor || '#807e78', pr.rMossColor || '#5f7d33'];
     } else {
       swatches = [pr.rColor || '#8f8a82', pr.rTopColor || '#d6c9a0'];

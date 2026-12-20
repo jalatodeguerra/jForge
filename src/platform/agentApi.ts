@@ -31,6 +31,7 @@ import {
   godotInputsForGroup,
   GRASS_PRESETS,
   groupMode,
+  isPs1Look,
   lib,
   loadAsset,
   makeZip,
@@ -51,6 +52,7 @@ import {
   saveTexture,
   SECTIONS,
   setGeoGraph,
+  setPs1Look,
   setStyle,
   setType,
   spriteSheetForCurrent,
@@ -103,6 +105,7 @@ function assetSummary() {
     name: P.name,
     mode: P.mode,
     style: P.style,
+    ps1: isPs1Look(),
     seed: P.seed,
     draft: !!rec?.draft,
     saveState: getSaveState(),
@@ -180,6 +183,9 @@ function applyUpdates(params: any) {
       throw new Error(`Unknown style "${params.style}". Valid styles: ${STYLE_IDS.join(', ')}`);
     }
     setStyle(params.style as ForgeStyle);
+  }
+  if (params?.ps1 !== undefined) {
+    setPs1Look(Boolean(params.ps1));
   }
   if (params?.name !== undefined) {
     P.name = String(params.name);
@@ -397,6 +403,7 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
           name: P.name,
           mode: P.mode,
           style: P.style,
+          ps1: isPs1Look(),
           seed: P.seed,
           draft: !!rec?.draft,
           saveState: getSaveState(),

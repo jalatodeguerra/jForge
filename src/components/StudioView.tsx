@@ -49,6 +49,7 @@ import {
   imgShow,
   isBusy,
   isImageFile,
+  isPs1Look,
   isRock,
   isSolid,
   lib,
@@ -83,6 +84,7 @@ import {
   stripAtlas,
   STYLES,
   togglePiece,
+  togglePs1Look,
   VIEWS,
   viewState,
 } from '../engine/forgeEngine';
@@ -422,18 +424,30 @@ export const StudioView: React.FC = () => {
             Edit Node Graph
           </button>
         ) : (
-          <div className="seg" id="segStyle" role="group" aria-label="Style">
-            {STYLES.map(([v, label]) => (
-              <button
-                key={v}
-                type="button"
-                data-v={v}
-                className={P.style === v ? 'on' : ''}
-                onClick={() => setStyle(v)}
-              >
-                {label}
-              </button>
-            ))}
+          <div className="style-controls">
+            <div className="seg" id="segStyle" role="group" aria-label="Style">
+              {STYLES.map(([v, label]) => (
+                <button
+                  key={v}
+                  type="button"
+                  data-v={v}
+                  className={P.style === v ? 'on' : ''}
+                  onClick={() => setStyle(v)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              id="btnPs1"
+              className={`ps1-toggle${isPs1Look() ? ' on' : ''}`}
+              aria-pressed={isPs1Look()}
+              title="Convert active asset to PS1 retro low-poly (64px nearest, binary alpha, hard normals)"
+              onClick={() => togglePs1Look()}
+            >
+              PS1
+            </button>
           </div>
         )}
 
