@@ -1209,7 +1209,10 @@ const TextureMakerInner: React.FC = () => {
           bark: 'Bark (PBR)',
           rock: 'Rock (PBR)',
           ground: 'Scatter Ground (PBR)',
-          core: 'Canopy Core',
+          core: 'Canopy Core (PBR)',
+          snow: 'Snow (PBR)',
+          fruit: 'Fruit / Blossom (PBR)',
+          moss: 'Rock Moss (PBR)',
         };
         flashStatus(
           target === 'ground'
@@ -1473,7 +1476,7 @@ const TextureMakerInner: React.FC = () => {
                 role="menuitem"
                 onClick={() => void handleApplyToAsset('core')}
               >
-                Apply as Canopy Core
+                Apply as Canopy Core (PBR)
               </button>
               <div className="tex-menu-sep" />
               <button
@@ -1489,6 +1492,27 @@ const TextureMakerInner: React.FC = () => {
                 onClick={() => void handleApplyToAsset('rock')}
               >
                 Apply as Rock (PBR)
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => void handleApplyToAsset('moss')}
+              >
+                Apply as Rock Moss (PBR)
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => void handleApplyToAsset('snow')}
+              >
+                Apply as Snow (PBR)
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => void handleApplyToAsset('fruit')}
+              >
+                Apply as Fruit / Blossom (PBR)
               </button>
               {scatterMode && (
                 <button

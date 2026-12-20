@@ -355,6 +355,9 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
         clump: 'clump source',
         card: 'single card',
         core: 'canopy core',
+        snow: 'snow',
+        fruit: 'fruit / blossoms',
+        moss: 'rock moss',
       };
       showInfo(`<b>Applied ${rec ? rec.name : 'texture'} to ${labels[target]}</b>`, 2000);
     }
@@ -1131,14 +1134,32 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
                           Ground
                         </button>
                       ) : P.mode === 'rock' ? (
-                        <button
-                          type="button"
-                          className="btn sm"
-                          title="Apply to current rock asset"
-                          onClick={() => void handleApplyTexture(tex.id, 'rock')}
-                        >
-                          Apply Rock
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            className="btn sm"
+                            title="Apply to current rock asset"
+                            onClick={() => void handleApplyTexture(tex.id, 'rock')}
+                          >
+                            Rock
+                          </button>
+                          <button
+                            type="button"
+                            className="btn sm"
+                            title="Apply as rock moss texture"
+                            onClick={() => void handleApplyTexture(tex.id, 'moss')}
+                          >
+                            Moss
+                          </button>
+                          <button
+                            type="button"
+                            className="btn sm"
+                            title="Apply as snow texture"
+                            onClick={() => void handleApplyTexture(tex.id, 'snow')}
+                          >
+                            Snow
+                          </button>
+                        </>
                       ) : P.mode === 'grass' ? (
                         isSolid() ? (
                           <button
@@ -1171,14 +1192,32 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
                         )
                       ) : P.mode === 'bush' ? (
                         isSolid() ? (
-                          <button
-                            type="button"
-                            className="btn sm"
-                            title="Apply as foliage texture"
-                            onClick={() => void handleApplyTexture(tex.id, 'leaf')}
-                          >
-                            Apply Foliage
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              className="btn sm"
+                              title="Apply as foliage texture"
+                              onClick={() => void handleApplyTexture(tex.id, 'leaf')}
+                            >
+                              Foliage
+                            </button>
+                            <button
+                              type="button"
+                              className="btn sm"
+                              title="Apply as snow texture"
+                              onClick={() => void handleApplyTexture(tex.id, 'snow')}
+                            >
+                              Snow
+                            </button>
+                            <button
+                              type="button"
+                              className="btn sm"
+                              title="Apply as fruit / blossom texture"
+                              onClick={() => void handleApplyTexture(tex.id, 'fruit')}
+                            >
+                              Fruit
+                            </button>
+                          </>
                         ) : (
                           <>
                             <button
@@ -1213,6 +1252,22 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
                             >
                               Core
                             </button>
+                            <button
+                              type="button"
+                              className="btn sm"
+                              title="Apply as snow texture"
+                              onClick={() => void handleApplyTexture(tex.id, 'snow')}
+                            >
+                              Snow
+                            </button>
+                            <button
+                              type="button"
+                              className="btn sm"
+                              title="Apply as fruit / blossom texture"
+                              onClick={() => void handleApplyTexture(tex.id, 'fruit')}
+                            >
+                              Fruit
+                            </button>
                           </>
                         )
                       ) : P.mode === 'tree' ? (
@@ -1233,6 +1288,22 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
                               onClick={() => void handleApplyTexture(tex.id, 'leaf')}
                             >
                               Foliage
+                            </button>
+                            <button
+                              type="button"
+                              className="btn sm"
+                              title="Apply as snow texture"
+                              onClick={() => void handleApplyTexture(tex.id, 'snow')}
+                            >
+                              Snow
+                            </button>
+                            <button
+                              type="button"
+                              className="btn sm"
+                              title="Apply as fruit / blossom texture"
+                              onClick={() => void handleApplyTexture(tex.id, 'fruit')}
+                            >
+                              Fruit
                             </button>
                           </>
                         ) : (
@@ -1268,6 +1339,22 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
                               onClick={() => void handleApplyTexture(tex.id, 'core')}
                             >
                               Core
+                            </button>
+                            <button
+                              type="button"
+                              className="btn sm"
+                              title="Apply as snow texture"
+                              onClick={() => void handleApplyTexture(tex.id, 'snow')}
+                            >
+                              Snow
+                            </button>
+                            <button
+                              type="button"
+                              className="btn sm"
+                              title="Apply as fruit / blossom texture"
+                              onClick={() => void handleApplyTexture(tex.id, 'fruit')}
+                            >
+                              Fruit
                             </button>
                           </>
                         )

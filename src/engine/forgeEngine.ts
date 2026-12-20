@@ -1922,10 +1922,15 @@ export async function patchGLB(buf: ArrayBuffer, lod = 0) {
         : { magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 };
       const [w, h] = texTarget(a.W, a.H, lod);
       let px = resizeRGBA(a.flipped, a.W, a.H, w, h);
-      // Snow on cards: white, with the leaf alpha (the canvas path would blacken transparent texels)
+      // Snow on cards: custom snow texture when set, otherwise white, with the leaf alpha
       if (snow) {
-        if (px === a.flipped) px = px.slice();
-        for (let i = 0; i < px.length; i += 4) px[i] = px[i + 1] = px[i + 2] = 255;
+        if (state.snowTex) {
+          const st = snowAtlasTex(a);
+          px = resizeRGBA(st.image.data as Uint8Array, a.W, a.H, w, h);
+        } else {
+          if (px === a.flipped) px = px.slice();
+          for (let i = 0; i < px.length; i += 4) px[i] = px[i + 1] = px[i + 2] = 255;
+        }
       }
       if (m.name === 'LeafCard' && seasonOn()) px = seasonPixels(px);
       if (P.texAlphaBinary) {
@@ -2044,6 +2049,21 @@ export const state: {
   grassRoughnessTex: THREE.Texture | null;
   grassAoTex: THREE.Texture | null;
   coreTex: THREE.Texture | null;
+  coreNormalTex: THREE.Texture | null;
+  coreRoughnessTex: THREE.Texture | null;
+  coreAoTex: THREE.Texture | null;
+  snowTex: THREE.Texture | null;
+  snowNormalTex: THREE.Texture | null;
+  snowRoughnessTex: THREE.Texture | null;
+  snowAoTex: THREE.Texture | null;
+  fruitTex: THREE.Texture | null;
+  fruitNormalTex: THREE.Texture | null;
+  fruitRoughnessTex: THREE.Texture | null;
+  fruitAoTex: THREE.Texture | null;
+  mossTex: THREE.Texture | null;
+  mossNormalTex: THREE.Texture | null;
+  mossRoughnessTex: THREE.Texture | null;
+  mossAoTex: THREE.Texture | null;
   skirtTex: THREE.Texture | null;
   skirtBuilt: string | null;
   /** Custom leaf model (cShape 'mesh') */
@@ -2074,6 +2094,21 @@ export const state: {
     grassRoughnessTex: null,
     grassAoTex: null,
     coreTex: null,
+    coreNormalTex: null,
+    coreRoughnessTex: null,
+    coreAoTex: null,
+    snowTex: null,
+    snowNormalTex: null,
+    snowRoughnessTex: null,
+    snowAoTex: null,
+    fruitTex: null,
+    fruitNormalTex: null,
+    fruitRoughnessTex: null,
+    fruitAoTex: null,
+    mossTex: null,
+    mossNormalTex: null,
+    mossRoughnessTex: null,
+    mossAoTex: null,
     skirtTex: null,
     skirtBuilt: null,
     leafMesh: null,
@@ -2093,6 +2128,7 @@ export const mats = {
   core: new THREE.MeshStandardMaterial({ name: 'CanopyCore', vertexColors: true, roughness: 0.9, metalness: 0 }),
   trunk: new THREE.MeshStandardMaterial({ name: 'Trunk', roughness: 0.9, metalness: 0 }),
   rock: new THREE.MeshStandardMaterial({ name: 'Rock', vertexColors: true, roughness: 0.92, metalness: 0 }),
+  moss: new THREE.MeshStandardMaterial({ name: 'RockMoss', vertexColors: true, roughness: 0.92, metalness: 0 }),
   snow: new THREE.MeshStandardMaterial({ name: 'Snow', color: '#f4f8ff', roughness: 0.85, metalness: 0 }),
   snowCard: new THREE.MeshStandardMaterial({ name: 'SnowCard', color: '#f4f8ff', roughness: 0.85, metalness: 0, side: THREE.DoubleSide }),
   fruit: new THREE.MeshStandardMaterial({ name: 'Fruit', vertexColors: true, roughness: 0.55, metalness: 0, side: THREE.DoubleSide }),
@@ -2105,10 +2141,11 @@ export function syncMaterials(preview = true) {
     setLeafBase(makeLeafAtlas(P.tLeafSheet));
     changed = true;
   }
-  const barkKey = `${P.tBarkStyle}|${Math.round(clamp(P.tSnow, 0, 1) * 10)}|${P.tSnowColor}`;
+  const procSnow = state.snowTex ? 0 : clamp(P.tSnow, 0, 1);
+  const barkKey = `${P.tBarkStyle}|${Math.round(procSnow * 10)}|${P.tSnowColor}`;
   if (!state.barkCustom && state.barkBuilt !== barkKey) {
     if (state.bark) state.bark.dispose();
-    state.bark = makeBarkTex(P.tBarkStyle, clamp(P.tSnow, 0, 1), P.tSnowColor);
+    state.bark = makeBarkTex(P.tBarkStyle, procSnow, P.tSnowColor);
     state.barkBuilt = barkKey;
   }
   if (P.tSolidTex && (P.mode === 'tree' || P.mode === 'bush')) {
@@ -2121,13 +2158,13 @@ export function syncMaterials(preview = true) {
       sm.roughness = state.leafRoughnessTex ? 1 : 0.88;
     } else {
       const weeping = P.tTwigDroop >= 0.35 && P.tLeafSheet === 'small';
-      const skirtKey = `${P.tLeafSheet}|${weeping ? 1 : 0}|${P.tLeafColor}|${P.tLeafColor2}|${Math.round(clamp(P.tSnow, 0, 1) * 20)}|${P.tSnowColor}|${P.tSeason}`;
+      const skirtKey = `${P.tLeafSheet}|${weeping ? 1 : 0}|${P.tLeafColor}|${P.tLeafColor2}|${Math.round(procSnow * 20)}|${P.tSnowColor}|${P.tSeason}`;
       if (!state.skirtTex || state.skirtBuilt !== skirtKey) {
         if (state.skirtTex) state.skirtTex.dispose();
         state.skirtTex = makeSkirtTex(
           P.tLeafColor,
           P.tLeafColor2,
-          clamp(P.tSnow, 0, 1),
+          procSnow,
           P.tSnowColor,
           P.tSeason,
           P.tLeafSheet,
@@ -2191,9 +2228,22 @@ export function syncMaterials(preview = true) {
   }
   mats.bark.map = state.bark;
   const coreMap = P.cCoreTex === 'flat' ? null : state.coreTex || autoCoreTex(curAtlas());
-  if (mats.core.map !== coreMap || mats.core.alphaTest !== (P.cCoreCut ? P.alphaCut : 0)) {
+  const coreR = state.coreRoughnessTex ? 1 : 0.9;
+  const coreCut = P.cCoreCut ? P.alphaCut : 0;
+  if (
+    mats.core.map !== coreMap ||
+    mats.core.normalMap !== state.coreNormalTex ||
+    mats.core.roughnessMap !== state.coreRoughnessTex ||
+    mats.core.aoMap !== state.coreAoTex ||
+    mats.core.roughness !== coreR ||
+    mats.core.alphaTest !== coreCut
+  ) {
     mats.core.map = coreMap;
-    mats.core.alphaTest = P.cCoreCut ? P.alphaCut : 0;
+    mats.core.normalMap = state.coreNormalTex;
+    mats.core.roughnessMap = state.coreRoughnessTex;
+    mats.core.aoMap = state.coreAoTex;
+    mats.core.roughness = coreR;
+    mats.core.alphaTest = coreCut;
     mats.core.alphaToCoverage = !!P.alphaCov && P.cCoreCut;
     mats.core.needsUpdate = true;
   }
@@ -2202,10 +2252,27 @@ export function syncMaterials(preview = true) {
   mats.bark.aoMap = state.barkAoTex;
   mats.bark.roughness = state.barkRoughnessTex ? 1 : 0.95;
   mats.bark.color.set(P.tBarkTint);
+
+  mats.snow.map = state.snowTex;
+  mats.snow.normalMap = state.snowNormalTex;
+  mats.snow.roughnessMap = state.snowRoughnessTex;
+  mats.snow.aoMap = state.snowAoTex;
+  mats.snow.roughness = state.snowRoughnessTex ? 1 : 0.85;
   mats.snow.color.set(P.tSnowColor);
+  mats.snow.needsUpdate = true;
+
   mats.snowCard.color.set(P.tSnowColor);
   syncSnowCard();
   mats.bark.needsUpdate = true;
+
+  mats.fruit.map = state.fruitTex;
+  mats.fruit.normalMap = state.fruitNormalTex;
+  mats.fruit.roughnessMap = state.fruitRoughnessTex;
+  mats.fruit.aoMap = state.fruitAoTex;
+  mats.fruit.roughness = state.fruitRoughnessTex ? 1 : 0.55;
+  mats.fruit.alphaTest = state.fruitTex ? P.alphaCut : 0;
+  mats.fruit.alphaToCoverage = !!P.alphaCov && !!state.fruitTex && !P.texAlphaBinary;
+  mats.fruit.needsUpdate = true;
 
   const trunkMapsChanged =
     mats.trunk.normalMap !== state.barkNormalTex ||
@@ -2226,6 +2293,15 @@ export function syncMaterials(preview = true) {
   mats.rock.roughness = P.rUseTex && state.rockRoughnessTex ? 1 : 0.92;
   mats.rock.flatShading = rockStyle() === 'lowpoly';
   mats.rock.needsUpdate = true;
+
+  mats.moss.map = state.mossTex;
+  mats.moss.normalMap = state.mossNormalTex;
+  mats.moss.roughnessMap = state.mossRoughnessTex;
+  mats.moss.aoMap = state.mossAoTex;
+  mats.moss.roughness = state.mossRoughnessTex ? 1 : 0.92;
+  mats.moss.flatShading = rockStyle() === 'lowpoly';
+  mats.moss.needsUpdate = true;
+
   applyTexLook(preview);
   if (changed) notify();
 }
@@ -3135,17 +3211,49 @@ function applyStubs(branches: BranchSpec[], cards: CardSpec[], srng: RNG) {
   cards.push(...left);
 }
 
-/** White copy of an atlas that keeps its alpha, for snow on leaf cards (one at a time, the old one is freed). */
+/** Copy of an atlas that keeps its alpha, filled with white or the custom snow texture, for snow on leaf cards. */
 let snowTex: { a: Atlas; key: string; tex: THREE.DataTexture } | null = null;
 function snowAtlasTex(a: Atlas) {
   const on = a.pieces.filter((p) => p.on !== false);
-  const key = P.alphaCut + ':' + on.length;
+  const srcImg = state.snowTex?.image as { width?: number; height?: number } | undefined;
+  const hasSnowImg = !!(state.snowTex && srcImg && srcImg.width && srcImg.height);
+  const key = P.alphaCut + ':' + on.length + ':' + (hasSnowImg ? state.snowTex!.uuid : 'flat');
   if (snowTex && snowTex.a === a && snowTex.key === key) return snowTex.tex;
   if (snowTex && snowTex.a !== a) snowTex.tex.dispose();
   const d = snowTex && snowTex.a === a ? (snowTex.tex.image.data as Uint8Array) : new Uint8Array(a.flipped.length);
-  for (let i = 0; i < d.length; i += 4) {
-    d[i] = d[i + 1] = d[i + 2] = 255;
-    d[i + 3] = a.flipped[i + 3];
+  if (hasSnowImg) {
+    const c = document.createElement('canvas');
+    c.width = a.W;
+    c.height = a.H;
+    const x = c.getContext('2d')!;
+    if ((srcImg!.width || 0) < a.W || (srcImg!.height || 0) < a.H) {
+      const pat = x.createPattern(srcImg as CanvasImageSource, 'repeat');
+      if (pat) {
+        x.fillStyle = pat;
+        x.fillRect(0, 0, a.W, a.H);
+      } else {
+        x.drawImage(srcImg as CanvasImageSource, 0, 0, a.W, a.H);
+      }
+    } else {
+      x.drawImage(srcImg as CanvasImageSource, 0, 0, a.W, a.H);
+    }
+    const sd = x.getImageData(0, 0, a.W, a.H).data;
+    for (let y = 0; y < a.H; y++) {
+      const sy = a.H - 1 - y;
+      for (let col = 0; col < a.W; col++) {
+        const di = (y * a.W + col) * 4;
+        const si = (sy * a.W + col) * 4;
+        d[di] = sd[si];
+        d[di + 1] = sd[si + 1];
+        d[di + 2] = sd[si + 2];
+        d[di + 3] = a.flipped[di + 3];
+      }
+    }
+  } else {
+    for (let i = 0; i < d.length; i += 4) {
+      d[i] = d[i + 1] = d[i + 2] = 255;
+      d[i + 3] = a.flipped[i + 3];
+    }
   }
   const t = snowTex && snowTex.a === a ? snowTex.tex : new THREE.DataTexture(d as Uint8Array<ArrayBuffer>, a.W, a.H, THREE.RGBAFormat);
   t.name = 'SnowCard';
@@ -3167,12 +3275,26 @@ function snowAtlasTex(a: Atlas) {
 
 /** Snow-card material state for the current asset (called from syncMaterials and before builds). */
 function syncSnowCard() {
-  const map = P.tSnow > 0 && P.mode === 'tree' && state.atlas.leaf ? snowAtlasTex(state.atlas.leaf) : null;
+  const map = P.tSnow > 0 && (P.mode === 'tree' || P.mode === 'bush') && state.atlas.leaf ? snowAtlasTex(state.atlas.leaf) : null;
   const cut = map ? P.alphaCut : 0;
   const side = P.backfaces ? THREE.FrontSide : THREE.DoubleSide;
+  const r = state.snowRoughnessTex ? 1 : 0.85;
   const m = mats.snowCard;
-  if (m.map !== map || m.alphaTest !== cut || m.side !== side || m.alphaToCoverage !== !!P.alphaCov) {
+  if (
+    m.map !== map ||
+    m.normalMap !== state.snowNormalTex ||
+    m.roughnessMap !== state.snowRoughnessTex ||
+    m.aoMap !== state.snowAoTex ||
+    m.roughness !== r ||
+    m.alphaTest !== cut ||
+    m.side !== side ||
+    m.alphaToCoverage !== !!P.alphaCov
+  ) {
     m.map = map;
+    m.normalMap = state.snowNormalTex;
+    m.roughnessMap = state.snowRoughnessTex;
+    m.aoMap = state.snowAoTex;
+    m.roughness = r;
     m.alphaTest = cut;
     m.side = side;
     m.alphaToCoverage = !!P.alphaCov;
@@ -3183,7 +3305,7 @@ function syncSnowCard() {
 /**
  * Snow on the upward-facing parts of a mesh: a separate shell lifted along the normals,
  * thickest where the surface faces straight up and sinking just under it at the edges.
- * mode 'shell' builds the lifted copy (bark, leaf cards); 'tint' blends vertex colours (solid foliage).
+ * mode 'shell' builds the lifted copy (bark, leaf cards, textured solids, rocks); 'tint' blends vertex colours.
  */
 function snowOn(m: THREE.Mesh, mode: 'shell' | 'tint', mat?: THREE.Material): THREE.Mesh | null {
   const amt = clamp(P.tSnow, 0, 1);
@@ -3215,6 +3337,7 @@ function snowOn(m: THREE.Mesh, mode: 'shell' | 'tint', mat?: THREE.Material): TH
   const triN = (idx ? idx.count : pos.count) / 3;
   const vi = (t: number) => (idx ? idx.getX(t) : t);
   const cards = !!mat && mat !== mats.snow;
+  const isRockMesh = m.name === 'Rock';
   // Leaf cards: some of them hold snow (fewer when it is light), decided once per card so folded
   // and bent cards are never half white.
   let comp: Int32Array | null = null;
@@ -3231,35 +3354,55 @@ function snowOn(m: THREE.Mesh, mode: 'shell' | 'tint', mat?: THREE.Material): TH
   const N3 = new Float32Array(triN * 9);
   const U2 = new Float32Array(triN * 6);
   let o = 0;
+  const isSkirtFoliage = !cards && m.material === mats.solidTex && !state.solidLeafTex && P.tCanopy === 'skirts';
   for (let t = 0; t < triN; t++) {
     const a = vi(t * 3), b = vi(t * 3 + 1), c = vi(t * 3 + 2);
     if ((nor.getY(a) + nor.getY(b) + nor.getY(c)) / 3 <= (cards ? thr : barkThr)) continue;
-    // Skip triangles strictly underground while letting roots and buttress flares hold snow cleanly.
-    if (!cards && Math.max(pos.getY(a), pos.getY(b), pos.getY(c)) <= 0.01) continue;
+    // Skip triangles strictly underground while letting roots, buttress flares, and low rocks hold snow cleanly.
+    const minCutY = isRockMesh ? -0.5 : 0.01;
+    if (!cards && Math.max(pos.getY(a), pos.getY(b), pos.getY(c)) <= minCutY) continue;
+    if (isSkirtFoliage && uv && Math.min(uv.getY(a), uv.getY(b), uv.getY(c)) < 0.15) continue;
     if (cards && !holds(a)) continue;
     const tUse = cards ? thr : barkThr;
+    let ax = 1;
+    if (!cards) {
+      const fx = Math.abs(nor.getX(a) + nor.getX(b) + nor.getX(c));
+      const fy = Math.abs(nor.getY(a) + nor.getY(b) + nor.getY(c));
+      const fz = Math.abs(nor.getZ(a) + nor.getZ(b) + nor.getZ(c));
+      ax = fx > fy && fx > fz ? 0 : fy > fz ? 1 : 2;
+    }
+    const uvScale = 0.75;
     for (const i of [a, b, c]) {
       const w = smooth01(tUse, Math.min(1, tUse + 0.3), nor.getY(i));
+      let px = pos.getX(i), py = pos.getY(i), pz = pos.getZ(i);
       if (cards) {
         const off = 0.006 + 0.01 * w;
-        P3[o * 3] = pos.getX(i) + nor.getX(i) * off;
-        P3[o * 3 + 1] = pos.getY(i) + nor.getY(i) * off + 0.004;
-        P3[o * 3 + 2] = pos.getZ(i) + nor.getZ(i) * off;
+        px += nor.getX(i) * off;
+        py += nor.getY(i) * off + 0.004;
+        pz += nor.getZ(i) * off;
       } else {
-        const yScale = clamp(pos.getY(i) / 0.18, 0.3, 1);
+        const yScale = isRockMesh ? 1 : clamp(py / 0.18, 0.3, 1);
         const off = (0.002 + thick * w) * yScale;
         const lx = nor.getX(i) * 0.35;
         const ly = nor.getY(i) * 0.35 + 0.65;
         const lz = nor.getZ(i) * 0.35;
         const ll = Math.hypot(lx, ly, lz) || 1;
-        P3[o * 3] = pos.getX(i) + (lx / ll) * off;
-        P3[o * 3 + 1] = Math.max(0.004, pos.getY(i) + (ly / ll) * off);
-        P3[o * 3 + 2] = pos.getZ(i) + (lz / ll) * off;
+        px += (lx / ll) * off;
+        py = isRockMesh ? py + (ly / ll) * off : Math.max(0.004, py + (ly / ll) * off);
+        pz += (lz / ll) * off;
       }
+      P3[o * 3] = px;
+      P3[o * 3 + 1] = py;
+      P3[o * 3 + 2] = pz;
       N3[o * 3] = nor.getX(i);
       N3[o * 3 + 1] = nor.getY(i);
       N3[o * 3 + 2] = nor.getZ(i);
-      if (uv) (U2[o * 2] = uv.getX(i)), (U2[o * 2 + 1] = uv.getY(i));
+      if (cards) {
+        if (uv) (U2[o * 2] = uv.getX(i)), (U2[o * 2 + 1] = uv.getY(i));
+      } else {
+        U2[o * 2] = (ax === 0 ? pz : px) * uvScale;
+        U2[o * 2 + 1] = (ax === 1 ? pz : py) * uvScale;
+      }
       o++;
     }
   }
@@ -3288,6 +3431,7 @@ function buildBlooms(cards: CardSpec[], lod: number, crown?: { center: THREE.Vec
   const ico = new THREE.IcosahedronGeometry(1, 0).toNonIndexed();
   const ip = ico.attributes.position;
   const blossom = P.tFruitKind === 'blossom';
+  const hasTex = !!state.fruitTex;
   // Card trees: only cards that the LOD keeps carry blooms (they are drawn larger there).
   // Solid canopies have no cards to follow, so they just thin out.
   const keep = [1, 0.5, 0.25][lod];
@@ -3305,15 +3449,24 @@ function buildBlooms(cards: CardSpec[], lod: number, crown?: { center: THREE.Vec
       const l = d.length();
       if (l > 1e-4) at = crown.center.clone().add(d.multiplyScalar(1.12 / l).multiply(crown.radii));
     }
-    const col = base.clone().multiplyScalar(0.85 + 0.3 * jit);
+    const col = hasTex ? new THREE.Color(1, 1, 1).multiplyScalar(0.88 + 0.22 * jit) : base.clone().multiplyScalar(0.85 + 0.3 * jit);
     if (!blossom) {
       // Hangs a little below the leaf base
       const ctr = at.clone().add(V(0, crown ? -sz * 0.4 : -sz * 1.3, 0));
       for (let i = 0; i < ip.count; i += 3) {
         const ids: number[] = [];
+        let u0 = 0;
         for (let k = 0; k < 3; k++) {
           const q = V(ip.getX(i + k), ip.getY(i + k) * 1.08, ip.getZ(i + k));
-          ids.push(mb.vert(ctr.clone().addScaledVector(q, sz), q.clone().normalize(), 0, 0, col));
+          const n = q.clone().normalize();
+          let u = Math.atan2(n.z, n.x) / (Math.PI * 2) + 0.5;
+          const v = Math.asin(clamp(n.y, -1, 1)) / Math.PI + 0.5;
+          if (k === 0) u0 = u;
+          else {
+            if (u - u0 > 0.5) u -= 1;
+            else if (u0 - u > 0.5) u += 1;
+          }
+          ids.push(mb.vert(ctr.clone().addScaledVector(q, sz), n, u, v, col));
         }
         mb.tri(ids[0], ids[1], ids[2]);
       }
@@ -3323,13 +3476,22 @@ function buildBlooms(cards: CardSpec[], lod: number, crown?: { center: THREE.Vec
       const a = anyPerp(f);
       const b = V().crossVectors(f, a);
       const ctr = crown ? at : c.base.clone().addScaledVector(c.dir, c.h * 0.6 * (c.bend ? 1 : grow));
-      const mid = mb.vert(ctr.clone().addScaledVector(f, sz * 0.15), f, 0.5, 0.5, col.clone().multiplyScalar(0.6));
+      const mid = mb.vert(ctr.clone().addScaledVector(f, sz * 0.15), f, 0.5, 0.5, col.clone().multiplyScalar(hasTex ? 0.8 : 0.6));
       const rim: number[] = [];
       const N = 10;
       for (let k = 0; k <= N; k++) {
         const ang = (k / N) * Math.PI * 2 + jit * 6.28;
+        const radFrac = k % 2 === 0 ? 0.5 : 0.24;
         const r = sz * (k % 2 === 0 ? 1.8 : 0.8);
-        rim.push(mb.vert(ctr.clone().addScaledVector(a, Math.cos(ang) * r).addScaledVector(b, Math.sin(ang) * r), f, 0, 0, col));
+        rim.push(
+          mb.vert(
+            ctr.clone().addScaledVector(a, Math.cos(ang) * r).addScaledVector(b, Math.sin(ang) * r),
+            f,
+            0.5 + Math.cos(ang) * radFrac,
+            0.5 + Math.sin(ang) * radFrac,
+            col
+          )
+        );
       }
       for (let k = 0; k < N; k++) mb.tri(mid, rim[k], rim[k + 1]);
     }
@@ -3390,10 +3552,49 @@ function treeExtras(t: ReturnType<typeof genTree>, meshes: (THREE.Mesh | null)[]
         syncSnowCard();
         const s2 = snowOn(m, 'shell', mats.snowCard);
         if (s2) out.push(s2);
-      } else if (nm === 'Foliage' || nm === 'CanopyCore' || nm === 'LeafMesh') snowOn(m, 'tint');
+      } else if (nm === 'SolidFoliage') {
+        if (state.snowTex || state.solidLeafTex) {
+          const s2 = snowOn(m, 'shell', mats.snow);
+          if (s2) out.push(s2);
+        } else snowOn(m, 'tint');
+      } else if (nm === 'Foliage') {
+        if (state.snowTex) {
+          const s2 = snowOn(m, 'shell', mats.snow);
+          if (s2) out.push(s2);
+        } else snowOn(m, 'tint');
+      } else if (nm === 'CanopyCore' || nm === 'LeafMesh') snowOn(m, 'tint');
     }
   }
   const bl = P.tKind !== 'palm' ? buildBlooms(t.cards, lod, solidStyle() ? { center: t.center, radii: t.radii } : undefined) : null;
+  if (bl) out.push(bl);
+  return out;
+}
+
+/** Snow shells and blooms for a built bush. */
+function bushExtras(b: ReturnType<typeof genBush>, meshes: (THREE.Mesh | null)[], lod: number): THREE.Mesh[] {
+  const out: THREE.Mesh[] = [];
+  if (P.tSnow > 0) {
+    for (const m of meshes) {
+      if (!m) continue;
+      const nm = (m.material as THREE.Material).name;
+      if (nm === 'LeafCard') {
+        syncSnowCard();
+        const s2 = snowOn(m, 'shell', mats.snowCard);
+        if (s2) out.push(s2);
+      } else if (nm === 'SolidFoliage') {
+        if (state.snowTex || state.solidLeafTex) {
+          const s2 = snowOn(m, 'shell', mats.snow);
+          if (s2) out.push(s2);
+        } else snowOn(m, 'tint');
+      } else if (nm === 'Foliage') {
+        if (state.snowTex) {
+          const s2 = snowOn(m, 'shell', mats.snow);
+          if (s2) out.push(s2);
+        } else snowOn(m, 'tint');
+      } else if (nm === 'CanopyCore' || nm === 'LeafMesh') snowOn(m, 'tint');
+    }
+  }
+  const bl = buildBlooms(b.cards, lod, solidStyle() ? { center: b.center, radii: b.radii } : undefined);
   if (bl) out.push(bl);
   return out;
 }
@@ -5753,9 +5954,15 @@ const ROCK_BEVEL = [
 let rockDraft = false;
 let rockPreview = false;
 
-export function buildRocks(lod: number) {
+export function buildRocks(lod: number): THREE.Mesh {
+  return buildRockMeshes(lod)[0];
+}
+
+export function buildRockMeshes(lod: number): THREE.Mesh[] {
   const st = rockStyle();
   const mb = new MeshBuilder(true);
+  const useMossShell = P.rMoss > 0 && !!state.mossTex;
+  const mossMb = useMossShell ? new MeshBuilder(true) : null;
   const rng = new RNG(P.seed);
   const n = Math.max(1, Math.round(P.rCount));
   const ts = P.rTexScale;
@@ -5780,7 +5987,7 @@ export function buildRocks(lod: number) {
     const crng = new RNG(seed);
     const noise = makeNoise(seed);
     const { chunks, s } = rockChunks(crng, sizeMul);
-    const verts: { p: THREE.Vector3; n: THREE.Vector3; c: THREE.Color; u: number; v: number }[] = [];
+    const verts: { p: THREE.Vector3; n: THREE.Vector3; c: THREE.Color; u: number; v: number; mw: number }[] = [];
     const tris: number[] = [];
 
     if (st !== 'real') {
@@ -5851,7 +6058,7 @@ export function buildRocks(lod: number) {
             );
           fc.lerp(top, sstep(0.35, 0.9, fn.y) * P.rTop);
           if (q.bevel) fc.lerp(light, P.rEdge * 0.6);
-          fc.lerp(moss.clone().multiplyScalar(1 + P.rFaceVar * (fh - 0.5)), mossAt(cen, fn));
+          if (!useMossShell) fc.lerp(moss.clone().multiplyScalar(1 + P.rFaceVar * (fh - 0.5)), mossAt(cen, fn));
         }
         const ids = q.poly.map((p) => {
           let nn = fn;
@@ -5860,6 +6067,7 @@ export function buildRocks(lod: number) {
             for (const m of at.get(key(p)) || []) if (m.dot(fn) >= cos) sum.add(m);
             nn = sum.normalize();
           }
+          const mw = st === 'lowpoly' ? mossAt(cen, fn) : mossAt(p, nn);
           let c = fc;
           if (!c) {
             const ht = (p.y - y0) / H;
@@ -5876,9 +6084,9 @@ export function buildRocks(lod: number) {
               );
             c.lerp(top, sstep(0.35, 0.75, nn.y) * P.rTop);
             if (q.bevel) c.lerp(light, P.rEdge * (q.bevel > 1 ? 0.7 : 0.45));
-            c.lerp(moss, mossAt(p, nn));
+            if (!useMossShell) c.lerp(moss, mw);
           }
-          verts.push({ p, n: nn, c, u: p.dot(tu) * ts + r * 0.37, v: p.dot(tv) * ts + r * 0.61 });
+          verts.push({ p, n: nn, c, u: p.dot(tu) * ts + r * 0.37, v: p.dot(tv) * ts + r * 0.61, mw });
           return verts.length - 1;
         });
         for (let k = 1; k < ids.length - 1; k++) tris.push(ids[0], ids[k], ids[k + 1]);
@@ -5960,6 +6168,7 @@ export function buildRocks(lod: number) {
       const cols: THREE.Color[] = [];
       const nors: THREE.Vector3[] = [];
       const ps: THREE.Vector3[] = [];
+      const mws: number[] = [];
       for (let i = 0; i < pos.length; i += 3) {
         let x = pos[i];
         let y = pos[i + 1];
@@ -5986,16 +6195,21 @@ export function buildRocks(lod: number) {
         c.multiplyScalar(clamp(k, 0, 1.4));
         c.lerp(dirt, P.rDirt * (1 - sstep(0, 0.22, ht)));
         c.lerp(top, P.rTop * 0.5 * sstep(0.6, 0.95, nn.y));
+        let mw = 0;
         if (P.rMoss > 0) {
           const l = nzc(q.x * 7, q.y * 7, q.z * 7) + 0.5 * nzc(q.x * 19, q.y * 19, q.z * 19);
-          c.lerp(
-            moss.clone().multiplyScalar(lerp(0.8, 1.15, hash3(Math.round(q.x * 9), Math.round(q.z * 9), 1))),
-            P.rMoss * sstep(1 - P.rMossHeight - 0.25, 1 - P.rMossHeight + 0.25, nn.y) * sstep(-0.1, 0.2, l)
-          );
+          mw = P.rMoss * sstep(1 - P.rMossHeight - 0.25, 1 - P.rMossHeight + 0.25, nn.y) * sstep(-0.1, 0.2, l);
+          if (!useMossShell) {
+            c.lerp(
+              moss.clone().multiplyScalar(lerp(0.8, 1.15, hash3(Math.round(q.x * 9), Math.round(q.z * 9), 1))),
+              mw
+            );
+          }
         }
         ps.push(p);
         nors.push(nn);
         cols.push(c);
+        mws.push(mw);
       }
       const vid = new Map<number, number>();
       for (let t = 0; t < idx.length; t += 3) {
@@ -6011,7 +6225,7 @@ export function buildRocks(lod: number) {
           if (id === undefined) {
             const p = ps[i];
             const uv = ax === 0 ? [p.z, p.y] : ax === 1 ? [p.x, p.z] : [p.x, p.y];
-            verts.push({ p, n: nors[i], c: cols[i], u: uv[0] * ts + r * 0.37, v: uv[1] * ts + r * 0.61 });
+            verts.push({ p, n: nors[i], c: cols[i], u: uv[0] * ts + r * 0.37, v: uv[1] * ts + r * 0.61, mw: mws[i] });
             id = verts.length - 1;
             vid.set(kk, id);
           }
@@ -6029,13 +6243,40 @@ export function buildRocks(lod: number) {
       return p;
     });
     const lift = -minY - P.rSink * (maxY - minY);
+    const wpos = wp.map((p) => p.clone().add(off).setY(p.y + lift));
+    const wnors = verts.map((v) => v.n.clone().applyQuaternion(rot));
     const base0 = mb.count;
-    verts.forEach((v, i) => mb.vert(wp[i].add(off).setY(wp[i].y + lift), v.n.clone().applyQuaternion(rot), v.u, v.v, v.c));
+    verts.forEach((v, i) => mb.vert(wpos[i], wnors[i], v.u, v.v, v.c));
     for (let t = 0; t < tris.length; t += 3) mb.tri(base0 + tris[t], base0 + tris[t + 1], base0 + tris[t + 2]);
+    if (mossMb) {
+      const mCol = new THREE.Color();
+      for (let t = 0; t < tris.length; t += 3) {
+        const i0 = tris[t], i1 = tris[t + 1], i2 = tris[t + 2];
+        const mw0 = verts[i0].mw, mw1 = verts[i1].mw, mw2 = verts[i2].mw;
+        if (Math.max(mw0, mw1, mw2) <= 0.15 || (mw0 + mw1 + mw2) / 3 <= 0.08) continue;
+        const mBase = mossMb.count;
+        for (const i of [i0, i1, i2]) {
+          const v = verts[i];
+          const wn = wnors[i];
+          const dOff = v.mw > 0.12 ? 0.002 + 0.012 * clamp(v.mw, 0, 1) : -0.004;
+          const p = wpos[i].clone().addScaledVector(wn, dOff);
+          const br = clamp(0.84 + 0.18 * wn.y, 0.72, 1.05);
+          mCol.setRGB(br, br, br);
+          mossMb.vert(p, wn, v.u, v.v, mCol);
+        }
+        mossMb.tri(mBase, mBase + 1, mBase + 2);
+      }
+    }
   }
   const m = new THREE.Mesh(mb.build(), mats.rock);
   m.name = 'Rock';
-  return m;
+  const out: THREE.Mesh[] = [m];
+  if (mossMb && mossMb.count) {
+    const mm = new THREE.Mesh(mossMb.build(), mats.moss);
+    mm.name = 'RockMoss';
+    out.push(mm);
+  }
+  return out;
 }
 
 export function makeRockTex() {
@@ -7024,12 +7265,19 @@ export function buildObject(lod: number, pieceOverride: number | null = null) {
   if (P.mode === 'grass') {
     meshes = buildGrass(genGrass(rng, pieces), lod, pieces);
   } else if (P.mode === 'bush' && solidStyle()) {
-    meshes = buildBushSolid(genBush(rng), lod);
+    const b = genBush(rng);
+    meshes = buildBushSolid(b, lod);
+    meshes.push(...bushExtras(b, meshes, lod));
   } else if (P.mode === 'bush') {
     const b = genBush(rng);
     meshes = buildDenseCards(b.cards, b.center, b.radii, lod, pieces, P.bSize);
+    meshes.push(...bushExtras(b, meshes, lod));
   } else if (P.mode === 'rock') {
-    meshes = [buildRocks(lod)];
+    meshes = buildRockMeshes(lod);
+    if (P.tSnow > 0 && meshes[0]) {
+      const s2 = snowOn(meshes[0], 'shell', mats.snow);
+      if (s2) meshes.push(s2);
+    }
   } else if (solidStyle()) {
     const t = genTree(rng);
     skeletonOf.set(g, t.branches);
@@ -7045,7 +7293,7 @@ export function buildObject(lod: number, pieceOverride: number | null = null) {
   for (const m of meshes) {
     if (!m) continue;
     applyNormals(m);
-    if (!partsOf.has(m)) partsOf.set(m, m.name === 'Rock' ? { rock: trisOf(m.geometry) } : { leaves: trisOf(m.geometry) });
+    if (!partsOf.has(m)) partsOf.set(m, P.mode === 'rock' || m.name === 'Rock' || m.name === 'RockMoss' ? { rock: trisOf(m.geometry) } : { leaves: trisOf(m.geometry) });
     m.geometry.name = P.name + '_' + m.name;
     m.castShadow = m.receiveShadow = true;
     g.add(m);
@@ -7466,6 +7714,15 @@ function updateStats(s: { tris: number; verts: number }) {
     const im = activeMap?.image as { width?: number; height?: number } | undefined;
     if (im?.width && im?.height) tex = `${im.width}×${im.height}`;
     else if (activeMap) tex = P.texPreview ? `${P.texMax}²` : 'tex';
+  }
+  if (tex === 'none') {
+    for (const mat of mset) {
+      const im = (mat as THREE.MeshStandardMaterial | null)?.map?.image as { width?: number; height?: number } | undefined;
+      if (im?.width && im?.height) {
+        tex = `${im.width}×${im.height}`;
+        break;
+      }
+    }
   }
   let groupCount = 0;
   let groupTris = 0;
@@ -8078,6 +8335,81 @@ export function setRockImage(img: HTMLImageElement) {
   if (state.rockTex) state.rockTex.dispose();
   clearRockPBR();
   state.rockTex = finishTex(new THREE.Texture(img), true);
+  notify();
+  schedule();
+}
+
+function clearCorePBR() {
+  if (state.coreNormalTex) { state.coreNormalTex.dispose(); state.coreNormalTex = null; }
+  if (state.coreRoughnessTex) { state.coreRoughnessTex.dispose(); state.coreRoughnessTex = null; }
+  if (state.coreAoTex) { state.coreAoTex.dispose(); state.coreAoTex = null; }
+  delete ed.images.coreNormal;
+  delete ed.images.coreRoughness;
+  delete ed.images.coreAo;
+}
+
+function clearSnowPBR() {
+  if (state.snowNormalTex) { state.snowNormalTex.dispose(); state.snowNormalTex = null; }
+  if (state.snowRoughnessTex) { state.snowRoughnessTex.dispose(); state.snowRoughnessTex = null; }
+  if (state.snowAoTex) { state.snowAoTex.dispose(); state.snowAoTex = null; }
+  delete ed.images.snowNormal;
+  delete ed.images.snowRoughness;
+  delete ed.images.snowAo;
+}
+
+function clearFruitPBR() {
+  if (state.fruitNormalTex) { state.fruitNormalTex.dispose(); state.fruitNormalTex = null; }
+  if (state.fruitRoughnessTex) { state.fruitRoughnessTex.dispose(); state.fruitRoughnessTex = null; }
+  if (state.fruitAoTex) { state.fruitAoTex.dispose(); state.fruitAoTex = null; }
+  delete ed.images.fruitNormal;
+  delete ed.images.fruitRoughness;
+  delete ed.images.fruitAo;
+}
+
+function clearMossPBR() {
+  if (state.mossNormalTex) { state.mossNormalTex.dispose(); state.mossNormalTex = null; }
+  if (state.mossRoughnessTex) { state.mossRoughnessTex.dispose(); state.mossRoughnessTex = null; }
+  if (state.mossAoTex) { state.mossAoTex.dispose(); state.mossAoTex = null; }
+  delete ed.images.mossNormal;
+  delete ed.images.mossRoughness;
+  delete ed.images.mossAo;
+}
+
+export function setCoreImage(img: HTMLImageElement) {
+  P.cCore = true;
+  P.cCoreTex = 'leaves';
+  if (state.coreTex) state.coreTex.dispose();
+  clearCorePBR();
+  state.coreTex = finishTex(new THREE.Texture(img), true, true);
+  notify();
+  schedule();
+}
+
+export function setSnowImage(img: HTMLImageElement) {
+  if (P.tSnow <= 0) P.tSnow = 0.65;
+  if (state.snowTex) state.snowTex.dispose();
+  clearSnowPBR();
+  state.snowTex = finishTex(new THREE.Texture(img), true, true);
+  state.barkBuilt = null;
+  state.skirtBuilt = null;
+  notify();
+  schedule();
+}
+
+export function setFruitImage(img: HTMLImageElement) {
+  if (P.tFruit <= 0) P.tFruit = 0.5;
+  if (state.fruitTex) state.fruitTex.dispose();
+  clearFruitPBR();
+  state.fruitTex = finishTex(new THREE.Texture(img), true, true);
+  notify();
+  schedule();
+}
+
+export function setMossImage(img: HTMLImageElement) {
+  if (P.rMoss <= 0) P.rMoss = 0.75;
+  if (state.mossTex) state.mossTex.dispose();
+  clearMossPBR();
+  state.mossTex = finishTex(new THREE.Texture(img), true, true);
   notify();
   schedule();
 }
@@ -9158,6 +9490,21 @@ const rtFromState = (): RuntimeResources => ({
   grassRoughnessTex: state.grassRoughnessTex,
   grassAoTex: state.grassAoTex,
   coreTex: state.coreTex,
+  coreNormalTex: state.coreNormalTex,
+  coreRoughnessTex: state.coreRoughnessTex,
+  coreAoTex: state.coreAoTex,
+  snowTex: state.snowTex,
+  snowNormalTex: state.snowNormalTex,
+  snowRoughnessTex: state.snowRoughnessTex,
+  snowAoTex: state.snowAoTex,
+  fruitTex: state.fruitTex,
+  fruitNormalTex: state.fruitNormalTex,
+  fruitRoughnessTex: state.fruitRoughnessTex,
+  fruitAoTex: state.fruitAoTex,
+  mossTex: state.mossTex,
+  mossNormalTex: state.mossNormalTex,
+  mossRoughnessTex: state.mossRoughnessTex,
+  mossAoTex: state.mossAoTex,
   leafMesh: state.leafMesh,
 });
 
@@ -9187,6 +9534,21 @@ function applyRT(rt: RuntimeResources) {
   state.grassRoughnessTex = rt.grassRoughnessTex || null;
   state.grassAoTex = rt.grassAoTex || null;
   state.coreTex = rt.coreTex || null;
+  state.coreNormalTex = rt.coreNormalTex || null;
+  state.coreRoughnessTex = rt.coreRoughnessTex || null;
+  state.coreAoTex = rt.coreAoTex || null;
+  state.snowTex = rt.snowTex || null;
+  state.snowNormalTex = rt.snowNormalTex || null;
+  state.snowRoughnessTex = rt.snowRoughnessTex || null;
+  state.snowAoTex = rt.snowAoTex || null;
+  state.fruitTex = rt.fruitTex || null;
+  state.fruitNormalTex = rt.fruitNormalTex || null;
+  state.fruitRoughnessTex = rt.fruitRoughnessTex || null;
+  state.fruitAoTex = rt.fruitAoTex || null;
+  state.mossTex = rt.mossTex || null;
+  state.mossNormalTex = rt.mossNormalTex || null;
+  state.mossRoughnessTex = rt.mossRoughnessTex || null;
+  state.mossAoTex = rt.mossAoTex || null;
   state.leafMesh = rt.leafMesh || null;
 }
 
@@ -9257,6 +9619,21 @@ export function ensureRuntime(a: AssetRecord): Promise<RuntimeResources> {
       grassRoughnessTex: null,
       grassAoTex: null,
       coreTex: null,
+      coreNormalTex: null,
+      coreRoughnessTex: null,
+      coreAoTex: null,
+      snowTex: null,
+      snowNormalTex: null,
+      snowRoughnessTex: null,
+      snowAoTex: null,
+      fruitTex: null,
+      fruitNormalTex: null,
+      fruitRoughnessTex: null,
+      fruitAoTex: null,
+      mossTex: null,
+      mossNormalTex: null,
+      mossRoughnessTex: null,
+      mossAoTex: null,
       leafMesh: null,
     };
     const mk = (img: HTMLImageElement, name: string) => {
@@ -9342,7 +9719,27 @@ export function ensureRuntime(a: AssetRecord): Promise<RuntimeResources> {
       t.channel = 0;
       rt.rockAoTex = t;
     }
+    const loadAo = async (url: string) => {
+      const t = finishTex(new THREE.Texture(await loadDataImage(url)), true, false);
+      t.channel = 0;
+      return t;
+    };
     if (im.core) rt.coreTex = finishTex(new THREE.Texture(await loadDataImage(im.core)), true);
+    if (im.coreNormal) rt.coreNormalTex = finishTex(new THREE.Texture(await loadDataImage(im.coreNormal)), true, false);
+    if (im.coreRoughness) rt.coreRoughnessTex = finishTex(new THREE.Texture(await loadDataImage(im.coreRoughness)), true, false);
+    if (im.coreAo) rt.coreAoTex = await loadAo(im.coreAo);
+    if (im.snow) rt.snowTex = finishTex(new THREE.Texture(await loadDataImage(im.snow)), true, true);
+    if (im.snowNormal) rt.snowNormalTex = finishTex(new THREE.Texture(await loadDataImage(im.snowNormal)), true, false);
+    if (im.snowRoughness) rt.snowRoughnessTex = finishTex(new THREE.Texture(await loadDataImage(im.snowRoughness)), true, false);
+    if (im.snowAo) rt.snowAoTex = await loadAo(im.snowAo);
+    if (im.fruit) rt.fruitTex = finishTex(new THREE.Texture(await loadDataImage(im.fruit)), true, true);
+    if (im.fruitNormal) rt.fruitNormalTex = finishTex(new THREE.Texture(await loadDataImage(im.fruitNormal)), true, false);
+    if (im.fruitRoughness) rt.fruitRoughnessTex = finishTex(new THREE.Texture(await loadDataImage(im.fruitRoughness)), true, false);
+    if (im.fruitAo) rt.fruitAoTex = await loadAo(im.fruitAo);
+    if (im.moss) rt.mossTex = finishTex(new THREE.Texture(await loadDataImage(im.moss)), true, true);
+    if (im.mossNormal) rt.mossNormalTex = finishTex(new THREE.Texture(await loadDataImage(im.mossNormal)), true, false);
+    if (im.mossRoughness) rt.mossRoughnessTex = finishTex(new THREE.Texture(await loadDataImage(im.mossRoughness)), true, false);
+    if (im.mossAo) rt.mossAoTex = await loadAo(im.mossAo);
     if (im.leafMesh) {
       try {
         rt.leafMesh = await parseLeafGLB(await dataURLToBuffer(im.leafMesh), im.leafMesh);
@@ -9411,6 +9808,21 @@ function disposeRT(rt: RuntimeResources | undefined) {
     rt.grassRoughnessTex,
     rt.grassAoTex,
     rt.coreTex,
+    rt.coreNormalTex,
+    rt.coreRoughnessTex,
+    rt.coreAoTex,
+    rt.snowTex,
+    rt.snowNormalTex,
+    rt.snowRoughnessTex,
+    rt.snowAoTex,
+    rt.fruitTex,
+    rt.fruitNormalTex,
+    rt.fruitRoughnessTex,
+    rt.fruitAoTex,
+    rt.mossTex,
+    rt.mossNormalTex,
+    rt.mossRoughnessTex,
+    rt.mossAoTex,
   ]) {
     if (t && !seen.has(t)) {
       seen.add(t);
@@ -9900,6 +10312,21 @@ export function newAsset() {
       grassRoughnessTex: null,
       grassAoTex: null,
       coreTex: null,
+      coreNormalTex: null,
+      coreRoughnessTex: null,
+      coreAoTex: null,
+      snowTex: null,
+      snowNormalTex: null,
+      snowRoughnessTex: null,
+      snowAoTex: null,
+      fruitTex: null,
+      fruitNormalTex: null,
+      fruitRoughnessTex: null,
+      fruitAoTex: null,
+      mossTex: null,
+      mossNormalTex: null,
+      mossRoughnessTex: null,
+      mossAoTex: null,
     });
     ed = { id: null, images: {}, created: 0, draft: false };
     Object.assign(uiState, UIS0);
@@ -10244,13 +10671,82 @@ export async function applyTextureToAsset(
   const res = evaluateTextureGraph(rec.nodes, rec.edges, evalSize, { selfId: rec.id, thumbs: false, targetNodeId: opts?.nodeId });
   const selectedUrl = opts?.nodeId ? res.nodeDataUrls[opts.nodeId] : '';
   const albedoUrl = selectedUrl || res.channelDataUrls.albedo || res.channels.albedo.toDataURL('image/png');
-  if (target === 'core') {
-    const img = await loadDataImage(albedoUrl);
+  if (target === 'core' || target === 'snow' || target === 'fruit' || target === 'moss') {
+    const normalUrl = res.channelDataUrls.normal || res.channels.normal.toDataURL('image/png');
+    const roughnessUrl = res.channelDataUrls.roughness || res.channels.roughness.toDataURL('image/png');
+    const aoUrl = res.channelDataUrls.ao || res.channels.ao.toDataURL('image/png');
+    const [albedoImg, normalImg, roughnessImg, aoImg] = await Promise.all([
+      loadDataImage(albedoUrl),
+      loadDataImage(normalUrl),
+      loadDataImage(roughnessUrl),
+      loadDataImage(aoUrl),
+    ]);
     if (stale()) return false;
-    if (state.coreTex) state.coreTex.dispose();
-    state.coreTex = finishTex(new THREE.Texture(img), true, true);
-    ed.images.core = albedoUrl;
-    if (!opts?.refresh) Object.assign(P, { cCore: true, cCoreTex: 'leaves' });
+    const mkAo = () => {
+      const t = finishTex(new THREE.Texture(aoImg), true, false);
+      t.channel = 0;
+      return t;
+    };
+    if (target === 'core') {
+      if (state.coreTex) state.coreTex.dispose();
+      clearCorePBR();
+      state.coreTex = finishTex(new THREE.Texture(albedoImg), true, true);
+      state.coreNormalTex = finishTex(new THREE.Texture(normalImg), true, false);
+      state.coreRoughnessTex = finishTex(new THREE.Texture(roughnessImg), true, false);
+      state.coreAoTex = mkAo();
+      ed.images.core = albedoUrl;
+      ed.images.coreNormal = normalUrl;
+      ed.images.coreRoughness = roughnessUrl;
+      ed.images.coreAo = aoUrl;
+      if (!opts?.refresh) Object.assign(P, { cCore: true, cCoreTex: 'leaves' });
+    } else if (target === 'snow') {
+      if (state.snowTex) state.snowTex.dispose();
+      clearSnowPBR();
+      state.snowTex = finishTex(new THREE.Texture(albedoImg), true, true);
+      state.snowNormalTex = finishTex(new THREE.Texture(normalImg), true, false);
+      state.snowRoughnessTex = finishTex(new THREE.Texture(roughnessImg), true, false);
+      state.snowAoTex = mkAo();
+      state.barkBuilt = null;
+      state.skirtBuilt = null;
+      ed.images.snow = albedoUrl;
+      ed.images.snowNormal = normalUrl;
+      ed.images.snowRoughness = roughnessUrl;
+      ed.images.snowAo = aoUrl;
+      if (!opts?.refresh) {
+        if (P.mode === 'grass' || P.mode === 'nodes') P.mode = 'tree';
+        if (P.tSnow <= 0) P.tSnow = 0.65;
+      }
+    } else if (target === 'fruit') {
+      if (state.fruitTex) state.fruitTex.dispose();
+      clearFruitPBR();
+      state.fruitTex = finishTex(new THREE.Texture(albedoImg), true, true);
+      state.fruitNormalTex = finishTex(new THREE.Texture(normalImg), true, false);
+      state.fruitRoughnessTex = finishTex(new THREE.Texture(roughnessImg), true, false);
+      state.fruitAoTex = mkAo();
+      ed.images.fruit = albedoUrl;
+      ed.images.fruitNormal = normalUrl;
+      ed.images.fruitRoughness = roughnessUrl;
+      ed.images.fruitAo = aoUrl;
+      if (!opts?.refresh) {
+        if (P.mode !== 'tree' && P.mode !== 'bush') P.mode = 'tree';
+        if (P.tFruit <= 0) P.tFruit = 0.5;
+      }
+    } else {
+      if (state.mossTex) state.mossTex.dispose();
+      clearMossPBR();
+      state.mossTex = finishTex(new THREE.Texture(albedoImg), true, true);
+      state.mossNormalTex = finishTex(new THREE.Texture(normalImg), true, false);
+      state.mossRoughnessTex = finishTex(new THREE.Texture(roughnessImg), true, false);
+      state.mossAoTex = mkAo();
+      ed.images.moss = albedoUrl;
+      ed.images.mossNormal = normalUrl;
+      ed.images.mossRoughness = roughnessUrl;
+      ed.images.mossAo = aoUrl;
+      if (!opts?.refresh) {
+        if (P.mode !== 'rock') P.mode = 'rock';
+        if (P.rMoss <= 0) P.rMoss = 0.75;
+      }
+    }
     noteTexLink(target, rec, opts);
     syncMaterials();
     rebuild();
@@ -10791,6 +11287,48 @@ export function collectStudioImages(opts: { includeRender?: boolean } = {}): Stu
     );
   }
 
+  const snowUrl = imgLikeToDataUrl(state.snowTex?.image);
+  if (snowUrl) {
+    pushItem(
+      {
+        id: 'live:snow',
+        label: 'Active Snow',
+        category: 'Studio Live',
+        sublabel: 'Custom Snow',
+        dataUrl: snowUrl,
+      },
+      'live'
+    );
+  }
+
+  const fruitUrl = imgLikeToDataUrl(state.fruitTex?.image);
+  if (fruitUrl) {
+    pushItem(
+      {
+        id: 'live:fruit',
+        label: 'Active Fruit / Blossom',
+        category: 'Studio Live',
+        sublabel: 'Custom Fruit',
+        dataUrl: fruitUrl,
+      },
+      'live'
+    );
+  }
+
+  const mossUrl = imgLikeToDataUrl(state.mossTex?.image);
+  if (mossUrl) {
+    pushItem(
+      {
+        id: 'live:moss',
+        label: 'Active Rock Moss',
+        category: 'Studio Live',
+        sublabel: 'Custom Moss',
+        dataUrl: mossUrl,
+      },
+      'live'
+    );
+  }
+
   if (opts.includeRender) {
     try {
       const renderUrl = makeThumb();
@@ -10827,6 +11365,21 @@ export function collectStudioImages(opts: { includeRender?: boolean } = {}): Stu
     ['rockRoughness', 'Rock Roughness'],
     ['rockAo', 'Rock AO'],
     ['core', 'Canopy Core'],
+    ['coreNormal', 'Core Normal'],
+    ['coreRoughness', 'Core Roughness'],
+    ['coreAo', 'Core AO'],
+    ['snow', 'Snow Albedo'],
+    ['snowNormal', 'Snow Normal'],
+    ['snowRoughness', 'Snow Roughness'],
+    ['snowAo', 'Snow AO'],
+    ['fruit', 'Fruit Albedo'],
+    ['fruitNormal', 'Fruit Normal'],
+    ['fruitRoughness', 'Fruit Roughness'],
+    ['fruitAo', 'Fruit AO'],
+    ['moss', 'Moss Albedo'],
+    ['mossNormal', 'Moss Normal'],
+    ['mossRoughness', 'Moss Roughness'],
+    ['mossAo', 'Moss AO'],
   ];
   const knownImageKeys = new Set<string>(mapLabels.map(([k]) => String(k)));
 
@@ -11729,12 +12282,104 @@ export const actions = {
     notify();
     schedule();
   },
+  loadCore: () => {
+    pickImageFile(async (f) => {
+      try {
+        const img = await loadImageFile(f);
+        const url = await readDataURL(f);
+        setCoreImage(img);
+        ed.images.core = url;
+        dropTexLink('core');
+        onEdited();
+      } catch (err: any) {
+        note(err.message || String(err));
+      }
+    });
+  },
   resetCore: () => {
     delete ed.images.core;
     dropTexLink('core');
+    clearCorePBR();
     if (state.coreTex) state.coreTex.dispose();
     state.coreTex = null;
     onEdited();
+    schedule();
+    notify();
+  },
+  loadSnow: () => {
+    pickImageFile(async (f) => {
+      try {
+        const img = await loadImageFile(f);
+        const url = await readDataURL(f);
+        setSnowImage(img);
+        ed.images.snow = url;
+        dropTexLink('snow');
+        onEdited();
+      } catch (err: any) {
+        note(err.message || String(err));
+      }
+    });
+  },
+  resetSnow: () => {
+    delete ed.images.snow;
+    dropTexLink('snow');
+    clearSnowPBR();
+    if (state.snowTex) state.snowTex.dispose();
+    state.snowTex = null;
+    state.barkBuilt = null;
+    state.skirtBuilt = null;
+    onEdited();
+    syncMaterials();
+    schedule();
+    notify();
+  },
+  loadFruit: () => {
+    pickImageFile(async (f) => {
+      try {
+        const img = await loadImageFile(f);
+        const url = await readDataURL(f);
+        setFruitImage(img);
+        ed.images.fruit = url;
+        dropTexLink('fruit');
+        onEdited();
+      } catch (err: any) {
+        note(err.message || String(err));
+      }
+    });
+  },
+  resetFruit: () => {
+    delete ed.images.fruit;
+    dropTexLink('fruit');
+    clearFruitPBR();
+    if (state.fruitTex) state.fruitTex.dispose();
+    state.fruitTex = null;
+    onEdited();
+    syncMaterials();
+    schedule();
+    notify();
+  },
+  loadMoss: () => {
+    pickImageFile(async (f) => {
+      try {
+        const img = await loadImageFile(f);
+        const url = await readDataURL(f);
+        setMossImage(img);
+        ed.images.moss = url;
+        dropTexLink('moss');
+        onEdited();
+      } catch (err: any) {
+        note(err.message || String(err));
+      }
+    });
+  },
+  resetMoss: () => {
+    delete ed.images.moss;
+    dropTexLink('moss');
+    clearMossPBR();
+    if (state.mossTex) state.mossTex.dispose();
+    state.mossTex = null;
+    onEdited();
+    syncMaterials();
     schedule();
     notify();
   },
@@ -11827,6 +12472,12 @@ const BUSH_SHARED_RESET: Partial<ForgeParams> = {
   tFoliageShade: P0.tFoliageShade,
   tBlobSize: P0.tBlobSize,
   tBlobVar: P0.tBlobVar,
+  tSnow: P0.tSnow,
+  tSnowColor: P0.tSnowColor,
+  tFruit: P0.tFruit,
+  tFruitKind: P0.tFruitKind,
+  tFruitColor: P0.tFruitColor,
+  tFruitSize: P0.tFruitSize,
   tint: P0.tint,
   innerAO: P0.innerAO,
   colorVar: P0.colorVar,
@@ -11886,8 +12537,9 @@ export function applyRockPreset(v: string) {
   const next = ROCK_PRESETS[v] || {};
   const nextHasLook = 'texFilter' in next;
   const keepTex = !prevWasPs1 && !('rUseTex' in next) ? P.rUseTex : undefined;
+  const snowReset = !('tSnow' in next) ? { tSnow: P0.tSnow, tSnowColor: P0.tSnowColor } : {};
   uiState.rockPreset = v;
-  Object.assign(P, ROCK_DEFAULTS, prevWasPs1 && !nextHasLook ? PS1_LOOK_RESET : {}, next);
+  Object.assign(P, ROCK_DEFAULTS, snowReset, prevWasPs1 && !nextHasLook ? PS1_LOOK_RESET : {}, next);
   if (keepTex !== undefined) P.rUseTex = keepTex;
   needFrame = true;
   notify();
@@ -12406,14 +13058,18 @@ export const SECTIONS: SectionDef[] = [
     id: 'extras',
     group: 'Tree',
     title: 'Snow, fruit & blossoms',
-    show: () => isTree(),
+    show: () => isTree() || P.mode === 'bush',
     controls: [
       SL('tSnow', 'Snow cover', 0, 1, 0.01),
       CO('tSnowColor', 'Snow colour', { show: () => P.tSnow > 0 }),
+      AC('loadSnow', 'Load snow texture…', actions.loadSnow, { show: () => P.tSnow > 0 || !!state.snowTex }),
+      AC('resetSnow', 'Reset snow texture', actions.resetSnow, { show: () => !!state.snowTex }),
       SL('tFruit', 'Fruit / blossoms', 0, 1, 0.01, { show: () => !isPalm() }),
       OP('tFruitKind', 'Kind', { Fruit: 'fruit', Blossoms: 'blossom' }, { show: () => !isPalm() && P.tFruit > 0 }),
       CO('tFruitColor', 'Colour', { show: () => !isPalm() && P.tFruit > 0 }),
       SL('tFruitSize', 'Size', 0.02, 0.4, 0.005, { show: () => !isPalm() && P.tFruit > 0 }),
+      AC('loadFruit', 'Load fruit / blossom texture…', actions.loadFruit, { show: () => !isPalm() && (P.tFruit > 0 || !!state.fruitTex) }),
+      AC('resetFruit', 'Reset fruit / blossom texture', actions.resetFruit, { show: () => !!state.fruitTex }),
     ],
   },
   {
@@ -12499,6 +13155,7 @@ export const SECTIONS: SectionDef[] = [
       OP('cCoreTex', 'Core surface', { 'Leaves (texture)': 'leaves', 'Flat colour': 'flat' }, { show: () => P.cCore }),
       SL('cCoreTile', 'Leaf texture tiling', 0.5, 10, 0.1, { show: () => P.cCore && P.cCoreTex !== 'flat' }),
       BO('cCoreCut', 'Cut out gaps (ragged edge)', { show: () => P.cCore && P.cCoreTex !== 'flat' }),
+      AC('loadCore', 'Load core image…', actions.loadCore, { show: () => P.cCore && P.cCoreTex !== 'flat' }),
       AC('resetCore', 'Use auto leaf texture', () => actions.resetCore(), { show: () => P.cCore && P.cCoreTex !== 'flat' && !!state.coreTex }),
       SL('cShell', 'Shell cards', 0, 200, 1),
       SL('cShellSize', 'Shell card size', 0.5, 5, 0.05, { show: () => P.cShell > 0 }),
@@ -12617,6 +13274,12 @@ export const SECTIONS: SectionDef[] = [
       SL('rMoss', 'Moss / lichen', 0, 1, 0.01),
       SL('rMossHeight', 'Moss spread', 0, 1, 0.01),
       CO('rMossColor', 'Moss color'),
+      AC('loadMoss', 'Load moss texture…', actions.loadMoss, { show: () => P.rMoss > 0 || !!state.mossTex }),
+      AC('resetMoss', 'Reset moss texture', actions.resetMoss, { show: () => !!state.mossTex }),
+      SL('tSnow', 'Snow cover', 0, 1, 0.01),
+      CO('tSnowColor', 'Snow colour', { show: () => P.tSnow > 0 }),
+      AC('loadSnow', 'Load snow texture…', actions.loadSnow, { show: () => P.tSnow > 0 || !!state.snowTex }),
+      AC('resetSnow', 'Reset snow texture', actions.resetSnow, { show: () => !!state.snowTex }),
       BO('rUseTex', 'Use texture'),
       AC('loadRock', 'Load rock texture…', actions.loadRock),
       AC('resetRock', 'Reset rock texture', actions.resetRock),
@@ -13206,8 +13869,13 @@ function fxApply(obj: THREE.Object3D | null) {
   if (!obj) return;
   const box = new THREE.Box3().setFromObject(obj);
   const h = box.isEmpty() ? 1 : box.max.y - Math.min(0, box.min.y);
+  let isRockObj = false;
   obj.traverse((o: any) => {
-    if (!o.isMesh || !o.material || o.material === mats.rock || o.material.name === 'Rock') return;
+    if (o.isMesh && (o.material === mats.rock || o.material?.name === 'Rock')) isRockObj = true;
+  });
+  if (isRockObj) return;
+  obj.traverse((o: any) => {
+    if (!o.isMesh || !o.material || o.material === mats.rock || o.material.name === 'Rock' || o.material === mats.moss || o.material.name === 'RockMoss') return;
     fxPatch(o.material, h);
   });
 }
