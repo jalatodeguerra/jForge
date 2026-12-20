@@ -189,6 +189,79 @@ export function voronoi3D(
   return { distance: d1, edgeDistance: Math.max(0, d2 - d1), color: bestColor };
 }
 
+/** Procedural 3D wave texture in [0, 1]. */
+export function wave3D(
+  x: number,
+  y: number,
+  z: number,
+  opts: {
+    mode?: 'bands' | 'rings';
+    axis?: 'X' | 'Y' | 'Z' | 'diagonal';
+    scale?: number;
+    distortion?: number;
+    detail?: number;
+    seed?: number;
+  } = {}
+): number {
+  const mode = opts.mode || 'bands';
+  const axis = opts.axis || 'Y';
+  const scale = opts.scale ?? 4;
+  const distAmt = opts.distortion ?? 1.5;
+  const oct = Math.max(1, Math.min(6, Math.round(opts.detail ?? 2)));
+  const seed = Math.floor(opts.seed ?? 0);
+
+  let coord = 0;
+  if (mode === 'rings') {
+    if (axis === 'X') coord = Math.hypot(y, z);
+    else if (axis === 'Y') coord = Math.hypot(x, z);
+    else if (axis === 'Z') coord = Math.hypot(x, y);
+    else coord = Math.hypot(x, y, z);
+  } else {
+    if (axis === 'X') coord = x;
+    else if (axis === 'Z') coord = z;
+    else if (axis === 'diagonal') coord = (x + y + z) * 0.57735;
+    else coord = y;
+  }
+
+  let phase = coord * scale * Math.PI * 2;
+  if (distAmt !== 0) {
+    phase += (fbm3D(x * 1.4, y * 1.4, z * 1.4, { octaves: oct, seed }) - 0.5) * distAmt * Math.PI * 2;
+  }
+  return Math.sin(phase) * 0.5 + 0.5;
+}
+
+/** Procedural 3D gradient texture in [0, 1]. */
+export function gradient3D(
+  x: number,
+  y: number,
+  z: number,
+  opts: {
+    mode?: 'linear' | 'spherical' | 'quadratic_sphere' | 'radial';
+    center?: Vec3;
+    radius?: number;
+  } = {}
+): number {
+  const mode = opts.mode || 'linear';
+  const c = opts.center || [0, 0, 0];
+  const r = Math.max(1e-4, opts.radius ?? 1);
+  const dx = (x - c[0]) / r;
+  const dy = (y - c[1]) / r;
+  const dz = (z - c[2]) / r;
+
+  if (mode === 'spherical') {
+    return Math.max(0, 1 - Math.hypot(dx, dy, dz));
+  }
+  if (mode === 'quadratic_sphere') {
+    const t = Math.max(0, 1 - Math.hypot(dx, dy, dz));
+    return t * t;
+  }
+  if (mode === 'radial') {
+    const ang = Math.atan2(dz, dx) / (Math.PI * 2);
+    return ang < 0 ? ang + 1 : ang;
+  }
+  return Math.max(0, Math.min(1, dy * 0.5 + 0.5));
+}
+
 /* --------------------------------------------------------------- Fields */
 
 export function isField(v: any): v is GeoField {

@@ -2,15 +2,18 @@ import { makeCurveFn, parseCurve, parseGradient, sampleGradient } from '../rampC
 import {
   alignEulerToVector,
   fbm3D,
+  gradient3D,
   hashFloat1,
   hexToRgba,
   makeField,
   rgbaToHex,
   toBoolField,
+  toColorField,
   toFloatField,
   toIntField,
   toVec3Field,
   voronoi3D,
+  wave3D,
   evalConstantBool,
   evalConstantColor,
   evalConstantFloat,
@@ -52,9 +55,31 @@ import {
   transformGeoSet,
   transformInstances,
 } from './meshOps';
-import { getGeoNodeDef } from './nodes';
-import { getGeoResolvers } from './resolvers';
 import {
+  arrayDuplicateGeoSet,
+  captureAttributeGeoSet,
+  computeAttributeStatistic,
+  convexHullGeoSet,
+  flipFacesGeoSet,
+  makeCurveArc,
+  makeCurveStar,
+  makePointsGrid,
+  makeTorusMesh,
+  makeUVSphereMesh,
+  scaleElementsGeoSet,
+  setVertexColorGeoSet,
+  simpleDeformGeoSet,
+  smoothCurveGeoSet,
+  solidifyGeoSet,
+  trimCurveGeoSet,
+  uvProjectGeoSet,
+} from './modelingOps';
+import { getGeoNodeDef, loadGeoGroupLibrary } from './nodes';
+import { getGeoResolvers } from './resolvers';
+import { sdfBoolean, voxelRemesh } from './sdfOps';
+import { queryGeometryProximity, queryRaycast, sampleNearestSurface } from './spatial';
+import {
+  defaultMaterialInputValue,
   emptyGeoSet,
   type FieldContext,
   type GeoEvalOptions,
@@ -62,6 +87,8 @@ import {
   type GeoGraphData,
   type GeoGraphEdge,
   type GeoGraphNode,
+  type GeoGroupDef,
+  type GeoMaterialInputValue,
   type GeoMaterialSpec,
   type GeoNodeStats,
   type GeoSet,
@@ -103,6 +130,48 @@ function asMaterial(v: any): GeoMaterialSpec {
     return v as GeoMaterialSpec;
   }
   return defaultMaterial('Material', '#9aa3ad');
+}
+
+function resolveMaterialInput(
+  raw: any,
+  fallbackName: string,
+  resolvers: ReturnType<typeof getGeoResolvers>
+): GeoMaterialSpec {
+  if (raw && typeof raw === 'object' && typeof raw.color === 'string' && typeof raw.id === 'string') {
+    return raw as GeoMaterialSpec;
+  }
+  const val: GeoMaterialInputValue =
+    typeof raw === 'string'
+      ? defaultMaterialInputValue({ color: raw })
+      : defaultMaterialInputValue(raw && typeof raw === 'object' ? raw : {});
+  if (val.mode === 'texture' && val.textureId && resolvers) {
+    const resolved = resolvers.resolveTexture(val.textureId);
+    if (resolved) {
+      const ds = Boolean(val.doubleSide);
+      const fs = Boolean(val.flatShading);
+      return {
+        ...resolved.material,
+        id: `${resolved.material.id}_${ds ? 1 : 0}_${fs ? 1 : 0}`,
+        doubleSide: ds,
+        flatShading: fs,
+        overrideThreeProps: Boolean(ds || fs),
+      };
+    }
+  }
+  const r = Math.max(0, Math.min(1, Number(val.roughness ?? 0.72)));
+  const m = Math.max(0, Math.min(1, Number(val.metalness ?? 0)));
+  const ei = Math.max(0, Number(val.emissiveIntensity ?? 0));
+  const ds = Boolean(val.doubleSide);
+  const fs = Boolean(val.flatShading);
+  return defaultMaterial(fallbackName, val.color || '#7a8a78', {
+    id: `matin_${fallbackName}_${val.color}_${r}_${m}_${val.emissive || ''}_${ei}_${ds ? 1 : 0}_${fs ? 1 : 0}`,
+    roughness: r,
+    metalness: m,
+    emissive: val.emissive && ei > 0 ? val.emissive : undefined,
+    emissiveIntensity: ei,
+    doubleSide: ds,
+    flatShading: fs,
+  });
 }
 
 export function computeGeoStats(geo: GeoSet | null | undefined, ms = 0): GeoNodeStats {
@@ -353,7 +422,7 @@ function evaluateNode(
 
     case 'jforge_texture': {
       const texId = String(p.textureId || '');
-      const scale = Number(p.scale ?? 1) || 1;
+      const scale = numIn('scale', 1) || 1;
       const resolved = texId && resolvers ? resolvers.resolveTexture(texId) : null;
       const vecF = isConnected('vector') ? toVec3Field(getInput('vector')) : null;
       const mat = resolved?.material || defaultMaterial('TextureMat', '#8a949e');
@@ -445,6 +514,46 @@ function evaluateNode(
           intIn('resolution', 48)
         ),
       };
+    case 'mesh_uv_sphere':
+      return { geometry: makeUVSphereMesh(numIn('radius', 0.75), intIn('segs', 24), intIn('rings', 16)) };
+    case 'mesh_torus':
+      return {
+        geometry: makeTorusMesh(
+          numIn('majorRadius', 0.85),
+          numIn('minorRadius', 0.25),
+          intIn('majorSegs', 24),
+          intIn('minorSegs', 12)
+        ),
+      };
+    case 'curve_star':
+      return {
+        geometry: makeCurveStar(
+          intIn('points', 6),
+          numIn('outerRadius', 0.35),
+          numIn('innerRadius', 0.22),
+          numIn('twist', 0)
+        ),
+      };
+    case 'curve_arc':
+      return {
+        geometry: makeCurveArc(
+          numIn('radius', 2.0),
+          numIn('startDeg', 0),
+          numIn('sweepDeg', 180),
+          intIn('resolution', 24)
+        ),
+      };
+    case 'points_grid':
+      return {
+        points: makePointsGrid(
+          intIn('countX', 4),
+          intIn('countY', 1),
+          intIn('countZ', 4),
+          numIn('sizeX', 4),
+          numIn('sizeY', 2),
+          numIn('sizeZ', 4)
+        ),
+      };
 
     /* --------------------------------------------------------- Geometry */
     case 'join_geometry': {
@@ -492,7 +601,13 @@ function evaluateNode(
     case 'set_shade_smooth':
       return { geometry: setShadeSmooth(asGeoSet(getInput('geometry')), boolIn('smooth', true)) };
     case 'set_material':
-      return { geometry: setMaterialGeoSet(asGeoSet(getInput('geometry')), asMaterial(getInput('material'))) };
+      return {
+        geometry: setMaterialGeoSet(
+          asGeoSet(getInput('geometry')),
+          asMaterial(getInput('material')),
+          isConnected('selection') ? getInput('selection') : undefined
+        ),
+      };
     case 'merge_by_distance':
       return { geometry: mergeByDistance(asGeoSet(getInput('geometry')), numIn('distance', 0.005)) };
     case 'bounding_box': {
@@ -507,6 +622,147 @@ function evaluateNode(
           fieldIn('flutter', 0.3)
         ),
       };
+    case 'geometry_proximity':
+      return queryGeometryProximity(
+        asGeoSet(getInput('target')),
+        isConnected('sourcePosition') ? getInput('sourcePosition') : undefined,
+        (p.element || 'faces') as 'faces' | 'points'
+      );
+    case 'raycast':
+      return queryRaycast(
+        asGeoSet(getInput('target')),
+        isConnected('sourcePosition') ? getInput('sourcePosition') : undefined,
+        fieldIn('rayDirection', [0, -1, 0]),
+        numIn('rayLength', 10)
+      );
+    case 'sample_nearest_surface':
+      return sampleNearestSurface(
+        asGeoSet(getInput('mesh')),
+        isConnected('samplePosition') ? getInput('samplePosition') : undefined,
+        String(p.attrName || '')
+      );
+    case 'mesh_boolean':
+      return {
+        geometry: sdfBoolean(
+          asGeoSet(getInput('meshA')),
+          asGeoSet(getInput('meshB')),
+          (p.op || 'union') as 'union' | 'difference' | 'intersect',
+          {
+            resolution: Number(p.resolution ?? 26),
+            smoothK: Number(p.smoothK ?? 0.08),
+            smoothPasses: Number(p.smoothPasses ?? 1),
+          }
+        ),
+      };
+    case 'voxel_remesh':
+      return {
+        geometry: voxelRemesh(asGeoSet(getInput('geometry')), {
+          resolution: Number(p.resolution ?? 26),
+          pointRadius: Number(p.pointRadius ?? 1.4),
+          smoothPasses: Number(p.smoothPasses ?? 2),
+          flatShading: Boolean(p.flatShading),
+        }),
+      };
+    case 'simple_deform':
+      return {
+        geometry: simpleDeformGeoSet(
+          asGeoSet(getInput('geometry')),
+          (p.mode || 'twist') as 'twist' | 'bend' | 'taper' | 'stretch',
+          (p.axis || 'Y') as 'X' | 'Y' | 'Z',
+          numIn('factor', 1.2)
+        ),
+      };
+    case 'solidify_mesh':
+      return {
+        geometry: solidifyGeoSet(
+          asGeoSet(getInput('geometry')),
+          numIn('thickness', 0.08),
+          numIn('offset', -1)
+        ),
+      };
+    case 'scale_elements':
+      return {
+        geometry: scaleElementsGeoSet(
+          asGeoSet(getInput('geometry')),
+          isConnected('selection') ? getInput('selection') : undefined,
+          fieldIn('scale', 0.85)
+        ),
+      };
+    case 'flip_faces':
+      return { geometry: flipFacesGeoSet(asGeoSet(getInput('geometry'))) };
+    case 'convex_hull':
+      return { geometry: convexHullGeoSet(asGeoSet(getInput('geometry'))) };
+    case 'set_vertex_color':
+      return {
+        geometry: setVertexColorGeoSet(
+          asGeoSet(getInput('geometry')),
+          isConnected('selection') ? getInput('selection') : undefined,
+          fieldIn('color', '#6da84b'),
+          (p.blendMode || 'replace') as 'replace' | 'mix' | 'multiply' | 'add',
+          fieldIn('factor', 1)
+        ),
+      };
+    case 'uv_project':
+      return {
+        geometry: uvProjectGeoSet(
+          asGeoSet(getInput('geometry')),
+          (p.projection || 'box') as 'box' | 'planar_y' | 'planar_z' | 'cylindrical' | 'spherical',
+          numIn('scale', 1),
+          Number(p.offsetU ?? 0),
+          Number(p.offsetV ?? 0)
+        ),
+      };
+    case 'repeat_group': {
+      const baseGeo = asGeoSet(getInput('geometry'));
+      const iters = Math.max(1, Math.min(16, intIn('iterations', 3)));
+      const grpId = String(p.groupId || '');
+      const grp: GeoGroupDef | undefined =
+        node.data.group || (grpId ? loadGeoGroupLibrary().find((g) => g.id === grpId) : undefined);
+      if (!grp) return { geometry: baseGeo };
+
+      const keepAll = Boolean(p.keepAll);
+      const firstGeoIn = grp.inputs.find((gi) => gi.type === 'geometry') || grp.inputs[0];
+      const firstGeoOut = grp.outputs.find((go) => go.type === 'geometry') || grp.outputs[0];
+      if (!firstGeoIn || !firstGeoOut) return { geometry: baseGeo };
+
+      const acc: GeoSet[] = keepAll ? [baseGeo] : [];
+      let cur = baseGeo;
+      for (let i = 0; i < iters; i++) {
+        const subNodes: GeoGraphNode[] = JSON.parse(JSON.stringify(grp.nodes));
+        const subEdges: GeoGraphEdge[] = JSON.parse(JSON.stringify(grp.edges));
+        const subVals = new Map<string, Record<string, any>>();
+        const synthId = `__rep_in_${i}`;
+        subVals.set(synthId, { out: cur });
+        subEdges.push({
+          id: synthId,
+          source: synthId,
+          sourceHandle: 'out',
+          target: firstGeoIn.nodeId,
+          targetHandle: firstGeoIn.port,
+        });
+        const order = topoSort(subNodes, subEdges);
+        for (const sn of order) {
+          const sInEdges = subEdges.filter((e) => e.target === sn.id);
+          const sGetIn = (pid: string) => {
+            const e = sInEdges.find((x) => x.targetHandle === pid) || sInEdges[0];
+            if (!e) return undefined;
+            return subVals.get(e.source)?.[e.sourceHandle || 'geometry'];
+          };
+          const sGetMulti = (pid: string) =>
+            sInEdges
+              .filter((x) => x.targetHandle === pid)
+              .map((e) => subVals.get(e.source)?.[e.sourceHandle || 'geometry']);
+          const sIsConn = (pid: string) => sInEdges.some((x) => x.targetHandle === pid);
+          subVals.set(sn.id, evaluateNode(sn, sGetIn, sGetMulti, sIsConn, graph, { ...opts, seed: globalSeed + i }));
+        }
+        const nextVal = subVals.get(firstGeoOut.nodeId)?.[firstGeoOut.port];
+        if (isGeoSet(nextVal)) {
+          cur = nextVal;
+          if (keepAll) acc.push(cur);
+        }
+      }
+      return { geometry: keepAll ? joinGeoSets(acc) : cur };
+    }
 
     /* ------------------------------------------------------------ Curve */
     case 'resample_curve':
@@ -552,6 +808,14 @@ function evaluateNode(
           intIn('count', 16),
           numIn('length', 0.3)
         ),
+      };
+    case 'trim_curve':
+      return {
+        curve: trimCurveGeoSet(asGeoSet(getInput('curve')), numIn('start', 0), numIn('end', 0.75)),
+      };
+    case 'smooth_curve':
+      return {
+        curve: smoothCurveGeoSet(asGeoSet(getInput('curve')), intIn('iterations', 2)),
       };
 
     /* -------------------------------------------------------- Instances */
@@ -606,6 +870,19 @@ function evaluateNode(
       };
     case 'realize_instances':
       return { geometry: realizeInstances(asGeoSet(getInput('geometry'))) };
+    case 'array_duplicate':
+      return {
+        instances: arrayDuplicateGeoSet(
+          asGeoSet(getInput('geometry')),
+          (p.mode || 'linear') as 'linear' | 'radial',
+          intIn('count', 5),
+          vecIn('offset', [1.5, 0, 0]),
+          vecIn('rotDeg', [0, 0, 0]),
+          numIn('scale', 1.0),
+          numIn('radius', 2.0),
+          (p.axis || 'Y') as 'X' | 'Y' | 'Z'
+        ),
+      };
 
     /* ------------------------------------------------------------ Field */
     case 'input_position':
@@ -667,6 +944,50 @@ function evaluateNode(
         }),
       };
     }
+    case 'wave_texture': {
+      const vecF = isConnected('vector') ? toVec3Field(getInput('vector')) : null;
+      const scaleF = toFloatField(fieldIn('scale', 4), 4);
+      const distF = toFloatField(fieldIn('distortion', 1.5), 1.5);
+      const detail = intIn('detail', 2);
+      const mode = (p.mode || 'bands') as 'bands' | 'rings';
+      const axis = (p.axis || 'Y') as 'X' | 'Y' | 'Z' | 'diagonal';
+      const seed = Math.floor(Number(p.seed ?? 0)) + globalSeed;
+      const evalW = (ctx: FieldContext) => {
+        const v = vecF ? vecF.eval(ctx) : ctx.position;
+        return wave3D(v[0], v[1], v[2], {
+          mode,
+          axis,
+          scale: scaleF.eval(ctx),
+          distortion: distF.eval(ctx),
+          detail,
+          seed,
+        });
+      };
+      return {
+        fac: makeField<number>('float', evalW),
+        color: makeField<RGBA>('color', (ctx) => {
+          const w = evalW(ctx);
+          return [w, w, w, 1];
+        }),
+      };
+    }
+    case 'gradient_texture': {
+      const vecF = isConnected('vector') ? toVec3Field(getInput('vector')) : null;
+      const center = vecIn('center', [0, 0, 0]);
+      const radius = numIn('radius', 1.5);
+      const mode = (p.mode || 'linear') as 'linear' | 'spherical' | 'quadratic_sphere' | 'radial';
+      const evalG = (ctx: FieldContext) => {
+        const v = vecF ? vecF.eval(ctx) : ctx.position;
+        return gradient3D(v[0], v[1], v[2], { mode, center, radius });
+      };
+      return {
+        fac: makeField<number>('float', evalG),
+        color: makeField<RGBA>('color', (ctx) => {
+          const g = evalG(ctx);
+          return [g, g, g, 1];
+        }),
+      };
+    }
     case 'random_value': {
       const minF = toFloatField(fieldIn('min', 0.5), 0.5);
       const maxF = toFloatField(fieldIn('max', 1.2), 1.2);
@@ -700,17 +1021,48 @@ function evaluateNode(
       };
     }
     case 'material_pbr': {
-      const col = isConnected('color') ? evalConstantColor(getInput('color'), hexToRgba('#4d7c3f')) : hexToRgba(String(p.color || '#4d7c3f'));
+      const col = isConnected('color')
+        ? evalConstantColor(getInput('color'), hexToRgba('#4d7c3f'))
+        : hexToRgba(String(p.color || '#4d7c3f'));
       const colorHex = rgbaToHex(col);
+      const roughness = Math.max(0, Math.min(1, numIn('roughness', 0.72)));
+      const metalness = Math.max(0, Math.min(1, numIn('metalness', 0)));
+      const emCol = isConnected('emissive')
+        ? evalConstantColor(getInput('emissive'), hexToRgba('#000000'))
+        : hexToRgba(String(p.emissive || '#000000'));
+      const emissiveHex = rgbaToHex(emCol);
+      const emissiveIntensity = Math.max(0, numIn('emissiveIntensity', 0));
+      const doubleSide = Boolean(p.doubleSide);
+      const flatShading = Boolean(p.flatShading);
+
+      if (isConnected('baseMaterial')) {
+        const base = asMaterial(getInput('baseMaterial'));
+        const nextColor = isConnected('color') ? colorHex : base.color;
+        return {
+          material: {
+            ...base,
+            id: `pbr_wrap_${node.id}_${base.id}_${nextColor}_${roughness}_${metalness}_${emissiveHex}_${emissiveIntensity}_${doubleSide ? 1 : 0}_${flatShading ? 1 : 0}`,
+            color: nextColor,
+            roughness,
+            metalness,
+            emissive: emissiveIntensity > 0 ? emissiveHex : undefined,
+            emissiveIntensity,
+            doubleSide,
+            flatShading,
+            overrideThreeProps: Boolean(base.threeMaterial),
+          },
+        };
+      }
+
       return {
         material: defaultMaterial(String(p.name || 'Material'), colorHex, {
-          id: `pbr_${node.id}_${colorHex}_${p.roughness}_${p.metalness}_${p.emissive}_${p.emissiveIntensity}_${p.doubleSide}_${p.flatShading}`,
-          roughness: Number(p.roughness ?? 0.72),
-          metalness: Number(p.metalness ?? 0),
-          emissive: p.emissive && Number(p.emissiveIntensity ?? 0) > 0 ? String(p.emissive) : undefined,
-          emissiveIntensity: Number(p.emissiveIntensity ?? 0),
-          doubleSide: Boolean(p.doubleSide),
-          flatShading: Boolean(p.flatShading),
+          id: `pbr_${node.id}_${colorHex}_${roughness}_${metalness}_${emissiveHex}_${emissiveIntensity}_${doubleSide ? 1 : 0}_${flatShading ? 1 : 0}`,
+          roughness,
+          metalness,
+          emissive: emissiveIntensity > 0 ? emissiveHex : undefined,
+          emissiveIntensity,
+          doubleSide,
+          flatShading,
         }),
       };
     }
@@ -730,6 +1082,16 @@ function evaluateNode(
           return arr && ctx.index < arr.length ? arr[ctx.index] : 0;
         }),
       };
+    }
+    case 'attribute_statistic':
+      return computeAttributeStatistic(asGeoSet(getInput('geometry')), fieldIn('attribute', 0));
+    case 'capture_attribute': {
+      const res = captureAttributeGeoSet(
+        asGeoSet(getInput('geometry')),
+        fieldIn('value', 0),
+        `__cap_${node.id}`
+      );
+      return { geometry: res.geometry, attribute: res.field };
     }
 
     /* ------------------------------------------------------------- Math */
@@ -820,11 +1182,22 @@ function evaluateNode(
       const tMin = numIn('toMin', 0);
       const tMax = numIn('toMax', 1);
       const clamp = Boolean(p.clamp ?? true);
+      const interp = String(p.interpolation || 'linear');
+      const steps = Math.max(2, Math.min(32, Math.round(Number(p.steps ?? 4))));
       const span = fMax - fMin || 1e-6;
       return {
         result: makeField<number>('float', (ctx) => {
           let f = (vF.eval(ctx) - fMin) / span;
-          if (clamp) f = Math.max(0, Math.min(1, f));
+          if (clamp || interp === 'smoothstep' || interp === 'smootherstep' || interp === 'stepped') {
+            f = Math.max(0, Math.min(1, f));
+          }
+          if (interp === 'smoothstep') {
+            f = f * f * (3 - 2 * f);
+          } else if (interp === 'smootherstep') {
+            f = f * f * f * (f * (f * 6 - 15) + 10);
+          } else if (interp === 'stepped') {
+            f = Math.floor(f * steps) / steps;
+          }
           return tMin + (tMax - tMin) * f;
         }),
       };
@@ -842,7 +1215,7 @@ function evaluateNode(
       return {
         color: makeField<RGBA>('color', (ctx) => {
           const [r, g, b] = sampleGradient(stops, Math.max(0, Math.min(1, facF.eval(ctx))));
-          return [r / 255, g / 255, b / 255, 1];
+          return [r, g, b, 1];
         }),
         value: makeField<number>('float', (ctx) => Math.max(0, Math.min(1, facF.eval(ctx)))),
       };
@@ -884,6 +1257,36 @@ function evaluateNode(
     }
     case 'mix': {
       const facF = toFloatField(fieldIn('factor', 0.5), 0.5);
+      const dt = String(p.dataType || 'float');
+      if (dt === 'vector') {
+        const aF = toVec3Field(fieldIn('a', [0, 0, 0]));
+        const bF = toVec3Field(fieldIn('b', [1, 1, 1]));
+        return {
+          result: makeField<Vec3>('vector', (ctx) => {
+            const f = Math.max(0, Math.min(1, facF.eval(ctx)));
+            const a = aF.eval(ctx);
+            const b = bF.eval(ctx);
+            return [a[0] * (1 - f) + b[0] * f, a[1] * (1 - f) + b[1] * f, a[2] * (1 - f) + b[2] * f];
+          }),
+        };
+      }
+      if (dt === 'color') {
+        const aF = toColorField(fieldIn('a', [0, 0, 0, 1]));
+        const bF = toColorField(fieldIn('b', [1, 1, 1, 1]));
+        return {
+          result: makeField<RGBA>('color', (ctx) => {
+            const f = Math.max(0, Math.min(1, facF.eval(ctx)));
+            const a = aF.eval(ctx);
+            const b = bF.eval(ctx);
+            return [
+              a[0] * (1 - f) + b[0] * f,
+              a[1] * (1 - f) + b[1] * f,
+              a[2] * (1 - f) + b[2] * f,
+              a[3] * (1 - f) + b[3] * f,
+            ];
+          }),
+        };
+      }
       const aF = toFloatField(fieldIn('a', 0), 0);
       const bF = toFloatField(fieldIn('b', 1), 1);
       return {
@@ -913,6 +1316,7 @@ function evaluateNode(
         const override = opts.exposedInputs?.[inp.id];
         const raw = override !== undefined ? override : inp.default;
         if (inp.type === 'color' && typeof raw === 'string') out[inp.id] = hexToRgba(raw);
+        else if (inp.type === 'material') out[inp.id] = resolveMaterialInput(raw, inp.label || inp.id, resolvers);
         else out[inp.id] = raw;
       }
       return out;
@@ -922,7 +1326,7 @@ function evaluateNode(
       return { geometry: asGeoSet(getInput('geometry')) };
     case 'geo_group': {
       const grp = node.data.group;
-      if (!grp) return {};
+      if (!grp) return { geometry: asGeoSet(getInput('geometry')) };
       // Build an inline sub-graph injecting outer inputs as exposedInputs or synthetic nodes
       const subNodes: GeoGraphNode[] = JSON.parse(JSON.stringify(grp.nodes));
       const subEdges: GeoGraphEdge[] = JSON.parse(JSON.stringify(grp.edges));
@@ -995,7 +1399,21 @@ export function evaluateGeoGraph(graph: GeoGraphData, opts: GeoEvalOptions = {})
     const inEdges = incomingByTarget.get(node.id) || [];
     const extStamp = getExternalStamp(node);
     const inKey = inEdges.map((e) => `${e.targetHandle}:${keys.get(e.source) || e.source}:${e.sourceHandle || ''}`).join('|');
-    const exposedSig = node.data.nodeType === 'group_input' ? stableHash(opts.exposedInputs || {}) + stableHash(graph.exposedInputs || []) : '';
+    const resolvers = getGeoResolvers();
+    let exposedMatStamps = '';
+    if (node.data.nodeType === 'group_input' && resolvers) {
+      for (const inp of graph.exposedInputs || []) {
+        if (inp.type !== 'material') continue;
+        const raw = opts.exposedInputs?.[inp.id] ?? inp.default;
+        if (raw && typeof raw === 'object' && raw.mode === 'texture' && raw.textureId) {
+          exposedMatStamps += `|${resolvers.getTextureStamp(String(raw.textureId))}`;
+        }
+      }
+    }
+    const exposedSig =
+      node.data.nodeType === 'group_input'
+        ? stableHash(opts.exposedInputs || {}) + stableHash(graph.exposedInputs || []) + exposedMatStamps
+        : '';
     const cacheKey = `${node.data.nodeType}|${node.data.muted ? 1 : 0}|${opts.seed ?? 0}|${opts.lod ?? 0}|${extStamp}|${stableHash(node.data.params || {})}|${exposedSig}|${node.data.group ? node.data.group.id : ''}|${inKey}`;
     keys.set(node.id, `${node.id}:${cacheKey.length}:${hashString(cacheKey)}`);
 
@@ -1169,21 +1587,45 @@ export function extractGeoSpreadsheet(
 
   // Vertices
   const total = geo.meshes.reduce((s, m) => s + m.positions.length / 3, 0);
+  const hasColors = geo.meshes.some((m) => m.colors && m.colors.length === m.positions.length);
+  const attrSet = new Set<string>();
+  for (const m of geo.meshes) {
+    for (const k of Object.keys(m.attributes || {})) {
+      if (!k.startsWith('__cap_') && attrSet.size < 3) attrSet.add(k);
+    }
+  }
+  const attrKeys = [...attrSet];
+  const columns = ['Index', 'Part', 'Pos X', 'Pos Y', 'Pos Z', 'Norm Y'];
+  if (hasColors) columns.push('Col R', 'Col G', 'Col B');
+  for (const k of attrKeys) columns.push(k);
+
   const rows: (string | number)[][] = [];
   let idx = 0;
   for (const m of geo.meshes) {
     const vc = m.positions.length / 3;
     for (let i = 0; i < vc && rows.length < limit; i++, idx++) {
-      rows.push([
+      const row: (string | number)[] = [
         idx,
         m.partName || m.material.name,
         r3(m.positions[i * 3]),
         r3(m.positions[i * 3 + 1]),
         r3(m.positions[i * 3 + 2]),
         m.normals ? r3(m.normals[i * 3 + 1]) : 1,
-      ]);
+      ];
+      if (hasColors) {
+        if (m.colors && m.colors.length === m.positions.length) {
+          row.push(r3(m.colors[i * 3]), r3(m.colors[i * 3 + 1]), r3(m.colors[i * 3 + 2]));
+        } else {
+          row.push('-', '-', '-');
+        }
+      }
+      for (const k of attrKeys) {
+        const arr = m.attributes?.[k];
+        row.push(arr && i < arr.length ? r3(arr[i]) : '-');
+      }
+      rows.push(row);
     }
     if (rows.length >= limit) break;
   }
-  return { domain, columns: ['Index', 'Part', 'Pos X', 'Pos Y', 'Pos Z', 'Norm Y'], rows, totalCount: total };
+  return { domain, columns, rows, totalCount: total };
 }

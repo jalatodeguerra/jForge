@@ -10,16 +10,21 @@ import {
   useReactFlow,
   type Connection,
   type Edge,
+  type FinalConnectionState,
   type NodeTypes,
   type OnBeforeDelete,
+  type OnConnectEnd,
+  type OnConnectStart,
   type OnEdgesChange,
   type OnNodesChange,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import {
   areSocketTypesCompatible,
+  autoLayoutGeoGraph,
   buildGeoGroupFromSelection,
   createGeoNode,
+  defaultMaterialInputValue,
   evaluateGeoGraph,
   extractGeoSpreadsheet,
   GEO_CATEGORIES,
@@ -38,7 +43,9 @@ import {
   type GeoGraphEdge,
   type GeoGraphNode,
   type GeoGroupDef,
+  type GeoMaterialInputValue,
   type GeoNodeCategory,
+  type GeoSocketType,
   type GeoSpreadsheetDomain,
   type Vec3,
 } from '../engine/geo';
@@ -55,6 +62,7 @@ import {
   uiState,
 } from '../engine/forgeEngine';
 import { useForgeStore } from '../store/useForgeStore';
+import { GeoMaterialInputControl } from './GeoMaterialInputControl';
 import { GeoNode, GeoNodeActionsContext, type GeoFlowNode } from './GeoNode';
 import { GeoPreview3D } from './GeoPreview3D';
 import { TexCurveWidget, TexGradientWidget } from './TexWidgets';
@@ -154,10 +162,20 @@ function styleEdges(rawEdges: Edge[], nodes: GeoFlowNode[], exposedInputs: GeoEx
 
 type SideTab = 'inspector' | 'inputs' | 'spreadsheet';
 
+interface PendingConn {
+  nodeId: string;
+  handleId: string | null;
+  handleType: 'source' | 'target';
+  socketType: GeoSocketType;
+}
+
 const GeoNodesInner: React.FC = () => {
   const setScreen = useForgeStore((s) => s.setScreen);
+  const openTextureMaker = useForgeStore((s) => s.openTextureMaker);
   const rf = useReactFlow<GeoFlowNode, Edge>();
   const flowWrapRef = useRef<HTMLDivElement>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
+  const pendingConnRef = useRef<PendingConn | null>(null);
 
   const initialGraph: GeoGraphData = useMemo(() => {
     if (P.geoGraph && Array.isArray(P.geoGraph.nodes) && P.geoGraph.nodes.length > 0) {
@@ -189,12 +207,18 @@ const GeoNodesInner: React.FC = () => {
   const [seed, setSeed] = useState<number>(P.seed || 1);
   const [nameDraft, setNameDraft] = useState<string>(P.name || 'Geo Nodes');
   const [templateKey, setTemplateKey] = useState<string>(uiState.geoPreset || 'Mossy Rock');
+  const [framedTemplateKey, setFramedTemplateKey] = useState<string>(uiState.geoPreset || 'Mossy Rock');
   const [groupLib, setGroupLib] = useState<GeoGroupDef[]>(() => loadGeoGroupLibrary());
 
   const [paneWidth, setPaneWidth] = useState<number>(420);
   const [resizing, setResizing] = useState(false);
 
-  const [addMenu, setAddMenu] = useState<{ x: number; y: number; flowPos: { x: number; y: number } } | null>(null);
+  const [addMenu, setAddMenu] = useState<{
+    x: number;
+    y: number;
+    flowPos: { x: number; y: number };
+    pendingConn?: PendingConn;
+  } | null>(null);
   const [addSearch, setAddSearch] = useState('');
   const [addCat, setAddCat] = useState<GeoNodeCategory | 'All'>('All');
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; nodeId: string } | null>(null);
@@ -202,9 +226,11 @@ const GeoNodesInner: React.FC = () => {
   const nodesRef = useRef<GeoFlowNode[]>(nodes);
   const edgesRef = useRef<Edge[]>(edges);
   const exposedRef = useRef<GeoExposedInput[]>(exposedInputs);
+  const templateKeyRef = useRef<string>(templateKey);
   nodesRef.current = nodes;
   edgesRef.current = edges;
   exposedRef.current = exposedInputs;
+  templateKeyRef.current = templateKey;
 
   // Local undo/redo stack
   const histRef = useRef<{ stack: string[]; idx: number }>({
@@ -278,6 +304,7 @@ const GeoNodesInner: React.FC = () => {
         activeAssetId: ed.id || undefined,
       });
       setEvalResult(res);
+      setFramedTemplateKey(templateKeyRef.current);
       setGeoGraph(data, { record: false, rebuild: false, silent: true });
     }, 90);
     return () => window.clearTimeout(evalTimerRef.current);
@@ -387,6 +414,72 @@ const GeoNodesInner: React.FC = () => {
     [isValidConnection, nodes, edges, commitGraph]
   );
 
+  const onConnectStart: OnConnectStart = useCallback((_evt, params) => {
+    if (!params.nodeId || !params.handleType) {
+      pendingConnRef.current = null;
+      return;
+    }
+    const n = nodesRef.current.find((x) => x.id === params.nodeId);
+    if (!n) {
+      pendingConnRef.current = null;
+      return;
+    }
+    let socketType: GeoSocketType | undefined;
+    if (params.handleType === 'source') {
+      if (n.data.nodeType === 'group_input') {
+        socketType = exposedRef.current.find((x) => x.id === params.handleId)?.type;
+      } else {
+        const def = getGeoNodeDef(n.data);
+        socketType = (def?.outputs.find((o) => o.id === params.handleId) || def?.outputs[0])?.type;
+      }
+    } else {
+      const def = getGeoNodeDef(n.data);
+      socketType = (def?.inputs.find((i) => i.id === params.handleId) || def?.inputs[0])?.type;
+    }
+    pendingConnRef.current = socketType
+      ? {
+          nodeId: params.nodeId,
+          handleId: params.handleId ?? null,
+          handleType: params.handleType,
+          socketType,
+        }
+      : null;
+  }, []);
+
+  const onConnectEnd: OnConnectEnd = useCallback(
+    (event, connectionState: FinalConnectionState) => {
+      const pending = pendingConnRef.current;
+      pendingConnRef.current = null;
+      if (!pending || connectionState?.isValid) return;
+
+      const target = event.target as HTMLElement | null;
+      if (!target || !target.closest('.geo-canvas-wrap')) return;
+      if (target.closest('.react-flow__handle') || target.closest('.react-flow__node')) return;
+
+      let clientX = 0;
+      let clientY = 0;
+      if ('changedTouches' in event && event.changedTouches.length > 0) {
+        clientX = event.changedTouches[0].clientX;
+        clientY = event.changedTouches[0].clientY;
+      } else if ('clientX' in event) {
+        clientX = event.clientX;
+        clientY = event.clientY;
+      } else {
+        return;
+      }
+      setCtxMenu(null);
+      setAddCat('All');
+      setAddSearch('');
+      setAddMenu({
+        x: clientX,
+        y: clientY,
+        flowPos: rf.screenToFlowPosition({ x: clientX, y: clientY }),
+        pendingConn: pending,
+      });
+    },
+    [rf]
+  );
+
   const handleParamChange = useCallback(
     (nodeId: string, key: string, value: any) => {
       setNodes((nds) =>
@@ -418,10 +511,54 @@ const GeoNodesInner: React.FC = () => {
   const handleAddNode = useCallback(
     (nodeType: string, group?: GeoGroupDef) => {
       const pos = addMenu?.flowPos || rf.screenToFlowPosition({ x: window.innerWidth * 0.35, y: window.innerHeight * 0.45 });
+      const pending = addMenu?.pendingConn;
       const created = createGeoNode(nodeType, pos, group ? { label: group.name, group: JSON.parse(JSON.stringify(group)) } : {});
       const fn = fromGraphNodes([created])[0];
       const nextNodes = [...nodes, fn];
-      commitGraph(nextNodes, edges);
+      let nextEdges = edges;
+
+      if (pending) {
+        const def = getGeoNodeDef(fn.data);
+        if (def) {
+          if (pending.handleType === 'source') {
+            const match = def.inputs.find((p) => areSocketTypesCompatible(pending.socketType, p.type));
+            if (match) {
+              const conn: Connection = {
+                source: pending.nodeId,
+                sourceHandle: pending.handleId,
+                target: fn.id,
+                targetHandle: match.id,
+              };
+              nextEdges = addEdge(
+                { ...conn, id: `ge_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}` },
+                nextEdges
+              );
+            }
+          } else {
+            const match = def.outputs.find((p) => areSocketTypesCompatible(p.type, pending.socketType));
+            if (match) {
+              const targetNode = nodes.find((x) => x.id === pending.nodeId);
+              const tDef = targetNode ? getGeoNodeDef(targetNode.data) : undefined;
+              const tPort = tDef?.inputs.find((i) => i.id === pending.handleId);
+              const filtered = tPort?.multi
+                ? nextEdges
+                : nextEdges.filter((e) => !(e.target === pending.nodeId && e.targetHandle === pending.handleId));
+              const conn: Connection = {
+                source: fn.id,
+                sourceHandle: match.id,
+                target: pending.nodeId,
+                targetHandle: pending.handleId,
+              };
+              nextEdges = addEdge(
+                { ...conn, id: `ge_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}` },
+                filtered
+              );
+            }
+          }
+        }
+      }
+
+      commitGraph(nextNodes, nextEdges);
       setSelectedNodeId(fn.id);
       setAddMenu(null);
       setAddSearch('');
@@ -506,6 +643,71 @@ const GeoNodesInner: React.FC = () => {
       P.geoInputs = {};
       commitGraph(flowNodes, g.edges.map((e) => ({ ...e })), exp);
       window.setTimeout(() => rf.fitView({ padding: 0.16 }), 60);
+    },
+    [commitGraph, rf]
+  );
+
+  const handleTidy = useCallback(() => {
+    const laidOut = autoLayoutGeoGraph(toGraphNodes(nodes), toGraphEdges(edges));
+    const posMap = new Map(laidOut.map((n) => [n.id, n.position]));
+    const nextNodes = nodes.map((n) => ({
+      ...n,
+      position: posMap.get(n.id) || n.position,
+    }));
+    commitGraph(nextNodes, edges);
+    window.setTimeout(() => rf.fitView({ padding: 0.16 }), 40);
+  }, [nodes, edges, commitGraph, rf]);
+
+  const handleExportJson = useCallback(() => {
+    const payload = {
+      name: nameDraft || 'Geo Nodes',
+      version: 1,
+      graph: {
+        nodes: toGraphNodes(nodes),
+        edges: toGraphEdges(edges),
+        exposedInputs,
+      },
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(nameDraft || 'geograph').replace(/[^a-z0-9_-]+/gi, '_')}.geograph.json`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showInfo('<b>Exported graph JSON</b>', 1800);
+  }, [nameDraft, nodes, edges, exposedInputs]);
+
+  const handleImportJson = useCallback(
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        const g: GeoGraphData = parsed?.graph ? parsed.graph : parsed;
+        if (!g || !Array.isArray(g.nodes) || !Array.isArray(g.edges)) {
+          throw new Error('Expected nodes and edges arrays');
+        }
+        const nextGraphNodes = [...g.nodes];
+        if (!nextGraphNodes.some((n) => n.data?.nodeType === 'group_output')) {
+          nextGraphNodes.push(createGeoNode('group_output', { x: 600, y: 0 }, { id: 'out' }));
+        }
+        const fn = fromGraphNodes(nextGraphNodes);
+        const exp = Array.isArray(g.exposedInputs) ? g.exposedInputs : [];
+        if (typeof parsed?.name === 'string' && parsed.name.trim()) {
+          setNameDraft(parsed.name.trim());
+          P.name = parsed.name.trim();
+        }
+        setPreviewNodeId(null);
+        setSelectedNodeId(null);
+        commitGraph(fn, g.edges.map((edg) => ({ ...edg })), exp);
+        window.setTimeout(() => rf.fitView({ padding: 0.16 }), 60);
+        showInfo('<b>Imported node graph</b>', 2200);
+      } catch (err: any) {
+        showInfo(`<b>Import failed:</b> ${err?.message || 'Invalid JSON'}`, 3200);
+      }
     },
     [commitGraph, rf]
   );
@@ -615,18 +817,55 @@ const GeoNodesInner: React.FC = () => {
 
   const filteredAddNodes = useMemo(() => {
     const q = addSearch.trim().toLowerCase();
+    const pending = addMenu?.pendingConn;
     return GEO_NODE_LIST.filter((d) => {
       if (addCat !== 'All' && d.category !== addCat) return false;
+      if (pending) {
+        const compatible =
+          pending.handleType === 'source'
+            ? d.inputs.some((p) => areSocketTypesCompatible(pending.socketType, p.type))
+            : d.outputs.some((p) => areSocketTypesCompatible(p.type, pending.socketType));
+        if (!compatible) return false;
+      }
       if (!q) return true;
       return d.label.toLowerCase().includes(q) || d.category.toLowerCase().includes(q) || d.type.toLowerCase().includes(q);
     });
-  }, [addSearch, addCat]);
+  }, [addSearch, addCat, addMenu?.pendingConn]);
+
+  const filteredGroupLib = useMemo(() => {
+    const q = addSearch.trim().toLowerCase();
+    const pending = addMenu?.pendingConn;
+    return groupLib.filter((g) => {
+      if (q && !g.name.toLowerCase().includes(q)) return false;
+      if (pending) {
+        return pending.handleType === 'source'
+          ? g.inputs.some((p) => areSocketTypesCompatible(pending.socketType, p.type))
+          : g.outputs.some((p) => areSocketTypesCompatible(p.type, pending.socketType));
+      }
+      return true;
+    });
+  }, [groupLib, addSearch, addMenu?.pendingConn]);
 
   const handleAddExposedInput = () => {
     const id = `input_${exposedInputs.length + 1}_${Date.now().toString(36).slice(-3)}`;
     const next: GeoExposedInput[] = [
       ...exposedInputs,
       { id, label: `Input ${exposedInputs.length + 1}`, type: 'float', default: 1, min: 0, max: 10, step: 0.1 },
+    ];
+    commitGraph(nodes, edges, next);
+  };
+
+  const handleAddMaterialInput = () => {
+    const matCount = exposedInputs.filter((x) => x.type === 'material').length + 1;
+    const id = `mat_${matCount}_${Date.now().toString(36).slice(-3)}`;
+    const next: GeoExposedInput[] = [
+      ...exposedInputs,
+      {
+        id,
+        label: `Material ${matCount}`,
+        type: 'material',
+        default: defaultMaterialInputValue(),
+      },
     ];
     commitGraph(nodes, edges, next);
   };
@@ -737,6 +976,32 @@ const GeoNodesInner: React.FC = () => {
         <button type="button" className="btn sm ghost" disabled={!histMeta.canRedo} onClick={handleRedo} title="Redo (Ctrl+Shift+Z)">
           ↷
         </button>
+        <button type="button" className="btn sm ghost" onClick={handleTidy} title="Auto-layout node graph">
+          Tidy
+        </button>
+        <button
+          type="button"
+          className="btn sm ghost"
+          onClick={() => importInputRef.current?.click()}
+          title="Import graph JSON"
+        >
+          Import
+        </button>
+        <button
+          type="button"
+          className="btn sm ghost"
+          onClick={handleExportJson}
+          title="Export graph JSON"
+        >
+          Export JSON
+        </button>
+        <input
+          ref={importInputRef}
+          type="file"
+          accept=".json,.geograph.json"
+          style={{ display: 'none' }}
+          onChange={(e) => void handleImportJson(e)}
+        />
         <button
           type="button"
           className="btn sm"
@@ -803,6 +1068,8 @@ const GeoNodesInner: React.FC = () => {
               onEdgesChange={onEdgesChange}
               onBeforeDelete={onBeforeDelete}
               onConnect={onConnect}
+              onConnectStart={onConnectStart}
+              onConnectEnd={onConnectEnd}
               isValidConnection={isValidConnection}
               onSelectionChange={({ nodes: sel }) => {
                 setSelectedNodeId(sel.length === 1 ? sel[0].id : null);
@@ -827,6 +1094,8 @@ const GeoNodesInner: React.FC = () => {
               <Controls position="bottom-left" />
               <MiniMap
                 position="bottom-right"
+                bgColor="#14161a"
+                maskColor="rgba(16, 18, 22, 0.72)"
                 nodeColor={(n) => {
                   const def = getGeoNodeDef((n as GeoFlowNode).data);
                   return def ? GEO_CATEGORY_COLORS[def.category] : '#64748b';
@@ -844,11 +1113,24 @@ const GeoNodesInner: React.FC = () => {
               }}
               onPointerDown={(e) => e.stopPropagation()}
             >
+              {addMenu.pendingConn && (
+                <div className="geo-add-pending">
+                  <span
+                    className="dot"
+                    style={{ background: SOCKET_COLORS[addMenu.pendingConn.socketType] || '#A1A1AA' }}
+                  />
+                  <span>
+                    {addMenu.pendingConn.handleType === 'source' ? 'From' : 'Into'}{' '}
+                    <b>{addMenu.pendingConn.socketType}</b>
+                  </span>
+                  <small>Esc</small>
+                </div>
+              )}
               <input
                 type="search"
                 autoFocus
                 className="tex-ctx-search"
-                placeholder="Search nodes… (Shift+A)"
+                placeholder={addMenu.pendingConn ? 'Search compatible nodes…' : 'Search nodes… (Shift+A)'}
                 value={addSearch}
                 onChange={(e) => setAddSearch(e.target.value)}
               />
@@ -879,12 +1161,10 @@ const GeoNodesInner: React.FC = () => {
                     </span>
                   </button>
                 ))}
-                {groupLib.length > 0 && (addCat === 'All' || addCat === 'Output') && (
+                {filteredGroupLib.length > 0 && (addCat === 'All' || addCat === 'Output') && (
                   <>
                     <div className="geo-add-sep">Saved Groups</div>
-                    {groupLib
-                      .filter((g) => !addSearch.trim() || g.name.toLowerCase().includes(addSearch.trim().toLowerCase()))
-                      .map((grp) => (
+                    {filteredGroupLib.map((grp) => (
                         <div key={grp.id} className="geo-add-grp-row">
                           <button type="button" className="tex-ctx-item" onClick={() => handleAddNode('geo_group', grp)}>
                             <span className="tex-ctx-dot" style={{ background: '#B6F36B' }} />
@@ -905,7 +1185,9 @@ const GeoNodesInner: React.FC = () => {
                       ))}
                   </>
                 )}
-                {filteredAddNodes.length === 0 && <div className="tex-ctx-empty">No matching nodes</div>}
+                {filteredAddNodes.length === 0 && filteredGroupLib.length === 0 && (
+                  <div className="tex-ctx-empty">No matching nodes</div>
+                )}
               </div>
             </div>
           )}
@@ -993,7 +1275,7 @@ const GeoNodesInner: React.FC = () => {
                 P.previewLod = l;
               }}
               evalMs={evalResult?.totalMs || 0}
-              frameKey={templateKey}
+              frameKey={framedTemplateKey}
             />
           </div>
 
@@ -1047,6 +1329,21 @@ const GeoNodesInner: React.FC = () => {
                           </div>
                         );
                       }
+                      if (p.type === 'group_select') {
+                        const missing = Boolean(val && !groupLib.some((g) => g.id === val));
+                        return (
+                          <div key={p.key} className="geo-insp-row">
+                            <span>{p.label}</span>
+                            <select value={String(val || '')} onChange={(e) => handleParamChange(selectedNode.id, p.key, e.target.value)}>
+                              <option value="">Pick node group…</option>
+                              {missing && <option value={String(val)}>(missing)</option>}
+                              {groupLib.map((g) => (
+                                <option key={g.id} value={g.id}>{g.name}</option>
+                              ))}
+                            </select>
+                          </div>
+                        );
+                      }
                       if (p.type === 'bool') {
                         return (
                           <label key={p.key} className="geo-insp-row">
@@ -1088,6 +1385,67 @@ const GeoNodesInner: React.FC = () => {
                       }
                       return null;
                     })}
+                    {selectedDef.inputs.some(
+                      (inp) =>
+                        !edges.some((e) => e.target === selectedNode.id && e.targetHandle === inp.id) &&
+                        (inp.type === 'float' || inp.type === 'int' || inp.type === 'bool' || inp.type === 'color') &&
+                        inp.default !== undefined
+                    ) && (
+                      <>
+                        <div className="geo-insp-sub">Input Defaults</div>
+                        {selectedDef.inputs.map((inp) => {
+                          const isConn = edges.some((e) => e.target === selectedNode.id && e.targetHandle === inp.id);
+                          if (isConn || inp.default === undefined) return null;
+                          const val = selectedNode.data.params?.[inp.id] ?? inp.default;
+                          if (inp.type === 'bool') {
+                            return (
+                              <label key={`ind-${inp.id}`} className="geo-insp-row">
+                                <span>{inp.label}</span>
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(val)}
+                                  onChange={(e) => handleParamChange(selectedNode.id, inp.id, e.target.checked)}
+                                />
+                              </label>
+                            );
+                          }
+                          if (inp.type === 'color') {
+                            return (
+                              <div key={`ind-${inp.id}`} className="geo-insp-row">
+                                <span>{inp.label}</span>
+                                <input
+                                  type="color"
+                                  value={/^#[0-9a-f]{6}$/i.test(String(val)) ? String(val) : '#778877'}
+                                  onChange={(e) => handleParamChange(selectedNode.id, inp.id, e.target.value)}
+                                />
+                              </div>
+                            );
+                          }
+                          if (inp.type === 'float' || inp.type === 'int') {
+                            return (
+                              <div key={`ind-${inp.id}`} className="geo-insp-row">
+                                <span>{inp.label}</span>
+                                <input
+                                  type="number"
+                                  min={inp.min}
+                                  max={inp.max}
+                                  step={inp.step ?? (inp.type === 'int' ? 1 : 0.05)}
+                                  value={Number(val)}
+                                  onChange={(e) =>
+                                    handleParamChange(
+                                      selectedNode.id,
+                                      inp.id,
+                                      inp.type === 'int' ? Math.round(Number(e.target.value)) : Number(e.target.value)
+                                    )
+                                  }
+                                />
+                              </div>
+                            );
+                          }
+                          return null;
+                        })}
+                      </>
+                    )}
                     <div className="geo-insp-sub">Sockets</div>
                     <div className="geo-sock-list">
                       {selectedDef.inputs.map((i) => (
@@ -1113,7 +1471,7 @@ const GeoNodesInner: React.FC = () => {
             {sideTab === 'inputs' && (
               <div className="geo-inputs-mgr">
                 <p className="geo-insp-desc">
-                  Exposed inputs appear on the <b>Group Input</b> node and as live sliders inside the Studio Inspector.
+                  Exposed inputs appear on the <b>Group Input</b> node and as live controls inside the Studio Inspector.
                 </p>
                 {exposedInputs.map((inp) => (
                   <div key={inp.id} className="geo-exp-card">
@@ -1129,7 +1487,23 @@ const GeoNodesInner: React.FC = () => {
                         aria-label="Input type"
                         onChange={(e) => {
                           const nt = e.target.value as GeoExposedInput['type'];
-                          const defVal = nt === 'bool' ? false : nt === 'color' ? '#7aa352' : nt === 'vector' ? ([0, 1, 0] as Vec3) : nt === 'int' ? 1 : 1;
+                          if (P.geoInputs && inp.id in P.geoInputs) {
+                            const copy = { ...P.geoInputs };
+                            delete copy[inp.id];
+                            P.geoInputs = copy;
+                          }
+                          const defVal =
+                            nt === 'bool'
+                              ? false
+                              : nt === 'color'
+                                ? '#7aa352'
+                                : nt === 'vector'
+                                  ? ([0, 1, 0] as Vec3)
+                                  : nt === 'material'
+                                    ? defaultMaterialInputValue()
+                                    : nt === 'int'
+                                      ? 1
+                                      : 1;
                           handleUpdateExposedInput(inp.id, { type: nt, default: defVal });
                         }}
                       >
@@ -1138,6 +1512,7 @@ const GeoNodesInner: React.FC = () => {
                         <option value="bool">Bool</option>
                         <option value="color">Color</option>
                         <option value="vector">Vector</option>
+                        <option value="material">Material</option>
                       </select>
                       <button type="button" className="iconbtn" onClick={() => handleDeleteExposedInput(inp.id)} title="Remove input">
                         ×
@@ -1180,11 +1555,37 @@ const GeoNodesInner: React.FC = () => {
                         />
                       </div>
                     )}
+                    {inp.type === 'material' && (
+                      <GeoMaterialInputControl
+                        compact
+                        value={
+                          inp.default && typeof inp.default === 'object' && !Array.isArray(inp.default)
+                            ? defaultMaterialInputValue(inp.default as Partial<GeoMaterialInputValue>)
+                            : defaultMaterialInputValue(typeof inp.default === 'string' ? { color: inp.default } : {})
+                        }
+                        onChange={(next) => {
+                          handleUpdateExposedInput(inp.id, { default: next });
+                          setGeoInputValue(inp.id, next);
+                        }}
+                        onEditTexture={(texId) => {
+                          setGeoGraph(
+                            { nodes: toGraphNodes(nodes), edges: toGraphEdges(edges), exposedInputs },
+                            { record: false, rebuild: false }
+                          );
+                          openTextureMaker(texId);
+                        }}
+                      />
+                    )}
                   </div>
                 ))}
-                <button type="button" className="btn sm" onClick={handleAddExposedInput}>
-                  + Add Exposed Input
-                </button>
+                <div className="geo-exp-actions">
+                  <button type="button" className="btn sm" onClick={handleAddExposedInput}>
+                    + Add Input
+                  </button>
+                  <button type="button" className="btn sm" onClick={handleAddMaterialInput}>
+                    + Material Input
+                  </button>
+                </div>
               </div>
             )}
 
