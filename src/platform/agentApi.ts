@@ -171,14 +171,15 @@ function applyUpdates(params: any) {
     setType(params.mode as ForgeMode);
     touchedClump = true;
   }
+  if (params?.preset !== undefined) {
+    validateAndApplyPreset(String(params.preset));
+    touchedClump = true;
+  }
   if (params?.style !== undefined) {
     if (!STYLE_IDS.includes(params.style)) {
       throw new Error(`Unknown style "${params.style}". Valid styles: ${STYLE_IDS.join(', ')}`);
     }
     setStyle(params.style as ForgeStyle);
-  }
-  if (params?.preset !== undefined) {
-    validateAndApplyPreset(String(params.preset));
   }
   if (params?.name !== undefined) {
     P.name = String(params.name);

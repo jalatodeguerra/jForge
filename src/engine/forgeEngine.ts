@@ -17,9 +17,11 @@ import {
   ENVS,
   GRASS_DEFAULTS,
   GRASS_PRESETS,
+  getPresetMeta,
   MODES,
   NAMES,
   P0,
+  PRESET_CATEGORY_ORDER,
   PRESETS,
   ROCK_DEFAULTS,
   ROCK_PRESETS,
@@ -36,6 +38,8 @@ import {
   UIS0,
   VIEWS,
   VIEW_MODES,
+  type PresetMeta,
+  type PresetPack,
 } from './presets';
 import {
   createTextureNode,
@@ -2021,7 +2025,7 @@ export function syncMaterials(preview = true) {
     state.bark = makeBarkTex(P.tBarkStyle, clamp(P.tSnow, 0, 1), P.tSnowColor);
     state.barkBuilt = barkKey;
   }
-  if (P.tSolidTex && P.mode === 'tree') {
+  if (P.tSolidTex && (P.mode === 'tree' || P.mode === 'bush')) {
     const weeping = P.tTwigDroop >= 0.35 && P.tLeafSheet === 'small';
     const skirtKey = `${P.tLeafSheet}|${weeping ? 1 : 0}|${P.tLeafColor}|${P.tLeafColor2}|${Math.round(clamp(P.tSnow, 0, 1) * 20)}|${P.tSnowColor}|${P.tSeason}`;
     if (!state.skirtTex || state.skirtBuilt !== skirtKey) {
@@ -6748,8 +6752,9 @@ function buildBushSolid(b: ReturnType<typeof genBush>, lod: number) {
     pts.map((c, i) => ({ c: c.clone().lerp(b.center, 0.25), r: r * rng.jitter(1, P.tBlobVar), seed: P.seed * 19 + i })),
     lod
   );
-  const m = new THREE.Mesh(mb.build(), mats.solid);
-  m.name = 'Foliage';
+  const fMat = P.tSolidTex ? mats.solidTex : mats.solid;
+  const m = new THREE.Mesh(mb.build(), fMat);
+  m.name = fMat === mats.solidTex ? 'SolidFoliage' : 'Foliage';
   return [m];
 }
 
@@ -11397,6 +11402,35 @@ const PS1_LOOK_RESET = {
   nMode: P0.nMode,
 };
 
+const BUSH_SHARED_RESET: Partial<ForgeParams> = {
+  tSolidTex: P0.tSolidTex,
+  tBlobSub: P0.tBlobSub,
+  tBlobLump: P0.tBlobLump,
+  tFacetJit: P0.tFacetJit,
+  tFoliageShade: P0.tFoliageShade,
+  tBlobSize: P0.tBlobSize,
+  tBlobVar: P0.tBlobVar,
+  tint: P0.tint,
+  innerAO: P0.innerAO,
+  colorVar: P0.colorVar,
+  backfaces: P0.backfaces,
+  alphaCov: P0.alphaCov,
+  cCore: P0.cCore,
+  cCoreDark: P0.cCoreDark,
+  clumpOn: P0.clumpOn,
+};
+
+const GRASS_SHARED_RESET: Partial<ForgeParams> = {
+  ...(Object.fromEntries(CLUMP_KEYS.map((k) => [k, (P0 as any)[k]])) as Partial<ForgeParams>),
+  tSolidTex: P0.tSolidTex,
+  tint: P0.tint,
+  innerAO: P0.innerAO,
+  colorVar: P0.colorVar,
+  backfaces: P0.backfaces,
+  alphaCov: P0.alphaCov,
+  clumpOn: P0.clumpOn,
+};
+
 export function applyTreePreset(v: string) {
   const prevWasPs1 = !!(PRESETS[uiState.preset] && 'texFilter' in PRESETS[uiState.preset]);
   const nextHasLook = !!(PRESETS[v] && 'texFilter' in PRESETS[v]);
@@ -11409,24 +11443,35 @@ export function applyTreePreset(v: string) {
   schedule();
 }
 export function applyBushPreset(v: string) {
+  const prevWasPs1 = !!(BUSH_PRESETS[uiState.bushPreset] && 'texFilter' in BUSH_PRESETS[uiState.bushPreset]);
+  const next = BUSH_PRESETS[v] || {};
+  const nextHasLook = 'texFilter' in next;
   uiState.bushPreset = v;
-  Object.assign(P, BUSH_DEFAULTS, BUSH_PRESETS[v]);
+  Object.assign(P, BUSH_DEFAULTS, BUSH_SHARED_RESET, prevWasPs1 && !nextHasLook ? PS1_LOOK_RESET : {}, next);
+  applyClumps();
   needFrame = true;
   notify();
   schedule();
 }
 export function applyGrassPreset(v: string) {
+  const prevWasPs1 = !!(GRASS_PRESETS[uiState.grassPreset] && 'texFilter' in GRASS_PRESETS[uiState.grassPreset]);
+  const next = GRASS_PRESETS[v] || {};
+  const nextHasLook = 'texFilter' in next;
   uiState.grassPreset = v;
-  Object.assign(P, GRASS_DEFAULTS, GRASS_PRESETS[v]);
+  Object.assign(P, GRASS_DEFAULTS, GRASS_SHARED_RESET, prevWasPs1 && !nextHasLook ? PS1_LOOK_RESET : {}, next);
+  applyClumps();
   needFrame = true;
   notify();
   schedule();
 }
 export function applyRockPreset(v: string) {
+  const prevWasPs1 = !!(ROCK_PRESETS[uiState.rockPreset] && 'texFilter' in ROCK_PRESETS[uiState.rockPreset]);
+  const next = ROCK_PRESETS[v] || {};
+  const nextHasLook = 'texFilter' in next;
+  const keepTex = !prevWasPs1 && !('rUseTex' in next) ? P.rUseTex : undefined;
   uiState.rockPreset = v;
-  const tex = P.rUseTex;
-  Object.assign(P, ROCK_DEFAULTS, ROCK_PRESETS[v]);
-  P.rUseTex = tex;
+  Object.assign(P, ROCK_DEFAULTS, prevWasPs1 && !nextHasLook ? PS1_LOOK_RESET : {}, next);
+  if (keepTex !== undefined) P.rUseTex = keepTex;
   needFrame = true;
   notify();
   schedule();
@@ -12155,7 +12200,7 @@ export const SECTIONS: SectionDef[] = [
       const t = () => P.mode === 'tree';
       const g = () => P.mode === 'grass';
       return [
-        BO('tSolidTex', 'Textured bark & foliage (PS1 / low-poly)', { show: t }),
+        BO('tSolidTex', 'Textured bark & foliage (PS1 / low-poly)', { show: tb }),
         CO('tLeafColor', 'Leaf colour (shadow)', { show: tb }),
         CO('tLeafColor2', 'Leaf colour (light)', { show: tb }),
         CO('tTrunkColor', 'Trunk colour', { show: t }),
@@ -13942,7 +13987,7 @@ if (typeof window !== 'undefined') {
   };
 }
 
-export { MODES, STYLES, VIEWS, SC_DENSITY };
+export { MODES, STYLES, VIEWS, SC_DENSITY, getPresetMeta, PRESET_CATEGORY_ORDER, type PresetMeta, type PresetPack };
 
 /* ====================================================================
    BIOME PRESETS AND BATCH EXPORT

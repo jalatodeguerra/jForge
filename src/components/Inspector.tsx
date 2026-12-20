@@ -34,6 +34,7 @@ import { useForgeStore } from '../store/useForgeStore';
 import { GeoMaterialInputControl } from './GeoMaterialInputControl';
 import { ControlRow } from './InspectorControl';
 import type { TextureApplyTarget } from '../engine/types';
+import { PresetBrowser } from './PresetBrowser';
 import { ScatterPanel } from './ScatterPanel';
 
 const SLOT_LABEL: Record<string, string> = { bark: 'Bark', leaf: 'Leaf sheet', grass: 'Grass sheet', rock: 'Rock surface', core: 'Canopy core' };
@@ -253,23 +254,11 @@ export const Inspector: React.FC = () => {
         </div>
       </div>
 
-      <div className="presetrow" id="presetWrap">
-        <span className="lbl">Preset</span>
-        <div className="sel-wrap">
-          <select
-            id="presetSel"
-            aria-label="Preset"
-            value={presetInfo.currentPreset}
-            onChange={(e) => handlePresetChange(e.target.value)}
-          >
-            {presetInfo.list.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
+      <PresetBrowser
+        mode={P.mode}
+        currentPreset={presetInfo.currentPreset}
+        onSelect={handlePresetChange}
+      />
 
       {P.mode === 'nodes' && (
         <div className="geo-studio-card" id="geoStudioCard">
