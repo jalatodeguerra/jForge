@@ -1,15 +1,38 @@
 @tool
 extends Node
-## Tiny local HTTP server that lets the jForge web app send assets straight into
-## this project. Listens on 127.0.0.1 only, and every import needs the pairing token.
+## Tiny local HTTP server that lets jForge send assets straight into this
+## project, and optionally serves a configured local web build under /app/.
+## Listens on 127.0.0.1 only, and every import needs the pairing token.
 ##
 ##   GET  /ping    -> {"ok":true, "name":"jforge-godot", "auth":bool}
 ##   POST /import  -> body is a zip; files under "jforge/" are written to res://jforge/
+##   GET  /app/*   -> static files from web_root (only when configured)
 
 signal imported(scene_path: String, files: PackedStringArray)
 
 const MAX_BODY := 256 * 1024 * 1024
+const MAX_WRITE_PER_FRAME := 512 * 1024
+const WRITE_CHUNK_SIZE := 64 * 1024
 const ALLOWED_EXT := ["glb", "tscn", "tres", "png", "jpg", "jpeg", "json"]
+const WEB_MIME := {
+	"html": "text/html; charset=utf-8",
+	"js": "text/javascript; charset=utf-8",
+	"mjs": "text/javascript; charset=utf-8",
+	"css": "text/css; charset=utf-8",
+	"json": "application/json; charset=utf-8",
+	"svg": "image/svg+xml",
+	"png": "image/png",
+	"jpg": "image/jpeg",
+	"jpeg": "image/jpeg",
+	"webp": "image/webp",
+	"ico": "image/x-icon",
+	"wasm": "application/wasm",
+	"woff2": "font/woff2",
+	"woff": "font/woff",
+	"ttf": "font/ttf",
+	"txt": "text/plain; charset=utf-8",
+	"glb": "model/gltf-binary",
+}
 const ROOT_DIR := "jforge/"
 const SETTING_PORT := "jforge/port"
 const SETTING_TOKEN := "jforge/token"
@@ -17,6 +40,7 @@ const DEFAULT_PORT := 47653
 
 var port: int = DEFAULT_PORT
 var token: String = ""
+var web_root: String = ""
 var listening := false
 var last_error := ""
 
@@ -62,7 +86,14 @@ func regenerate_token() -> void:
 func _process(_dt: float) -> void:
 	while _server.is_connection_available():
 		var peer := _server.take_connection()
-		_clients.append({"peer": peer, "buf": PackedByteArray(), "t": Time.get_ticks_msec()})
+		_clients.append({
+			"peer": peer,
+			"buf": PackedByteArray(),
+			"out": PackedByteArray(),
+			"out_pos": 0,
+			"writing": false,
+			"t": Time.get_ticks_msec(),
+		})
 	for i in range(_clients.size() - 1, -1, -1):
 		var c := _clients[i]
 		var peer: StreamPeerTCP = c["peer"]
@@ -70,6 +101,14 @@ func _process(_dt: float) -> void:
 		var st := peer.get_status()
 		if st == StreamPeerTCP.STATUS_ERROR or st == StreamPeerTCP.STATUS_NONE:
 			_clients.remove_at(i)
+			continue
+		if bool(c["writing"]):
+			if _flush_client(c):
+				peer.disconnect_from_host()
+				_clients.remove_at(i)
+			elif Time.get_ticks_msec() - int(c["t"]) > 60000:
+				peer.disconnect_from_host()
+				_clients.remove_at(i)
 			continue
 		var n := peer.get_available_bytes()
 		if n > 0:
@@ -79,14 +118,15 @@ func _process(_dt: float) -> void:
 				b.append_array(r[1])
 				c["buf"] = b
 		if _try_handle(c):
-			peer.disconnect_from_host()
-			_clients.remove_at(i)
+			if _flush_client(c):
+				peer.disconnect_from_host()
+				_clients.remove_at(i)
 		elif Time.get_ticks_msec() - int(c["t"]) > 60000:
 			peer.disconnect_from_host()
 			_clients.remove_at(i)
 
 
-# Returns true once the request has been answered.
+# Returns true once the request has been answered and queued for writing.
 func _try_handle(c: Dictionary) -> bool:
 	var buf: PackedByteArray = c["buf"]
 	var head_end := _find_header_end(buf)
@@ -123,6 +163,8 @@ func _try_handle(c: Dictionary) -> bool:
 		else:
 			var res := _import_zip(body)
 			_respond(c, 200 if res.get("ok", false) else 400, res)
+	elif (method == "GET" or method == "HEAD") and web_root != "" and (path == "/app" or path.begins_with("/app/")):
+		_serve_web_file(c, path, method == "HEAD")
 	else:
 		_respond(c, 404, {"ok": false, "error": "not found"})
 	return true
@@ -135,12 +177,43 @@ func _find_header_end(buf: PackedByteArray) -> int:
 	return -1
 
 
-func _respond(c: Dictionary, code: int, data: Variant) -> void:
+func _queue_response(c: Dictionary, header: String, body: PackedByteArray) -> void:
+	var out := header.to_utf8_buffer()
+	if body.size() > 0:
+		out.append_array(body)
+	c["out"] = out
+	c["out_pos"] = 0
+	c["writing"] = true
+	c["t"] = Time.get_ticks_msec()
+
+
+# Writes up to MAX_WRITE_PER_FRAME bytes without blocking; returns true when done or errored.
+func _flush_client(c: Dictionary) -> bool:
 	var peer: StreamPeerTCP = c["peer"]
+	var out: PackedByteArray = c["out"]
+	var pos := int(c["out_pos"])
+	var written_now := 0
+	while pos < out.size() and written_now < MAX_WRITE_PER_FRAME:
+		var end := mini(pos + WRITE_CHUNK_SIZE, out.size())
+		var r := peer.put_partial_data(out.slice(pos, end))
+		if r[0] != OK:
+			return true
+		var sent := int(r[1])
+		if sent <= 0:
+			break
+		pos += sent
+		written_now += sent
+	c["out_pos"] = pos
+	if written_now > 0:
+		c["t"] = Time.get_ticks_msec()
+	return pos >= out.size()
+
+
+func _respond(c: Dictionary, code: int, data: Variant) -> void:
 	var body := PackedByteArray()
 	if data != null:
 		body = JSON.stringify(data).to_utf8_buffer()
-	var status := {200: "OK", 204: "No Content", 400: "Bad Request", 401: "Unauthorized", 404: "Not Found", 413: "Payload Too Large"}
+	var status := {200: "OK", 204: "No Content", 302: "Found", 400: "Bad Request", 401: "Unauthorized", 404: "Not Found", 413: "Payload Too Large"}
 	var h := "HTTP/1.1 %d %s\r\n" % [code, status.get(code, "OK")]
 	h += "Access-Control-Allow-Origin: *\r\n"
 	h += "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
@@ -149,9 +222,50 @@ func _respond(c: Dictionary, code: int, data: Variant) -> void:
 	h += "Access-Control-Max-Age: 600\r\n"
 	h += "Content-Type: application/json\r\n"
 	h += "Content-Length: %d\r\nConnection: close\r\n\r\n" % body.size()
-	peer.put_data(h.to_utf8_buffer())
-	if body.size() > 0:
-		peer.put_data(body)
+	_queue_response(c, h, body)
+
+
+func _serve_web_file(c: Dictionary, path: String, head_only: bool) -> void:
+	if path == "/app":
+		var redir := "HTTP/1.1 302 Found\r\nLocation: /app/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+		_queue_response(c, redir, PackedByteArray())
+		return
+	var raw_rel := path.substr(5)
+	if raw_rel.to_lower().contains("%00"):
+		_respond(c, 404, {"ok": false, "error": "not found"})
+		return
+	var rel := raw_rel.uri_decode()
+	if rel == "":
+		rel = "index.html"
+	if not _clean_web_path(rel):
+		_respond(c, 404, {"ok": false, "error": "not found"})
+		return
+	var full_path := web_root.path_join(rel)
+	if not FileAccess.file_exists(full_path):
+		_respond(c, 404, {"ok": false, "error": "not found"})
+		return
+	var f := FileAccess.open(full_path, FileAccess.READ)
+	if f == null:
+		_respond(c, 404, {"ok": false, "error": "not found"})
+		return
+	var body := f.get_buffer(f.get_length())
+	f.close()
+	var ext := rel.get_extension().to_lower()
+	var h := "HTTP/1.1 200 OK\r\n"
+	h += "Content-Type: %s\r\n" % WEB_MIME[ext]
+	h += "Content-Length: %d\r\n" % body.size()
+	h += "Cache-Control: no-cache\r\n"
+	h += "Connection: close\r\n\r\n"
+	_queue_response(c, h, PackedByteArray() if head_only else body)
+
+
+func _clean_web_path(p: String) -> bool:
+	if p == "" or p.begins_with("/") or p.ends_with("/") or p.contains("\\") or p.contains(":"):
+		return false
+	for seg in p.split("/"):
+		if seg == "" or seg == "." or seg == "..":
+			return false
+	return WEB_MIME.has(p.get_extension().to_lower())
 
 
 func _import_zip(data: PackedByteArray) -> Dictionary:

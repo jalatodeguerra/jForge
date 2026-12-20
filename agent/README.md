@@ -1,0 +1,86 @@
+# jForge for AI Agents (MCP & CLI)
+
+jForge exposes its asset generator, Geometry Nodes, Texture Maker, biomes, offscreen preview renderer, exporters, and live editor links through a shared API that works in two modes:
+
+- **Desktop mode:** connects over `127.0.0.1` (default port `47657`, token-authenticated via `agent-api.json`) to the running Tauri desktop app so you can watch the agent build assets live in the viewport and share your desktop library.
+- **Headless mode:** serves the built `dist/` bundle and drives a headless Chromium instance via WebGL (SwiftShader) over CDP using Node 22's built-in `WebSocket` — no GUI or extra npm packages required.
+- **Auto mode (default):** attaches to the running desktop app if open, and falls back to headless Chromium otherwise.
+
+Make sure `npm run build` has produced `dist/` if using headless mode.
+
+## MCP Setup
+
+### Claude Code / Cursor / Antigravity / Codex
+
+Add `jforge` as a stdio MCP server pointing at `agent/bin/jforge-mcp.mjs` (replace `/path/to/jForge` with your checkout path):
+
+```json
+{
+  "mcpServers": {
+    "jforge": {
+      "command": "node",
+      "args": ["/path/to/jForge/agent/bin/jforge-mcp.mjs"]
+    }
+  }
+}
+```
+
+For Codex CLI (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.jforge]
+command = "node"
+args = ["/path/to/jForge/agent/bin/jforge-mcp.mjs"]
+```
+
+Optional flags:
+- `--mode auto|desktop|headless` (or env `JFORGE_AGENT_MODE`)
+- `--data-dir <dir>` (or env `JFORGE_DATA_DIR`) to persist headless IndexedDB library state across runs
+
+Optional environment variables:
+- `JFORGE_CHROME`: path to a Chrome/Chromium executable for headless mode
+- `JFORGE_DIST`: path to a built `dist/` directory for headless mode
+- `JFORGE_AGENT_PORT`: override the desktop API's preferred port (default `47657`)
+- `JFORGE_AGENT_URL` / `JFORGE_AGENT_TOKEN`: override desktop discovery (`agent-api.json`)
+
+## Available MCP Tools
+
+| Tool | Purpose |
+| --- | --- |
+| `jforge_status` | Active backend (`desktop` / `headless`), open asset, and live-link reachability |
+| `jforge_catalog` | Browse presets, biomes, Geometry Nodes & Texture Maker schemas, and `ForgeParams` specs |
+| `jforge_get_state` | Current asset metadata, triangle/LOD stats, params, geo inputs/graph, and group info |
+| `jforge_list_library` | Projects, saved assets (no thumbnails), groups, and textures |
+| `jforge_create_asset` | Create a grass/bush/tree/rock/nodes asset with preset, seed, and param overrides |
+| `jforge_load_asset` | Load a saved asset by ID or name |
+| `jforge_set_params` | Update the open asset's mode, style, preset, seed, or params |
+| `jforge_set_geo_graph` | Apply a Geometry Nodes template, full graph JSON, and/or exposed inputs |
+| `jforge_create_texture` | Create a Texture Maker graph from a template and optionally link/apply it to a slot |
+| `jforge_create_biome` | Create a biome group with matching assets and scatter settings |
+| `jforge_render_preview` | Render a PNG preview (`3/4`, `front`, `side`, `top`, `back`; `shaded`/`wireframe`/`overdraw`/`uv`) |
+| `jforge_export` | Write `glb`, `lod_bundle`, `godot_zip`, `skinned_glb`, `sprites`, `texture_pack`, or `godot_material` to disk |
+| `jforge_send_to_editor` | Push the current asset or group to Godot, Blender, Unity, or Unreal live links |
+
+## CLI Examples
+
+```bash
+# Check active backend and editor live links
+npm run cli -- status
+
+# Discover available presets and biomes
+npm run cli -- catalog --section overview
+npm run cli -- catalog --section biomes
+
+# Force headless mode with a persistent library directory
+node agent/bin/jforge-cli.mjs --mode headless --data-dir ./.jforge-agent create --mode tree --preset Oak --seed 7 --params '{"lodCount":1}'
+node agent/bin/jforge-cli.mjs --mode headless --data-dir ./.jforge-agent preview --angle 3/4 --size 512 --out oak.png
+node agent/bin/jforge-cli.mjs --mode headless --data-dir ./.jforge-agent export --format godot_zip --out oak_godot.zip
+
+# Push active desktop asset to Godot
+node agent/bin/jforge-cli.mjs --mode desktop send --target godot
+```
+
+## Security Notes
+
+- The desktop control server binds strictly to `127.0.0.1`, requires a per-launch 32-byte random `X-JForge-Token`, writes `<app_config_dir>/agent-api.json` with `0600` permissions on Unix, removes it on exit, and intentionally omits CORS headers so browser tabs cannot call it.
+- Headless mode serves only files inside `dist/` on `127.0.0.1` with strict path traversal protection.
