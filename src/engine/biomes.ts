@@ -1,5 +1,5 @@
 /* Biome presets: a matching set of assets plus scatter settings, created in one click. */
-import type { ForgeMode, ScatterLayerCfg, ScatterTerrain } from './types';
+import type { ForgeMode, ForgeParams, ScatterLayerCfg, ScatterTerrain } from './types';
 
 export interface BiomeItem {
   mode: ForgeMode;
@@ -7,6 +7,8 @@ export interface BiomeItem {
   preset: string;
   name: string;
   seed?: number;
+  /** Optional ForgeParams overrides applied after the preset. */
+  params?: Partial<ForgeParams>;
   /** Scatter layer overrides for this asset. */
   layer?: Partial<ScatterLayerCfg>;
 }
@@ -91,5 +93,75 @@ export const BIOMES: Biome[] = [
     ],
     terrain: { color: '#5d6a33', color2: '#8a6a34', height: 3, variation: 0.65 },
     season: 0.5,
+  },
+  {
+    key: 'ps1_woodland',
+    label: 'PS1 Woodland',
+    blurb: 'Retro 64px nearest-filtered oak, pine, birch, dead haunted tree and mossy boulder.',
+    items: [
+      { mode: 'tree', preset: 'PS1 Oak', name: 'PS1 Oak', seed: 51, layer: { density: 0.5 } },
+      { mode: 'tree', preset: 'PS1 Pine', name: 'PS1 Pine', seed: 52, layer: { density: 0.4 } },
+      { mode: 'tree', preset: 'PS1 Birch', name: 'PS1 Birch', seed: 53, layer: { density: 0.35 } },
+      { mode: 'tree', preset: 'PS1 Dead Haunted', name: 'PS1 Dead Haunted', seed: 54, layer: { density: 0.14 } },
+      {
+        mode: 'rock',
+        preset: 'Mossy boulder',
+        name: 'PS1 Mossy boulder',
+        seed: 55,
+        params: { rUseTex: true, texFilter: 'nearest', texMax: 64, texPreview: true },
+        layer: { density: 0.6 },
+      },
+    ],
+    terrain: { color: '#3b5228', color2: '#5c4d2e', height: 3.5, variation: 0.65 },
+    fog: 160,
+  },
+  {
+    key: 'ps1_winter',
+    label: 'PS1 Winter Forest',
+    blurb: 'Retro 64px nearest-filtered snowy spruce, windswept pine, bare birch, snag and boulder.',
+    items: [
+      {
+        mode: 'tree',
+        preset: 'Winter spruce',
+        name: 'PS1 Winter spruce',
+        seed: 61,
+        params: { texFilter: 'nearest', texMax: 64, texPreview: true, texAlphaBinary: true, nMode: 'hard' },
+        layer: { density: 0.55 },
+      },
+      {
+        mode: 'tree',
+        preset: 'Windswept pine',
+        name: 'PS1 Windswept pine',
+        seed: 62,
+        params: { texFilter: 'nearest', texMax: 64, texPreview: true, texAlphaBinary: true, nMode: 'hard' },
+        layer: { density: 0.3 },
+      },
+      {
+        mode: 'tree',
+        preset: 'Winter birch',
+        name: 'PS1 Winter birch',
+        seed: 63,
+        params: { texFilter: 'nearest', texMax: 64, texPreview: true, texAlphaBinary: true, nMode: 'hard' },
+        layer: { density: 0.3 },
+      },
+      {
+        mode: 'tree',
+        preset: 'Winter snag',
+        name: 'PS1 Winter snag',
+        seed: 64,
+        params: { texFilter: 'nearest', texMax: 64, texPreview: true, texAlphaBinary: true, nMode: 'hard' },
+        layer: { density: 0.16 },
+      },
+      {
+        mode: 'rock',
+        preset: 'Boulder',
+        name: 'PS1 Winter boulder',
+        seed: 65,
+        params: { rUseTex: true, texFilter: 'nearest', texMax: 64, texPreview: true },
+        layer: { density: 0.65 },
+      },
+    ],
+    terrain: { color: '#dce4ee', color2: '#9aa8b8', height: 4.5, rough: 0.55, variation: 0.6 },
+    fog: 140,
   },
 ];

@@ -758,7 +758,9 @@ function makeSkirtTex(
   leafColor2: string,
   snow: number,
   snowColor: string,
-  season: ForgeParams['tSeason']
+  season: ForgeParams['tSeason'],
+  sheet: ForgeParams['tLeafSheet'] = 'needles',
+  weeping = false
 ) {
   const W = 256;
   const H = 256;
@@ -785,10 +787,137 @@ function makeSkirtTex(
   const darkBase = colToArr(c1, 0.72);
   const midLeaf = colToArr(c1, 1.05);
   const lightLeaf = colToArr(c2, 1.15);
+  const deepCrevice = colToArr(c1, 0.44);
   const s = clamp(snow, 0, 1);
 
-  // Seamless jagged needle lobe fringe along bottom (`v = 0`)
-  const edgeY = (u: number) => {
+  x.clearRect(0, 0, W, H);
+
+  // --- PS1 Feather Palm Frond (`v = 0` base at y=H-1, `v = 1` tip at y=0) ---
+  if (sheet === 'frond') {
+    const cx = W * 0.5;
+    // Woody-green central rachis
+    x.strokeStyle = rgb(colToArr(c1, 0.72));
+    x.lineWidth = 10;
+    x.lineCap = 'round';
+    x.beginPath();
+    x.moveTo(cx, H - 2);
+    x.lineTo(cx, 12);
+    x.stroke();
+    const pairs = 20;
+    for (let i = 0; i < pairs; i++) {
+      const f = i / (pairs - 1);
+      const yBase = lerp(H - 12, 22, f);
+      const env = Math.sin(Math.PI * clamp(f * 0.88 + 0.1, 0, 1));
+      const len = W * (0.24 + 0.26 * env) * rng.range(0.94, 1.04);
+      const lift = lerp(34, 16, f);
+      const wd = lerp(11.5, 6.2, f);
+      for (const side of [-1, 1]) {
+        const tx = cx + side * len;
+        const ty = Math.max(4, yBase - lift);
+        const mx = cx + side * len * 0.55;
+        const my = yBase - lift * 0.68;
+        const shade = i % 2 === 0 ? midLeaf : darkBase;
+        x.fillStyle = rgb(shade);
+        x.beginPath();
+        x.moveTo(cx, yBase + wd * 0.45);
+        x.quadraticCurveTo(mx, my - wd * 0.9, tx, ty);
+        x.quadraticCurveTo(mx, my + wd * 0.75, cx, yBase - wd * 0.35);
+        x.closePath();
+        x.fill();
+        // Highlight central rib along each leaflet
+        x.strokeStyle = rgb(lightLeaf, 0.9);
+        x.lineWidth = 2.2;
+        x.beginPath();
+        x.moveTo(cx + side * 2, yBase);
+        x.quadraticCurveTo(mx, my - 1, tx - side * 4, ty + 1);
+        x.stroke();
+      }
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.flipY = true;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  // --- PS1 Fan Palm Leaf (`v = 0` hub at y=H-1, `v = 1` outer notched tips at y=0) ---
+  if (sheet === 'fan') {
+    const segs = 18;
+    const segW = W / segs;
+    for (let i = 0; i < segs; i++) {
+      const u = (i + 0.5) / segs;
+      const arch = Math.sin(u * Math.PI);
+      const tipY = lerp(84, 8, arch) + rng.range(-6, 6);
+      const notchY = tipY + lerp(36, 56, arch);
+      const x0 = i * segW;
+      const xm = x0 + segW * 0.5;
+      const x1 = (i + 1) * segW;
+      const col = i % 2 === 0 ? lightLeaf : midLeaf;
+      x.fillStyle = rgb(col);
+      x.beginPath();
+      x.moveTo(x0 - 0.5, H);
+      x.lineTo(x0 - 0.5, notchY);
+      x.lineTo(xm, tipY);
+      x.lineTo(x1 + 0.5, notchY);
+      x.lineTo(x1 + 0.5, H);
+      x.closePath();
+      x.fill();
+      // Pleat crease line
+      x.strokeStyle = rgb(i % 2 === 0 ? midLeaf : darkBase, 0.85);
+      x.lineWidth = 2;
+      x.beginPath();
+      x.moveTo(xm, H);
+      x.lineTo(xm, tipY + 6);
+      x.stroke();
+      if (i > 0) {
+        x.strokeStyle = rgb(deepCrevice, 0.75);
+        x.lineWidth = 2;
+        x.beginPath();
+        x.moveTo(x0, H);
+        x.lineTo(x0, notchY);
+        x.stroke();
+      }
+    }
+    // Darker fan hub base gradient
+    const hGrad = x.createLinearGradient(0, H, 0, H - 56);
+    hGrad.addColorStop(0, rgb(deepCrevice, 0.85));
+    hGrad.addColorStop(1, rgb(deepCrevice, 0));
+    x.fillStyle = hGrad;
+    x.fillRect(0, H - 56, W, 56);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.flipY = true;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  // --- Shared seamless edge functions for skirt / pad sheets ---
+  const edgeY = (u: number): number => {
+    if (sheet === 'broad') {
+      const lobe = Math.pow(0.5 + 0.5 * Math.sin(u * Math.PI * 2 * 5 + 0.3), 0.55);
+      const sub = 0.5 + 0.5 * Math.sin(u * Math.PI * 2 * 10 + 1.9);
+      return H * (0.64 + 0.2 * lobe + 0.06 * sub);
+    }
+    if (sheet === 'small' && weeping) {
+      const wave = 0.5 + 0.5 * Math.sin(u * Math.PI * 2 * 7 + 0.2);
+      return H * (0.48 + 0.14 * wave);
+    }
+    if (sheet === 'small') {
+      const lobe = Math.pow(0.5 + 0.5 * Math.sin(u * Math.PI * 2 * 6 + 0.7), 0.62);
+      const sub = 0.5 + 0.5 * Math.sin(u * Math.PI * 2 * 14 + 2.1);
+      return H * (0.65 + 0.18 * lobe + 0.06 * sub);
+    }
+    if (sheet === 'bamboo') {
+      const lobe = Math.pow(0.5 + 0.5 * Math.sin(u * Math.PI * 2 * 7 + 0.5), 0.8);
+      const sub = 0.5 + 0.5 * Math.sin(u * Math.PI * 2 * 21 + 1.3);
+      return H * (0.6 + 0.22 * lobe + 0.07 * sub);
+    }
+    // needles (default)
     const lobe = Math.pow(0.5 + 0.5 * Math.sin(u * Math.PI * 2 * 6 + 0.4), 0.72);
     const sub = 0.5 + 0.5 * Math.sin(u * Math.PI * 2 * 18 + 1.7);
     const jag = 0.5 + 0.5 * Math.sin(u * Math.PI * 2 * 30 + 2.9);
@@ -802,56 +931,204 @@ function makeSkirtTex(
     return clamp(base + H * (0.095 * lobeS + 0.045 * bump + 0.02 * fine) * Math.min(1, s * 1.45), 0, H * 0.87);
   };
 
-  x.clearRect(0, 0, W, H);
-  // Base dark pine interior silhouette
+  // Base interior silhouette
   x.beginPath();
   x.moveTo(0, 0);
   x.lineTo(W, 0);
   for (let px = W; px >= 0; px -= 2) x.lineTo(px, edgeY(px / W));
   x.closePath();
   const baseGrad = x.createLinearGradient(0, 0, 0, H);
-  baseGrad.addColorStop(0, rgb(colToArr(c1, 0.45)));
+  baseGrad.addColorStop(0, rgb(colToArr(c1, sheet === 'broad' || sheet === 'small' ? 0.65 : 0.45)));
   baseGrad.addColorStop(0.55, rgb(darkBase));
   baseGrad.addColorStop(1, rgb(midLeaf));
   x.fillStyle = baseGrad;
   x.fill();
 
-  // Dense downward-fanning needle sprays across opaque body and protruding fringe tips
-  x.lineCap = 'round';
-  for (let i = 0; i < 460; i++) {
-    const px = rng.next() * W;
-    const ey = edgeY(px / W);
-    const frac = rng.next();
-    const py = lerp(0, ey - 8, frac);
-    const len = lerp(16, 30, frac) * rng.range(0.75, 1.28);
-    const fan = rng.sym() * 0.65;
-    const mix = clamp(frac * 0.7 + rng.next() * 0.45, 0, 1);
-    const rr = Math.round(lerp(darkBase[0], lightLeaf[0], mix) * rng.range(0.82, 1.12));
-    const gg = Math.round(lerp(darkBase[1], lightLeaf[1], mix) * rng.range(0.82, 1.12));
-    const bb = Math.round(lerp(darkBase[2], lightLeaf[2], mix) * rng.range(0.82, 1.12));
-    x.strokeStyle = `rgb(${clamp(rr, 0, 255)},${clamp(gg, 0, 255)},${clamp(bb, 0, 255)})`;
-    x.lineWidth = rng.range(2.2, 5.4);
-    for (const ox of [-W, 0, W]) {
-      x.beginPath();
-      x.moveTo(px + ox, py);
-      x.lineTo(px + ox + Math.sin(fan) * len * 0.72, Math.min(H - 1, py + Math.cos(fan) * len));
-      x.stroke();
+  if (sheet === 'broad') {
+    const autumnAccents = [
+      [212, 42, 24],
+      [232, 92, 22],
+      [246, 178, 38],
+      [154, 24, 18],
+    ];
+    // Dark crevice dots for crisp PS1 leaf-cluster depth
+    for (let i = 0; i < 85; i++) {
+      const px = rng.next() * W;
+      const ey = edgeY(px / W);
+      const py = rng.next() * (ey - 12);
+      const rx = rng.range(6, 14);
+      const ry = rng.range(5, 11);
+      x.fillStyle = rgb(deepCrevice, 0.72);
+      for (const ox of [-W, 0, W]) {
+        x.beginPath();
+        x.ellipse(px + ox, py, rx, ry, rng.sym() * 0.6, 0, Math.PI * 2);
+        x.fill();
+      }
     }
-  }
-  // Sharp hanging needle spikes along the lobe fringe
-  for (let i = 0; i < 120; i++) {
-    const px = (i / 120) * W + rng.sym() * 1.5;
-    const ey = edgeY(px / W);
-    const len = rng.range(6, 19);
-    const fan = rng.sym() * 0.32;
-    const bright = i % 3 === 0 ? lightLeaf : midLeaf;
-    x.strokeStyle = rgb(bright);
-    x.lineWidth = rng.range(2.0, 4.2);
-    for (const ox of [-W, 0, W]) {
-      x.beginPath();
-      x.moveTo(px + ox, ey - 10);
-      x.lineTo(px + ox + Math.sin(fan) * len * 0.6, Math.min(H - 1, ey + len * 0.72));
-      x.stroke();
+    // Overlapping painterly oval/lobed leaf clusters
+    for (let i = 0; i < 380; i++) {
+      const px = rng.next() * W;
+      const ey = edgeY(px / W);
+      const frac = rng.next();
+      const py = lerp(4, ey + 6, frac);
+      const rx = rng.range(7, 17) * lerp(1.1, 0.8, frac);
+      const ry = rng.range(5, 13) * lerp(1.1, 0.8, frac);
+      let col: number[];
+      if (season === 'autumn' && rng.next() < 0.42) {
+        const a = autumnAccents[Math.floor(rng.next() * autumnAccents.length)];
+        col = a.map((v) => clamp(Math.round(v * rng.range(0.85, 1.1)), 0, 255));
+      } else {
+        const mix = clamp((1 - frac) * 0.35 + rng.next() * 0.7, 0, 1);
+        col = [
+          clamp(Math.round(lerp(darkBase[0], lightLeaf[0], mix) * rng.range(0.85, 1.12)), 0, 255),
+          clamp(Math.round(lerp(darkBase[1], lightLeaf[1], mix) * rng.range(0.85, 1.12)), 0, 255),
+          clamp(Math.round(lerp(darkBase[2], lightLeaf[2], mix) * rng.range(0.85, 1.12)), 0, 255),
+        ];
+      }
+      x.fillStyle = rgb(col);
+      const rot = rng.sym() * 1.1;
+      for (const ox of [-W, 0, W]) {
+        x.beginPath();
+        x.ellipse(px + ox, Math.min(H - 2, py), rx, ry, rot, 0, Math.PI * 2);
+        x.fill();
+      }
+    }
+  } else if (sheet === 'small' && weeping) {
+    // Long vertical dripping curtain strands with crisp alpha gaps
+    const nStrands = 160;
+    x.lineCap = 'round';
+    for (let i = 0; i < nStrands; i++) {
+      const px = (i / nStrands) * W + rng.sym() * 1.6;
+      const tipY = H * lerp(0.5, 0.98, Math.pow(rng.next(), 0.72));
+      const y0 = rng.range(0, H * 0.2);
+      const sway = rng.sym() * 6;
+      const mix = rng.next();
+      const col = [
+        clamp(Math.round(lerp(darkBase[0], lightLeaf[0], mix) * rng.range(0.85, 1.1)), 0, 255),
+        clamp(Math.round(lerp(darkBase[1], lightLeaf[1], mix) * rng.range(0.85, 1.1)), 0, 255),
+        clamp(Math.round(lerp(darkBase[2], lightLeaf[2], mix) * rng.range(0.85, 1.1)), 0, 255),
+      ];
+      x.strokeStyle = rgb(col);
+      x.lineWidth = rng.range(2.4, 4.6);
+      for (const ox of [-W, 0, W]) {
+        x.beginPath();
+        x.moveTo(px + ox, y0);
+        x.quadraticCurveTo(px + ox + sway * 0.5, (y0 + tipY) * 0.5, px + ox + sway, tipY);
+        x.stroke();
+      }
+      // Tiny dithered leaf daubs clinging along each hanging strand
+      const daubs = Math.round(lerp(5, 11, tipY / H));
+      for (let d = 0; d < daubs; d++) {
+        const dt = d / Math.max(1, daubs - 1);
+        const dx = px + sway * dt + rng.sym() * 3.2;
+        const dy = lerp(y0 + 6, tipY - 2, dt);
+        x.fillStyle = rgb(d % 3 === 0 ? lightLeaf : d % 2 === 0 ? midLeaf : darkBase);
+        for (const ox of [-W, 0, W]) {
+          x.beginPath();
+          x.ellipse(dx + ox, dy, rng.range(2.5, 4.8), rng.range(3.5, 6.8), rng.sym() * 0.4, 0, Math.PI * 2);
+          x.fill();
+        }
+      }
+    }
+  } else if (sheet === 'small') {
+    const blush = [255, 232, 242];
+    const rose = [208, 108, 148];
+    for (let i = 0; i < 520; i++) {
+      const px = rng.next() * W;
+      const ey = edgeY(px / W);
+      const frac = rng.next();
+      const py = lerp(2, ey + 7, frac);
+      const rx = rng.range(4, 9.5);
+      const ry = rng.range(3.5, 8.5);
+      let col: number[];
+      if (season === 'blossom' && rng.next() < 0.36) {
+        col = rng.next() < 0.55 ? blush : rose;
+      } else {
+        const mix = clamp((1 - frac) * 0.25 + rng.next() * 0.8, 0, 1);
+        col = [
+          clamp(Math.round(lerp(darkBase[0], lightLeaf[0], mix) * rng.range(0.84, 1.12)), 0, 255),
+          clamp(Math.round(lerp(darkBase[1], lightLeaf[1], mix) * rng.range(0.84, 1.12)), 0, 255),
+          clamp(Math.round(lerp(darkBase[2], lightLeaf[2], mix) * rng.range(0.84, 1.12)), 0, 255),
+        ];
+      }
+      x.fillStyle = rgb(col);
+      for (const ox of [-W, 0, W]) {
+        x.beginPath();
+        x.ellipse(px + ox, Math.min(H - 2, py), rx, ry, rng.sym() * 1.4, 0, Math.PI * 2);
+        x.fill();
+      }
+    }
+  } else if (sheet === 'bamboo') {
+    // Radiating pairs of narrow pointed bamboo leaf blades
+    for (let i = 0; i < 320; i++) {
+      const px = rng.next() * W;
+      const ey = edgeY(px / W);
+      const frac = rng.next();
+      const py = lerp(0, ey - 2, frac);
+      const len = rng.range(18, 36);
+      const wd = rng.range(3.0, 5.8);
+      const ang = rng.sym() * 0.9;
+      const mix = clamp(frac * 0.4 + rng.next() * 0.65, 0, 1);
+      const col = [
+        clamp(Math.round(lerp(darkBase[0], lightLeaf[0], mix) * rng.range(0.84, 1.14)), 0, 255),
+        clamp(Math.round(lerp(darkBase[1], lightLeaf[1], mix) * rng.range(0.84, 1.14)), 0, 255),
+        clamp(Math.round(lerp(darkBase[2], lightLeaf[2], mix) * rng.range(0.84, 1.14)), 0, 255),
+      ];
+      x.fillStyle = rgb(col);
+      for (const ox of [-W, 0, W]) {
+        const tx = px + ox + Math.sin(ang) * len;
+        const ty = Math.min(H - 1, py + Math.cos(ang) * len);
+        const nx = Math.cos(ang) * wd * 0.5;
+        const ny = -Math.sin(ang) * wd * 0.5;
+        const mx = lerp(px + ox, tx, 0.35);
+        const my = lerp(py, ty, 0.35);
+        x.beginPath();
+        x.moveTo(px + ox, py);
+        x.lineTo(mx + nx, my + ny);
+        x.lineTo(tx, ty);
+        x.lineTo(mx - nx, my - ny);
+        x.closePath();
+        x.fill();
+      }
+    }
+  } else {
+    // Dense downward-fanning needle sprays across opaque body and protruding fringe tips
+    x.lineCap = 'round';
+    for (let i = 0; i < 460; i++) {
+      const px = rng.next() * W;
+      const ey = edgeY(px / W);
+      const frac = rng.next();
+      const py = lerp(0, ey - 8, frac);
+      const len = lerp(16, 30, frac) * rng.range(0.75, 1.28);
+      const fan = rng.sym() * 0.65;
+      const mix = clamp(frac * 0.7 + rng.next() * 0.45, 0, 1);
+      const rr = Math.round(lerp(darkBase[0], lightLeaf[0], mix) * rng.range(0.82, 1.12));
+      const gg = Math.round(lerp(darkBase[1], lightLeaf[1], mix) * rng.range(0.82, 1.12));
+      const bb = Math.round(lerp(darkBase[2], lightLeaf[2], mix) * rng.range(0.82, 1.12));
+      x.strokeStyle = `rgb(${clamp(rr, 0, 255)},${clamp(gg, 0, 255)},${clamp(bb, 0, 255)})`;
+      x.lineWidth = rng.range(2.2, 5.4);
+      for (const ox of [-W, 0, W]) {
+        x.beginPath();
+        x.moveTo(px + ox, py);
+        x.lineTo(px + ox + Math.sin(fan) * len * 0.72, Math.min(H - 1, py + Math.cos(fan) * len));
+        x.stroke();
+      }
+    }
+    // Sharp hanging needle spikes along the lobe fringe
+    for (let i = 0; i < 120; i++) {
+      const px = (i / 120) * W + rng.sym() * 1.5;
+      const ey = edgeY(px / W);
+      const len = rng.range(6, 19);
+      const fan = rng.sym() * 0.32;
+      const bright = i % 3 === 0 ? lightLeaf : midLeaf;
+      x.strokeStyle = rgb(bright);
+      x.lineWidth = rng.range(2.0, 4.2);
+      for (const ox of [-W, 0, W]) {
+        x.beginPath();
+        x.moveTo(px + ox, ey - 10);
+        x.lineTo(px + ox + Math.sin(fan) * len * 0.6, Math.min(H - 1, ey + len * 0.72));
+        x.stroke();
+      }
     }
   }
 
@@ -1745,10 +2022,19 @@ export function syncMaterials(preview = true) {
     state.barkBuilt = barkKey;
   }
   if (P.tSolidTex && P.mode === 'tree') {
-    const skirtKey = `${P.tLeafColor}|${P.tLeafColor2}|${Math.round(clamp(P.tSnow, 0, 1) * 20)}|${P.tSnowColor}|${P.tSeason}`;
+    const weeping = P.tTwigDroop >= 0.35 && P.tLeafSheet === 'small';
+    const skirtKey = `${P.tLeafSheet}|${weeping ? 1 : 0}|${P.tLeafColor}|${P.tLeafColor2}|${Math.round(clamp(P.tSnow, 0, 1) * 20)}|${P.tSnowColor}|${P.tSeason}`;
     if (!state.skirtTex || state.skirtBuilt !== skirtKey) {
       if (state.skirtTex) state.skirtTex.dispose();
-      state.skirtTex = makeSkirtTex(P.tLeafColor, P.tLeafColor2, clamp(P.tSnow, 0, 1), P.tSnowColor, P.tSeason);
+      state.skirtTex = makeSkirtTex(
+        P.tLeafColor,
+        P.tLeafColor2,
+        clamp(P.tSnow, 0, 1),
+        P.tSnowColor,
+        P.tSeason,
+        P.tLeafSheet,
+        weeping
+      );
       state.skirtBuilt = skirtKey;
     }
     const sm = mats.solidTex;
@@ -6047,8 +6333,16 @@ function addPads(mb: MeshBuilder, t: ReturnType<typeof genTree>, lod: number, ag
   if (live.length) {
     let deep = 0;
     for (const br of live) deep = Math.max(deep, br.level);
+    const hidden = P.tLevels >= 2 && deep === P.tLevels;
     for (const br of live) {
-      if (br.level === deep) {
+      if (hidden) {
+        if (br.level === deep - 1) {
+          cand.push(sampleBranch(br, 1).p);
+          cand.push(sampleBranch(br, 0.72).p);
+        } else if (br.level === deep) {
+          cand.push(sampleBranch(br, 0.15).p);
+        }
+      } else if (br.level === deep) {
         cand.push(sampleBranch(br, 1).p);
         cand.push(sampleBranch(br, 0.68).p);
       } else if (deep >= 2 && br.level === deep - 1) {
@@ -6079,6 +6373,7 @@ function addPads(mb: MeshBuilder, t: ReturnType<typeof genTree>, lod: number, ag
     box.expandByPoint(center.clone().addScalar(r)).expandByPoint(center.clone().addScaledVector(axis, h));
     return { center, axis, r, h, seed: P.seed * 29 + i };
   });
+  const weep = P.tTwigDroop >= 0.35 ? clamp((P.tTwigDroop - 0.3) / 0.4, 0, 1) : 0;
   for (const sp of items) {
     buildJaggedUmbrella(mb, {
       center: sp.center,
@@ -6090,8 +6385,8 @@ function addPads(mb: MeshBuilder, t: ReturnType<typeof genTree>, lod: number, ag
       shoulderH: 0.56,
       shoulderV: 0.55,
       apexH: 1.0,
-      droopLobe: sp.h * (0.14 + P.tConeDroop * 0.38),
-      droopNotch: sp.h * (0.04 + P.tConeDroop * 0.18),
+      droopLobe: sp.h * (0.14 + P.tConeDroop * 0.38) + sp.r * weep * 1.1,
+      droopNotch: sp.h * (0.04 + P.tConeDroop * 0.18) + sp.r * weep * 0.62,
       jagged: P.tSkirtJagged,
       uReps: Math.max(2, Math.round(sp.r * 2.0)),
       flat,
@@ -6107,6 +6402,7 @@ function addPads(mb: MeshBuilder, t: ReturnType<typeof genTree>, lod: number, ag
  * hub (alternate ribs up and down, so it reads folded), tips sagging a little.
  */
 function addSolidFan(mb: MeshBuilder, c: CardSpec, lod: number, c1: THREE.Color, c2: THREE.Color, col: THREE.Color) {
+  const tex = !!P.tSolidTex;
   const side = c.side!.clone();
   let sgn = 1;
   {
@@ -6122,25 +6418,44 @@ function addSolidFan(mb: MeshBuilder, c: CardSpec, lod: number, c1: THREE.Color,
   const p = c.base.clone();
   const d = c.dir.clone();
   const sw = Math.max(0.01, c.h * 0.012);
-  const dbl = (a: THREE.Vector3, b: THREE.Vector3, e: THREE.Vector3, k: number) => {
+  const emitTri = (
+    a: THREE.Vector3, ua: number, va: number,
+    b: THREE.Vector3, ub: number, vb: number,
+    e: THREE.Vector3, ue: number, ve: number,
+    k: number
+  ) => {
     const fn = V().crossVectors(b.clone().sub(a), e.clone().sub(a));
     if (fn.lengthSq() < 1e-14) return;
     fn.normalize();
-    col.copy(c1).lerp(c2, k).multiplyScalar(c.tint.g);
-    for (const q of [a, b, e]) mb.vert(q, fn, 0, 0, col);
+    if (tex) {
+      const s = Math.min(1, lerp(0.84, 1.0, k) * c.tint.g);
+      col.setRGB(s, s, s);
+    } else {
+      col.copy(c1).lerp(c2, k).multiplyScalar(c.tint.g);
+    }
+    mb.vert(a, fn, ua, va, col);
+    mb.vert(b, fn, ub, vb, col);
+    mb.vert(e, fn, ue, ve, col);
     let n = mb.count;
     mb.tri(n - 3, n - 2, n - 1);
-    const bn = fn.clone().negate();
-    for (const q of [a, e, b]) mb.vert(q, bn, 0, 0, col);
-    n = mb.count;
-    mb.tri(n - 3, n - 2, n - 1);
+    if (!tex) {
+      const bn = fn.clone().negate();
+      for (const q of [a, e, b]) mb.vert(q, bn, 0, 0, col);
+      n = mb.count;
+      mb.tri(n - 3, n - 2, n - 1);
+    }
   };
   for (let i = 0; i < segs; i++) {
     d.applyAxisAngle(side, (sgn * dA) / 2);
     const q = p.clone().addScaledVector(d, stemL / segs);
     d.applyAxisAngle(side, (sgn * dA) / 2);
     const up = V().crossVectors(side, d).normalize();
-    dbl(p.clone().addScaledVector(side, -sw), p.clone().addScaledVector(side, sw), q.clone().addScaledVector(up, sw), 0.1);
+    emitTri(
+      p.clone().addScaledVector(side, -sw), tex ? 0.5 : 0, tex ? 0.04 : 0,
+      p.clone().addScaledVector(side, sw), tex ? 0.5 : 0, tex ? 0.04 : 0,
+      q.clone().addScaledVector(up, sw), tex ? 0.5 : 0, tex ? 0.04 : 0,
+      0.1
+    );
     p.copy(q);
   }
   const fwd = d.clone().normalize();
@@ -6161,10 +6476,18 @@ function addSolidFan(mb: MeshBuilder, c: CardSpec, lod: number, c1: THREE.Color,
     );
   }
   const hub = p.clone().addScaledVector(nrm, pleat * 0.3);
-  for (let k = 0; k < N - 1; k++) dbl(hub, tips[k], tips[k + 1], k % 2 ? 0.35 : 0.85);
+  for (let k = 0; k < N - 1; k++) {
+    emitTri(
+      hub, tex ? 0.5 : 0, tex ? 0.08 : 0,
+      tips[k], tex ? k / (N - 1) : 0, tex ? 0.96 : 0,
+      tips[k + 1], tex ? (k + 1) / (N - 1) : 0, tex ? 0.96 : 0,
+      k % 2 ? 0.35 : 0.85
+    );
+  }
 }
 
 function addSolidFronds(mb: MeshBuilder, cards: CardSpec[], lod: number) {
+  const tex = !!P.tSolidTex;
   const col = new THREE.Color();
   const c1 = new THREE.Color(P.tLeafColor);
   const c2 = new THREE.Color(P.tLeafColor2);
@@ -6175,7 +6498,7 @@ function addSolidFronds(mb: MeshBuilder, cards: CardSpec[], lod: number) {
     }
     const segs = Math.max(2, [6, 4, 3][lod]);
     const side = c.side!.clone();
-    const W = c.h * 0.32 * (c.w || 1);
+    const W = c.h * (tex ? 0.38 : 0.32) * (c.w || 1);
     let sgn = 1;
     {
       const tst = c.dir.clone().applyAxisAngle(side, 0.1);
@@ -6190,7 +6513,13 @@ function addSolidFronds(mb: MeshBuilder, cards: CardSpec[], lod: number) {
     for (let i = 0; i <= segs; i++) {
       const t = i / segs;
       const up = V().crossVectors(side, d).normalize();
-      const w = i === segs ? 0.001 : W * (0.35 + 0.65 * Math.sin(Math.PI * clamp(t * 0.9 + 0.1, 0, 1)));
+      const w = tex
+        ? i === segs
+          ? W * 0.14
+          : W * (0.55 + 0.45 * Math.sin(Math.PI * clamp(t * 0.9 + 0.1, 0, 1)))
+        : i === segs
+          ? 0.001
+          : W * (0.35 + 0.65 * Math.sin(Math.PI * clamp(t * 0.9 + 0.1, 0, 1)));
       rows.push([
         p.clone().addScaledVector(side, -w),
         p.clone().addScaledVector(up, w * 0.25),
@@ -6203,26 +6532,40 @@ function addSolidFronds(mb: MeshBuilder, cards: CardSpec[], lod: number) {
         d.applyAxisAngle(side, (sgn * dA) / 2);
       }
     }
-    const tri = (a: THREE.Vector3, b: THREE.Vector3, e: THREE.Vector3, t: number) => {
+    const tri = (
+      a: THREE.Vector3, ua: number, va: number,
+      b: THREE.Vector3, ub: number, vb: number,
+      e: THREE.Vector3, ue: number, ve: number,
+      t: number
+    ) => {
       const fn = V().crossVectors(b.clone().sub(a), e.clone().sub(a));
       if (fn.lengthSq() < 1e-12) return;
       fn.normalize();
-      col.copy(c1).lerp(c2, t * 0.8).multiplyScalar(c.tint.g);
-      for (const q of [a, b, e]) mb.vert(q, fn, 0, 0, col);
+      if (tex) {
+        const s = Math.min(1, lerp(0.86, 1.02, t) * c.tint.g);
+        col.setRGB(s, s, s);
+      } else {
+        col.copy(c1).lerp(c2, t * 0.8).multiplyScalar(c.tint.g);
+      }
+      mb.vert(a, fn, ua, va, col);
+      mb.vert(b, fn, ub, vb, col);
+      mb.vert(e, fn, ue, ve, col);
       let k = mb.count;
       mb.tri(k - 3, k - 2, k - 1);
-      const bn = fn.clone().negate();
-      for (const q of [a, e, b]) mb.vert(q, bn, 0, 0, col);
-      k = mb.count;
-      mb.tri(k - 3, k - 2, k - 1);
+      if (!tex) {
+        const bn = fn.clone().negate();
+        for (const q of [a, e, b]) mb.vert(q, bn, 0, 0, col);
+        k = mb.count;
+        mb.tri(k - 3, k - 2, k - 1);
+      }
     };
     for (let i = 0; i < segs; i++) {
       const [l0, m0, r0, t0] = rows[i];
-      const [l1, m1, r1] = rows[i + 1];
-      tri(l0, m0, m1, t0);
-      tri(l0, m1, l1, t0);
-      tri(m0, r0, r1, t0);
-      tri(m0, r1, m1, t0);
+      const [l1, m1, r1, t1] = rows[i + 1];
+      tri(l0, 0, t0, m0, 0.5, t0, m1, 0.5, t1, t0);
+      tri(l0, 0, t0, m1, 0.5, t1, l1, 0, t1, t0);
+      tri(m0, 0.5, t0, r0, 1, t0, r1, 1, t1, t0);
+      tri(m0, 0.5, t0, r1, 1, t1, m1, 0.5, t1, t0);
     }
   }
 }
@@ -6383,7 +6726,7 @@ function buildTreeSolid(t: ReturnType<typeof genTree>, lod: number) {
   }
   const out: THREE.Mesh[] = [bark];
   if (mb.count) {
-    const fMat = P.tSolidTex && P.tKind !== 'palm' ? mats.solidTex : mats.solid;
+    const fMat = P.tSolidTex ? mats.solidTex : mats.solid;
     const m = new THREE.Mesh(mb.build(), fMat);
     m.name = fMat === mats.solidTex ? 'SolidFoliage' : 'Foliage';
     out.push(m);
@@ -11046,11 +11389,21 @@ export const actions = {
   },
 };
 
+const PS1_LOOK_RESET = {
+  texFilter: P0.texFilter,
+  texMax: P0.texMax,
+  texPreview: P0.texPreview,
+  texAlphaBinary: P0.texAlphaBinary,
+  nMode: P0.nMode,
+};
+
 export function applyTreePreset(v: string) {
+  const prevWasPs1 = !!(PRESETS[uiState.preset] && 'texFilter' in PRESETS[uiState.preset]);
+  const nextHasLook = !!(PRESETS[v] && 'texFilter' in PRESETS[v]);
   uiState.preset = v;
   // A drawing stays: presets only change how it grows
   const keepSketch = { tSketch: P.tSketch, tSketchDepth: P.tSketchDepth };
-  Object.assign(P, TREE_DEFAULTS, PRESETS[v], keepSketch);
+  Object.assign(P, TREE_DEFAULTS, prevWasPs1 && !nextHasLook ? PS1_LOOK_RESET : {}, PRESETS[v], keepSketch);
   needFrame = true;
   notify();
   schedule();
@@ -13617,6 +13970,7 @@ export async function createBiomeGroup(key: string): Promise<string | null> {
       else applyRockPreset(item.preset);
       P.name = item.name;
       if (item.seed != null) P.seed = item.seed;
+      if (item.params) Object.assign(P, item.params);
       rebuild(true);
       const rec = saveExplicit();
       made.push({ id: rec.id, item });
