@@ -14,6 +14,7 @@ import {
   exitScatter,
   groupMode,
   groupOfAsset,
+  isSolid,
   keepDraft,
   lib,
   makeThumb,
@@ -1012,6 +1013,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
                     dataUrl =
                       ed.images.bark ||
                       byId.get('live:bark') ||
+                      byId.get('live:solid-leaf') ||
                       ed.images.leaf ||
                       byId.get('live:leaf') ||
                       '';
@@ -1019,13 +1021,18 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
                     dataUrl = ed.images.rock || byId.get('live:rock') || '';
                   } else if (P.mode === 'bush') {
                     dataUrl =
+                      byId.get('live:solid-leaf') ||
                       ed.images.bark ||
                       ed.images.leaf ||
                       byId.get('live:leaf') ||
                       byId.get('live:bark') ||
                       '';
                   } else if (P.mode === 'grass') {
-                    dataUrl = ed.images.grass || byId.get('live:grass') || '';
+                    dataUrl =
+                      byId.get('live:solid-grass') ||
+                      ed.images.grass ||
+                      byId.get('live:grass') ||
+                      '';
                   }
                   if (!dataUrl) {
                     try {
@@ -1133,94 +1140,137 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
                           Apply Rock
                         </button>
                       ) : P.mode === 'grass' ? (
-                        <>
+                        isSolid() ? (
                           <button
                             type="button"
                             className="btn sm"
-                            title="Apply as grass sheet"
+                            title="Apply as grass texture"
                             onClick={() => void handleApplyTexture(tex.id, 'grass')}
                           >
-                            Grass
+                            Apply Grass
                           </button>
-                          <button
-                            type="button"
-                            className="btn sm"
-                            title="Apply as single card"
-                            onClick={() => void handleApplyTexture(tex.id, 'card')}
-                          >
-                            Card
-                          </button>
-                        </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="btn sm"
+                              title="Apply as grass sheet"
+                              onClick={() => void handleApplyTexture(tex.id, 'grass')}
+                            >
+                              Grass
+                            </button>
+                            <button
+                              type="button"
+                              className="btn sm"
+                              title="Apply as single card"
+                              onClick={() => void handleApplyTexture(tex.id, 'card')}
+                            >
+                              Card
+                            </button>
+                          </>
+                        )
                       ) : P.mode === 'bush' ? (
-                        <>
+                        isSolid() ? (
                           <button
                             type="button"
                             className="btn sm"
-                            title="Apply as leaf sheet"
+                            title="Apply as foliage texture"
                             onClick={() => void handleApplyTexture(tex.id, 'leaf')}
                           >
-                            Leaf
+                            Apply Foliage
                           </button>
-                          <button
-                            type="button"
-                            className="btn sm"
-                            title="Apply as clump source"
-                            onClick={() => void handleApplyTexture(tex.id, 'clump')}
-                          >
-                            Clump
-                          </button>
-                          <button
-                            type="button"
-                            className="btn sm"
-                            title="Apply as single card"
-                            onClick={() => void handleApplyTexture(tex.id, 'card')}
-                          >
-                            Card
-                          </button>
-                          <button
-                            type="button"
-                            className="btn sm"
-                            title="Apply as the canopy core's leaf texture (turns the core on)"
-                            onClick={() => void handleApplyTexture(tex.id, 'core')}
-                          >
-                            Core
-                          </button>
-                        </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="btn sm"
+                              title="Apply as leaf sheet"
+                              onClick={() => void handleApplyTexture(tex.id, 'leaf')}
+                            >
+                              Leaf
+                            </button>
+                            <button
+                              type="button"
+                              className="btn sm"
+                              title="Apply as clump source"
+                              onClick={() => void handleApplyTexture(tex.id, 'clump')}
+                            >
+                              Clump
+                            </button>
+                            <button
+                              type="button"
+                              className="btn sm"
+                              title="Apply as single card"
+                              onClick={() => void handleApplyTexture(tex.id, 'card')}
+                            >
+                              Card
+                            </button>
+                            <button
+                              type="button"
+                              className="btn sm"
+                              title="Apply as the canopy core's leaf texture (turns the core on)"
+                              onClick={() => void handleApplyTexture(tex.id, 'core')}
+                            >
+                              Core
+                            </button>
+                          </>
+                        )
                       ) : P.mode === 'tree' ? (
-                        <>
-                          <button
-                            type="button"
-                            className="btn sm"
-                            title="Apply as bark texture"
-                            onClick={() => void handleApplyTexture(tex.id, 'bark')}
-                          >
-                            Bark
-                          </button>
-                          <button
-                            type="button"
-                            className="btn sm"
-                            title="Apply as leaf sheet"
-                            onClick={() => void handleApplyTexture(tex.id, 'leaf')}
-                          >
-                            Leaf
-                          </button>
-                          <button
-                            type="button"
-                            className="btn sm"
-                            title="Apply as clump source"
-                            onClick={() => void handleApplyTexture(tex.id, 'clump')}
-                          >
-                            Clump
-                          </button>
-                          <button
-                            type="button"
-                            className="btn sm"
-                            title="Apply as the canopy core's leaf texture (turns the core on)"
-                            onClick={() => void handleApplyTexture(tex.id, 'core')}
-                          >
-                            Core
-                          </button>
-                        </>
+                        isSolid() ? (
+                          <>
+                            <button
+                              type="button"
+                              className="btn sm"
+                              title="Apply as bark texture"
+                              onClick={() => void handleApplyTexture(tex.id, 'bark')}
+                            >
+                              Bark
+                            </button>
+                            <button
+                              type="button"
+                              className="btn sm"
+                              title="Apply as foliage texture"
+                              onClick={() => void handleApplyTexture(tex.id, 'leaf')}
+                            >
+                              Foliage
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="btn sm"
+                              title="Apply as bark texture"
+                              onClick={() => void handleApplyTexture(tex.id, 'bark')}
+                            >
+                              Bark
+                            </button>
+                            <button
+                              type="button"
+                              className="btn sm"
+                              title="Apply as leaf sheet"
+                              onClick={() => void handleApplyTexture(tex.id, 'leaf')}
+                            >
+                              Leaf
+                            </button>
+                            <button
+                              type="button"
+                              className="btn sm"
+                              title="Apply as clump source"
+                              onClick={() => void handleApplyTexture(tex.id, 'clump')}
+                            >
+                              Clump
+                            </button>
+                            <button
+                              type="button"
+                              className="btn sm"
+                              title="Apply as the canopy core's leaf texture (turns the core on)"
+                              onClick={() => void handleApplyTexture(tex.id, 'core')}
+                            >
+                              Core
+                            </button>
+                          </>
+                        )
                       ) : P.mode === 'nodes' ? (
                         <span style={{ fontSize: 10, color: 'var(--muted)', alignSelf: 'center', marginRight: 4 }}>
                           Use Texture Maker node

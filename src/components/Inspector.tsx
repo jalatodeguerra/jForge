@@ -38,6 +38,13 @@ import { PresetBrowser } from './PresetBrowser';
 import { ScatterPanel } from './ScatterPanel';
 
 const SLOT_LABEL: Record<string, string> = { bark: 'Bark', leaf: 'Leaf sheet', grass: 'Grass sheet', rock: 'Rock surface', core: 'Canopy core' };
+function slotLabelFor(slot: TextureApplyTarget): string {
+  if (P.style !== 'cards') {
+    if (slot === 'leaf') return 'Foliage';
+    if (slot === 'grass') return 'Grass';
+  }
+  return SLOT_LABEL[slot] || slot;
+}
 function slotsFor(mode: string): TextureApplyTarget[] {
   // the canopy core slot shows once the core is on (cards style, not palms)
   const core: TextureApplyTarget[] = P.cCore && P.style === 'cards' && !(mode === 'tree' && P.tKind === 'palm') ? ['core'] : [];
@@ -55,6 +62,7 @@ const TextureSlots: React.FC<{ onEdit: (id: string) => void }> = ({ onEdit }) =>
       {slots.map((slot) => {
         const l = links[slot];
         const tex = l ? lib.textures.get(l.texId) : null;
+        const label = slotLabelFor(slot);
         return (
           <div
             key={slot}
@@ -77,7 +85,7 @@ const TextureSlots: React.FC<{ onEdit: (id: string) => void }> = ({ onEdit }) =>
               }
             }}
           >
-            <span className="slot-name">{SLOT_LABEL[slot]}</span>
+            <span className="slot-name">{label}</span>
             {tex ? (
               <>
                 {tex.thumb && <img src={tex.thumb} alt="" />}
@@ -87,7 +95,7 @@ const TextureSlots: React.FC<{ onEdit: (id: string) => void }> = ({ onEdit }) =>
                 <button type="button" className="btn sm" onClick={() => onEdit(tex.id)}>
                   Edit
                 </button>
-                <button type="button" className="iconbtn" aria-label={`Unlink ${SLOT_LABEL[slot]} texture`} title="Stop following this texture" onClick={() => unlinkTexture(slot)}>
+                <button type="button" className="iconbtn" aria-label={`Unlink ${label} texture`} title="Stop following this texture" onClick={() => unlinkTexture(slot)}>
                   ×
                 </button>
               </>

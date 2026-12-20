@@ -437,7 +437,13 @@ export interface UIState {
 
 export interface AssetImages {
   grass?: string;
+  grassNormal?: string;
+  grassRoughness?: string;
+  grassAo?: string;
   leaf?: string;
+  leafNormal?: string;
+  leafRoughness?: string;
+  leafAo?: string;
   bark?: string;
   barkNormal?: string;
   barkRoughness?: string;
@@ -609,6 +615,16 @@ export interface RuntimeResources {
   rockNormalTex: THREE.Texture | null;
   rockRoughnessTex: THREE.Texture | null;
   rockAoTex: THREE.Texture | null;
+  solidLeafTex?: THREE.Texture | null;
+  leafNormalTex?: THREE.Texture | null;
+  leafRoughnessTex?: THREE.Texture | null;
+  leafAoTex?: THREE.Texture | null;
+  solidGrassTex?: THREE.Texture | null;
+  solidGrassBuilt?: string | null;
+  grassCustom?: boolean;
+  grassNormalTex?: THREE.Texture | null;
+  grassRoughnessTex?: THREE.Texture | null;
+  grassAoTex?: THREE.Texture | null;
   coreTex?: THREE.Texture | null;
   leafMesh?: LeafMesh | null;
 }

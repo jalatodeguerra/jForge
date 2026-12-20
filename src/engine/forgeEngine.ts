@@ -1240,6 +1240,71 @@ function makeSkirtTex(
   return tex;
 }
 
+/**
+ * Procedural grass blade texture for low-poly / stylized grass (`v = 0` root, `v = 1` tip).
+ * Wraps horizontally with longitudinal veins and subtle fiber speckles.
+ */
+export function makeSolidGrassTex(c1 = '#37702a', c2 = '#b5d65e') {
+  const W = 256;
+  const H = 256;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const x = c.getContext('2d')!;
+  const rng = new RNG(19);
+  const base = new THREE.Color(c1);
+  const tip = new THREE.Color(c2);
+  const rgb = (col: THREE.Color, mul = 1, a = 1) =>
+    `rgba(${clamp(Math.round(col.r * 255 * mul), 0, 255)},${clamp(Math.round(col.g * 255 * mul), 0, 255)},${clamp(Math.round(col.b * 255 * mul), 0, 255)},${a})`;
+
+  const grad = x.createLinearGradient(0, H, 0, 0);
+  grad.addColorStop(0, rgb(base, 0.72));
+  grad.addColorStop(0.28, rgb(base, 1.0));
+  grad.addColorStop(0.75, rgb(tip, 0.96));
+  grad.addColorStop(1, rgb(tip, 1.12));
+  x.fillStyle = grad;
+  x.fillRect(0, 0, W, H);
+
+  // Subtle side darkening for blade cross-section volume
+  const edgeG = x.createLinearGradient(0, 0, W, 0);
+  edgeG.addColorStop(0, 'rgba(0,0,0,0.22)');
+  edgeG.addColorStop(0.18, 'rgba(0,0,0,0)');
+  edgeG.addColorStop(0.5, 'rgba(255,255,255,0.1)');
+  edgeG.addColorStop(0.82, 'rgba(0,0,0,0)');
+  edgeG.addColorStop(1, 'rgba(0,0,0,0.22)');
+  x.fillStyle = edgeG;
+  x.fillRect(0, 0, W, H);
+
+  // Longitudinal veins
+  for (let i = 0; i < 22; i++) {
+    const px = ((i + 0.5) / 22) * W + rng.sym() * 3;
+    const isMid = Math.abs(px - W * 0.5) < 12;
+    x.strokeStyle = isMid ? 'rgba(255,255,220,0.28)' : rng.next() < 0.5 ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,230,0.12)';
+    x.lineWidth = isMid ? 3.5 : rng.range(1.2, 2.6);
+    x.beginPath();
+    x.moveTo(px, H);
+    x.lineTo(px + rng.sym() * 2, 0);
+    x.stroke();
+  }
+
+  // Fine organic speckles
+  for (let i = 0; i < 420; i++) {
+    const px = rng.next() * W;
+    const py = rng.next() * H;
+    const bright = rng.next() < 0.5;
+    x.fillStyle = bright ? 'rgba(245,255,210,0.14)' : 'rgba(18,28,12,0.14)';
+    x.fillRect(px, py, rng.range(2, 4), rng.range(3, 10));
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.flipY = true;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export function rectPiece(x0: number, y0: number, x1: number, y1: number, W: number, H: number): Piece {
   return {
     x0,
@@ -1968,6 +2033,16 @@ export const state: {
   rockNormalTex: THREE.Texture | null;
   rockRoughnessTex: THREE.Texture | null;
   rockAoTex: THREE.Texture | null;
+  solidLeafTex: THREE.Texture | null;
+  leafNormalTex: THREE.Texture | null;
+  leafRoughnessTex: THREE.Texture | null;
+  leafAoTex: THREE.Texture | null;
+  solidGrassTex: THREE.Texture | null;
+  solidGrassBuilt: string | null;
+  grassCustom: boolean;
+  grassNormalTex: THREE.Texture | null;
+  grassRoughnessTex: THREE.Texture | null;
+  grassAoTex: THREE.Texture | null;
   coreTex: THREE.Texture | null;
   skirtTex: THREE.Texture | null;
   skirtBuilt: string | null;
@@ -1988,6 +2063,16 @@ export const state: {
     rockNormalTex: null,
     rockRoughnessTex: null,
     rockAoTex: null,
+    solidLeafTex: null,
+    leafNormalTex: null,
+    leafRoughnessTex: null,
+    leafAoTex: null,
+    solidGrassTex: null,
+    solidGrassBuilt: null,
+    grassCustom: false,
+    grassNormalTex: null,
+    grassRoughnessTex: null,
+    grassAoTex: null,
     coreTex: null,
     skirtTex: null,
     skirtBuilt: null,
@@ -2004,6 +2089,7 @@ export const mats = {
   bark: new THREE.MeshStandardMaterial({ name: 'Bark', roughness: 0.95, metalness: 0 }),
   solid: new THREE.MeshStandardMaterial({ name: 'Foliage', vertexColors: true, roughness: 0.85, metalness: 0 }),
   solidTex: new THREE.MeshStandardMaterial({ name: 'SolidFoliage', vertexColors: true, roughness: 0.88, metalness: 0, side: THREE.DoubleSide }),
+  solidGrass: new THREE.MeshStandardMaterial({ name: 'SolidGrass', vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide }),
   core: new THREE.MeshStandardMaterial({ name: 'CanopyCore', vertexColors: true, roughness: 0.9, metalness: 0 }),
   trunk: new THREE.MeshStandardMaterial({ name: 'Trunk', roughness: 0.9, metalness: 0 }),
   rock: new THREE.MeshStandardMaterial({ name: 'Rock', vertexColors: true, roughness: 0.92, metalness: 0 }),
@@ -2026,31 +2112,78 @@ export function syncMaterials(preview = true) {
     state.barkBuilt = barkKey;
   }
   if (P.tSolidTex && (P.mode === 'tree' || P.mode === 'bush')) {
-    const weeping = P.tTwigDroop >= 0.35 && P.tLeafSheet === 'small';
-    const skirtKey = `${P.tLeafSheet}|${weeping ? 1 : 0}|${P.tLeafColor}|${P.tLeafColor2}|${Math.round(clamp(P.tSnow, 0, 1) * 20)}|${P.tSnowColor}|${P.tSeason}`;
-    if (!state.skirtTex || state.skirtBuilt !== skirtKey) {
-      if (state.skirtTex) state.skirtTex.dispose();
-      state.skirtTex = makeSkirtTex(
-        P.tLeafColor,
-        P.tLeafColor2,
-        clamp(P.tSnow, 0, 1),
-        P.tSnowColor,
-        P.tSeason,
-        P.tLeafSheet,
-        weeping
-      );
-      state.skirtBuilt = skirtKey;
-    }
     const sm = mats.solidTex;
-    sm.map = state.skirtTex;
+    if (state.solidLeafTex) {
+      sm.map = state.solidLeafTex;
+      sm.normalMap = state.leafNormalTex;
+      sm.roughnessMap = state.leafRoughnessTex;
+      sm.aoMap = state.leafAoTex;
+      sm.roughness = state.leafRoughnessTex ? 1 : 0.88;
+    } else {
+      const weeping = P.tTwigDroop >= 0.35 && P.tLeafSheet === 'small';
+      const skirtKey = `${P.tLeafSheet}|${weeping ? 1 : 0}|${P.tLeafColor}|${P.tLeafColor2}|${Math.round(clamp(P.tSnow, 0, 1) * 20)}|${P.tSnowColor}|${P.tSeason}`;
+      if (!state.skirtTex || state.skirtBuilt !== skirtKey) {
+        if (state.skirtTex) state.skirtTex.dispose();
+        state.skirtTex = makeSkirtTex(
+          P.tLeafColor,
+          P.tLeafColor2,
+          clamp(P.tSnow, 0, 1),
+          P.tSnowColor,
+          P.tSeason,
+          P.tLeafSheet,
+          weeping
+        );
+        state.skirtBuilt = skirtKey;
+      }
+      sm.map = state.skirtTex;
+      sm.normalMap = null;
+      sm.roughnessMap = null;
+      sm.aoMap = null;
+      sm.roughness = 0.88;
+    }
+    sm.color.set(P.tint);
     sm.alphaTest = P.alphaCut;
     sm.alphaToCoverage = !!P.alphaCov && !P.texAlphaBinary;
     sm.needsUpdate = true;
+  }
+  if (P.tSolidTex && P.mode === 'grass') {
+    const gm = mats.solidGrass;
+    if (state.grassCustom && state.solidGrassTex) {
+      gm.map = state.solidGrassTex;
+      gm.normalMap = state.grassNormalTex;
+      gm.roughnessMap = state.grassRoughnessTex;
+      gm.aoMap = state.grassAoTex;
+      gm.roughness = state.grassRoughnessTex ? 1 : 0.85;
+      gm.alphaTest = P.alphaCut;
+      gm.alphaToCoverage = !!P.alphaCov && !P.texAlphaBinary;
+    } else {
+      const grassKey = `${P.gColor}|${P.gColor2}`;
+      if (!state.solidGrassTex || state.solidGrassBuilt !== grassKey) {
+        if (state.solidGrassTex) state.solidGrassTex.dispose();
+        state.solidGrassTex = makeSolidGrassTex(P.gColor, P.gColor2);
+        state.solidGrassBuilt = grassKey;
+      }
+      gm.map = state.solidGrassTex;
+      gm.normalMap = null;
+      gm.roughnessMap = null;
+      gm.aoMap = null;
+      gm.roughness = 0.85;
+      gm.alphaTest = 0;
+      gm.alphaToCoverage = false;
+    }
+    gm.needsUpdate = true;
   }
   for (const k of ['grass', 'leaf'] as const) {
     const m = mats[k];
     applyFoliageMips(state.atlas[k], P.alphaCut);
     m.map = k === 'leaf' && seasonOn() ? seasonAtlasTex(state.atlas.leaf) : state.atlas[k].tex;
+    const nMap = k === 'leaf' ? state.leafNormalTex : state.grassNormalTex;
+    const rMap = k === 'leaf' ? state.leafRoughnessTex : state.grassRoughnessTex;
+    const aMap = k === 'leaf' ? state.leafAoTex : state.grassAoTex;
+    m.normalMap = nMap;
+    m.roughnessMap = rMap;
+    m.aoMap = aMap;
+    m.roughness = rMap ? 1 : k === 'grass' ? 0.85 : 0.8;
     m.alphaTest = P.alphaCut;
     m.alphaToCoverage = !!P.alphaCov;
     m.side = P.backfaces ? THREE.FrontSide : THREE.DoubleSide;
@@ -2809,11 +2942,15 @@ function buildGrass(blades: ReturnType<typeof genGrass>, lod: number, pieces: Pi
     const width = (P.gUseAspect ? bh * pc.aspect : P.gWidth) * b.w * P.gWidthScale * Math.sqrt(wsc) * (pc.width ?? 1);
     const s = V().crossVectors(UP, b.f).normalize();
     const solid = solidStyle();
-    const hw = (width / 2) * (solid ? 1.6 : 1);
+    const solidTex = solid && !!P.tSolidTex;
+    const useCutoutQuad = solidTex && state.grassCustom;
+    const hw = (width / 2) * (solid && !useCutoutQuad ? 1.6 : 1);
     const pt = b.pos.clone();
     const step = bh / segs;
     const base = mb.count;
     const back: [THREE.Vector3, THREE.Vector3, THREE.Vector3, number, THREE.Color][] = [];
+    const u0 = solidTex && !state.grassCustom ? 0 : pc.u0;
+    const u1 = solidTex && !state.grassCustom ? 1 : pc.u1;
     for (let i = 0; i <= segs; i++) {
       const t = i / segs;
       const th = (b.lean + b.bend * (bendC ? crv(P.gCrvBend, t) : t)) * bl;
@@ -2821,15 +2958,21 @@ function buildGrass(blades: ReturnType<typeof genGrass>, lod: number, pieces: Pi
       const gn = V().crossVectors(s, T).normalize();
       const n = gn.clone().lerp(UP, P.gNormalUp).normalize();
       col.copy(b.tint).multiply(tint).multiplyScalar(lerp(P.gBaseAO, 1, Math.pow(t, 0.7)));
-      const v = lerp(pc.v0, pc.v1, t);
-      if (solid) col.copy(new THREE.Color(P.gColor)).lerp(new THREE.Color(P.gColor2), t).multiply(b.tint).multiply(tint);
-      let tw = solid ? Math.max(0.002, 1 - t) : 1;
+      const v = solidTex && !state.grassCustom ? t : lerp(pc.v0, pc.v1, t);
+      if (solidTex) {
+        if (!state.grassCustom) {
+          col.copy(b.tint).multiply(tint).multiplyScalar(lerp(0.84, 1.04, t));
+        }
+      } else if (solid) {
+        col.copy(new THREE.Color(P.gColor)).lerp(new THREE.Color(P.gColor2), t).multiply(b.tint).multiply(tint);
+      }
+      let tw = solid && !useCutoutQuad ? Math.max(0.002, 1 - t) : 1;
       if (widC) tw = Math.max(0.002, tw * crv(P.gCrvWidth, t));
       if (P.gTaper > 0) tw = Math.max(0.002, tw * (1 - P.gTaper * Math.pow(t, 1.5)));
       const L = pt.clone().addScaledVector(s, -hw * tw);
       const R = pt.clone().addScaledVector(s, hw * tw);
-      mb.vert(L, n, pc.u0, v, col);
-      mb.vert(R, n, pc.u1, v, col);
+      mb.vert(L, n, u0, v, col);
+      mb.vert(R, n, u1, v, col);
       back.push([L, R, gn.clone().negate().lerp(UP, P.gNormalUp).normalize(), v, col.clone()]);
       pt.addScaledVector(T, step);
     }
@@ -2841,8 +2984,8 @@ function buildGrass(blades: ReturnType<typeof genGrass>, lod: number, pieces: Pi
     if (P.backfaces || solid) {
       const bb = mb.count;
       for (const [L, R, n, v, c] of back) {
-        mb.vert(L, n, pc.u0, v, c);
-        mb.vert(R, n, pc.u1, v, c);
+        mb.vert(L, n, u0, v, c);
+        mb.vert(R, n, u1, v, c);
       }
       for (let i = 0; i < segs; i++) {
         const a = bb + i * 2;
@@ -2852,8 +2995,9 @@ function buildGrass(blades: ReturnType<typeof genGrass>, lod: number, pieces: Pi
     }
   }
   if (!mb.count) return [];
-  const m = new THREE.Mesh(mb.build(), solidStyle() ? mats.solid : mats.grass);
-  m.name = 'Grass';
+  const solidTex = solidStyle() && !!P.tSolidTex;
+  const m = new THREE.Mesh(mb.build(), solidTex ? mats.solidGrass : solidStyle() ? mats.solid : mats.grass);
+  m.name = solidTex ? 'SolidGrass' : 'Grass';
   return [m];
 }
 
@@ -7306,7 +7450,23 @@ function updateStats(s: { tris: number; verts: number }) {
   if (current) current.traverse((o: any) => { if (o.isMesh) mset.add(o.userData.origMat || o.material); });
   let tex = 'none';
   if (cards) tex = `${a.W}×${a.H}`;
-  else if (P.mode === 'rock' && P.rUseTex) tex = '512²';
+  else if (P.mode === 'rock' && P.rUseTex && mats.rock.map?.image) {
+    const im = mats.rock.map.image as { width?: number; height?: number };
+    tex = im.width && im.height ? `${im.width}×${im.height}` : '512²';
+  } else if (P.mode === 'rock' && P.rUseTex) tex = '512²';
+  else if (solidStyle() && P.tSolidTex) {
+    const activeMap =
+      P.mode === 'grass'
+        ? mats.solidGrass.map
+        : P.mode === 'bush'
+          ? mats.solidTex.map
+          : P.mode === 'tree'
+            ? mats.solidTex.map || mats.bark.map
+            : null;
+    const im = activeMap?.image as { width?: number; height?: number } | undefined;
+    if (im?.width && im?.height) tex = `${im.width}×${im.height}`;
+    else if (activeMap) tex = P.texPreview ? `${P.texMax}²` : 'tex';
+  }
   let groupCount = 0;
   let groupTris = 0;
   if (groupMode && groupMode.items.size) {
@@ -7794,6 +7954,21 @@ export async function setSheet(img: HTMLImageElement, name: string, key: 'grass'
     const r = splitImage(img, P);
     const na = makeAtlas(name, r.W, r.H, r.data, r.pieces, img);
     setBase(key, na);
+    if (key === 'leaf') {
+      if (state.solidLeafTex) state.solidLeafTex.dispose();
+      clearLeafPBR();
+      state.solidLeafTex = finishTex(new THREE.Texture(img), true, true);
+    } else if (key === 'grass') {
+      if (state.solidGrassTex) state.solidGrassTex.dispose();
+      clearGrassPBR();
+      const t = finishTex(new THREE.Texture(img), false, true);
+      t.wrapS = THREE.RepeatWrapping;
+      t.wrapT = THREE.ClampToEdgeWrapping;
+      state.solidGrassTex = t;
+      state.grassCustom = true;
+      state.solidGrassBuilt = null;
+    }
+    if (solidStyle() && P.mode !== 'rock' && P.mode !== 'nodes') P.tSolidTex = true;
     if (key === 'grass' && r.pieces.length > 1) P.gUseAspect = true;
     needFrame = true;
     notify();
@@ -7812,6 +7987,42 @@ export async function resplit() {
       note(err.message);
     }
   }
+}
+
+function clearLeafPBR() {
+  if (state.leafNormalTex) {
+    state.leafNormalTex.dispose();
+    state.leafNormalTex = null;
+  }
+  if (state.leafRoughnessTex) {
+    state.leafRoughnessTex.dispose();
+    state.leafRoughnessTex = null;
+  }
+  if (state.leafAoTex) {
+    state.leafAoTex.dispose();
+    state.leafAoTex = null;
+  }
+  delete ed.images.leafNormal;
+  delete ed.images.leafRoughness;
+  delete ed.images.leafAo;
+}
+
+function clearGrassPBR() {
+  if (state.grassNormalTex) {
+    state.grassNormalTex.dispose();
+    state.grassNormalTex = null;
+  }
+  if (state.grassRoughnessTex) {
+    state.grassRoughnessTex.dispose();
+    state.grassRoughnessTex = null;
+  }
+  if (state.grassAoTex) {
+    state.grassAoTex.dispose();
+    state.grassAoTex = null;
+  }
+  delete ed.images.grassNormal;
+  delete ed.images.grassRoughness;
+  delete ed.images.grassAo;
 }
 
 function clearBarkPBR() {
@@ -7857,6 +8068,7 @@ export async function setBark(img: HTMLImageElement) {
   clearBarkPBR();
   state.bark = t;
   state.barkCustom = true;
+  if (solidStyle() && P.mode === 'tree') P.tSolidTex = true;
   schedule();
   notify();
 }
@@ -8935,6 +9147,16 @@ const rtFromState = (): RuntimeResources => ({
   rockNormalTex: state.rockNormalTex,
   rockRoughnessTex: state.rockRoughnessTex,
   rockAoTex: state.rockAoTex,
+  solidLeafTex: state.solidLeafTex,
+  leafNormalTex: state.leafNormalTex,
+  leafRoughnessTex: state.leafRoughnessTex,
+  leafAoTex: state.leafAoTex,
+  solidGrassTex: state.solidGrassTex,
+  solidGrassBuilt: state.solidGrassBuilt,
+  grassCustom: state.grassCustom,
+  grassNormalTex: state.grassNormalTex,
+  grassRoughnessTex: state.grassRoughnessTex,
+  grassAoTex: state.grassAoTex,
   coreTex: state.coreTex,
   leafMesh: state.leafMesh,
 });
@@ -8954,6 +9176,16 @@ function applyRT(rt: RuntimeResources) {
   state.rockNormalTex = rt.rockNormalTex || null;
   state.rockRoughnessTex = rt.rockRoughnessTex || null;
   state.rockAoTex = rt.rockAoTex || null;
+  state.solidLeafTex = rt.solidLeafTex || null;
+  state.leafNormalTex = rt.leafNormalTex || null;
+  state.leafRoughnessTex = rt.leafRoughnessTex || null;
+  state.leafAoTex = rt.leafAoTex || null;
+  state.solidGrassTex = rt.solidGrassTex || null;
+  state.solidGrassBuilt = rt.solidGrassBuilt || null;
+  state.grassCustom = !!rt.grassCustom;
+  state.grassNormalTex = rt.grassNormalTex || null;
+  state.grassRoughnessTex = rt.grassRoughnessTex || null;
+  state.grassAoTex = rt.grassAoTex || null;
   state.coreTex = rt.coreTex || null;
   state.leafMesh = rt.leafMesh || null;
 }
@@ -9014,6 +9246,16 @@ export function ensureRuntime(a: AssetRecord): Promise<RuntimeResources> {
       rockNormalTex: null,
       rockRoughnessTex: null,
       rockAoTex: null,
+      solidLeafTex: null,
+      leafNormalTex: null,
+      leafRoughnessTex: null,
+      leafAoTex: null,
+      solidGrassTex: null,
+      solidGrassBuilt: null,
+      grassCustom: false,
+      grassNormalTex: null,
+      grassRoughnessTex: null,
+      grassAoTex: null,
       coreTex: null,
       leafMesh: null,
     };
@@ -9021,8 +9263,54 @@ export function ensureRuntime(a: AssetRecord): Promise<RuntimeResources> {
       const r = splitImage(img, prm);
       return makeAtlas(name, r.W, r.H, r.data, r.pieces, img);
     };
-    rt.baseGrass = im.grass ? mk(await loadDataImage(im.grass), 'saved image') : makeGrassAtlas();
-    rt.baseLeaf = im.leaf ? mk(await loadDataImage(im.leaf), 'saved image') : makeLeafAtlas(prm.tLeafSheet);
+    if (im.grass) {
+      const grassImg = await loadDataImage(im.grass);
+      rt.baseGrass = mk(grassImg, 'saved image');
+      const gt = finishTex(new THREE.Texture(grassImg), false, true);
+      gt.wrapS = THREE.RepeatWrapping;
+      gt.wrapT = THREE.ClampToEdgeWrapping;
+      rt.solidGrassTex = gt;
+      rt.grassCustom = true;
+    } else {
+      rt.baseGrass = makeGrassAtlas();
+    }
+    if (im.leaf) {
+      const leafImg = await loadDataImage(im.leaf);
+      rt.baseLeaf = mk(leafImg, 'saved image');
+      rt.solidLeafTex = finishTex(new THREE.Texture(leafImg), true, true);
+    } else {
+      rt.baseLeaf = makeLeafAtlas(prm.tLeafSheet);
+    }
+    if (im.leafNormal) {
+      rt.leafNormalTex = finishTex(new THREE.Texture(await loadDataImage(im.leafNormal)), true, false);
+    }
+    if (im.leafRoughness) {
+      rt.leafRoughnessTex = finishTex(new THREE.Texture(await loadDataImage(im.leafRoughness)), true, false);
+    }
+    if (im.leafAo) {
+      const t = finishTex(new THREE.Texture(await loadDataImage(im.leafAo)), true, false);
+      t.channel = 0;
+      rt.leafAoTex = t;
+    }
+    if (im.grassNormal) {
+      const t = finishTex(new THREE.Texture(await loadDataImage(im.grassNormal)), false, false);
+      t.wrapS = THREE.RepeatWrapping;
+      t.wrapT = THREE.ClampToEdgeWrapping;
+      rt.grassNormalTex = t;
+    }
+    if (im.grassRoughness) {
+      const t = finishTex(new THREE.Texture(await loadDataImage(im.grassRoughness)), false, false);
+      t.wrapS = THREE.RepeatWrapping;
+      t.wrapT = THREE.ClampToEdgeWrapping;
+      rt.grassRoughnessTex = t;
+    }
+    if (im.grassAo) {
+      const t = finishTex(new THREE.Texture(await loadDataImage(im.grassAo)), false, false);
+      t.wrapS = THREE.RepeatWrapping;
+      t.wrapT = THREE.ClampToEdgeWrapping;
+      t.channel = 0;
+      rt.grassAoTex = t;
+    }
     if (im.bark) {
       const t = new THREE.Texture(await loadDataImage(im.bark));
       finishTex(t, true);
@@ -9114,6 +9402,14 @@ function disposeRT(rt: RuntimeResources | undefined) {
     rt.rockNormalTex,
     rt.rockRoughnessTex,
     rt.rockAoTex,
+    rt.solidLeafTex,
+    rt.leafNormalTex,
+    rt.leafRoughnessTex,
+    rt.leafAoTex,
+    rt.solidGrassTex,
+    rt.grassNormalTex,
+    rt.grassRoughnessTex,
+    rt.grassAoTex,
     rt.coreTex,
   ]) {
     if (t && !seen.has(t)) {
@@ -9593,6 +9889,16 @@ export function newAsset() {
       rockNormalTex: null,
       rockRoughnessTex: null,
       rockAoTex: null,
+      solidLeafTex: null,
+      leafNormalTex: null,
+      leafRoughnessTex: null,
+      leafAoTex: null,
+      solidGrassTex: null,
+      solidGrassBuilt: null,
+      grassCustom: false,
+      grassNormalTex: null,
+      grassRoughnessTex: null,
+      grassAoTex: null,
       coreTex: null,
     });
     ed = { id: null, images: {}, created: 0, draft: false };
@@ -9977,6 +10283,7 @@ export async function applyTextureToAsset(
       ed.images.barkNormal = normalUrl;
       ed.images.barkRoughness = roughnessUrl;
       ed.images.barkAo = aoUrl;
+      if (solidStyle() && !opts?.refresh && P.mode === 'tree') P.tSolidTex = true;
     } else {
       P.rUseTex = true;
       if (state.rockTex) state.rockTex.dispose();
@@ -10012,23 +10319,84 @@ export async function applyTextureToAsset(
     if (R && old && old.pieces.length === na.pieces.length) applyPieceSettings(na, old.pieces.map(snapPiece));
   };
   if (target === 'grass') {
+    const normalUrl = res.channelDataUrls.normal || res.channels.normal.toDataURL('image/png');
+    const roughnessUrl = res.channelDataUrls.roughness || res.channels.roughness.toDataURL('image/png');
+    const aoUrl = res.channelDataUrls.ao || res.channels.ao.toDataURL('image/png');
+    const [normalImg, roughnessImg, aoImg] = await Promise.all([
+      loadDataImage(normalUrl),
+      loadDataImage(roughnessUrl),
+      loadDataImage(aoUrl),
+    ]);
+    if (stale()) return false;
     modeChanged = !R && P.mode !== 'grass';
-    flags({ mode: 'grass', style: 'cards', split: true, clumpOn: false });
+    if (solidStyle()) {
+      flags({ mode: 'grass', tSolidTex: true, clumpOn: false });
+    } else {
+      flags({ mode: 'grass', style: 'cards', split: true, clumpOn: false });
+    }
     const r = splitImage(img, P);
     const na = makeAtlas(rec.name, r.W, r.H, r.data, r.pieces, img);
     keepPieces('grass', na);
     setBase('grass', na);
+    if (state.solidGrassTex) state.solidGrassTex.dispose();
+    clearGrassPBR();
+    const gt = finishTex(new THREE.Texture(img), false, true);
+    gt.wrapS = THREE.RepeatWrapping;
+    gt.wrapT = THREE.ClampToEdgeWrapping;
+    state.solidGrassTex = gt;
+    state.grassCustom = true;
+    state.solidGrassBuilt = null;
+    const gn = finishTex(new THREE.Texture(normalImg), false, false);
+    gn.wrapS = THREE.RepeatWrapping;
+    gn.wrapT = THREE.ClampToEdgeWrapping;
+    state.grassNormalTex = gn;
+    const gr = finishTex(new THREE.Texture(roughnessImg), false, false);
+    gr.wrapS = THREE.RepeatWrapping;
+    gr.wrapT = THREE.ClampToEdgeWrapping;
+    state.grassRoughnessTex = gr;
+    const ga = finishTex(new THREE.Texture(aoImg), false, false);
+    ga.wrapS = THREE.RepeatWrapping;
+    ga.wrapT = THREE.ClampToEdgeWrapping;
+    ga.channel = 0;
+    state.grassAoTex = ga;
     ed.images.grass = albedoUrl;
+    ed.images.grassNormal = normalUrl;
+    ed.images.grassRoughness = roughnessUrl;
+    ed.images.grassAo = aoUrl;
     if (r.pieces.length > 1) P.gUseAspect = true;
   } else if (target === 'leaf') {
+    const normalUrl = res.channelDataUrls.normal || res.channels.normal.toDataURL('image/png');
+    const roughnessUrl = res.channelDataUrls.roughness || res.channels.roughness.toDataURL('image/png');
+    const aoUrl = res.channelDataUrls.ao || res.channels.ao.toDataURL('image/png');
+    const [normalImg, roughnessImg, aoImg] = await Promise.all([
+      loadDataImage(normalUrl),
+      loadDataImage(roughnessUrl),
+      loadDataImage(aoUrl),
+    ]);
+    if (stale()) return false;
     modeChanged = !R && (P.mode === 'grass' || P.mode === 'rock');
     if (modeChanged) P.mode = 'bush';
-    flags({ style: 'cards', split: true, clumpOn: false });
+    if (solidStyle()) {
+      flags({ tSolidTex: true });
+    } else {
+      flags({ style: 'cards', split: true, clumpOn: false });
+    }
     const r = splitImage(img, P);
     const na = makeAtlas(rec.name, r.W, r.H, r.data, r.pieces, img);
     keepPieces('leaf', na);
     setBase('leaf', na);
+    if (state.solidLeafTex) state.solidLeafTex.dispose();
+    clearLeafPBR();
+    state.solidLeafTex = finishTex(new THREE.Texture(img), true, true);
+    state.leafNormalTex = finishTex(new THREE.Texture(normalImg), true, false);
+    state.leafRoughnessTex = finishTex(new THREE.Texture(roughnessImg), true, false);
+    const la = finishTex(new THREE.Texture(aoImg), true, false);
+    la.channel = 0;
+    state.leafAoTex = la;
     ed.images.leaf = albedoUrl;
+    ed.images.leafNormal = normalUrl;
+    ed.images.leafRoughness = roughnessUrl;
+    ed.images.leafAo = aoUrl;
   } else if (target === 'clump') {
     modeChanged = !R && P.mode === 'rock';
     if (modeChanged) P.mode = 'bush';
@@ -10395,6 +10763,34 @@ export function collectStudioImages(opts: { includeRender?: boolean } = {}): Stu
     );
   }
 
+  const solidLeafUrl = imgLikeToDataUrl((state.solidLeafTex || state.skirtTex)?.image);
+  if (solidLeafUrl) {
+    pushItem(
+      {
+        id: 'live:solid-leaf',
+        label: 'Active Foliage Texture',
+        category: 'Studio Live',
+        sublabel: state.solidLeafTex ? 'Custom Foliage' : P.tLeafSheet,
+        dataUrl: solidLeafUrl,
+      },
+      'live'
+    );
+  }
+
+  const solidGrassUrl = imgLikeToDataUrl(state.solidGrassTex?.image);
+  if (solidGrassUrl) {
+    pushItem(
+      {
+        id: 'live:solid-grass',
+        label: 'Active Grass Texture',
+        category: 'Studio Live',
+        sublabel: state.grassCustom ? 'Custom Grass' : 'Procedural Grass',
+        dataUrl: solidGrassUrl,
+      },
+      'live'
+    );
+  }
+
   if (opts.includeRender) {
     try {
       const renderUrl = makeThumb();
@@ -10415,7 +10811,13 @@ export function collectStudioImages(opts: { includeRender?: boolean } = {}): Stu
 
   const mapLabels: [keyof AssetImages, string][] = [
     ['grass', 'Grass Atlas'],
+    ['grassNormal', 'Grass Normal'],
+    ['grassRoughness', 'Grass Roughness'],
+    ['grassAo', 'Grass AO'],
     ['leaf', 'Leaf Atlas'],
+    ['leafNormal', 'Leaf Normal'],
+    ['leafRoughness', 'Leaf Roughness'],
+    ['leafAo', 'Leaf AO'],
     ['bark', 'Bark Albedo'],
     ['barkNormal', 'Bark Normal'],
     ['barkRoughness', 'Bark Roughness'],
@@ -11308,6 +11710,21 @@ export const actions = {
     const k = atlasKey();
     delete ed.images[k];
     dropTexLink(k);
+    if (k === 'leaf') {
+      if (state.solidLeafTex) {
+        state.solidLeafTex.dispose();
+        state.solidLeafTex = null;
+      }
+      clearLeafPBR();
+    } else {
+      if (state.solidGrassTex) {
+        state.solidGrassTex.dispose();
+        state.solidGrassTex = null;
+      }
+      state.grassCustom = false;
+      state.solidGrassBuilt = null;
+      clearGrassPBR();
+    }
     setBase(k, k === 'leaf' ? makeLeafAtlas(P.tLeafSheet) : makeGrassAtlas());
     notify();
     schedule();
@@ -11519,7 +11936,18 @@ export function setType(v: ForgeMode) {
 
 export function setStyle(v: ForgeStyle) {
   P.style = v;
-  P.rUseTex = P.style === 'cards';
+  if (v === 'cards') {
+    P.rUseTex = true;
+  } else if (!ed.images.rock && !ed.texLinks?.rock && !ROCK_PRESETS[uiState.rockPreset]?.rUseTex) {
+    P.rUseTex = false;
+  }
+  if (v !== 'cards' && P.mode !== 'rock' && P.mode !== 'nodes') {
+    const hasCustom =
+      (P.mode === 'tree' && (state.barkCustom || !!state.solidLeafTex)) ||
+      (P.mode === 'bush' && !!state.solidLeafTex) ||
+      (P.mode === 'grass' && state.grassCustom);
+    if (hasCustom) P.tSolidTex = true;
+  }
   needFrame = true;
   notify();
   schedule();
@@ -11545,6 +11973,11 @@ export const SECTIONS: SectionDef[] = [
         onChange: (v) => {
           delete ed.images.leaf;
           dropTexLink('leaf');
+          clearLeafPBR();
+          if (state.solidLeafTex) {
+            state.solidLeafTex.dispose();
+            state.solidLeafTex = null;
+          }
           setLeafBase(makeLeafAtlas(v));
         },
       }),
@@ -12191,6 +12624,37 @@ export const SECTIONS: SectionDef[] = [
     ],
   },
   {
+    id: 'solidtex',
+    title: 'Textures',
+    show: () => isSolid() && !isRock() && !isNodes(),
+    open: true,
+    controls: [
+      BO('tSolidTex', 'Use textures'),
+      OP('tLeafSheet', 'Built-in foliage texture', SHEETS, {
+        show: () => P.tSolidTex && (P.mode === 'tree' || P.mode === 'bush'),
+        onChange: (v) => {
+          delete ed.images.leaf;
+          dropTexLink('leaf');
+          clearLeafPBR();
+          if (state.solidLeafTex) {
+            state.solidLeafTex.dispose();
+            state.solidLeafTex = null;
+          }
+          setLeafBase(makeLeafAtlas(v));
+        },
+      }),
+      AC('loadCard', 'Load foliage image…', actions.loadCard, { show: () => P.mode === 'tree' || P.mode === 'bush' }),
+      AC('loadGrassImg', 'Load grass image…', actions.loadCard, { show: () => P.mode === 'grass' }),
+      AC('drawLeaf', 'Draw a leaf or blade…', () => actions.drawLeaf()),
+      AC('resetCard', 'Reset foliage / grass texture', actions.resetCard),
+      AC('loadBark', 'Load bark image…', actions.loadBark, { show: isTree }),
+      AC('resetBark', 'Reset bark texture', actions.resetBark, { show: isTree }),
+      SL('alphaCut', 'Alpha cutoff', 0.05, 0.95, 0.01, { show: () => P.tSolidTex && (P.mode !== 'grass' || state.grassCustom) }),
+      BO('alphaCov', 'Alpha to coverage (softer cutouts)', { show: () => P.tSolidTex && (P.mode !== 'grass' || state.grassCustom) }),
+      CO('tint', 'Texture tint', { show: () => P.tSolidTex && P.mode !== 'grass' }),
+    ],
+  },
+  {
     id: 'look',
     title: 'Low poly / stylized look',
     show: () => isSolid() && !isRock() && !isNodes(),
@@ -12200,7 +12664,6 @@ export const SECTIONS: SectionDef[] = [
       const t = () => P.mode === 'tree';
       const g = () => P.mode === 'grass';
       return [
-        BO('tSolidTex', 'Textured bark & foliage (PS1 / low-poly)', { show: tb }),
         CO('tLeafColor', 'Leaf colour (shadow)', { show: tb }),
         CO('tLeafColor2', 'Leaf colour (light)', { show: tb }),
         CO('tTrunkColor', 'Trunk colour', { show: t }),
