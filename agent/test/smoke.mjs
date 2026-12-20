@@ -1,0 +1,279 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import readline from 'node:readline';
+import { spawn, execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { JForgeClient } from '../src/client.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, '..', '..');
+const mcpBin = path.join(repoRoot, 'agent', 'bin', 'jforge-mcp.mjs');
+const cliBin = path.join(repoRoot, 'agent', 'bin', 'jforge-cli.mjs');
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jforge-smoke-'));
+
+function assertMagic(buf, expected, label) {
+  for (let i = 0; i < expected.length; i++) {
+    assert.equal(buf[i], expected[i], `${label}: byte ${i} expected 0x${expected[i].toString(16)}, got 0x${buf[i]?.toString(16)}`);
+  }
+}
+
+const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47];
+const ZIP_MAGIC = [0x50, 0x4b, 0x03, 0x04];
+const GLB_MAGIC = [0x67, 0x6c, 0x54, 0x46];
+
+async function testDesktopDiscoveryAndFallback() {
+  process.stdout.write('[1/4] Testing desktop discovery, token auth, and fallback...\n');
+  const token = 'smoke-desktop-token';
+  let seenAuth = null;
+  const server = http.createServer((req, res) => {
+    const auth = req.headers['x-jforge-token'];
+    if (req.method === 'GET' && req.url === '/ping') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, name: 'jforge-desktop', version: 1, auth: auth === token, ready: true }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/rpc') {
+      seenAuth = auth;
+      if (auth !== token) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'unauthorized' }));
+        return;
+      }
+      let raw = '';
+      req.on('data', (c) => (raw += c));
+      req.on('end', () => {
+        const body = JSON.parse(raw);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, result: { via: 'mock-desktop', method: body.method, params: body.params } }));
+      });
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const discoveryFile = path.join(tmpDir, 'agent-api.json');
+  fs.writeFileSync(discoveryFile, JSON.stringify({ port, token, pid: process.pid, version: 1 }));
+
+  const viaFile = new JForgeClient({ mode: 'auto', discoveryFile });
+  try {
+    const st = await viaFile.callTool('jforge_status', { checkEditors: false });
+    assert.equal(st.backend, 'desktop');
+    assert.equal(st.via, 'mock-desktop');
+    assert.equal(st.desktop.reachable, true);
+    assert.equal(st.desktop.port, port);
+    assert.equal(seenAuth, token);
+  } finally {
+    await viaFile.close();
+  }
+
+  const viaEnv = new JForgeClient({ mode: 'desktop', desktopUrl: `http://127.0.0.1:${port}`, desktopToken: token });
+  try {
+    const out = await viaEnv.rpc('status', { checkEditors: false });
+    assert.equal(out.backend, 'desktop');
+    assert.equal(out.result.via, 'mock-desktop');
+  } finally {
+    await viaEnv.close();
+  }
+
+  await new Promise((resolve) => server.close(resolve));
+
+  const fallback = new JForgeClient({ mode: 'auto', discoveryFile });
+  try {
+    const st = await fallback.callTool('jforge_status', { checkEditors: false });
+    assert.equal(st.backend, 'headless');
+    assert.equal(st.desktop.reachable, false);
+  } finally {
+    await fallback.close();
+  }
+}
+
+async function testHeadlessBackend() {
+  process.stdout.write('[2/4] Testing real headless Chromium backend...\n');
+  const client = new JForgeClient({ mode: 'headless' });
+  try {
+    const overview = await client.callTool('jforge_catalog', { section: 'overview' });
+    assert.ok(overview.modes.includes('tree'));
+    assert.ok(overview.presets.tree.includes('Oak'));
+    assert.ok(overview.geoTemplates.includes('Mossy Rock'));
+
+    const geoCat = await client.callTool('jforge_catalog', { section: 'geo' });
+    assert.ok(Array.isArray(geoCat.nodes) && geoCat.nodes.length > 0);
+
+    const paramCat = await client.callTool('jforge_catalog', { section: 'params', mode: 'tree' });
+    assert.ok(Array.isArray(paramCat.params) && paramCat.params.length > 0);
+
+    const created = await client.callTool('jforge_create_asset', {
+      mode: 'tree',
+      preset: 'Oak',
+      seed: 7,
+      params: { lodCount: 1 },
+    });
+    assert.equal(created.mode, 'tree');
+    assert.ok(created.stats.tris > 0, `Expected Oak tris > 0, got ${created.stats.tris}`);
+
+    const previewPath = path.join(tmpDir, 'oak_preview.png');
+    const preview = await client.callTool('jforge_render_preview', {
+      angle: '3/4',
+      size: 256,
+      outPath: previewPath,
+    });
+    assert.equal(preview.mimeType, 'image/png');
+    assert.equal(preview.width, 256);
+    assertMagic(Buffer.from(preview.base64, 'base64'), PNG_MAGIC, 'preview base64');
+    assertMagic(fs.readFileSync(previewPath), PNG_MAGIC, 'preview file');
+
+    const glbPath = path.join(tmpDir, 'oak.glb');
+    const glbRes = await client.callTool('jforge_export', { format: 'glb', outPath: glbPath });
+    assert.equal(glbRes.mimeType, 'model/gltf-binary');
+    assert.equal('base64' in glbRes, false);
+    assertMagic(fs.readFileSync(glbPath), GLB_MAGIC, 'oak.glb');
+
+    const godotPath = path.join(tmpDir, 'oak_godot.zip');
+    const godotRes = await client.callTool('jforge_export', { format: 'godot_zip', outPath: godotPath });
+    assert.equal(godotRes.mimeType, 'application/zip');
+    assertMagic(fs.readFileSync(godotPath), ZIP_MAGIC, 'oak_godot.zip');
+
+    const geoRes = await client.callTool('jforge_set_geo_graph', { template: 'Mossy Rock' });
+    assert.equal(geoRes.geoEval.ok, true, `geoEval errors: ${JSON.stringify(geoRes.geoEval.errors)}`);
+    assert.ok(geoRes.stats.tris > 0, `Expected Mossy Rock tris > 0, got ${geoRes.stats.tris}`);
+
+    const tex = await client.callTool('jforge_create_texture', { template: 'Oak Bark', applyTo: 'bark' });
+    assert.ok(tex.id);
+
+    const texZipPath = path.join(tmpDir, 'oak_bark_textures.zip');
+    const texRes = await client.callTool('jforge_export', {
+      format: 'texture_pack',
+      textureId: tex.id,
+      textureSize: 128,
+      outPath: texZipPath,
+    });
+    assert.equal(texRes.mimeType, 'application/zip');
+    assertMagic(fs.readFileSync(texZipPath), ZIP_MAGIC, 'texture_pack.zip');
+  } finally {
+    await client.close();
+  }
+}
+
+async function testMcpServer() {
+  process.stdout.write('[3/4] Testing MCP stdio server...\n');
+  const proc = spawn(process.execPath, [mcpBin, '--mode', 'headless'], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  let stderr = '';
+  proc.stderr.on('data', (c) => (stderr += c.toString('utf8')));
+
+  const responses = new Map();
+  const waiters = new Map();
+  const rl = readline.createInterface({ input: proc.stdout });
+  rl.on('line', (line) => {
+    const msg = JSON.parse(line);
+    if (msg.id !== undefined && msg.id !== null) {
+      responses.set(msg.id, msg);
+      const w = waiters.get(msg.id);
+      if (w) {
+        waiters.delete(msg.id);
+        w(msg);
+      }
+    }
+  });
+
+  const rpc = (id, method, params) =>
+    new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error(`MCP timeout waiting for ${method}. stderr:\n${stderr}`)), 60000);
+      waiters.set(id, (msg) => {
+        clearTimeout(t);
+        if (msg.error) reject(new Error(`MCP error: ${JSON.stringify(msg.error)}`));
+        else resolve(msg.result);
+      });
+      proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+    });
+
+  const init = await rpc(1, 'initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'smoke', version: '1' } });
+  assert.equal(init.serverInfo.name, 'jforge-mcp');
+  proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
+
+  const toolsList = await rpc(2, 'tools/list', {});
+  assert.equal(toolsList.tools.length, 13, `Expected 13 tools, got ${toolsList.tools.length}`);
+
+  const createRes = await rpc(3, 'tools/call', {
+    name: 'jforge_create_asset',
+    arguments: { mode: 'tree', preset: 'Oak', seed: 7 },
+  });
+  assert.ok(!createRes.isError, `MCP create failed: ${JSON.stringify(createRes)}`);
+
+  const prevRes = await rpc(4, 'tools/call', {
+    name: 'jforge_render_preview',
+    arguments: { angle: '3/4', size: 128 },
+  });
+  assert.ok(!prevRes.isError, `MCP preview failed: ${JSON.stringify(prevRes)}`);
+  const imgBlock = prevRes.content.find((c) => c.type === 'image');
+  assert.ok(imgBlock, 'Expected MCP image block in jforge_render_preview response');
+  assert.equal(imgBlock.mimeType, 'image/png');
+  assertMagic(Buffer.from(imgBlock.data, 'base64'), PNG_MAGIC, 'MCP preview image');
+
+  const textBlock = prevRes.content.find((c) => c.type === 'text');
+  assert.ok(textBlock);
+  const meta = JSON.parse(textBlock.text);
+  assert.equal('base64' in meta, false, 'Text block must not duplicate base64');
+
+  const exitCode = await new Promise((resolve) => {
+    proc.once('exit', (code) => resolve(code));
+    proc.stdin.end();
+  });
+  rl.close();
+  assert.equal(exitCode, 0, `Expected MCP exit 0, got ${exitCode}. stderr:\n${stderr}`);
+}
+
+function testCli() {
+  process.stdout.write('[4/4] Testing jforge-cli...\n');
+  const biomesRaw = execFileSync(process.execPath, [cliBin, '--mode', 'headless', 'catalog', '--section', 'biomes'], {
+    encoding: 'utf8',
+    timeout: 60000,
+  });
+  const biomes = JSON.parse(biomesRaw);
+  assert.ok(Array.isArray(biomes.biomes) && biomes.biomes.length >= 5);
+
+  const cliDataDir = path.join(tmpDir, 'cli-data');
+  const createRaw = execFileSync(
+    process.execPath,
+    [cliBin, '--mode', 'headless', '--data-dir', cliDataDir, 'create', '--mode', 'rock', '--preset', 'Boulder', '--params', '{"lodCount":1}'],
+    { encoding: 'utf8', timeout: 60000 }
+  );
+  const created = JSON.parse(createRaw);
+  assert.equal(created.mode, 'rock');
+  assert.ok(created.stats.tris > 0);
+
+  const outGlb = path.join(tmpDir, 'cli_boulder.glb');
+  const exportRaw = execFileSync(
+    process.execPath,
+    [cliBin, '--mode', 'headless', '--data-dir', cliDataDir, 'export', '--format', 'glb', '--out', outGlb],
+    { encoding: 'utf8', timeout: 60000 }
+  );
+  const exported = JSON.parse(exportRaw);
+  assert.equal(exported.savedPath, path.resolve(outGlb));
+  assertMagic(fs.readFileSync(outGlb), GLB_MAGIC, 'cli_boulder.glb');
+}
+
+async function run() {
+  try {
+    await testDesktopDiscoveryAndFallback();
+    await testHeadlessBackend();
+    await testMcpServer();
+    testCli();
+    process.stdout.write('All agent smoke tests passed!\n');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+run().catch((err) => {
+  process.stderr.write(`Smoke test failed: ${err?.stack || err}\n`);
+  process.exit(1);
+});

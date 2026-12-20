@@ -1113,7 +1113,7 @@ export function splitImage(
 }
 
 /* ------------------------------------------------- PNG / GLB / ZIP */
-async function encodePNG(W: number, H: number, rgba: Uint8Array) {
+export async function encodePNG(W: number, H: number, rgba: Uint8Array) {
   const stride = W * 4 + 1;
   const raw = new Uint8Array(stride * H);
   for (let y = 0; y < H; y++) raw.set(rgba.subarray(y * W * 4, (y + 1) * W * 4), y * stride + 1);
@@ -6125,7 +6125,7 @@ function makePreviewMat(o: any, mode: ViewMode) {
   return m;
 }
 
-function restoreView(root: THREE.Object3D | null) {
+export function restoreView(root: THREE.Object3D | null) {
   if (!root) return;
   const lines: THREE.Object3D[] = [];
   const meshes: THREE.Mesh[] = [];
@@ -6145,10 +6145,9 @@ function restoreView(root: THREE.Object3D | null) {
   }
 }
 
-function applyViewMode(root: THREE.Object3D | null) {
+export function applyViewMode(root: THREE.Object3D | null, mode: ViewMode = viewState.mode) {
   if (!root) return;
   restoreView(root);
-  const mode = viewState.mode;
   if (mode === 'shaded') return;
   const meshes: THREE.Mesh[] = [];
   root.traverse((o: any) => {
@@ -6857,7 +6856,7 @@ function pickImageFile(onPicked: (f: File) => void) {
 
 /* ----------------------------------------------------------- export */
 export const exporter = new GLTFExporter();
-const safeName = (n: string) =>
+export const safeName = (n: string) =>
   String(n)
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -6974,7 +6973,7 @@ function deliver(files: { name: string; data: Uint8Array }[], zipName: string) {
 }
 
 /* ---- Godot ---- */
-export async function godotInputForCurrent(): Promise<GodotAssetInput> {
+export async function godotInputForCurrent(collisionOverride?: CollisionMode): Promise<GodotAssetInput> {
   const meta = { height: 1, tris: [] as number[], width: 0 };
   const files = await exportFiles(null, '', meta, true);
   const out: GodotAssetInput = { name: P.name, lods: files, height: meta.height, wind: P.mode !== 'rock', tris: meta.tris, nearest: nearestOn() };
@@ -6996,17 +6995,17 @@ export async function godotInputForCurrent(): Promise<GodotAssetInput> {
   // Godot's Camera3D defaults to a 75° vertical field of view. Size by the larger of height and width,
   // so low, wide assets (grass patches, rocks) do not switch at arm's length.
   if (meta.tris.length > 1) out.lodDistances = lodSwitches(Math.max(meta.height, meta.width || 0), meta.tris, 75, out.impostor?.begin ?? Infinity).metres;
-  out.colliders = collidersForCurrent(loadGodotSettings().collision);
+  out.colliders = collidersForCurrent(collisionOverride ?? loadGodotSettings().collision);
   return out;
 }
 
-export async function godotInputsForGroup(): Promise<GodotAssetInput[]> {
+export async function godotInputsForGroup(collisionOverride?: CollisionMode): Promise<GodotAssetInput[]> {
   if (!groupMode) return [];
   flushSave();
   const out: GodotAssetInput[] = [];
   for (const m of groupMode.group.members) {
     const a = lib.assets.get(m.assetId);
-    if (a) out.push(await withAsset(a, () => godotInputForCurrent()));
+    if (a) out.push(await withAsset(a, () => godotInputForCurrent(collisionOverride)));
   }
   return out;
 }
@@ -7018,7 +7017,7 @@ export async function bridgeInputForCurrent(merged: boolean): Promise<BridgeAsse
   return { name: P.name, lods, height: meta.height, tris: meta.tris, screen: lodSwitches(meta.height, meta.tris).screen, mode: P.mode };
 }
 
-async function bridgeInputsForGroup(merged: boolean): Promise<BridgeAsset[]> {
+export async function bridgeInputsForGroup(merged: boolean): Promise<BridgeAsset[]> {
   if (!groupMode) return [];
   flushSave();
   const out: BridgeAsset[] = [];
@@ -7103,19 +7102,17 @@ export function collidersForCurrent(mode: CollisionMode) {
 }
 
 /**
- * Every LOD in one GLB, one glTF scene per level (scene 0 = LOD0, the default scene), with
- * shared materials and textures, plus lod.json with switch points and triangle counts.
- * After ProcThreeTree's "One GLB · shared textures" bundle.
+ * Builds one GLB with one glTF scene per LOD level (scene 0 = LOD0), plus lod.json and
+ * optional collision.json, returned as raw zip bytes.
  */
-export async function exportLODBundle() {
-  busy(true);
+export async function buildLODBundleZip(): Promise<{ name: string; data: Uint8Array; tris: number[] }> {
+  syncMaterials(false);
+  const base = safeName(P.name);
+  const scenes: THREE.Scene[] = [];
+  const tris: number[] = [];
+  let height = 1;
+  let size = 1;
   try {
-    syncMaterials(false);
-    const base = safeName(P.name);
-    const scenes: THREE.Scene[] = [];
-    const tris: number[] = [];
-    let height = 1;
-    let size = 1;
     for (let l = 0; l < P.lodCount; l++) {
       const o = buildObject(l);
       if (P.mode !== 'rock') addWindData(o, skeletonOf.get(o));
@@ -7133,8 +7130,6 @@ export async function exportLODBundle() {
     }
     const buf = (await exporter.parseAsync(scenes as any, { binary: true })) as ArrayBuffer;
     const glb = new Uint8Array(await patchGLB(buf, 0));
-    for (const sc of scenes) sc.traverse((x: any) => x.geometry && x.geometry.dispose());
-    if (P.texPreview) syncMaterials();
     const sw = lodSwitches(size, tris);
     const plan = {
       version: 1,
@@ -7159,8 +7154,25 @@ export async function exportLODBundle() {
     ];
     const col = collidersForCurrent('limbs');
     if (col) files.push({ name: 'collision.json', data: new TextEncoder().encode(JSON.stringify(col, null, 1)) });
-    download(makeZip(files), base + '_LOD_bundle.zip');
-    note(`One GLB with ${tris.length} LOD scene${tris.length > 1 ? 's' : ''}, plus lod.json.`);
+    const zip = makeZip(files);
+    return { name: base + '_LOD_bundle.zip', data: new Uint8Array(await zip.arrayBuffer()), tris };
+  } finally {
+    for (const sc of scenes) sc.traverse((x: any) => x.geometry && x.geometry.dispose());
+    if (P.texPreview) syncMaterials();
+  }
+}
+
+/**
+ * Every LOD in one GLB, one glTF scene per level (scene 0 = LOD0, the default scene), with
+ * shared materials and textures, plus lod.json with switch points and triangle counts.
+ * After ProcThreeTree's "One GLB · shared textures" bundle.
+ */
+export async function exportLODBundle() {
+  busy(true);
+  try {
+    const bundle = await buildLODBundleZip();
+    download(new Blob([bundle.data as BlobPart], { type: 'application/zip' }), bundle.name);
+    note(`One GLB with ${bundle.tris.length} LOD scene${bundle.tris.length > 1 ? 's' : ''}, plus lod.json.`);
   } catch (err: any) {
     note('Export failed: ' + (err?.message || err));
   } finally {
@@ -7168,13 +7180,11 @@ export async function exportLODBundle() {
   }
 }
 
-/** One skinned GLB (LOD 0) with bones along the branches and a looping `Wind` animation. */
-export async function exportSkinned() {
+/** Builds one skinned GLB (LOD 0) with bones along the branches and a looping `Wind` animation. */
+export async function buildSkinnedGLB(): Promise<{ name: string; data: Uint8Array; bones: number }> {
   if (P.mode !== 'tree') {
-    note('Skinned export works on trees.');
-    return;
+    throw new Error('Skinned export works on trees.');
   }
-  busy(true);
   let keep: THREE.Object3D | null = null;
   try {
     syncMaterials(false);
@@ -7192,13 +7202,27 @@ export async function exportSkinned() {
     root.name = safeName(P.name);
     const buf = (await exporter.parseAsync(root, { binary: true, animations: [clip] } as any)) as ArrayBuffer;
     const glb = new Uint8Array(await patchGLB(buf, 0));
-    download(new Blob([glb as BlobPart], { type: 'model/gltf-binary' }), safeName(P.name) + '_skinned.glb');
-    note(`Skinned GLB: ${bones} bones and a ${P.rigLoop} s Wind loop.`);
-  } catch (err: any) {
-    note('Skinned export failed: ' + (err?.message || err));
+    return { name: safeName(P.name) + '_skinned.glb', data: glb, bones };
   } finally {
     keep?.traverse((x: any) => x.geometry && x.geometry.dispose());
     if (P.texPreview) syncMaterials();
+  }
+}
+
+/** One skinned GLB (LOD 0) with bones along the branches and a looping `Wind` animation. */
+export async function exportSkinned() {
+  if (P.mode !== 'tree') {
+    note('Skinned export works on trees.');
+    return;
+  }
+  busy(true);
+  try {
+    const out = await buildSkinnedGLB();
+    download(new Blob([out.data as BlobPart], { type: 'model/gltf-binary' }), out.name);
+    note(`Skinned GLB: ${out.bones} bones and a ${P.rigLoop} s Wind loop.`);
+  } catch (err: any) {
+    note('Skinned export failed: ' + (err?.message || err));
+  } finally {
     busy(false);
   }
 }
@@ -8192,6 +8216,133 @@ function makeThumbInner() {
   const url = renderThumb(o);
   disposeObj(o);
   return url;
+}
+
+let previewCtx: {
+  r: THREE.WebGLRenderer;
+  sc: THREE.Scene;
+  cam: THREE.PerspectiveCamera;
+  d: THREE.DirectionalLight;
+  gm: THREE.Mesh;
+} | null = null;
+
+function getPreviewCtx(size: number) {
+  if (!previewCtx) {
+    const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    r.setPixelRatio(1);
+    r.setSize(size, size);
+    r.toneMapping = THREE.ACESFilmicToneMapping;
+    const sc = new THREE.Scene();
+    sc.background = new THREE.Color('#1A1D21');
+    sc.add(new THREE.HemisphereLight('#e6ecf3', '#3a4048', 1.25));
+    const d = new THREE.DirectionalLight('#fff4e0', 2.4);
+    sc.add(d, d.target);
+    const cam = new THREE.PerspectiveCamera(38, 1, 0.01, 500);
+    const gm = new THREE.Mesh(
+      new THREE.CircleGeometry(1, 48),
+      new THREE.MeshStandardMaterial({ color: '#252a31', roughness: 1 })
+    );
+    gm.rotation.x = -Math.PI / 2;
+    sc.add(gm);
+    previewCtx = { r, sc, cam, d, gm };
+  }
+  previewCtx.r.setSize(size, size);
+  return previewCtx;
+}
+
+export interface PreviewOptions {
+  angle?: '3/4' | 'front' | 'side' | 'top' | 'back';
+  viewMode?: ViewMode;
+  lod?: number;
+  size?: number;
+  background?: string;
+}
+
+export function renderAssetPreview(opts: PreviewOptions = {}) {
+  const size = Math.max(128, Math.min(1024, Math.round(Number(opts.size) || 512)));
+  const lod = Math.max(0, Math.min(Math.max(0, P.lodCount - 1), Math.round(Number(opts.lod) || 0)));
+  const angle = opts.angle || '3/4';
+  const viewMode: ViewMode = opts.viewMode && VIEW_MODES.includes(opts.viewMode) ? opts.viewMode : 'shaded';
+  const bg = opts.background || '#1A1D21';
+
+  const fx = [scWindU.uWind.value, scWindU.uSeason.value];
+  const was = [rockDraft, rockPreview];
+  scWindU.uWind.value = scWindU.uSeason.value = 0;
+  rockDraft = rockPreview = isRock() && realRock();
+
+  let o: THREE.Object3D | null = null;
+  let C: ReturnType<typeof getPreviewCtx> | null = null;
+  try {
+    syncMaterials(true);
+    o = buildObject(lod);
+    const s = stats(o);
+    const box = new THREE.Box3().setFromObject(o);
+    const bounds = box.isEmpty()
+      ? { min: [0, 0, 0], max: [0, 0, 0], size: [0, 0, 0] }
+      : {
+          min: [round3(box.min.x), round3(box.min.y), round3(box.min.z)],
+          max: [round3(box.max.x), round3(box.max.y), round3(box.max.z)],
+          size: [round3(box.max.x - box.min.x), round3(box.max.y - box.min.y), round3(box.max.z - box.min.z)],
+        };
+
+    C = getPreviewCtx(size);
+    C.sc.background = new THREE.Color(bg);
+    if (viewMode !== 'shaded') applyViewMode(o, viewMode);
+    C.sc.add(o);
+
+    if (!box.isEmpty()) {
+      const c = box.getCenter(V());
+      const sz = box.getSize(V());
+      const rad = Math.max(0.15, sz.length() / 2);
+      C.gm.visible = true;
+      C.gm.position.set(c.x, Math.min(0, box.min.y), c.z);
+      C.gm.scale.setScalar(Math.max(sz.x, sz.z) * 0.8 + 0.1);
+      const dirs: Record<NonNullable<PreviewOptions['angle']>, [number, number, number]> = {
+        '3/4': [0.8, 0.38, 1.1],
+        front: [0, 0.15, 1],
+        back: [0, 0.15, -1],
+        side: [1, 0.15, 0],
+        top: [0, 1, 0.01],
+      };
+      const dv = dirs[angle] || dirs['3/4'];
+      const dir = V(dv[0], dv[1], dv[2]).normalize();
+      const dist = (rad / Math.sin(THREE.MathUtils.degToRad(C.cam.fov / 2))) * 1.08;
+      C.cam.position.copy(c).addScaledVector(dir, dist);
+      C.cam.near = Math.max(0.001, dist / 100);
+      C.cam.far = Math.max(10, dist * 10);
+      C.cam.lookAt(c);
+      C.cam.updateProjectionMatrix();
+      C.d.position.copy(c).add(V(6, 10, 4).normalize().multiplyScalar(rad * 4));
+      C.d.target.position.copy(c);
+    } else {
+      C.gm.visible = false;
+      C.cam.position.set(2, 1.5, 2.5);
+      C.cam.lookAt(0, 0.5, 0);
+      C.cam.updateProjectionMatrix();
+    }
+
+    C.r.render(C.sc, C.cam);
+    const dataUrl = C.r.domElement.toDataURL('image/png');
+    return {
+      dataUrl,
+      width: size,
+      height: size,
+      stats: { tris: s.tris, verts: s.verts },
+      bounds,
+    };
+  } finally {
+    if (o) {
+      if (C) C.sc.remove(o);
+      if (viewMode !== 'shaded') restoreView(o);
+      disposeObj(o);
+    }
+    [scWindU.uWind.value, scWindU.uSeason.value] = fx;
+    [rockDraft, rockPreview] = was;
+  }
+}
+
+function round3(n: number) {
+  return Math.round(n * 1000) / 1000;
 }
 
 /* ---- save / load / duplicate / delete assets */

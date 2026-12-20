@@ -1,0 +1,822 @@
+import {
+  applyBushPreset,
+  applyClumps,
+  applyGeoTemplate,
+  applyGrassPreset,
+  applyRockPreset,
+  applyTextureToAsset,
+  applyTreePreset,
+  BIOMES,
+  bleed,
+  bridgeInputForCurrent,
+  bridgeInputsForGroup,
+  buildLODBundleZip,
+  buildSkinnedGLB,
+  BUSH_PRESETS,
+  CLUMP_KEYS,
+  CLUMP_PRESETS,
+  createBiomeGroup,
+  createTexture,
+  ed,
+  encodePNG,
+  exportFiles,
+  exportGodotMaterial,
+  exportGroupFiles,
+  exportTexturePack,
+  getLastGeoEval,
+  getSaveState,
+  getStatsSnapshot,
+  getTexLinks,
+  godotInputForCurrent,
+  godotInputsForGroup,
+  GRASS_PRESETS,
+  groupMode,
+  lib,
+  loadAsset,
+  makeZip,
+  MODES,
+  newAsset,
+  NODE_DEFS,
+  notify,
+  openGroup,
+  P,
+  P0,
+  PRESETS,
+  ready,
+  rebuild,
+  renderAssetPreview,
+  ROCK_PRESETS,
+  safeName,
+  saveExplicit,
+  saveTexture,
+  SECTIONS,
+  setGeoGraph,
+  setStyle,
+  setType,
+  spriteSheetForCurrent,
+  STYLES,
+  TEXTURE_TEMPLATES,
+  type ForgeMode,
+  type ForgeStyle,
+  type TextureApplyTarget,
+  type ViewMode,
+} from '../engine/forgeEngine';
+import { GEO_NODE_LIST, GEO_TEMPLATE_NAMES, GEO_TEMPLATES } from '../engine/geo';
+import { godotZipFiles, loadGodotSettings, pingGodot, sendToGodot } from '../engine/godotExport';
+import { BRIDGES, loadBridgeSettings, pingBridge, sendToBridge, type BridgeId } from '../engine/bridges';
+import type { CollisionMode } from '../engine/colliders';
+import { useForgeStore } from '../store/useForgeStore';
+import { isDesktop } from './saveFile';
+
+declare global {
+  interface Window {
+    __jforgeAgent?: {
+      version: number;
+      ready: Promise<boolean>;
+      call: (method: string, params?: any) => Promise<any>;
+    };
+  }
+}
+
+let initialized = false;
+let serialQueue: Promise<unknown> = Promise.resolve();
+
+function enqueue<T>(fn: () => Promise<T>): Promise<T> {
+  const next = serialQueue.then(fn, fn);
+  serialQueue = next.catch(() => undefined);
+  return next;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  const CHUNK = 0x8000;
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    parts.push(String.fromCharCode(...bytes.subarray(i, i + CHUNK)));
+  }
+  return btoa(parts.join(''));
+}
+
+function assetSummary() {
+  const rec = ed.id ? lib.assets.get(ed.id) : undefined;
+  return {
+    id: ed.id,
+    name: P.name,
+    mode: P.mode,
+    style: P.style,
+    seed: P.seed,
+    draft: !!rec?.draft,
+    saveState: getSaveState(),
+    stats: getStatsSnapshot(),
+  };
+}
+
+function ensureStudioScreen() {
+  const st = useForgeStore.getState();
+  if (st.screen === 'welcome' || st.screen === 'project') {
+    st.setScreen('studio');
+  }
+}
+
+function validateAndApplyPreset(preset: string) {
+  if (P.mode === 'tree') {
+    if (!(preset in PRESETS)) {
+      throw new Error(`Unknown tree preset "${preset}". Valid presets: ${Object.keys(PRESETS).join(', ')}`);
+    }
+    applyTreePreset(preset);
+  } else if (P.mode === 'bush') {
+    if (!(preset in BUSH_PRESETS)) {
+      throw new Error(`Unknown bush preset "${preset}". Valid presets: ${Object.keys(BUSH_PRESETS).join(', ')}`);
+    }
+    applyBushPreset(preset);
+  } else if (P.mode === 'grass') {
+    if (!(preset in GRASS_PRESETS)) {
+      throw new Error(`Unknown grass preset "${preset}". Valid presets: ${Object.keys(GRASS_PRESETS).join(', ')}`);
+    }
+    applyGrassPreset(preset);
+  } else if (P.mode === 'rock') {
+    if (!(preset in ROCK_PRESETS)) {
+      throw new Error(`Unknown rock preset "${preset}". Valid presets: ${Object.keys(ROCK_PRESETS).join(', ')}`);
+    }
+    applyRockPreset(preset);
+  } else if (P.mode === 'nodes') {
+    if (!(preset in GEO_TEMPLATES)) {
+      throw new Error(`Unknown Geometry Nodes template "${preset}". Valid templates: ${GEO_TEMPLATE_NAMES.join(', ')}`);
+    }
+    applyGeoTemplate(preset);
+  }
+}
+
+function applyParamPatch(patch: Record<string, any>): boolean {
+  const clumpSet = new Set<string>(CLUMP_KEYS);
+  let touchedClump = false;
+  for (const [key, val] of Object.entries(patch)) {
+    if (!Object.prototype.hasOwnProperty.call(P0, key)) {
+      throw new Error(`Unknown ForgeParams key "${key}". Use jforge_catalog(section="params") to inspect valid keys.`);
+    }
+    (P as any)[key] = val;
+    if (clumpSet.has(key)) touchedClump = true;
+  }
+  return touchedClump;
+}
+
+const MODE_IDS: ForgeMode[] = MODES.map(([id]) => id);
+const STYLE_IDS: ForgeStyle[] = STYLES.map(([id]) => id);
+
+function applyUpdates(params: any) {
+  let touchedClump = false;
+  if (params?.mode !== undefined) {
+    if (!MODE_IDS.includes(params.mode)) {
+      throw new Error(`Unknown mode "${params.mode}". Valid modes: ${MODE_IDS.join(', ')}`);
+    }
+    setType(params.mode as ForgeMode);
+    touchedClump = true;
+  }
+  if (params?.style !== undefined) {
+    if (!STYLE_IDS.includes(params.style)) {
+      throw new Error(`Unknown style "${params.style}". Valid styles: ${STYLE_IDS.join(', ')}`);
+    }
+    setStyle(params.style as ForgeStyle);
+  }
+  if (params?.preset !== undefined) {
+    validateAndApplyPreset(String(params.preset));
+  }
+  if (params?.name !== undefined) {
+    P.name = String(params.name);
+  }
+  if (params?.seed !== undefined) {
+    const s = Number(params.seed);
+    if (!Number.isFinite(s)) throw new Error(`Invalid seed: ${params.seed}`);
+    P.seed = s;
+  }
+  if (params?.params && typeof params.params === 'object') {
+    if (applyParamPatch(params.params)) touchedClump = true;
+  }
+  if (touchedClump) {
+    applyClumps();
+  }
+  rebuild(true);
+  notify();
+  if (params?.save !== false) {
+    saveExplicit();
+  }
+}
+
+function compactGeoEval() {
+  const ev = getLastGeoEval();
+  const graph = P.geoGraph;
+  const errMap = ev?.errors || {};
+  const errEntries = Object.entries(errMap);
+  return {
+    ok: errEntries.length === 0,
+    errors: errMap,
+    warnings: [] as string[],
+    nodeCount: graph?.nodes?.length ?? 0,
+    edgeCount: graph?.edges?.length ?? 0,
+    inputs: graph?.exposedInputs || [],
+  };
+}
+
+function extractParamsCatalog(mode?: ForgeMode) {
+  const prevMode = P.mode;
+  const out: any[] = [];
+  try {
+    if (mode && MODE_IDS.includes(mode)) P.mode = mode;
+    for (const sec of SECTIONS) {
+      let show = true;
+      if (mode && sec.show) {
+        try {
+          show = !!sec.show();
+        } catch {
+          show = true;
+        }
+      }
+      if (!show) continue;
+      const title = typeof sec.title === 'function' ? sec.title() : sec.title;
+      let controls = sec.controls || [];
+      if (!controls.length && sec.build) {
+        try {
+          controls = sec.build();
+        } catch {
+          controls = [];
+        }
+      }
+      for (const c of controls) {
+        if (!c || c.t === 'a' || !c.key) continue;
+        out.push({
+          key: c.key,
+          label: c.label,
+          type: c.t,
+          section: title,
+          default: (P0 as any)[c.key],
+          min: c.min,
+          max: c.max,
+          step: c.step,
+          opts: c.opts ? Object.keys(c.opts) : undefined,
+        });
+      }
+    }
+  } finally {
+    P.mode = prevMode;
+  }
+  return out;
+}
+
+async function pingAllEditors() {
+  const [godot, blender, unity, unreal] = await Promise.all([
+    pingGodot().catch(() => ({ reachable: false, auth: false })),
+    pingBridge('blender').catch(() => ({ reachable: false, auth: false })),
+    pingBridge('unity').catch(() => ({ reachable: false, auth: false })),
+    pingBridge('unreal').catch(() => ({ reachable: false, auth: false })),
+  ]);
+  return { godot, blender, unity, unreal };
+}
+
+async function dispatchAgentCall(method: string, params: any = {}): Promise<any> {
+  await ready;
+
+  switch (method) {
+    case 'status': {
+      const st = useForgeStore.getState();
+      const editors = params?.checkEditors === false ? null : await pingAllEditors();
+      return {
+        screen: st.screen,
+        projectId: lib.projectId,
+        projectName: lib.projects.get(lib.projectId)?.name || '',
+        asset: {
+          id: ed.id,
+          name: P.name,
+          mode: P.mode,
+          style: P.style,
+          seed: P.seed,
+        },
+        ...(editors ? { editors } : {}),
+      };
+    }
+
+    case 'catalog': {
+      const section = params?.section || 'overview';
+      if (section === 'overview') {
+        return {
+          modes: MODE_IDS,
+          styles: STYLE_IDS,
+          presets: {
+            tree: Object.keys(PRESETS),
+            bush: Object.keys(BUSH_PRESETS),
+            grass: Object.keys(GRASS_PRESETS),
+            rock: Object.keys(ROCK_PRESETS),
+            clump: Object.keys(CLUMP_PRESETS),
+          },
+          biomes: BIOMES.map((b) => ({
+            key: b.key,
+            label: b.label,
+            blurb: b.blurb,
+            items: b.items.map((it) => `${it.mode}:${it.preset} (${it.name})`),
+          })),
+          geoTemplates: GEO_TEMPLATE_NAMES,
+          textureTemplates: Object.keys(TEXTURE_TEMPLATES),
+        };
+      }
+      if (section === 'presets') {
+        return {
+          tree: Object.keys(PRESETS),
+          bush: Object.keys(BUSH_PRESETS),
+          grass: Object.keys(GRASS_PRESETS),
+          rock: Object.keys(ROCK_PRESETS),
+          clump: Object.keys(CLUMP_PRESETS),
+          defaults: { ...P0, geoGraph: undefined },
+        };
+      }
+      if (section === 'biomes') {
+        return { biomes: BIOMES };
+      }
+      if (section === 'geo') {
+        return {
+          templates: GEO_TEMPLATE_NAMES,
+          nodes: GEO_NODE_LIST.map((n: any) => ({
+            type: n.type,
+            label: n.label,
+            category: n.category,
+            inputs: (n.inputs || []).map((p: any) => ({ id: p.id, label: p.label, type: p.type })),
+            outputs: (n.outputs || []).map((p: any) => ({ id: p.id, label: p.label, type: p.type })),
+            params: (n.params || []).map((p: any) => ({
+              key: p.key,
+              label: p.label,
+              type: p.type,
+              default: p.default,
+              min: p.min,
+              max: p.max,
+              step: p.step,
+              options: p.options,
+            })),
+          })),
+        };
+      }
+      if (section === 'textures') {
+        return {
+          templates: Object.keys(TEXTURE_TEMPLATES),
+          nodes: Object.values(NODE_DEFS).map((n: any) => ({
+            type: n.type,
+            label: n.label,
+            category: n.category,
+            inputs: n.inputs || [],
+            outputs: n.outputs || [],
+            params: (n.params || []).map((p: any) => ({
+              key: p.key,
+              label: p.label,
+              type: p.type,
+              default: p.default,
+              min: p.min,
+              max: p.max,
+              step: p.step,
+              options: p.options,
+            })),
+          })),
+        };
+      }
+      if (section === 'params') {
+        return {
+          mode: params?.mode || null,
+          params: extractParamsCatalog(params?.mode),
+        };
+      }
+      throw new Error(`Unknown catalog section "${section}".`);
+    }
+
+    case 'get_state': {
+      const includeParams = params?.includeParams !== false;
+      const includeGeoGraph = params?.includeGeoGraph === true;
+      const st = useForgeStore.getState();
+      const rec = ed.id ? lib.assets.get(ed.id) : undefined;
+      const out: any = {
+        screen: st.screen,
+        projectId: lib.projectId,
+        projectName: lib.projects.get(lib.projectId)?.name || '',
+        asset: {
+          id: ed.id,
+          name: P.name,
+          mode: P.mode,
+          style: P.style,
+          seed: P.seed,
+          draft: !!rec?.draft,
+          saveState: getSaveState(),
+        },
+        stats: getStatsSnapshot(),
+        geoInputs: P.geoInputs || {},
+        texLinks: getTexLinks(),
+        group: groupMode
+          ? {
+              id: groupMode.group.id,
+              name: groupMode.group.name,
+              arrange: groupMode.group.arrange,
+              season: groupMode.group.season ?? 0,
+              members: groupMode.group.members.map((m) => m.assetId),
+            }
+          : null,
+      };
+      if (includeParams) {
+        const clone: any = { ...P };
+        if (!includeGeoGraph) delete clone.geoGraph;
+        out.params = clone;
+      }
+      if (includeGeoGraph) {
+        out.geoGraph = P.geoGraph || null;
+      }
+      return out;
+    }
+
+    case 'list_library': {
+      const filterPid = params?.projectId;
+      const projects = [...lib.projects.values()].map((p) => ({
+        id: p.id,
+        name: p.name,
+        created: p.created,
+      }));
+      const assets = [...lib.assets.values()]
+        .filter((a) => !filterPid || a.projectId === filterPid)
+        .map((a) => ({
+          id: a.id,
+          projectId: a.projectId,
+          name: a.name,
+          mode: a.mode,
+          style: a.style,
+          seed: a.params?.seed,
+          draft: !!a.draft,
+          updated: a.updated,
+        }));
+      const groups = [...lib.groups.values()]
+        .filter((g) => !filterPid || g.projectId === filterPid)
+        .map((g) => ({
+          id: g.id,
+          projectId: g.projectId,
+          name: g.name,
+          memberIds: g.members.map((m) => m.assetId),
+          season: g.season ?? 0,
+        }));
+      const textures = [...lib.textures.values()]
+        .filter((t) => !filterPid || t.projectId === filterPid)
+        .map((t) => ({
+          id: t.id,
+          projectId: t.projectId,
+          name: t.name,
+          updated: t.updated,
+          nodeCount: t.nodes?.length ?? 0,
+        }));
+      return {
+        currentProjectId: lib.projectId,
+        projects,
+        assets,
+        groups,
+        textures,
+      };
+    }
+
+    case 'create_asset': {
+      newAsset();
+      ensureStudioScreen();
+      applyUpdates(params);
+      await lib.pending;
+      return assetSummary();
+    }
+
+    case 'load_asset': {
+      let rec;
+      if (params?.id) {
+        rec = lib.assets.get(String(params.id));
+        if (!rec) throw new Error(`Asset id not found: ${params.id}`);
+      } else if (params?.name) {
+        const target = String(params.name).toLowerCase();
+        const matches = [...lib.assets.values()].filter((a) => a.name.toLowerCase() === target);
+        rec = matches.find((a) => a.projectId === lib.projectId) || matches[0];
+        if (!rec) throw new Error(`Asset named "${params.name}" not found.`);
+      } else {
+        throw new Error('load_asset requires either id or name.');
+      }
+      await loadAsset(rec.id);
+      ensureStudioScreen();
+      rebuild(true);
+      notify();
+      await lib.pending;
+      return assetSummary();
+    }
+
+    case 'set_params': {
+      ensureStudioScreen();
+      applyUpdates(params);
+      await lib.pending;
+      return assetSummary();
+    }
+
+    case 'set_geo_graph': {
+      ensureStudioScreen();
+      if (P.mode !== 'nodes') setType('nodes');
+      if (params?.template !== undefined) {
+        const tpl = String(params.template);
+        if (!(tpl in GEO_TEMPLATES)) {
+          throw new Error(`Unknown Geometry Nodes template "${tpl}". Valid templates: ${GEO_TEMPLATE_NAMES.join(', ')}`);
+        }
+        applyGeoTemplate(tpl);
+      }
+      if (params?.graph !== undefined) {
+        setGeoGraph(params.graph, { rebuild: false });
+      }
+      if (params?.inputs && typeof params.inputs === 'object') {
+        P.geoInputs = { ...(P.geoInputs || {}), ...params.inputs };
+      }
+      if (params?.name !== undefined) {
+        P.name = String(params.name);
+      }
+      rebuild(true);
+      notify();
+      if (params?.save !== false) saveExplicit();
+      await lib.pending;
+      return {
+        ...assetSummary(),
+        geoEval: compactGeoEval(),
+      };
+    }
+
+    case 'create_texture': {
+      const template = params?.template ? String(params.template) : 'Oak Bark';
+      if (!(template in TEXTURE_TEMPLATES)) {
+        throw new Error(`Unknown texture template "${template}". Valid templates: ${Object.keys(TEXTURE_TEMPLATES).join(', ')}`);
+      }
+      const rec = createTexture(template, params?.name);
+      if (Array.isArray(params?.nodes)) rec.nodes = params.nodes;
+      if (Array.isArray(params?.edges)) rec.edges = params.edges;
+      saveTexture(rec);
+      let appliedTo: string | null = null;
+      if (params?.applyTo) {
+        const ok = await applyTextureToAsset(rec.id, params.applyTo as TextureApplyTarget);
+        appliedTo = ok ? params.applyTo : null;
+      }
+      await lib.pending;
+      return {
+        id: rec.id,
+        name: rec.name,
+        nodeCount: rec.nodes?.length ?? 0,
+        edgeCount: rec.edges?.length ?? 0,
+        appliedTo,
+      };
+    }
+
+    case 'create_biome': {
+      const key = String(params?.key || '');
+      if (!BIOMES.some((b) => b.key === key)) {
+        throw new Error(`Unknown biome key "${key}". Valid keys: ${BIOMES.map((b) => b.key).join(', ')}`);
+      }
+      const gid = await createBiomeGroup(key);
+      if (!gid) throw new Error(`Failed to create biome "${key}".`);
+      if (params?.open === true) {
+        ensureStudioScreen();
+        await openGroup(gid);
+      }
+      await lib.pending;
+      const grp = lib.groups.get(gid);
+      return {
+        groupId: gid,
+        name: grp?.name || key,
+        members: grp?.members.map((m) => ({
+          id: m.assetId,
+          name: lib.assets.get(m.assetId)?.name || '',
+        })) || [],
+      };
+    }
+
+    case 'render_preview': {
+      const prev = renderAssetPreview({
+        angle: params?.angle,
+        viewMode: params?.viewMode as ViewMode | undefined,
+        lod: params?.lod,
+        size: params?.size,
+        background: params?.background,
+      });
+      const prefix = 'data:image/png;base64,';
+      const base64 = prev.dataUrl.startsWith(prefix) ? prev.dataUrl.slice(prefix.length) : prev.dataUrl;
+      return {
+        mimeType: 'image/png',
+        width: prev.width,
+        height: prev.height,
+        base64,
+        stats: prev.stats,
+        bounds: prev.bounds,
+      };
+    }
+
+    case 'export_asset': {
+      const format = String(params?.format || '');
+      const wholeGroup = params?.wholeGroup === true;
+      const collision = params?.collision as CollisionMode | undefined;
+      const base = safeName(wholeGroup && groupMode ? groupMode.group.name : P.name);
+
+      if (format === 'glb') {
+        const files = wholeGroup && groupMode ? await exportGroupFiles() : await exportFiles();
+        if (!files.length) throw new Error('No geometry files to export.');
+        if (files.length === 1) {
+          const data = files[0].data;
+          return {
+            filename: files[0].name,
+            mimeType: 'model/gltf-binary',
+            byteLength: data.byteLength,
+            base64: bytesToBase64(data),
+            files: [files[0].name],
+          };
+        }
+        const zip = makeZip(files);
+        const bytes = new Uint8Array(await zip.arrayBuffer());
+        return {
+          filename: `${base}_${wholeGroup && groupMode ? 'group' : 'LODs'}.zip`,
+          mimeType: 'application/zip',
+          byteLength: bytes.byteLength,
+          base64: bytesToBase64(bytes),
+          files: files.map((f) => f.name),
+        };
+      }
+
+      if (format === 'lod_bundle') {
+        const bundle = await buildLODBundleZip();
+        return {
+          filename: bundle.name,
+          mimeType: 'application/zip',
+          byteLength: bundle.data.byteLength,
+          base64: bytesToBase64(bundle.data),
+          meta: { tris: bundle.tris },
+        };
+      }
+
+      if (format === 'godot_zip') {
+        const inputs = wholeGroup && groupMode ? await godotInputsForGroup(collision) : [await godotInputForCurrent(collision)];
+        if (!inputs.length) throw new Error('No assets to export for Godot.');
+        const files = godotZipFiles(inputs);
+        const zip = makeZip(files);
+        const bytes = new Uint8Array(await zip.arrayBuffer());
+        return {
+          filename: `${base}_godot.zip`,
+          mimeType: 'application/zip',
+          byteLength: bytes.byteLength,
+          base64: bytesToBase64(bytes),
+          files: files.map((f) => f.name),
+        };
+      }
+
+      if (format === 'skinned_glb') {
+        const out = await buildSkinnedGLB();
+        return {
+          filename: out.name,
+          mimeType: 'model/gltf-binary',
+          byteLength: out.data.byteLength,
+          base64: bytesToBase64(out.data),
+          meta: { bones: out.bones },
+        };
+      }
+
+      if (format === 'sprites') {
+        const sh = spriteSheetForCurrent();
+        const W = sh.canvas.width;
+        const H = sh.canvas.height;
+        const img = sh.canvas.getContext('2d')!.getImageData(0, 0, W, H);
+        if (!P.spPixel) bleed(img.data, W, H, 4);
+        const png = (await encodePNG(W, H, new Uint8Array(img.data.buffer))) as Uint8Array;
+        const spriteBase = `${safeName(P.name)}_sprites`;
+        if (sh.meta.views === 1 && sh.meta.frames === 1) {
+          return {
+            filename: `${safeName(P.name)}.png`,
+            mimeType: 'image/png',
+            byteLength: png.byteLength,
+            base64: bytesToBase64(png),
+            meta: sh.meta,
+          };
+        }
+        const { frameList, frameTags, ...rest } = sh.meta;
+        const json = {
+          frames: frameList,
+          meta: { app: 'jForge', image: `${spriteBase}.png`, size: { w: W, h: H }, format: 'RGBA8888', frameTags },
+          ...rest,
+        };
+        const zip = makeZip([
+          { name: `${spriteBase}.png`, data: png },
+          { name: `${spriteBase}.json`, data: new TextEncoder().encode(JSON.stringify(json, null, 2)) },
+        ]);
+        const bytes = new Uint8Array(await zip.arrayBuffer());
+        return {
+          filename: `${spriteBase}.zip`,
+          mimeType: 'application/zip',
+          byteLength: bytes.byteLength,
+          base64: bytesToBase64(bytes),
+          files: [`${spriteBase}.png`, `${spriteBase}.json`],
+          meta: rest,
+        };
+      }
+
+      if (format === 'texture_pack' || format === 'godot_material') {
+        let rec = params?.textureId ? lib.textures.get(String(params.textureId)) : undefined;
+        if (!rec && !params?.textureId) {
+          rec = [...lib.textures.values()].sort((a, b) => (b.updated || 0) - (a.updated || 0))[0];
+        }
+        if (!rec) {
+          throw new Error(params?.textureId ? `Texture id not found: ${params.textureId}` : 'No textures in the library.');
+        }
+        const size = Math.max(16, Math.min(4096, Math.round(Number(params?.textureSize) || 1024)));
+        const blob = format === 'texture_pack' ? await exportTexturePack(rec, size) : await exportGodotMaterial(rec, size);
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        const suffix = format === 'texture_pack' ? 'textures' : 'godot_material';
+        return {
+          filename: `${safeName(rec.name)}_${suffix}.zip`,
+          mimeType: 'application/zip',
+          byteLength: bytes.byteLength,
+          base64: bytesToBase64(bytes),
+          meta: { textureId: rec.id, textureName: rec.name, size },
+        };
+      }
+
+      throw new Error(`Unknown export format "${format}".`);
+    }
+
+    case 'send_to_editor': {
+      const target = String(params?.target || '');
+      const wholeGroup = params?.wholeGroup === true;
+      if (target === 'godot') {
+        const baseCfg = loadGodotSettings();
+        const cfg = {
+          ...baseCfg,
+          ...(params?.port ? { port: Number(params.port) } : {}),
+          ...(params?.token !== undefined ? { token: String(params.token) } : {}),
+        };
+        const ping = await pingGodot(cfg);
+        if (!ping.reachable) {
+          throw new Error(`Godot plugin is not reachable on 127.0.0.1:${cfg.port}. Open Godot with the jForge plugin enabled.`);
+        }
+        if (!ping.auth) {
+          throw new Error('Godot plugin found, but the pairing token is missing or wrong.');
+        }
+        const inputs = wholeGroup && groupMode ? await godotInputsForGroup() : [await godotInputForCurrent()];
+        const scene = await sendToGodot(inputs, cfg);
+        return { target, imported: scene ? [scene] : inputs.map((i) => i.name) };
+      }
+
+      if (target === 'blender' || target === 'unity' || target === 'unreal') {
+        const id = target as BridgeId;
+        const baseCfg = loadBridgeSettings(id);
+        const cfg = {
+          ...baseCfg,
+          ...(params?.port ? { port: Number(params.port) } : {}),
+          ...(params?.token !== undefined ? { token: String(params.token) } : {}),
+        };
+        const ping = await pingBridge(id, cfg);
+        if (!ping.reachable) {
+          throw new Error(`${BRIDGES[id].label} link is not reachable on 127.0.0.1:${cfg.port}. Open ${BRIDGES[id].label} with the jForge link running.`);
+        }
+        if (!ping.auth) {
+          throw new Error(`${BRIDGES[id].label} link found, but the pairing token is missing or wrong.`);
+        }
+        const merged = BRIDGES[id].merged;
+        const inputs = wholeGroup && groupMode ? await bridgeInputsForGroup(merged) : [await bridgeInputForCurrent(merged)];
+        const imported = await sendToBridge(id, inputs, cfg);
+        return { target, imported };
+      }
+
+      throw new Error(`Unknown editor target "${target}". Valid targets: godot, blender, unity, unreal.`);
+    }
+
+    default:
+      throw new Error(`Unknown agent RPC method "${method}".`);
+  }
+}
+
+export function initAgentApi() {
+  if (initialized || typeof window === 'undefined') return;
+  initialized = true;
+
+  window.__jforgeAgent = {
+    version: 1,
+    ready: ready.then(() => true),
+    call: (method: string, params?: any) => enqueue(() => dispatchAgentCall(method, params)),
+  };
+
+  if (isDesktop()) {
+    void (async () => {
+      try {
+        const [{ listen }, { invoke }] = await Promise.all([
+          import('@tauri-apps/api/event'),
+          import('@tauri-apps/api/core'),
+        ]);
+        await listen<{ id: number; method: string; params: any }>('jforge:agent-request', async ({ payload }) => {
+          try {
+            const result = await enqueue(() => dispatchAgentCall(payload.method, payload.params));
+            await invoke('agent_api_reply', { id: payload.id, ok: true, result, error: null });
+          } catch (err: any) {
+            await invoke('agent_api_reply', {
+              id: payload.id,
+              ok: false,
+              result: null,
+              error: String(err?.message || err),
+            });
+          }
+        });
+        await ready;
+        await invoke('agent_api_ready');
+      } catch (err) {
+        console.error('[jForge] failed to initialize desktop agent bridge', err);
+      }
+    })();
+  }
+}

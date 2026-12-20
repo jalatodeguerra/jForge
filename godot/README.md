@@ -7,6 +7,7 @@ Two ways to get assets into a Godot 4.2+ project.
    - Extract jForge_godot_plugin.zip into your project root so you have res://addons/jforge/.
    - Project > Project Settings > Plugins > enable "jForge".
    - A "jForge" dock appears. Copy its pairing token.
+   - "Open jForge" launches the desktop app (or a running local webapp). Click "..." beside it to set a custom desktop app path, a local `dist/` web build folder, or a local URL.
    - In jForge open Export > Godot connection, paste the token, then use "Send to Godot".
      Sending again overwrites the files, and "Live sync" resends after every edit.
    - Assets land in res://jforge/<Asset>/ and the scene opens in the editor.
