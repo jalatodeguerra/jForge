@@ -119,6 +119,8 @@ export const ProjectView: React.FC = () => {
   const openGroupInStudio = useForgeStore((s) => s.openGroupInStudio);
   const openTextureMaker = useForgeStore((s) => s.openTextureMaker);
   const openNewTextureInMaker = useForgeStore((s) => s.openNewTextureInMaker);
+  const openGeoNodes = useForgeStore((s) => s.openGeoNodes);
+  const openNewGeoNodes = useForgeStore((s) => s.openNewGeoNodes);
 
   const [biomeMenu, setBiomeMenu] = useState<'biome' | 'export' | null>(null);
   const [query, setQuery] = useState('');
@@ -662,6 +664,17 @@ export const ProjectView: React.FC = () => {
         >
           + New Texture
         </button>
+        <button
+          type="button"
+          className="btn sm"
+          onClick={() => {
+            setAssetMenu(null);
+            setTextureMenu(null);
+            openNewGeoNodes('Mossy Rock');
+          }}
+        >
+          + New Geo Nodes
+        </button>
         <button type="button" className="btn sm accent" onClick={() => openNewAssetInStudio()}>
           + New Asset
         </button>
@@ -951,6 +964,20 @@ export const ProjectView: React.FC = () => {
               >
                 Open in Studio
               </button>
+
+              {menuAsset.mode === 'nodes' && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const aid = menuAsset.id;
+                    setAssetMenu(null);
+                    void openGeoNodes(aid);
+                  }}
+                >
+                  Edit Node Graph
+                </button>
+              )}
 
               {menuAsset.draft && (
                 <button

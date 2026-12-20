@@ -1,12 +1,15 @@
 import { create } from 'zustand';
 import {
+  applyGeoTemplate,
   createTexture,
   createTextureFromImage,
   enterScatter,
   loadAsset,
   newAsset,
   openGroup,
+  P,
   selectProject,
+  setType,
   subscribeEngine,
 } from '../engine/forgeEngine';
 import type { ScreenName } from '../engine/types';
@@ -26,6 +29,8 @@ export interface ForgeStoreState {
   openTextureMaker: (id: string) => void;
   openNewTextureInMaker: (templateKey?: string) => string;
   openNewTextureFromImage: (name: string, dataUrl: string) => string;
+  openGeoNodes: (assetId?: string) => Promise<void>;
+  openNewGeoNodes: (templateKey?: string) => void;
 }
 
 export const useForgeStore = create<ForgeStoreState>((set) => ({
@@ -64,6 +69,23 @@ export const useForgeStore = create<ForgeStoreState>((set) => ({
     const rec = createTextureFromImage(name, dataUrl);
     set({ screen: 'texture', activeTextureId: rec.id });
     return rec.id;
+  },
+  openGeoNodes: async (assetId) => {
+    if (assetId) {
+      await loadAsset(assetId);
+    }
+    if (P.mode !== 'nodes') {
+      setType('nodes');
+    } else if (!P.geoGraph) {
+      applyGeoTemplate('Mossy Rock');
+    }
+    set({ screen: 'geonodes' });
+  },
+  openNewGeoNodes: (templateKey = 'Mossy Rock') => {
+    newAsset();
+    setType('nodes');
+    applyGeoTemplate(templateKey);
+    set({ screen: 'geonodes' });
   },
 }));
 

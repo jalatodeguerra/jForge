@@ -338,6 +338,9 @@ export const P0: ForgeParams = {
   clumpRes: 512,
   clumpPad: 8,
   clumpLodBest: true,
+  // geometry nodes
+  geoGraph: null,
+  geoInputs: {},
 };
 
 export const PRESETS: Record<string, Partial<ForgeParams>> = {
@@ -652,6 +655,7 @@ export const UIS0: UIState = {
   bushPreset: 'Shrub',
   grassPreset: 'Meadow tuft',
   clumpPreset: 'Custom',
+  geoPreset: 'Mossy Rock',
 };
 
 export const BUDGET_KEYS: [string, string][] = [
@@ -668,6 +672,7 @@ export const NAMES: Record<ForgeMode, string> = {
   bush: 'Bush',
   tree: 'Tree',
   rock: 'Rock',
+  nodes: 'Geo Nodes',
 };
 
 export const STYLE_LABEL: Record<ForgeStyle, string> = {
@@ -681,6 +686,7 @@ export const MODES: [ForgeMode, string][] = [
   ['bush', 'Bush'],
   ['tree', 'Tree'],
   ['rock', 'Rock'],
+  ['nodes', 'Nodes'],
 ];
 
 export const STYLES: [ForgeStyle, string][] = [
@@ -728,4 +734,5 @@ export const SC_DENSITY: Record<ForgeMode, [number, number, number]> = {
   bush: [0, 40, 0.5],
   tree: [0, 12, 0.1],
   rock: [0, 30, 0.25],
+  nodes: [0, 30, 0.25],
 };

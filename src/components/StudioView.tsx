@@ -412,19 +412,30 @@ export const StudioView: React.FC = () => {
           ))}
         </div>
 
-        <div className="seg" id="segStyle" role="group" aria-label="Style">
-          {STYLES.map(([v, label]) => (
-            <button
-              key={v}
-              type="button"
-              data-v={v}
-              className={P.style === v ? 'on' : ''}
-              onClick={() => setStyle(v)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        {P.mode === 'nodes' ? (
+          <button
+            type="button"
+            className="btn sm accent"
+            style={{ marginLeft: 8 }}
+            onClick={() => setScreen('geonodes')}
+          >
+            Edit Node Graph
+          </button>
+        ) : (
+          <div className="seg" id="segStyle" role="group" aria-label="Style">
+            {STYLES.map(([v, label]) => (
+              <button
+                key={v}
+                type="button"
+                data-v={v}
+                className={P.style === v ? 'on' : ''}
+                onClick={() => setStyle(v)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="grow" />
 
