@@ -1,17 +1,28 @@
 import { create } from 'zustand';
 import {
   applyGeoTemplate,
+  closeGroup,
   createTexture,
   createTextureFromImage,
   enterScatter,
+  exitScatter,
+  groupMode,
   loadAsset,
   newAsset,
   openGroup,
   P,
+  scatterMode,
   selectProject,
   setType,
   subscribeEngine,
 } from '../engine/forgeEngine';
+
+/** Studio entry points from the project grid start clean: a scatter scene or group left open on
+ *  another screen (e.g. after jumping to the Texture Maker) must not swallow the asset being opened. */
+export function leaveStudioModes() {
+  if (scatterMode) exitScatter();
+  if (groupMode) closeGroup(true);
+}
 import type { ScreenName } from '../engine/types';
 
 export type { ScreenName };
@@ -43,14 +54,17 @@ export const useForgeStore = create<ForgeStoreState>((set) => ({
     set({ screen: 'project' });
   },
   openAssetInStudio: async (assetId) => {
+    leaveStudioModes();
     set({ screen: 'studio' });
     return loadAsset(assetId);
   },
   openNewAssetInStudio: () => {
+    leaveStudioModes();
     newAsset();
     set({ screen: 'studio' });
   },
   openGroupInStudio: async (groupId, scatter = false) => {
+    leaveStudioModes();
     set({ screen: 'studio' });
     const ok = await openGroup(groupId);
     if (!ok) return false;

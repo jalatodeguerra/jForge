@@ -9,6 +9,8 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   BUSH_DEFAULTS,
+  CANOPY_DEFAULTS,
+  CARD_DEFAULTS,
   BUSH_PRESETS,
   BUDGET_KEYS,
   CLUMP_KEYS,
@@ -109,7 +111,7 @@ import type {
   UIState,
   ViewMode,
 } from './types';
-import { crc32, makeZip } from './zip';
+import { crc32, encodePNG, makeZip } from './zip';
 import { foliageMips } from './foliageMips';
 import { addWindData, components } from './windData';
 import { type LeafMesh, type LeafTemplate, leafTemplate, parseLeafGLB, dataURLToBuffer, disposeLeafMesh, meshToGLB } from './leafMesh';
@@ -122,7 +124,7 @@ import { BRIDGES, liveBridges, pingBridge, sendToBridge, type BridgeAsset, type 
 export * from './types';
 export * from './presets';
 export * from './textureGraph';
-export { makeZip };
+export { encodePNG, makeZip };
 
 /* --------------------------------------------------------- subscriptions */
 const listeners = new Set<() => void>();
@@ -1711,34 +1713,6 @@ export function splitImage(
 }
 
 /* ------------------------------------------------- PNG / GLB / ZIP */
-export async function encodePNG(W: number, H: number, rgba: Uint8Array) {
-  const stride = W * 4 + 1;
-  const raw = new Uint8Array(stride * H);
-  for (let y = 0; y < H; y++) raw.set(rgba.subarray(y * W * 4, (y + 1) * W * 4), y * stride + 1);
-  const z = new Uint8Array(
-    await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer()
-  );
-  const parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])];
-  const chunk = (type: string, data: Uint8Array) => {
-    const b = new Uint8Array(12 + data.length);
-    const v = new DataView(b.buffer);
-    v.setUint32(0, data.length);
-    for (let i = 0; i < 4; i++) b[4 + i] = type.charCodeAt(i);
-    b.set(data, 8);
-    v.setUint32(8 + data.length, crc32(b.subarray(4, 8 + data.length)));
-    parts.push(b);
-  };
-  const ih = new Uint8Array(13);
-  const v = new DataView(ih.buffer);
-  v.setUint32(0, W);
-  v.setUint32(4, H);
-  ih[8] = 8;
-  ih[9] = 6;
-  chunk('IHDR', ih);
-  chunk('IDAT', z);
-  chunk('IEND', new Uint8Array(0));
-  return new Uint8Array(await new Blob(parts).arrayBuffer());
-}
 
 function texTarget(W: number, H: number, lod: number): [number, number] {
   let s = Math.min(1, P.texMax / Math.max(W, H));
@@ -3000,8 +2974,10 @@ export function genGrass(rng: RNG, pieces: Piece[]) {
 function buildGrass(blades: ReturnType<typeof genGrass>, lod: number, pieces: Piece[]) {
   const d = realDetail();
   const keep = [1, 0.55, 0.3][lod] * (d < 1 ? lerp(0.22, 1, d) : 1);
-  const rawSegs = Math.max(1, P.gSegs - lod * Math.ceil(P.gSegs / 3));
+  const gs = Math.max(1, Math.round(P.gSegs * detailK));
+  const rawSegs = Math.max(1, gs - lod * Math.ceil(gs / 3));
   const segs = d < 1 ? Math.max(1, Math.round(rawSegs * lerp(0.25, 1, d))) : rawSegs;
+  const refSegs = Math.max(1, Math.round(P.gSegs));
   const wsc = 1 / Math.sqrt(keep);
   const mb = new MeshBuilder(true);
   const col = new THREE.Color();
@@ -3024,15 +3000,22 @@ function buildGrass(blades: ReturnType<typeof genGrass>, lod: number, pieces: Pi
     const useCutoutQuad = solidTex && state.grassCustom;
     const hw = (width / 2) * (solid && !useCutoutQuad ? 1.6 : 1);
     const pt = b.pos.clone();
-    const step = bh / segs;
     const base = mb.count;
     const back: [THREE.Vector3, THREE.Vector3, THREE.Vector3, number, THREE.Color][] = [];
     const u0 = solidTex && !state.grassCustom ? 0 : pc.u0;
     const u1 = solidTex && !state.grassCustom ? 1 : pc.u1;
+    const thAt = (t: number) => (b.lean + b.bend * (bendC ? crv(P.gCrvBend, t) : t)) * bl;
+    const dirAt = (th: number) => V().addScaledVector(b.f, Math.sin(th)).addScaledVector(UP, Math.cos(th)).normalize();
+    // The centreline is always walked at the user's own segment count, and the vertices of lower LODs
+    // or a triangle target are placed on that polyline, so fewer segments never straighten the blade.
+    const ref = [b.pos.clone()];
+    for (let j = 0; j < refSegs; j++) ref.push(ref[j].clone().addScaledVector(dirAt(thAt(j / refSegs)), bh / refSegs));
     for (let i = 0; i <= segs; i++) {
       const t = i / segs;
-      const th = (b.lean + b.bend * (bendC ? crv(P.gCrvBend, t) : t)) * bl;
-      const T = V().addScaledVector(b.f, Math.sin(th)).addScaledVector(UP, Math.cos(th)).normalize();
+      const T = dirAt(thAt(t));
+      const u = t * refSegs;
+      const j = Math.min(refSegs - 1, Math.floor(u));
+      pt.copy(ref[j]).lerp(ref[j + 1], u - j);
       const gn = V().crossVectors(s, T).normalize();
       const n = gn.clone().lerp(UP, P.gNormalUp).normalize();
       col.copy(b.tint).multiply(tint).multiplyScalar(lerp(P.gBaseAO, 1, Math.pow(t, 0.7)));
@@ -3052,7 +3035,6 @@ function buildGrass(blades: ReturnType<typeof genGrass>, lod: number, pieces: Pi
       mb.vert(L, n, u0, v, col);
       mb.vert(R, n, u1, v, col);
       back.push([L, R, gn.clone().negate().lerp(UP, P.gNormalUp).normalize(), v, col.clone()]);
-      pt.addScaledVector(T, step);
     }
     for (let i = 0; i < segs; i++) {
       const a = base + i * 2;
@@ -3123,7 +3105,13 @@ export function genBush(rng: RNG) {
   return { cards, center, radii };
 }
 
+/** Topology multiplier (1 = as set). Lowered by fitTriTarget() when a plant triangle target is set.
+ *  Every segment, radial and subdivision count goes through it; shapes and counts of cards don't. */
+let detailK = 1;
+const detailSub = () => (detailK >= 1 ? 0 : Math.round(Math.log2(detailK)));
+
 interface BranchSpec {
+  /** Rendered points and radii, at the branch's segment count. */
   pts: THREE.Vector3[];
   rad: number[];
   level: number;
@@ -3146,18 +3134,63 @@ interface BranchSpec {
   bare?: boolean;
   /** Main trunk snapped at the top into a jagged snag */
   snapped?: boolean;
+  /** Shape (control) path at tPathSteps resolution. Children take their direction from it, so
+   *  segment-count changes only re-tessellate the branch and never turn what grows on it. */
+  cpts?: THREE.Vector3[];
+  crad?: number[];
 }
 
+/** Point, radius and direction at t along a branch. Position and radius come from the rendered
+ *  path so children sit on the bark at any segment count; the direction comes from the control
+ *  path so children keep the same angles when the segment count changes. */
 function sampleBranch(br: BranchSpec, t: number) {
-  const n = br.pts.length;
-  const f = clamp(t, 0, 1) * (n - 1);
-  const i = Math.min(Math.floor(f), n - 2);
-  const a = f - i;
+  const seg = (n: number) => {
+    const f = clamp(t, 0, 1) * (n - 1);
+    const i = Math.min(Math.floor(f), n - 2);
+    return [i, f - i];
+  };
+  const [i, a] = seg(br.pts.length);
+  const c = br.cpts || br.pts;
+  const [ci] = seg(c.length);
   return {
     p: br.pts[i].clone().lerp(br.pts[i + 1], a),
-    T: br.pts[i + 1].clone().sub(br.pts[i]).normalize(),
+    T: c[ci + 1].clone().sub(c[ci]).normalize(),
     r: lerp(br.rad[i], br.rad[i + 1], a),
   };
+}
+
+/** Resample a polyline to `segs` segments with a uniform Catmull-Rom spline through its points.
+ *  When segs equals the input segment count the input points come back unchanged. */
+function resamplePath(c: THREE.Vector3[], segs: number) {
+  const n = c.length - 1;
+  if (n < 1 || segs === n) return c.map((p) => p.clone());
+  const out: THREE.Vector3[] = [];
+  const tmp0 = V();
+  const tmp3 = V();
+  for (let i = 0; i <= segs; i++) {
+    const u = (i / segs) * n;
+    const ru = Math.round(u);
+    if (Math.abs(u - ru) < 1e-9) {
+      out.push(c[ru].clone());
+      continue;
+    }
+    const k = Math.min(Math.floor(u), n - 1);
+    const f = u - k;
+    const p1 = c[k];
+    const p2 = c[k + 1];
+    const p0 = k > 0 ? c[k - 1] : tmp0.copy(p1).multiplyScalar(2).sub(p2);
+    const p3 = k + 2 <= n ? c[k + 2] : tmp3.copy(p2).multiplyScalar(2).sub(p1);
+    const f2 = f * f;
+    const f3 = f2 * f;
+    out.push(
+      V()
+        .addScaledVector(p0, -0.5 * f3 + f2 - 0.5 * f)
+        .addScaledVector(p1, 1.5 * f3 - 2.5 * f2 + 1)
+        .addScaledVector(p2, -1.5 * f3 + 2 * f2 + 0.5 * f)
+        .addScaledVector(p3, 0.5 * f3 - 0.5 * f2)
+    );
+  }
+  return out;
 }
 
 function shapeFactor(t: number) {
@@ -3963,17 +3996,26 @@ export function genTree(rng: RNG) {
   ) {
     const dSeg = realDetail();
     const minSeg = level === 0 ? 3 : 2;
-    const rawSegs = drawn
+    // Mesh resolution: only re-tessellates the path below, so it never changes the tree's shape.
+    const segsRaw = drawn
       ? drawn.path.length - 1
       : P.tSegPerM > 0
-        ? Math.max(minSeg, Math.round(length * P.tSegPerM * Math.pow(P.tSegPerMDecay, level)))
-        : Math.max(minSeg, Math.round(P.tSegs * Math.pow(0.7, level)));
+        ? length * P.tSegPerM * Math.pow(P.tSegPerMDecay, level)
+        : P.tSegs * Math.pow(0.7, level);
+    const rawSegs = drawn ? segsRaw : Math.max(minSeg, Math.round(segsRaw * detailK));
     const segs = !drawn && dSeg < 1 ? Math.max(minSeg, Math.round(rawSegs * lerp(0.25, 1, dSeg))) : rawSegs;
+    // Shape resolution: the random walk always takes the same number of steps (and RNG draws),
+    // whatever the segment settings are.
+    // (Older saves that used segments per metre keep their walk: one step per segment.)
+    const steps = drawn
+      ? drawn.path.length - 1
+      : P.tPathLegacy
+        ? Math.max(3, Math.round(segsRaw))
+        : Math.max(3, Math.round(Math.max(3, P.tPathSteps) * Math.pow(0.7, level)));
     const pts = [start.clone()];
-    const rad = [radius];
     const d = dir.clone().normalize();
     const p = start.clone();
-    const step = length / segs;
+    const step = length / steps;
     const droop = level > 0 && level === levels ? P.tTwigDroop : 0;
     const grav = (P as any)['tGrav' + Math.min(level, 3)] as number;
     let bw: number[] | null = null;
@@ -3982,20 +4024,16 @@ export function genTree(rng: RNG) {
     let boff = 0;
     if (level === 0 && P.tBend !== 0) {
       bw = [];
-      for (let i = 1; i <= segs; i++) {
-        const w = Math.exp(-Math.pow(((i - 0.5) / segs - P.tBendAt) / 0.25, 2));
+      for (let i = 1; i <= steps; i++) {
+        const w = Math.exp(-Math.pow(((i - 0.5) / steps - P.tBendAt) / 0.25, 2));
         bw.push(w);
         bsum += w;
       }
     }
-    for (let i = 1; i <= segs; i++) {
-      const t = i / segs;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
       if (drawn) {
         pts.push(drawn.path[i].clone());
-        let r = radius * lerp(1, P.tTaper, t);
-        if (level === 0 && P.tTaperPow !== 1) r = radius * lerp(1, P.tTaper, Math.pow(t, P.tTaperPow));
-        else if (level > 0 && (P.tBrTaperPow !== 1 || P.tBrTipMul !== 1)) r = radius * lerp(1, P.tTaper * P.tBrTipMul, Math.pow(t, P.tBrTaperPow));
-        rad.push(r);
         continue;
       }
       if (level === 0) d.addScaledVector(randUnit(rng), P.tTrunkGnarl).lerp(UP, palm ? 0.05 : 0.08);
@@ -4004,7 +4042,7 @@ export function genTree(rng: RNG) {
       if (light) d.lerp(light, P.tPhoto * 0.06 * (level > 0 ? 1 : 0.35));
       if (level > 0 && P.tKinks > 0 && P.tKinkAmt > 0) {
         for (let kk = 0; kk < P.tKinks; kk++) {
-          if (i === Math.round((segs * (kk + 1)) / (P.tKinks + 1))) {
+          if (i === Math.round((steps * (kk + 1)) / (P.tKinks + 1))) {
             d.addScaledVector(randUnit(krng), P.tKinkAmt * 0.9);
             break;
           }
@@ -4026,38 +4064,39 @@ export function genTree(rng: RNG) {
       } else {
         pts.push(p.clone());
       }
+    }
+    // Radius is a function of position along the branch, so it can be evaluated at any resolution.
+    const weld = weldR > 0 && level > 0;
+    const weldK = weld ? Math.min(3, (weldR * 0.95) / Math.max(radius, 1e-4)) : 1;
+    const radAt = (t: number) => {
       let r = radius * lerp(1, P.tTaper, t);
       if (level === 0) {
         if (P.tTaperPow !== 1) r = radius * lerp(1, P.tTaper, Math.pow(t, P.tTaperPow));
       } else if (P.tBrTaperPow !== 1 || P.tBrTipMul !== 1) {
         r = radius * lerp(1, P.tTaper * P.tBrTipMul, Math.pow(t, P.tBrTaperPow));
       }
-      if (level === 0 && P.tSnapTop > 0 && t > 0.65) {
+      if (!drawn && level === 0 && P.tSnapTop > 0 && t > 0.65) {
         r = lerp(r, Math.max(r, radius * 0.42), P.tSnapTop * smooth01(0.65, 1, t));
       }
-      rad.push(r);
-    }
-    if (level === 0 && P.tFlare > 0) {
-      for (let i = 0; i < rad.length; i++) {
-        const t = i / (rad.length - 1);
-        rad[i] *= 1 + P.tFlare * Math.pow(Math.max(0, 1 - t * 4), 3);
-      }
-    }
-    if (level === 0 && radCrv) {
-      for (let i = 0; i < rad.length; i++) rad[i] *= crv(P.tCrvRadius, i / (rad.length - 1));
-    }
-    if (weldR > 0 && level > 0) {
-      const k = Math.min(3, (weldR * 0.95) / Math.max(radius, 1e-4));
-      for (let i = 0; i < rad.length; i++) {
-        const t = i / (rad.length - 1);
-        rad[i] *= 1 + P.tWeld * (k - 1) * Math.pow(Math.max(0, 1 - t * 5), 2);
-      }
+      if (level === 0 && P.tFlare > 0) r *= 1 + P.tFlare * Math.pow(Math.max(0, 1 - t * 4), 3);
+      if (level === 0 && radCrv) r *= crv(P.tCrvRadius, t);
+      if (weld) r *= 1 + P.tWeld * (weldK - 1) * Math.pow(Math.max(0, 1 - t * 5), 2);
+      return r;
+    };
+    const crad = pts.map((_, i) => radAt(i / steps));
+    let rpts = pts;
+    let rad = crad;
+    if (segs !== steps) {
+      rpts = resamplePath(pts, segs);
+      rad = rpts.map((_, i) => radAt(i / segs));
     }
     const br: BranchSpec = {
-      pts,
+      pts: rpts,
       rad,
       level,
       length,
+      cpts: pts,
+      crad,
       d0: from ? from.d : 0,
       lim: level === 0 ? -1 : level === 1 ? limbs++ : from ? from.lim : -1,
       ld0: level <= 1 || !from ? 0 : from.ld,
@@ -4202,8 +4241,9 @@ export function genTree(rng: RNG) {
     const rr = new RNG(P.seed * 61 + 9);
     const nR = Math.round(P.tRoots);
     for (const tb of tops) {
-      const Rb = tb.rad[0];
-      const R0 = tb.rad[Math.min(3, tb.rad.length - 1)];
+      const cr = tb.crad || tb.rad;
+      const Rb = cr[0];
+      const R0 = cr[Math.min(3, cr.length - 1)];
       const base = tb.pts[0];
       const az0r = rr.next() * Math.PI * 2;
       for (let k = 0; k < nR; k++) {
@@ -4379,12 +4419,12 @@ function addCardX(
   const jf = (k: number) => 1 + P.cVar * (hashV(c.base, k) * 2 - 1);
   const d = realDetail();
   const lk = [1, 0.6, 0.35][lod] * (d < 1 ? lerp(0.25, 1, d) : 1);
-  const segsL = Math.max(1, Math.round(P.cSegsL * lk));
-  const segsW = Math.max(1, Math.round(P.cSegsW * lk));
+  const segsL = Math.max(1, Math.round(P.cSegsL * lk * detailK));
+  const segsW = Math.max(1, Math.round(P.cSegsW * lk * detailK));
   let R = segsL + 1;
   let ext: ((i: number) => [number, number]) | null = null;
   if (P.cShape === 'alpha') {
-    R = Math.max(R, Math.round((P.cShapeN * [1, 0.7, 0.5][lod]) / 2));
+    R = Math.max(R, Math.round((P.cShapeN * [1, 0.7, 0.5][lod] * detailK) / 2));
     const tab = alphaExt(atlas, pc, R);
     ext = (i) => tab[i];
   } else if (P.cShape === 'diamond') {
@@ -4400,11 +4440,8 @@ function addCardX(
   const twist = P.cTwist * DEG * jf(4);
   const sagA = P.cSag * DEG * jf(2) * (1 - 0.7 * Math.abs(c.dir.y));
   const th = (t: number) => curl * t + sagA * Math.pow(t, 2.5);
-  let cols = segsW + 1;
-  if (fold > 0) {
-    if (cols % 2 === 0) cols++;
-    if (cols < 3) cols = 3;
-  }
+  // A folded card needs a centre column, so width segments count per side when folded.
+  const cols = fold > 0 ? 2 * segsW + 1 : segsW + 1;
   const planes = [c.side ? c.side.clone() : perpAt(c.dir, c.roll || 0)];
   if ((cross || P.cOrient === 'cross') && lod < 2 && !c.shell) planes.push(V().crossVectors(planes[0], c.dir).normalize());
   const mid = base0.clone().addScaledVector(c.dir, h / 2);
@@ -4522,7 +4559,7 @@ function buildCards(
     const pc = pickPiece(pieces, c.pr);
     if (c.rnd * (P.clumpOn && P.clumpLodBest ? 1 - 0.5 * (pc.q || 0) : 1) > keep) continue;
     const strip = !!c.bend;
-    const segs = strip ? Math.max(1, ((c.segs || 1) | 0) >> lod) : 1;
+    const segs = strip ? Math.max(1, Math.round((c.segs || 1) * detailK) >> lod) : 1;
     const h = c.h * (strip ? 1 : grow) * (pc.size ?? 1);
     const w = h * pc.aspect * (c.w || 1) * (strip ? Math.sqrt(grow) : 1) * (pc.width ?? 1);
     const side0 = c.side ? c.side.clone() : perpAt(c.dir, c.roll || 0);
@@ -5092,7 +5129,7 @@ function buildBark(branches: BranchSpec[], lod: number, o: { radial?: number; sk
   const parts: Record<string, number> = { trunk: 0, branches: 0, roots: 0 };
   const d = realDetail();
   const rawRadial = o.radial ? o.radial : d < 1 ? Math.max(3, Math.round(P.tRadial * lerp(0.35, 1, d))) : P.tRadial;
-  const radialBase = Math.max(3, Math.round(rawRadial * (o.radial ? [1, 0.75, 0.6] : [1, 0.6, 0.4])[lod]));
+  const radialBase = Math.max(3, Math.round(rawRadial * (o.radial ? [1, 0.75, 0.6] : [1, 0.6, 0.4])[lod] * detailK));
   const step = lod + 1;
   const butt = P.tButtress > 0 && P.tButtressAmt > 0;
   const flut = P.tFlutes > 0 && P.tFluteDepth > 0;
@@ -6167,7 +6204,7 @@ export function buildRockMeshes(lod: number): THREE.Mesh[] {
       bmin.addScalar(-pad);
       bmax.addScalar(pad);
       const ext = bmax.clone().sub(bmin);
-      const lodK = Math.sqrt(1 / Math.max(0.01, [1, P.rLod1, P.rLod2][lod]));
+      const lodK = Math.sqrt(1 / Math.max(0.01, [1, P.rLod1, Math.min(P.rLod2, P.rLod1)][lod]));
       const draftK = rockDraft && rockPreview ? 2 : 1;
       let cell: number;
       const d = realDetail();
@@ -6452,7 +6489,8 @@ function sphereUV(p: THREE.Vector3, c: THREE.Vector3, n?: THREE.Vector3): [numbe
 function addBlobs(mb: MeshBuilder, blobs: { c: THREE.Vector3; r: number; seed: number }[], lod: number) {
   const flat = shadeFlat('tFoliageShade', P.style === 'lowpoly');
   const tex = !!P.tSolidTex;
-  const detail = P.tBlobSub > 0 ? Math.max(0, P.tBlobSub - lod) : flat ? [1, 1, 0][lod] : [2, 1, 1][lod];
+  const base = P.tBlobAuto ? (flat ? [1, 1, 0][lod] : [2, 1, 1][lod]) : Math.max(0, Math.round(P.tBlobSub) - lod);
+  const detail = Math.max(0, base + detailSub());
   const box = new THREE.Box3();
   for (const b of blobs) box.expandByPoint(b.c.clone().addScalar(b.r)).expandByPoint(b.c.clone().addScalar(-b.r));
   const col = new THREE.Color();
@@ -6525,7 +6563,7 @@ function addBlobs(mb: MeshBuilder, blobs: { c: THREE.Vector3; r: number; seed: n
 function addCones(mb: MeshBuilder, tiers: { c: THREE.Vector3; r: number; h: number; seed: number }[], lod: number) {
   const flat = shadeFlat('tFoliageShade', P.style === 'lowpoly');
   const tex = !!P.tSolidTex;
-  const segs = flat ? [7, 6, 5][lod] : [14, 10, 8][lod];
+  const segs = Math.max(3, Math.round((flat ? [7, 6, 5][lod] : [14, 10, 8][lod]) * detailK));
   const box = new THREE.Box3();
   for (const t of tiers) {
     box.expandByPoint(t.c);
@@ -6951,7 +6989,7 @@ function addSolidFronds(mb: MeshBuilder, cards: CardSpec[], lod: number) {
       addSolidFan(mb, c, lod, c1, c2, col);
       continue;
     }
-    const segs = Math.max(2, [6, 4, 3][lod]);
+    const segs = Math.max(2, Math.round(P.tFrondSegs * [1, 0.67, 0.5][lod] * detailK));
     const side = c.side!.clone();
     const W = c.h * (tex ? 0.38 : 0.32) * (c.w || 1);
     let sgn = 1;
@@ -7074,7 +7112,7 @@ function addHullCanopy(mb: MeshBuilder, t: ReturnType<typeof genTree>, lod: numb
     }
     return;
   }
-  const m = projectToHull(pts, hf, [3, 2, 2][lod]);
+  const m = projectToHull(pts, hf, Math.max(0, [3, 2, 2][lod] + detailSub()));
   const nb = neighbours(m.pts.length, m.faces);
   taubin(m.pts, nb, 3);
   const vn = vertexNormals(m.pts.length, m.faces, faceNormalsRaw(m.pts, m.faces));
@@ -7114,7 +7152,7 @@ function buildTreeSolid(t: ReturnType<typeof genTree>, lod: number) {
     [...barkBranches, ...t.roots],
     lod,
     {
-      radial: P.tSolidTex ? Math.max(3, Math.min(P.tRadial, 8)) : P.style === 'lowpoly' ? 5 : 7,
+      radial: P.tSolidTex ? Math.max(3, Math.min(P.tRadial, 8)) : P.style === 'lowpoly' ? P.tRadialLow : P.tRadialSty,
       useBarkMat: !!P.tSolidTex,
       skipTwigs: !bare && P.tLeaves > 0 && levels >= 2 && !trunkOnlyCanopy,
       flat: shadeFlat('tTrunkShade', P.style === 'lowpoly'),
@@ -7294,7 +7332,126 @@ export function getLastGeoEval(): GeoEvalResult | null {
   return lastGeoEval;
 }
 
+export interface TriFit {
+  target: number;
+  /** Topology multiplier that fits the target (1 = untouched). */
+  k: number;
+  /** LOD0 triangles at that multiplier. */
+  tris: number;
+  /** False when even the lowest topology is over the target. */
+  reached: boolean;
+  /** Step on the multiplier ladder (-1 when unreached); the next fit starts its search here. */
+  step?: number;
+}
+const NO_FIT: TriFit = { target: 0, k: 1, tris: 0, reached: true };
+const FIT_MIN_K = 0.05;
+const FIT_STEPS = 64;
+/** Multiplier ladder from FIT_MIN_K (step 0) to 1 (step FIT_STEPS), about 5% apart. */
+const fitK = (j: number) => (j >= FIT_STEPS ? 1 : FIT_MIN_K * Math.pow(1 / FIT_MIN_K, j / FIT_STEPS));
+const fitCache = new Map<string, TriFit>();
+let lastFit: TriFit = NO_FIT;
+
+// Atlases are replaced, not edited, when the image changes, so object identity stands in for pixels.
+const atlasIds = new WeakMap<Atlas, number>();
+let atlasIdSeq = 0;
+function atlasId(a: Atlas) {
+  let id = atlasIds.get(a);
+  if (id == null) atlasIds.set(a, (id = ++atlasIdSeq));
+  return id;
+}
+
+function fitKey(pieceOverride: number | null) {
+  const a = curAtlas();
+  const at = a ? [atlasId(a), a.W, a.H, a.sel, a.pieces] : 0;
+  return JSON.stringify([pieceOverride, at, P], (k, v) => (VIEW_KEYS.includes(k) ? undefined : v));
+}
+
+/** Find the topology multiplier that keeps LOD0 at or under P.triTarget (trees, bushes, grass).
+ *  Card, leaf and blade counts are never changed, so the silhouette and density stay the same. */
+export function fitTriTarget(pieceOverride: number | null = null): TriFit {
+  const target = Math.round(P.triTarget || 0);
+  if (P.mode === 'rock' || P.mode === 'nodes' || target <= 0) return NO_FIT;
+  const key = fitKey(pieceOverride);
+  const hit = fitCache.get(key);
+  if (hit) return hit;
+  const prevK = detailK;
+  const trisAt = (k: number) => {
+    detailK = k;
+    const o = buildObjectRaw(0, pieceOverride);
+    const t = stats(o).tris;
+    o.traverse((x: any) => x.geometry && x.geometry.dispose());
+    return t;
+  };
+  const tris = new Map<number, number>();
+  const over = (j: number) => {
+    let t = tris.get(j);
+    if (t == null) tris.set(j, (t = trisAt(fitK(j))));
+    return t > target;
+  };
+  // The answer is the highest ladder step whose LOD0 is at or under the target. Triangles never drop
+  // as the multiplier rises, so that step is the same however it is found: starting from the last
+  // answer only makes slider drags cheap (usually 1-2 builds instead of ~8), not history-dependent.
+  let lo = -1; // fits (-1: even step 0 is over)
+  let hi = FIT_STEPS + 1; // over (FIT_STEPS + 1: nothing above a multiplier of 1)
+  try {
+    const w = lastFit.step;
+    if (w != null && w >= 0 && w <= FIT_STEPS) {
+      if (!over(w)) {
+        lo = w;
+        for (let d = 1; lo < FIT_STEPS; d *= 2) {
+          const j = Math.min(FIT_STEPS, w + d);
+          if (over(j)) {
+            hi = j;
+            break;
+          }
+          lo = j;
+        }
+      } else {
+        hi = w;
+        for (let d = 1; hi > 0; d *= 2) {
+          const j = Math.max(0, w - d);
+          if (!over(j)) {
+            lo = j;
+            break;
+          }
+          hi = j;
+        }
+      }
+    } else if (!over(FIT_STEPS)) lo = FIT_STEPS;
+    else if (over(0)) hi = 0;
+    else {
+      lo = 0;
+      hi = FIT_STEPS;
+    }
+    while (hi - lo > 1) {
+      const m = (lo + hi) >> 1;
+      if (over(m)) hi = m;
+      else lo = m;
+    }
+  } finally {
+    detailK = prevK;
+  }
+  const res: TriFit =
+    lo < 0
+      ? { target, k: fitK(0), tris: tris.get(0)!, reached: false, step: -1 }
+      : { target, k: fitK(lo), tris: tris.get(lo)!, reached: true, step: lo };
+  if (fitCache.size > 48) fitCache.delete(fitCache.keys().next().value as string);
+  fitCache.set(key, res);
+  lastFit = res;
+  return res;
+}
+
 export function buildObject(lod: number, pieceOverride: number | null = null) {
+  const prevK = detailK;
+  detailK = fitTriTarget(pieceOverride).k;
+  try {
+    return buildObjectRaw(lod, pieceOverride);
+  } finally {
+    detailK = prevK;
+  }
+}
+
+function buildObjectRaw(lod: number, pieceOverride: number | null = null) {
   const rng = new RNG(P.seed);
   const pieces = pieceList(pieceOverride);
   const g = new THREE.Group();
@@ -9434,6 +9591,20 @@ export function migrateParams(p: any) {
     const b = IMPOSTOR_PRESETS.balanced;
     p.impPreset = p.impFrames === b.frames && p.impRes === b.res ? 'balanced' : 'custom';
   }
+  // Saves from before path detail and segments were split.
+  if (p && p.tSegs !== undefined && p.tPathSteps === undefined) {
+    // The branch walk took one step per segment; keep their exact shape.
+    p.tPathSteps = p.tSegs;
+    if (p.tSegPerM > 0) p.tPathLegacy = true;
+    // Folded cards had cSegsW + 1 columns rounded up to odd; cSegsW now counts each side.
+    const fold = p.mode === 'bush' ? p.bFold : p.tFold;
+    if (fold > 0 && p.cSegsW > 1) p.cSegsW = Math.ceil(p.cSegsW / 2);
+  }
+  // Clump subdivision used 0 to mean auto.
+  if (p && p.tBlobSub !== undefined && p.tBlobAuto === undefined) {
+    p.tBlobAuto = !(p.tBlobSub > 0);
+    if (!(p.tBlobSub > 0)) p.tBlobSub = 1;
+  }
   if (p && p.clumpOn && p.clumpLayout === undefined) {
     p.clumpLayout = 'twig';
     p.clumpLodBest = false;
@@ -10701,37 +10872,7 @@ export async function applyTextureToAsset(
   const stale = () => !!opts?.refresh && (ed.id !== opts.forId || swapLock || loading);
   await preloadGraphImages(rec.nodes);
   if (stale()) return false;
-  if (target === 'ground') {
-    if (!opts?.nodeId) return applyScatterGroundTexture(texId);
-    const S = scatterMode;
-    if (!S || !S.groundMat) return false;
-    const res = evaluateTextureGraph(rec.nodes, rec.edges, Math.min(512, rec.exportRes || 512), { selfId: rec.id, thumbs: false, targetNodeId: opts.nodeId });
-    const albedoCanvas = res.nodeCanvases[opts.nodeId] || res.channels.albedo;
-    disposeGroundPBR(S.groundMat);
-    const mk = (canvas: HTMLCanvasElement, srgb: boolean, isAo = false) => {
-      const tex = new THREE.CanvasTexture(canvas);
-      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(0.5, 0.5);
-      tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      tex.anisotropy = 8;
-      if (isAo) tex.channel = 0;
-      setTexFilter(tex, rec.filter === 'nearest');
-      tex.needsUpdate = true;
-      return tex;
-    };
-    S.groundMat.map = mk(albedoCanvas, true);
-    S.groundMat.normalMap = mk(res.channels.normal, false);
-    S.groundMat.roughnessMap = mk(res.channels.roughness, false);
-    S.groundMat.aoMap = mk(res.channels.ao, false, true);
-    S.groundMat.roughness = 1;
-    S.groundMat.userData.texId = rec.id;
-    S.groundMat.needsUpdate = true;
-    S.cfg.terrain.texId = rec.id;
-    scLast.dirty = true;
-    scSave();
-    notify();
-    return true;
-  }
+  if (target === 'ground') return applyScatterGroundTexture(texId, opts?.nodeId || null);
   const isFoliage = target === 'leaf' || target === 'grass' || target === 'clump' || target === 'card';
   const evalSize = Math.min(isFoliage ? 1024 : 512, rec.exportRes || 4096);
   const res = evaluateTextureGraph(rec.nodes, rec.edges, evalSize, { selfId: rec.id, thumbs: false, targetNodeId: opts?.nodeId });
@@ -10982,6 +11123,11 @@ export async function applyTextureToAsset(
   }
 
   noteTexLink(target, rec, opts);
+  if (modeChanged) {
+    // Same follow-up as setType(): a new asset type gets its type name (unless renamed) and a reframe.
+    if (Object.values(NAMES).includes(P.name)) P.name = NAMES[P.mode];
+    needFrame = true;
+  }
   syncMaterials();
   rebuild(modeChanged);
   onEdited();
@@ -12584,7 +12730,7 @@ export function applyTreePreset(v: string) {
   uiState.preset = v;
   // A drawing stays: presets only change how it grows
   const keepSketch = { tSketch: P.tSketch, tSketchDepth: P.tSketchDepth };
-  Object.assign(P, TREE_DEFAULTS, TREE_SHARED_RESET, prevWasPs1 && !nextHasLook ? PS1_LOOK_RESET : {}, PRESETS[v], keepSketch);
+  Object.assign(P, TREE_DEFAULTS, CARD_DEFAULTS, TREE_SHARED_RESET, prevWasPs1 && !nextHasLook ? PS1_LOOK_RESET : {}, PRESETS[v], keepSketch);
   if (manualPs1 && !nextHasLook && P.style !== 'cards') P.tSolidTex = true;
   needFrame = true;
   notify();
@@ -12596,7 +12742,7 @@ export function applyBushPreset(v: string) {
   const next = BUSH_PRESETS[v] || {};
   const nextHasLook = 'texFilter' in next;
   uiState.bushPreset = v;
-  Object.assign(P, BUSH_DEFAULTS, BUSH_SHARED_RESET, prevWasPs1 && !nextHasLook ? PS1_LOOK_RESET : {}, next);
+  Object.assign(P, BUSH_DEFAULTS, CARD_DEFAULTS, CANOPY_DEFAULTS, BUSH_SHARED_RESET, prevWasPs1 && !nextHasLook ? PS1_LOOK_RESET : {}, next);
   if (manualPs1 && !nextHasLook && P.style !== 'cards') P.tSolidTex = !!state.solidLeafTex;
   applyClumps();
   needFrame = true;
@@ -13039,8 +13185,10 @@ export const SECTIONS: SectionDef[] = [
       SL('tTaper', 'Tip radius ratio', 0.02, 1, 0.01),
       SL('tNodes', 'Joints every (m), 0 = off', 0, 2, 0.05),
       SL('tNodeBulge', 'Joint ring bulge', 0, 0.5, 0.01, { show: () => P.tNodes > 0 }),
-      SL('tSegs', 'Length segments', 2, 30, 1),
-      SL('tRadial', 'Radial segments', 3, 24, 1),
+      SL('tSegs', 'Length segments', 3, 30, 1),
+      SL('tRadial', 'Radial segments', 3, 24, 1, { show: () => P.style === 'cards' }),
+      SL('tRadialLow', 'Radial segments', 3, 16, 1, { show: () => P.style === 'lowpoly' }),
+      SL('tRadialSty', 'Radial segments', 3, 24, 1, { show: () => P.style === 'stylized' }),
     ],
   },
   {
@@ -13089,6 +13237,8 @@ export const SECTIONS: SectionDef[] = [
     adv: true,
     show: isTree,
     controls: [
+      SL('tPathSteps', 'Path detail (shape steps)', 3, 30, 1, { show: () => !P.tPathLegacy }),
+      BO('tPathLegacy', 'Shape follows segments (older save)', { show: () => P.tPathLegacy }),
       SL('tBend', 'Trunk bend °', -80, 80, 1),
       SL('tBendDir', 'Bend direction °', 0, 360, 1, { show: () => P.tBend !== 0 }),
       SL('tBendAt', 'Bend lives at height', 0, 1, 0.01, { show: () => P.tBend !== 0 }),
@@ -13287,7 +13437,7 @@ export const SECTIONS: SectionDef[] = [
       SL('cMeshScale', 'Model size', 0.2, 3, 0.01, { show: () => P.cShape === 'mesh' && !!state.leafMesh }),
       SL('cMeshWidth', 'Model width', 0.2, 3, 0.01, { show: () => P.cShape === 'mesh' && !!state.leafMesh }),
       SL('cSegsL', 'Length segments', 1, 8, 1, { show: () => P.cShape !== 'mesh' }),
-      SL('cSegsW', 'Width segments', 1, 6, 1, { show: () => P.cShape !== 'mesh' }),
+      SL('cSegsW', 'Width segments (per side when folded)', 1, 6, 1, { show: () => P.cShape !== 'mesh' }),
     ],
   },
   {
@@ -13417,7 +13567,7 @@ export const SECTIONS: SectionDef[] = [
       SL('rBevelSegLow', 'Bevel segments', 0, 4, 1, { show: () => rockStyle() === 'lowpoly' }),
       SL('rBevelSeg', 'Bevel segments', 0, 4, 1, { show: () => rockStyle() === 'stylized' }),
       SL('rLodCuts', 'LOD2 cuts kept', 0.2, 1, 0.05, { show: () => !realRock() }),
-      SL('rTris', 'Triangle target (0 = use resolution)', 0, 200000, 50, { show: realRock }),
+      SL('rTris', 'Triangle target (0 = use resolution)', 0, 200000, 50, { show: realRock, log: true, logMin: 200 }),
       SL('rRes', 'Resolution (cells across)', 6, 220, 1, { show: () => realRock() && !(P.rTris > 0) }),
       SL('rLod1', 'LOD1 triangles (fraction)', 0.02, 1, 0.01, { show: realRock }),
       SL('rLod2', 'LOD2 triangles (fraction)', 0.01, 1, 0.01, { show: realRock }),
@@ -13530,7 +13680,8 @@ export const SECTIONS: SectionDef[] = [
     adv: true,
     show: () => isSolid() && !isRock() && !isNodes() && P.mode !== 'grass',
     controls: [
-      SL('tBlobSub', 'Clump subdivision (0 = auto)', 0, 3, 1),
+      BO('tBlobAuto', 'Auto clump subdivision'),
+      SL('tBlobSub', 'Clump subdivision', 0, 3, 1, { show: () => !P.tBlobAuto }),
       SL('tFacetJit', 'Facet jitter', 0, 0.5, 0.01),
       OP('tFoliageShade', 'Foliage shading', { Auto: 'auto', Flat: 'flat', Smooth: 'smooth' }),
       OP('tTrunkShade', 'Trunk shading', { Auto: 'auto', Flat: 'flat', Smooth: 'smooth' }, { show: isTree }),
@@ -13543,7 +13694,10 @@ export const SECTIONS: SectionDef[] = [
     title: 'Geometry budget',
     show: () => true,
     open: false,
-    controls: [IN('budget', 'Triangles per part')],
+    controls: [
+      SL('triTarget', 'Triangle target, LOD0 (0 = off)', 0, 200000, 50, { show: () => !isRock(), log: true, logMin: 200 }),
+      IN('budget', 'Triangles per part'),
+    ],
   },
   {
     id: 'normals',
@@ -14386,47 +14540,77 @@ function disposeGroundPBR(mat: THREE.MeshStandardMaterial) {
   mat.aoMap?.dispose();
 }
 
+let scGroundTok = 0;
+
+function scMakeGroundTex(canvas: HTMLCanvasElement, srgb: boolean, isAo = false) {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(0.5, 0.5);
+  tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  tex.anisotropy = 8;
+  if (isAo) tex.channel = 0;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Point the scatter ground at cfg.terrain.texId (and texNodeId). Image nodes are loaded before the
+ *  graph is evaluated, so the ground never bakes the Image node's loading placeholder. */
 function scApplyTerrainTexture(S: ScatterModeState, force = false) {
   if (!S.groundMat) return;
   const rawId = S.cfg.terrain.texId;
   const rec = rawId ? lib.textures.get(rawId) : undefined;
-  const targetId = rec ? rec.id : null;
-  if (!force && S.groundMat.userData.texId === targetId) return;
-  disposeGroundPBR(S.groundMat);
-  if (rec) {
-    const res = evaluateTextureGraph(rec.nodes, rec.edges, Math.min(512, rec.exportRes || 512), { selfId: rec.id, thumbs: false });
-    const mk = (canvas: HTMLCanvasElement, srgb: boolean, isAo = false) => {
-      const tex = new THREE.CanvasTexture(canvas);
-      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(0.5, 0.5);
-      tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      tex.anisotropy = 8;
-      if (isAo) tex.channel = 0;
-      setTexFilter(tex, rec.filter === 'nearest');
-      tex.needsUpdate = true;
-      return tex;
-    };
-    S.groundMat.map = mk(res.channels.albedo, true);
-    S.groundMat.normalMap = mk(res.channels.normal, false);
-    S.groundMat.roughnessMap = mk(res.channels.roughness, false);
-    S.groundMat.aoMap = mk(res.channels.ao, false, true);
-    S.groundMat.roughness = 1;
-    S.groundMat.userData.texId = rec.id;
-  } else {
+  const nodeId = rec && S.cfg.terrain.texNodeId && rec.nodes.some((n) => n.id === S.cfg.terrain.texNodeId)
+    ? S.cfg.terrain.texNodeId
+    : null;
+  const key = rec ? rec.id + (nodeId ? '#' + nodeId : '') : null;
+  if (!force && S.groundMat.userData.texKey === key) return;
+  const tok = ++scGroundTok;
+  if (!rec) {
+    disposeGroundPBR(S.groundMat);
     S.groundMat.map = scGroundTexture();
     S.groundMat.normalMap = null;
     S.groundMat.roughnessMap = null;
     S.groundMat.aoMap = null;
     S.groundMat.roughness = 1;
     S.groundMat.userData.texId = null;
+    S.groundMat.userData.texKey = null;
+    S.groundMat.needsUpdate = true;
+    return;
   }
-  S.groundMat.needsUpdate = true;
+  S.groundMat.userData.texKey = key;
+  void preloadGraphImages(rec.nodes).then(() => {
+    // A newer request or a disposed scatter scene wins. Not `scatterMode !== S`: on entry this runs
+    // before scatterMode is set, and the texKey above would then block every later attempt.
+    if (tok !== scGroundTok || !S.groundMat) return;
+    const res = evaluateTextureGraph(rec.nodes, rec.edges, Math.min(512, rec.exportRes || 512), {
+      selfId: rec.id,
+      thumbs: false,
+      targetNodeId: nodeId || undefined,
+    });
+    const albedo = (nodeId && res.nodeCanvases[nodeId]) || res.channels.albedo;
+    disposeGroundPBR(S.groundMat);
+    const mk = (canvas: HTMLCanvasElement, srgb: boolean, isAo = false) => {
+      const tex = scMakeGroundTex(canvas, srgb, isAo);
+      setTexFilter(tex, rec.filter === 'nearest');
+      return tex;
+    };
+    S.groundMat.map = mk(albedo, true);
+    S.groundMat.normalMap = mk(res.channels.normal, false);
+    S.groundMat.roughnessMap = mk(res.channels.roughness, false);
+    S.groundMat.aoMap = mk(res.channels.ao, false, true);
+    S.groundMat.roughness = 1;
+    S.groundMat.userData.texId = rec.id;
+    S.groundMat.needsUpdate = true;
+    scLast.dirty = true;
+    notify();
+  });
 }
 
-export function applyScatterGroundTexture(texId: string | null): boolean {
+export function applyScatterGroundTexture(texId: string | null, nodeId: string | null = null): boolean {
   const S = scatterMode;
   if (!S || !S.groundMat) return false;
   S.cfg.terrain.texId = texId || null;
+  S.cfg.terrain.texNodeId = texId ? nodeId : null;
   scApplyTerrainTexture(S, true);
   scLast.dirty = true;
   scSave();
@@ -14530,7 +14714,9 @@ function scDisposeScatter(S: ScatterModeState) {
   if (S.groundMat) {
     disposeGroundPBR(S.groundMat);
     S.groundMat.dispose();
+    S.groundMat = null;
   }
+  scGroundTok++;
 }
 
 export function exitScatter() {
