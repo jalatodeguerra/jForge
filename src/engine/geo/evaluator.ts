@@ -74,6 +74,15 @@ import {
   trimCurveGeoSet,
   uvProjectGeoSet,
 } from './modelingOps';
+import {
+  buildPbrMaterialNode,
+  clearMixedTextureCache,
+  composeMixedImage,
+  evalMixedImage,
+  isGeoImageValue,
+  isMixedTexNodeType,
+  rawTexTypeOf,
+} from './mixedTexture';
 import { getGeoNodeDef, loadGeoGroupLibrary } from './nodes';
 import { getGeoResolvers } from './resolvers';
 import { sdfBoolean, voxelRemesh } from './sdfOps';
@@ -88,10 +97,12 @@ import {
   type GeoGraphEdge,
   type GeoGraphNode,
   type GeoGroupDef,
+  type GeoImageValue,
   type GeoMaterialInputValue,
   type GeoMaterialSpec,
   type GeoNodeStats,
   type GeoSet,
+  type GeoSkeletonValue,
   type RGBA,
   type Vec3,
 } from './types';
@@ -101,12 +112,14 @@ const MAX_CACHE = 240;
 interface CacheEntry {
   outputs: Record<string, any>;
   stats: GeoNodeStats;
+  thumbUrl?: string;
 }
 
 const nodeCache = new Map<string, CacheEntry>();
 
 export function clearGeoEvalCache(): void {
   nodeCache.clear();
+  clearMixedTextureCache();
 }
 
 function stableHash(v: any): string {
@@ -194,12 +207,18 @@ export function computeGeoStats(geo: GeoSet | null | undefined, ms = 0): GeoNode
   return { verts, tris, curves, points, instances, ms };
 }
 
+function isGeoSkeletonValue(v: any): v is GeoSkeletonValue {
+  return Boolean(v && typeof v === 'object' && v.__skeleton === true && isGeoSet(v.curves));
+}
+
 function pickBestOutput(outputs: Record<string, any>): GeoSet | null {
   for (const k of ['geometry', 'full', 'instances', 'mesh', 'curve', 'curves', 'points', 'box', 'output', 'bark', 'leaves']) {
     if (isGeoSet(outputs[k])) return outputs[k];
   }
+  if (isGeoSkeletonValue(outputs.skeleton)) return outputs.skeleton.curves;
   for (const v of Object.values(outputs)) {
     if (isGeoSet(v)) return v;
+    if (isGeoSkeletonValue(v)) return v.curves;
   }
   return null;
 }
@@ -373,17 +392,17 @@ function evaluateNode(
         }
         return { geometry: setMaterialGeoSet(joinGeoSets(blades), defaultMaterial('Grass', p.color || '#4f8c35', { doubleSide: true })) };
       }
-      return {
-        geometry: resolvers.buildGrass({
-          preset: p.preset,
-          style: p.style,
-          seed,
-          lod,
-          count,
-          height,
-          color: p.color || undefined,
-        }),
-      };
+      const res = resolvers.buildGrass({
+        preset: p.preset,
+        style: p.style,
+        seed,
+        lod,
+        count,
+        height,
+        color: p.color || undefined,
+        material: isConnected('material') ? resolveMaterialInput(getInput('material'), 'Grass', resolvers) : undefined,
+      });
+      return { geometry: res };
     }
 
     case 'jforge_bush': {
@@ -403,8 +422,218 @@ function evaluateNode(
           size,
           density,
           color: p.color || undefined,
+          material: isConnected('material') ? resolveMaterialInput(getInput('material'), 'Bush', resolvers) : undefined,
         }),
       };
+    }
+
+    case 'tree_skeleton': {
+      const seed = intIn('seed', 1) + globalSeed;
+      const trunkLen = numIn('trunkLen', 3.4);
+      const trunkRad = numIn('trunkRad', 0.18);
+      const age = numIn('age', 1);
+      if (!resolvers) {
+        const curves = makeCurveLine([0, 0, 0], [0, trunkLen, 0], 8);
+        const skeleton: GeoSkeletonValue = {
+          __skeleton: true,
+          treeData: null,
+          curves,
+          style: 'lowpoly',
+          preset: String(p.preset || 'Oak'),
+          seed,
+          patch: { trunkLen, trunkRad, age, levels: Number(p.levels ?? 2) },
+        };
+        return { skeleton, curves };
+      }
+      const res = resolvers.buildTreeSkeleton({
+        preset: p.preset,
+        seed,
+        lod,
+        trunkLen: isConnected('trunkLen') || p.trunkLen !== undefined ? trunkLen : undefined,
+        trunkRad: isConnected('trunkRad') || p.trunkRad !== undefined ? trunkRad : undefined,
+        levels: Number.isFinite(Number(p.levels)) ? Number(p.levels) : undefined,
+        age: Math.max(0.1, Math.min(1, age)),
+      });
+      return { skeleton: res.skeleton, curves: res.curves };
+    }
+
+    case 'tree_bark': {
+      const skel = getInput('skeleton');
+      const mat = isConnected('material') ? resolveMaterialInput(getInput('material'), 'Bark', resolvers) : undefined;
+      if (!isGeoSkeletonValue(skel)) {
+        return { geometry: emptyGeoSet() };
+      }
+      if (!resolvers || !skel.treeData) {
+        const swept = curveToMesh(skel.curves, makeCurveCircle(0.12, 8), 0.12, 8, true);
+        return { geometry: setMaterialGeoSet(swept, mat || defaultMaterial('Bark', p.barkTint || '#6b4a32')) };
+      }
+      return {
+        geometry: resolvers.buildTreeBark(skel, {
+          lod,
+          barkStyle: p.barkStyle || undefined,
+          barkTint: p.barkTint || undefined,
+          material: mat,
+        }),
+      };
+    }
+
+    case 'tree_canopy': {
+      const skel = getInput('skeleton');
+      const mat = isConnected('material') ? resolveMaterialInput(getInput('material'), 'Leaves', resolvers) : undefined;
+      const leafSize = numIn('leafSize', 0.65);
+      if (!isGeoSkeletonValue(skel)) {
+        return { geometry: emptyGeoSet() };
+      }
+      if (!resolvers || !skel.treeData) {
+        const crown = transformGeoSet(makeIcosphereMesh(leafSize * 2.2, 2), [0, 3.0, 0], [0, 0, 0], [1, 0.85, 1]);
+        return { geometry: setMaterialGeoSet(crown, mat || defaultMaterial('Leaves', p.leafColor || '#3f7d2e')) };
+      }
+      return {
+        geometry: resolvers.buildTreeCanopy(skel, {
+          lod,
+          style: p.style || skel.style || 'lowpoly',
+          leafSize: isConnected('leafSize') || p.leafSize !== undefined ? leafSize : undefined,
+          leafColor: p.leafColor || undefined,
+          leafColor2: p.leafColor2 || undefined,
+          material: mat,
+        }),
+      };
+    }
+
+    case 'rock_shape': {
+      const size = numIn('size', 1.6);
+      const seed = intIn('seed', 1) + globalSeed;
+      if (!resolvers) {
+        const base = makeIcosphereMesh(size * 0.5, 2);
+        const deformed = setPositionGeoSet(base, true, undefined, makeField('vector', (ctx) => {
+          const n = (fbm3D(ctx.position[0] * 1.6, ctx.position[1] * 1.6, ctx.position[2] * 1.6, { octaves: 3, seed }) - 0.5) * size * 0.35;
+          return [ctx.normal[0] * n, ctx.normal[1] * n * 0.7, ctx.normal[2] * n];
+        }));
+        return { geometry: setMaterialGeoSet(deformed, defaultMaterial('Rock', p.color || '#7a7d80', { flatShading: true })) };
+      }
+      return {
+        geometry: resolvers.buildRockShape({
+          preset: p.preset,
+          style: p.style,
+          seed,
+          lod,
+          size,
+          color: p.color || undefined,
+        }),
+      };
+    }
+
+    case 'rock_surface': {
+      const geo = asGeoSet(getInput('geometry'));
+      const mat = isConnected('material') ? resolveMaterialInput(getInput('material'), 'Rock', resolvers) : undefined;
+      const moss = Math.max(0, Math.min(1, numIn('moss', 0.3)));
+      const snow = Math.max(0, Math.min(1, numIn('snow', 0)));
+      if (!resolvers) {
+        return { geometry: mat ? setMaterialGeoSet(geo, mat) : geo };
+      }
+      return {
+        geometry: resolvers.buildRockSurface(geo, {
+          moss,
+          mossColor: p.mossColor || '#5c7c32',
+          mossHeight: Number(p.mossHeight ?? 0.45),
+          snow,
+          material: mat,
+        }),
+      };
+    }
+
+    case 'pbr_material': {
+      const albedo = getInput('albedo');
+      const normal = getInput('normal');
+      const roughness = getInput('roughness');
+      const ao = getInput('ao');
+      const height = getInput('height');
+      const rawColor = isConnected('color') ? evalConstantColor(getInput('color'), [1, 1, 1, 1]) : null;
+      const colorHex = rawColor
+        ? rgbaToHex(rawColor)
+        : typeof p.color === 'string' && /^#[0-9a-f]{6}$/i.test(p.color)
+          ? p.color
+          : '#ffffff';
+      const built = buildPbrMaterialNode(
+        node.id,
+        {
+          albedo: isGeoImageValue(albedo) ? albedo : null,
+          normal: isGeoImageValue(normal) ? normal : null,
+          roughness: isGeoImageValue(roughness) ? roughness : null,
+          ao: isGeoImageValue(ao) ? ao : null,
+          height: isGeoImageValue(height) ? height : null,
+          color: colorHex,
+          roughnessVal: numIn('roughnessVal', 0.78),
+          metalness: numIn('metalness', 0),
+        },
+        p
+      );
+      const colorField = makeField<RGBA>('color', (ctx) => {
+        if (!built.albedoRgba) return hexToRgba(colorHex);
+        let u = ctx.uv[0] % 1;
+        let w = ctx.uv[1] % 1;
+        if (u < 0) u += 1;
+        if (w < 0) w += 1;
+        const px = Math.min(built.width - 1, Math.floor(u * built.width));
+        const py = Math.min(built.height - 1, Math.floor(w * built.height));
+        const o = (py * built.width + px) * 4;
+        return [
+          built.albedoRgba[o] / 255,
+          built.albedoRgba[o + 1] / 255,
+          built.albedoRgba[o + 2] / 255,
+          built.albedoRgba[o + 3] / 255,
+        ];
+      });
+      const heightField = makeField<number>('float', (ctx) => {
+        if (!built.heightRgba) return 0.5;
+        let u = ctx.uv[0] % 1;
+        let w = ctx.uv[1] % 1;
+        if (u < 0) u += 1;
+        if (w < 0) w += 1;
+        const px = Math.min(built.width - 1, Math.floor(u * built.width));
+        const py = Math.min(built.height - 1, Math.floor(w * built.height));
+        const o = (py * built.width + px) * 4;
+        return built.heightRgba[o] / 255;
+      });
+      return {
+        material: built.material,
+        color: colorField,
+        height: heightField,
+        __thumbUrl: built.previewUrl || undefined,
+      };
+    }
+
+    case 'image_sample': {
+      const img = getInput('image');
+      const scale = numIn('scale', 1) || 1;
+      const res = Math.max(32, Math.min(256, parseInt(String(p.res ?? '128'), 10) || 128));
+      const vecF = isConnected('vector') ? toVec3Field(getInput('vector')) : null;
+      const ev = isGeoImageValue(img) ? evalMixedImage(img, res) : null;
+      const sampleAt = (ctx: FieldContext): [number, number] => {
+        const v = vecF ? vecF.eval(ctx) : [ctx.uv[0], ctx.uv[1], 0];
+        let u = (v[0] * scale) % 1;
+        let w = (v[1] * scale) % 1;
+        if (u < 0) u += 1;
+        if (w < 0) w += 1;
+        return [u, w];
+      };
+      const colorField = makeField<RGBA>('color', (ctx) => {
+        if (!ev) return [0.5, 0.5, 0.5, 1];
+        const [u, w] = sampleAt(ctx);
+        const px = Math.min(ev.width - 1, Math.floor(u * ev.width));
+        const py = Math.min(ev.height - 1, Math.floor(w * ev.height));
+        const o = (py * ev.width + px) * 4;
+        return [ev.rgba[o] / 255, ev.rgba[o + 1] / 255, ev.rgba[o + 2] / 255, ev.rgba[o + 3] / 255];
+      });
+      const valField = makeField<number>('float', (ctx) => {
+        if (!ev) return 0.5;
+        const [u, w] = sampleAt(ctx);
+        const px = Math.min(ev.width - 1, Math.floor(u * ev.width));
+        const py = Math.min(ev.height - 1, Math.floor(w * ev.height));
+        const o = (py * ev.width + px) * 4;
+        return (ev.rgba[o] * 0.299 + ev.rgba[o + 1] * 0.587 + ev.rgba[o + 2] * 0.114) / 255;
+      });
+      return { color: colorField, value: valField, __thumbUrl: ev?.dataUrl };
     }
 
     case 'jforge_asset': {
@@ -1358,8 +1587,31 @@ function evaluateNode(
       }
       return out;
     }
-    default:
+    default: {
+      if (isMixedTexNodeType(t)) {
+        const rawType = rawTexTypeOf(t);
+        const def = getGeoNodeDef(node.data);
+        if (!rawType || !def) return {};
+        const inputMap: Record<string, GeoImageValue | null> = {};
+        for (const inp of def.inputs) {
+          const val = getInput(inp.id);
+          inputMap[inp.id] = isGeoImageValue(val) ? val : null;
+        }
+        const outObj: Record<string, any> = {};
+        let primaryImg: GeoImageValue | null = null;
+        for (const outPort of def.outputs) {
+          const img = composeMixedImage(node.id, rawType, p, inputMap, outPort.id);
+          outObj[outPort.id] = img;
+          if (!primaryImg) primaryImg = img;
+        }
+        if (primaryImg) {
+          const thumb = evalMixedImage(primaryImg, 96);
+          if (thumb) outObj.__thumbUrl = thumb.dataUrl;
+        }
+        return outObj;
+      }
       return {};
+    }
   }
 }
 
@@ -1372,6 +1624,7 @@ export function evaluateGeoGraph(graph: GeoGraphData, opts: GeoEvalOptions = {})
   const values = new Map<string, Record<string, any>>();
   const keys = new Map<string, string>();
   const nodeStats: Record<string, GeoNodeStats> = {};
+  const nodeThumbs: Record<string, string> = {};
   const errors: Record<string, string> = {};
   let cacheHits = 0;
   let cacheMisses = 0;
@@ -1425,6 +1678,7 @@ export function evaluateGeoGraph(graph: GeoGraphData, opts: GeoEvalOptions = {})
       nodeCache.set(fullKey, cached);
       values.set(node.id, cached.outputs);
       nodeStats[node.id] = { ...cached.stats, ms: 0 };
+      if (cached.thumbUrl) nodeThumbs[node.id] = cached.thumbUrl;
       cacheHits++;
       continue;
     }
@@ -1460,13 +1714,15 @@ export function evaluateGeoGraph(graph: GeoGraphData, opts: GeoEvalOptions = {})
       const previewGeo = pickBestOutput(out);
       const stats = computeGeoStats(previewGeo, ms);
       nodeStats[node.id] = stats;
+      const thumbUrl = typeof out.__thumbUrl === 'string' && out.__thumbUrl ? out.__thumbUrl : undefined;
+      if (thumbUrl) nodeThumbs[node.id] = thumbUrl;
 
       if (isCacheableOutput(out) && node.data.nodeType !== 'group_input') {
         if (nodeCache.size >= MAX_CACHE) {
           const firstKey = nodeCache.keys().next().value;
           if (firstKey !== undefined) nodeCache.delete(firstKey);
         }
-        nodeCache.set(fullKey, { outputs: out, stats });
+        nodeCache.set(fullKey, { outputs: out, stats, thumbUrl });
       }
     } catch (err: any) {
       errors[node.id] = err?.message || String(err);
@@ -1480,9 +1736,20 @@ export function evaluateGeoGraph(graph: GeoGraphData, opts: GeoEvalOptions = {})
 
   let preview: GeoSet | null = null;
   let previewNodeId: string | null = null;
+  let previewImage: string | null = null;
   if (opts.previewNodeId && values.has(opts.previewNodeId)) {
-    preview = pickBestOutput(values.get(opts.previewNodeId)!);
+    const pv = values.get(opts.previewNodeId)!;
+    preview = pickBestOutput(pv);
     previewNodeId = opts.previewNodeId;
+    const imgOut = isGeoImageValue(pv.out)
+      ? pv.out
+      : Object.values(pv).find((v) => isGeoImageValue(v));
+    if (imgOut) {
+      const ev = evalMixedImage(imgOut as GeoImageValue, 256);
+      previewImage = ev?.dataUrl || nodeThumbs[opts.previewNodeId] || null;
+    } else if (typeof pv.__thumbUrl === 'string' && pv.__thumbUrl) {
+      previewImage = pv.__thumbUrl;
+    }
   } else {
     const viewerNode = nodes.find((n) => n.data.nodeType === 'viewer');
     if (viewerNode && values.has(viewerNode.id)) {
@@ -1498,6 +1765,8 @@ export function evaluateGeoGraph(graph: GeoGraphData, opts: GeoEvalOptions = {})
     output,
     preview,
     previewNodeId,
+    previewImage,
+    nodeThumbs,
     nodeStats,
     errors,
     totalMs: Math.round((performance.now() - tStart) * 100) / 100,

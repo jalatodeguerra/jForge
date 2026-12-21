@@ -2,6 +2,8 @@ import type * as THREE from 'three';
 
 export type GeoSocketType =
   | 'geometry'
+  | 'skeleton'
+  | 'image'
   | 'float'
   | 'int'
   | 'bool'
@@ -12,6 +14,8 @@ export type GeoSocketType =
 
 export const SOCKET_COLORS: Record<GeoSocketType, string> = {
   geometry: '#00D6A3',
+  skeleton: '#D4A373',
+  image: '#F59E42',
   float: '#A1A1AA',
   int: '#59A978',
   bool: '#E078C8',
@@ -113,8 +117,27 @@ export interface GeoSet {
   skeleton?: any[];
 }
 
+export interface GeoSkeletonValue {
+  readonly __skeleton: true;
+  treeData: any;
+  curves: GeoSet;
+  style: 'cards' | 'lowpoly' | 'stylized';
+  preset: string;
+  seed: number;
+  patch: Record<string, any>;
+}
+
+export interface GeoImageValue {
+  readonly __image: true;
+  hash: string;
+  targetId: string;
+  nodes: any[];
+  edges: any[];
+}
+
 export type GeoNodeCategory =
   | 'jForge'
+  | 'Texture'
   | 'Primitive'
   | 'Geometry'
   | 'Curve'
@@ -275,6 +298,8 @@ export interface GeoEvalResult {
   output: GeoSet;
   preview: GeoSet | null;
   previewNodeId: string | null;
+  previewImage?: string | null;
+  nodeThumbs?: Record<string, string>;
   nodeStats: Record<string, GeoNodeStats>;
   errors: Record<string, string>;
   totalMs: number;

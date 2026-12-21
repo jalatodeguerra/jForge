@@ -1,5 +1,6 @@
 import { BUSH_PRESETS, GRASS_PRESETS, PRESETS, ROCK_PRESETS } from '../presets';
 import { DEFAULT_CURVE } from '../rampCurve';
+import { MIXED_TEXTURE_NODE_DEFS } from './mixedTexture';
 import type {
   GeoGraphEdge,
   GeoGraphNode,
@@ -27,6 +28,7 @@ const STYLE_OPTS: GeoParamOption[] = [
 
 export const GEO_CATEGORIES: GeoNodeCategory[] = [
   'jForge',
+  'Texture',
   'Primitive',
   'Geometry',
   'Curve',
@@ -38,6 +40,7 @@ export const GEO_CATEGORIES: GeoNodeCategory[] = [
 
 export const GEO_CATEGORY_COLORS: Record<GeoNodeCategory, string> = {
   jForge: '#5FD38D',
+  Texture: '#F59E42',
   Primitive: '#6BC2F3',
   Geometry: '#00D6A3',
   Curve: '#4FD1C5',
@@ -46,6 +49,15 @@ export const GEO_CATEGORY_COLORS: Record<GeoNodeCategory, string> = {
   Math: '#C084FC',
   Output: '#B6F36B',
 };
+
+const BARK_STYLE_OPTS: GeoParamOption[] = [
+  { value: 'brown', label: 'Brown' },
+  { value: 'dark', label: 'Dark' },
+  { value: 'birch', label: 'Birch' },
+  { value: 'pine', label: 'Pine' },
+  { value: 'palm', label: 'Palm' },
+  { value: 'bamboo', label: 'Bamboo' },
+];
 
 export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
   /* ------------------------------------------------------------- jForge */
@@ -100,6 +112,7 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
       { id: 'count', label: 'Blades', type: 'int', default: 28, min: 4, max: 120, step: 1 },
       { id: 'height', label: 'Height', type: 'float', default: 0.45, min: 0.1, max: 2, step: 0.02 },
       { id: 'seed', label: 'Seed', type: 'int', default: 1, min: 0, max: 9999, step: 1 },
+      { id: 'material', label: 'Material', type: 'material' },
     ],
     outputs: [{ id: 'geometry', label: 'Geometry', type: 'geometry' }],
     params: [
@@ -117,12 +130,98 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
       { id: 'size', label: 'Size', type: 'float', default: 0.85, min: 0.2, max: 3, step: 0.05 },
       { id: 'density', label: 'Density', type: 'float', default: 1.0, min: 0.2, max: 3, step: 0.05 },
       { id: 'seed', label: 'Seed', type: 'int', default: 1, min: 0, max: 9999, step: 1 },
+      { id: 'material', label: 'Material', type: 'material' },
     ],
     outputs: [{ id: 'geometry', label: 'Geometry', type: 'geometry' }],
     params: [
       { key: 'preset', label: 'Preset', type: 'select', options: BUSH_PRESET_OPTS, default: BUSH_PRESET_OPTS[0]?.value || 'Rounded' },
       { key: 'style', label: 'Style', type: 'select', options: STYLE_OPTS, default: 'lowpoly' },
       { key: 'color', label: 'Color', type: 'color', default: '' },
+    ],
+  },
+  tree_skeleton: {
+    type: 'tree_skeleton',
+    label: 'Tree Skeleton',
+    category: 'jForge',
+    description: 'Generate a branching tree skeleton to feed Tree Bark, Tree Canopy, or curve nodes',
+    inputs: [
+      { id: 'seed', label: 'Seed', type: 'int', default: 1, min: 0, max: 9999, step: 1 },
+      { id: 'trunkLen', label: 'Trunk Len', type: 'float', default: 3.4, min: 0.5, max: 12, step: 0.1 },
+      { id: 'trunkRad', label: 'Trunk Rad', type: 'float', default: 0.18, min: 0.03, max: 1.2, step: 0.01 },
+      { id: 'age', label: 'Age', type: 'float', default: 1, min: 0.1, max: 1, step: 0.05 },
+    ],
+    outputs: [
+      { id: 'skeleton', label: 'Skeleton', type: 'skeleton' },
+      { id: 'curves', label: 'Curves', type: 'geometry' },
+    ],
+    params: [
+      { key: 'preset', label: 'Preset', type: 'select', options: TREE_PRESET_OPTS, default: TREE_PRESET_OPTS[0]?.value || 'Oak' },
+      { key: 'levels', label: 'Levels', type: 'int', min: 1, max: 3, step: 1, default: 2 },
+    ],
+  },
+  tree_bark: {
+    type: 'tree_bark',
+    label: 'Tree Bark',
+    category: 'jForge',
+    description: 'Mesh trunk and branches from a Tree Skeleton with optional custom PBR material',
+    inputs: [
+      { id: 'skeleton', label: 'Skeleton', type: 'skeleton' },
+      { id: 'material', label: 'Material', type: 'material' },
+    ],
+    outputs: [{ id: 'geometry', label: 'Bark', type: 'geometry' }],
+    params: [
+      { key: 'barkStyle', label: 'Bark Style', type: 'select', options: BARK_STYLE_OPTS, default: 'brown' },
+      { key: 'barkTint', label: 'Bark Tint', type: 'color', default: '' },
+    ],
+  },
+  tree_canopy: {
+    type: 'tree_canopy',
+    label: 'Tree Canopy',
+    category: 'jForge',
+    description: 'Generate foliage cards or stylized canopy meshes from a Tree Skeleton',
+    inputs: [
+      { id: 'skeleton', label: 'Skeleton', type: 'skeleton' },
+      { id: 'material', label: 'Material', type: 'material' },
+      { id: 'leafSize', label: 'Leaf Size', type: 'float', default: 0.65, min: 0.1, max: 2.5, step: 0.05 },
+    ],
+    outputs: [{ id: 'geometry', label: 'Canopy', type: 'geometry' }],
+    params: [
+      { key: 'style', label: 'Style', type: 'select', options: STYLE_OPTS, default: 'lowpoly' },
+      { key: 'leafColor', label: 'Leaf Color', type: 'color', default: '' },
+      { key: 'leafColor2', label: 'Leaf Color 2', type: 'color', default: '' },
+    ],
+  },
+  rock_shape: {
+    type: 'rock_shape',
+    label: 'Rock Shape',
+    category: 'jForge',
+    description: 'Generate base faceted or column rock geometry before surface weathering',
+    inputs: [
+      { id: 'size', label: 'Size', type: 'float', default: 1.6, min: 0.1, max: 8, step: 0.05 },
+      { id: 'seed', label: 'Seed', type: 'int', default: 1, min: 0, max: 9999, step: 1 },
+    ],
+    outputs: [{ id: 'geometry', label: 'Rock', type: 'geometry' }],
+    params: [
+      { key: 'preset', label: 'Preset', type: 'select', options: ROCK_PRESET_OPTS, default: ROCK_PRESET_OPTS[0]?.value || 'Boulder' },
+      { key: 'style', label: 'Style', type: 'select', options: STYLE_OPTS, default: 'lowpoly' },
+      { key: 'color', label: 'Color', type: 'color', default: '' },
+    ],
+  },
+  rock_surface: {
+    type: 'rock_surface',
+    label: 'Rock Surface',
+    category: 'jForge',
+    description: 'Apply custom PBR material, upward moss blend, and snow cap to rock geometry',
+    inputs: [
+      { id: 'geometry', label: 'Geometry', type: 'geometry' },
+      { id: 'material', label: 'Material', type: 'material' },
+      { id: 'moss', label: 'Moss', type: 'float', default: 0.3, min: 0, max: 1, step: 0.05 },
+      { id: 'snow', label: 'Snow', type: 'float', default: 0, min: 0, max: 1, step: 0.05 },
+    ],
+    outputs: [{ id: 'geometry', label: 'Geometry', type: 'geometry' }],
+    params: [
+      { key: 'mossColor', label: 'Moss Color', type: 'color', default: '#5c7c32' },
+      { key: 'mossHeight', label: 'Moss Height', type: 'range', min: 0, max: 1, step: 0.05, default: 0.45 },
     ],
   },
   jforge_asset: {
@@ -1546,6 +1645,7 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
     outputs: [],
     params: [],
   },
+  ...MIXED_TEXTURE_NODE_DEFS,
 };
 
 export const GEO_NODE_LIST: GeoNodeDef[] = Object.values(GEO_NODE_DEFS).filter(

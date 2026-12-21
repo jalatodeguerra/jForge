@@ -36,6 +36,7 @@ import { ControlRow } from './InspectorControl';
 import type { TextureApplyTarget } from '../engine/types';
 import { PresetBrowser } from './PresetBrowser';
 import { ScatterPanel } from './ScatterPanel';
+import { StudioGraphInputsTab, StudioSelectedNodeTab } from './StudioNodeInspector';
 
 const SLOT_LABEL: Record<string, string> = {
   bark: 'Bark',
@@ -175,13 +176,24 @@ export const Inspector: React.FC = () => {
 
   const openTextureMaker = useForgeStore((s) => s.openTextureMaker);
   const openNewTextureInMaker = useForgeStore((s) => s.openNewTextureInMaker);
-  const setScreen = useForgeStore((s) => s.setScreen);
+  const studioViewLayout = useForgeStore((s) => s.studioViewLayout);
+  const setStudioViewLayout = useForgeStore((s) => s.setStudioViewLayout);
+  const selectedGeoNodeId = useForgeStore((s) => s.selectedGeoNodeId);
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [selectedTexId, setSelectedTexId] = useState<string>('');
+  const [inspTab, setInspTab] = useState<'asset' | 'node' | 'inputs'>('asset');
 
   useEffect(() => {
     setSelectedTexId('');
   }, [ed.id, P.mode]);
+
+  useEffect(() => {
+    if (studioViewLayout === 'viewport') {
+      setInspTab('asset');
+    } else if (P.mode === 'nodes' && selectedGeoNodeId) {
+      setInspTab('node');
+    }
+  }, [studioViewLayout, selectedGeoNodeId, P.mode]);
 
   const presetInfo = useMemo(() => {
     if (P.mode === 'nodes') {
@@ -247,6 +259,12 @@ export const Inspector: React.FC = () => {
   });
 
   const renderedGroups = new Set<string>();
+  const showNodeTabs = studioViewLayout !== 'viewport' && P.mode === 'nodes' && Boolean(P.geoGraph);
+  const activeInspTab = showNodeTabs ? inspTab : 'asset';
+  const selectedGeoNode =
+    showNodeTabs && selectedGeoNodeId && P.geoGraph
+      ? P.geoGraph.nodes.find((n) => n.id === selectedGeoNodeId) || null
+      : null;
 
   return (
     <aside id="insp" aria-label="Inspector">
@@ -304,6 +322,41 @@ export const Inspector: React.FC = () => {
         </div>
       </div>
 
+      {showNodeTabs && (
+        <div className="insp-node-tabs" role="tablist" aria-label="Inspector mode">
+          {([
+            ['asset', 'Asset'],
+            ['node', 'Node'],
+            ['inputs', 'Inputs'],
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={activeInspTab === id}
+              className={activeInspTab === id ? 'on' : ''}
+              onClick={() => setInspTab(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {showNodeTabs && activeInspTab === 'node' && P.geoGraph && (
+        <div className="ibody">
+          <StudioSelectedNodeTab graph={P.geoGraph} node={selectedGeoNode} />
+        </div>
+      )}
+
+      {showNodeTabs && activeInspTab === 'inputs' && P.geoGraph && (
+        <div className="ibody">
+          <StudioGraphInputsTab graph={P.geoGraph} />
+        </div>
+      )}
+
+      {activeInspTab === 'asset' && (
+        <>
       <PresetBrowser
         mode={P.mode}
         currentPreset={presetInfo.currentPreset}
@@ -316,8 +369,8 @@ export const Inspector: React.FC = () => {
             <span className="geo-studio-meta">
               {P.geoGraph?.nodes?.length || 0} nodes · {P.geoGraph?.edges?.length || 0} links
             </span>
-            <button type="button" className="btn sm accent" onClick={() => setScreen('geonodes')}>
-              Open Node Editor
+            <button type="button" className="btn sm accent" onClick={() => setStudioViewLayout('split')}>
+              {studioViewLayout === 'viewport' ? 'Open Node Graph' : 'Graph Open'}
             </button>
           </div>
           {(P.geoGraph?.exposedInputs || []).length > 0 && (
@@ -513,6 +566,8 @@ export const Inspector: React.FC = () => {
           );
         })}
       </div>
+        </>
+      )}
     </aside>
   );
 };

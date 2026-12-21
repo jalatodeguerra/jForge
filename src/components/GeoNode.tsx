@@ -18,6 +18,7 @@ import { TexAssetSelect, TexCurveWidget, TexGradientWidget } from './TexWidgets'
 export interface GeoFlowNodeData extends GeoGraphNodeData {
   stats?: GeoNodeStats;
   error?: string;
+  thumbUrl?: string;
   isPreviewed?: boolean;
   connectedInputs?: string[];
   exposedInputs?: GeoExposedInput[];
@@ -121,7 +122,14 @@ export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selec
       }))
     : def.outputs;
 
-  const canPreview = outputs.some((o) => o.type === 'geometry') || data.nodeType === 'viewer';
+  const canPreview =
+    outputs.some(
+      (o) =>
+        o.type === 'geometry' ||
+        o.type === 'skeleton' ||
+        o.type === 'image' ||
+        o.type === 'material'
+    ) || data.nodeType === 'viewer';
 
   const renderInlineControl = (
     key: string,
@@ -402,6 +410,11 @@ export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selec
       </div>
 
       <div className="geo-node-body">
+        {data.thumbUrl && (
+          <div className="geo-node-thumb">
+            <img src={data.thumbUrl} alt="" />
+          </div>
+        )}
         {outputs.length > 0 && (
           <div className="geo-node-outputs">
             {outputs.map((port) => {
