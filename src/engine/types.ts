@@ -252,6 +252,13 @@ export interface ForgeParams {
   tBrTipMul: number;
   tSegPerM: number;
   tSegPerMDecay: number;
+  /** Shape resolution of the branch random walk. Segment controls only tessellate this path. */
+  tPathSteps: number;
+  /** Older saves with segments per metre: the branch walk takes one step per segment. */
+  tPathLegacy: boolean;
+  /** Radial segments for the low poly and stylized trunks (the cards style uses tRadial). */
+  tRadialLow: number;
+  tRadialSty: number;
   tWeld: number;
   /** Branch collars: first rings swell and drape onto the parent's bark (0 = off). */
   tCollar: number;
@@ -326,6 +333,9 @@ export interface ForgeParams {
   gCrvWidth: CurvePoint[];
   gTaper: number;
   tBlobSub: number;
+  tBlobAuto: boolean;
+  /** LOD0 triangle target for trees, bushes and grass (0 = off). Topology is reduced to fit. */
+  triTarget: number;
   tFacetJit: number;
   tFoliageShade: 'auto' | 'flat' | 'smooth';
   tTrunkShade: 'auto' | 'flat' | 'smooth';
@@ -545,6 +555,8 @@ export interface ScatterTerrain {
   color2: string;
   variation: number;
   texId?: string | null;
+  /** Graph node used as the ground albedo instead of the PBR Output (null = output). */
+  texNodeId?: string | null;
 }
 
 export type ScatterTerrainConfig = ScatterTerrain;
@@ -762,6 +774,9 @@ export interface ControlDef {
   ymax?: number;
   xl?: string;
   nosched?: boolean;
+  /** Slider moves on a log scale; 0 stays reachable at the far left when min is 0. */
+  log?: boolean;
+  logMin?: number;
 }
 
 export interface SectionDef {
@@ -994,6 +1009,8 @@ export interface TextureEvalResult {
   nodeDataUrls: Record<string, string>;
   channels: Record<TextureOutputChannel, HTMLCanvasElement>;
   channelDataUrls: Record<TextureOutputChannel, string>;
+  /** Straight-alpha RGBA, top-down, at `size`. Data channels (normal, roughness, ao, height) are opaque. */
+  channelRaw?: Record<TextureOutputChannel, Uint8ClampedArray>;
   usedFallback?: boolean;
 }
 

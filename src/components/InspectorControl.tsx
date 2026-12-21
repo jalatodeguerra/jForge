@@ -7,7 +7,9 @@ import {
   current,
   decimalsOf,
   finishControl,
+  fitTriTarget,
   getObj,
+  isRock,
   P,
   partsTotal,
 } from '../engine/forgeEngine';
@@ -38,7 +40,32 @@ const SliderControl: React.FC<{ control: ControlDef }> = ({ control }) => {
 
   const fmt = (v: number) => Number(v).toFixed(dec);
   const fix = (v: number) => Number(Number(v).toFixed(dec));
-  const pct = max > min ? ((clamp(value, min, max) - min) / (max - min)) * 100 : 0;
+
+  // Log sliders: the track runs 0..LOG_STEPS. With min 0, position 0 is 0 and the rest of the
+  // track spans logMin..max, so small budgets get as much travel as large ones.
+  const isLog = Boolean(control.log) && max > 0;
+  const LOG_STEPS = 1000;
+  const zeroSlot = isLog && min <= 0;
+  const lmin = Math.max(control.logMin ?? (min > 0 ? min : step), 1e-6);
+  const toPos = (v: number) => {
+    if (!isLog) return v;
+    if (zeroSlot && v <= 0) return 0;
+    const f = Math.log(clamp(v, lmin, max) / lmin) / Math.log(max / lmin);
+    return zeroSlot ? 1 + Math.round(f * (LOG_STEPS - 1)) : Math.round(f * LOG_STEPS);
+  };
+  const fromPos = (pos: number) => {
+    if (!isLog) return fix(pos);
+    if (zeroSlot && pos <= 0) return 0;
+    const f = zeroSlot ? (pos - 1) / (LOG_STEPS - 1) : pos / LOG_STEPS;
+    const v = lmin * Math.pow(max / lmin, f);
+    return fix(clamp(Math.round(v / step) * step, Math.max(min, zeroSlot ? lmin : min), max));
+  };
+  const pos = toPos(value);
+  const pct = isLog
+    ? (pos / LOG_STEPS) * 100
+    : max > min
+      ? ((clamp(value, min, max) - min) / (max - min)) * 100
+      : 0;
 
   useEffect(() => {
     if (editing && inputRef.current) {
@@ -105,23 +132,24 @@ const SliderControl: React.FC<{ control: ControlDef }> = ({ control }) => {
       </div>
       <input
         type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
+        min={isLog ? 0 : min}
+        max={isLog ? LOG_STEPS : max}
+        step={isLog ? 1 : step}
+        value={pos}
         aria-label={control.label}
+        aria-valuetext={fmt(value)}
         style={{ '--p': `${pct}%` } as React.CSSProperties}
         onChange={(e) => {
-          const v = fix(Number(e.target.value));
+          const v = fromPos(Number(e.target.value));
           commitControl(control, v);
         }}
         onPointerUp={(e) => {
-          const v = fix(Number((e.target as HTMLInputElement).value));
+          const v = fromPos(Number((e.target as HTMLInputElement).value));
           finishControl(control, v);
         }}
         onKeyUp={(e) => {
           if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.key)) {
-            const v = fix(Number((e.target as HTMLInputElement).value));
+            const v = fromPos(Number((e.target as HTMLInputElement).value));
             finishControl(control, v);
           }
         }}
@@ -261,10 +289,29 @@ const BudgetInfoControl: React.FC<{ control: ControlDef }> = ({ control }) => {
   let tot = 0;
   for (const k in t) tot += t[k];
   const rows = BUDGET_KEYS.filter(([k]) => t[k]);
+  const fit = !isRock() && P.triTarget > 0 ? fitTriTarget() : null;
 
   return (
     <div className="row">
       <div className="bud" data-info={control.key}>
+        {fit && (
+          <div className={fit.reached ? undefined : 'warn'} style={{ paddingBottom: 5 }}>
+            {fit.reached ? (
+              <>
+                <span>
+                  LOD0 target {fit.target.toLocaleString()}
+                  {fit.k < 1 ? ` · topology at ${Math.round(fit.k * 100)}%` : ''}
+                </span>
+                <b>{Math.round(fit.tris).toLocaleString()} tris</b>
+              </>
+            ) : (
+              <span style={{ color: 'var(--warn, #f0b25a)' }}>
+                Over target: the lowest topology still makes {Math.round(fit.tris).toLocaleString()} tris. Lower the
+                card, leaf or blade counts to go further.
+              </span>
+            )}
+          </div>
+        )}
         {rows.map(([k, label]) => (
           <div key={k}>
             <span>{label}</span>

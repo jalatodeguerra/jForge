@@ -341,7 +341,7 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
   const [hoverImgPt, setHoverImgPt] = useState<QuadPoint | null>(null);
 
   const stageRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const canvasHostRef = useRef<HTMLDivElement>(null);
   const stage2dRef = useRef<HTMLDivElement>(null);
   const canvas2dRef = useRef<HTMLCanvasElement>(null);
   const bundleRef = useRef<ThreeBundle | null>(null);
@@ -364,16 +364,20 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
 
   // Initialize Three.js scene once
   useEffect(() => {
-    const canvas = canvasRef.current;
+    const host = canvasHostRef.current;
     const stage = stageRef.current;
-    if (!canvas || !stage) return;
+    if (!host || !stage) return;
 
+    // The renderer owns its canvas: after forceContextLoss() below, a remount (StrictMode, or
+    // reopening the Texture Maker) must not try to get a new context from the dead canvas.
     const renderer = new THREE.WebGLRenderer({
-      canvas,
       antialias: true,
       alpha: false,
       powerPreference: 'high-performance',
     });
+    const canvas = renderer.domElement;
+    canvas.className = 'tex-preview-canvas';
+    host.appendChild(canvas);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -491,7 +495,11 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
       geometries.plane.dispose();
       geometries.cube.dispose();
       geometries.card.dispose();
+      // dispose() alone keeps the WebGL context alive until GC; after enough Texture Maker visits the
+      // browser would drop the oldest context, which can be the Studio viewport.
+      renderer.forceContextLoss();
       renderer.dispose();
+      canvas.remove();
       bundleRef.current = null;
     };
   }, []);
@@ -1850,11 +1858,7 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
       </div>
 
       <div ref={stageRef} className="tex-preview-stage">
-        <canvas
-          ref={canvasRef}
-          className="tex-preview-canvas"
-          style={{ display: tab === '3d' ? 'block' : 'none' }}
-        />
+        <div ref={canvasHostRef} style={{ display: tab === '3d' ? 'contents' : 'none' }} />
 
         {tab === '2d' && (
           <div
