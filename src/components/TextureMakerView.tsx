@@ -65,6 +65,7 @@ import {
   type TextureFlowNode,
 } from './TextureNode';
 import { TexturePreview3D } from './TexturePreview3D';
+import { parseCloneStrokes, serializeCloneStrokes } from '../engine/textureGraph';
 
 const nodeTypes: NodeTypes = {
   textureNode: TextureNode,
@@ -240,6 +241,7 @@ const TextureMakerInner: React.FC = () => {
   const [compareNodeId, setCompareNodeId] = useState<string | null>(null);
   const [quadEditMode, setQuadEditMode] = useState(false);
   const [quadDrawArmToken, setQuadDrawArmToken] = useState(0);
+  const [cloneEditMode, setCloneEditMode] = useState(false);
 
   const [previewWidth, setPreviewWidth] = useState<number>(380);
   const [resizingPreview, setResizingPreview] = useState(false);
@@ -1342,6 +1344,12 @@ const TextureMakerInner: React.FC = () => {
     }
   }, [quadEditMode, previewNode]);
 
+  useEffect(() => {
+    if (cloneEditMode && (!previewNode || previewNode.data.nodeType !== 'clone_stamp')) {
+      setCloneEditMode(false);
+    }
+  }, [cloneEditMode, previewNode]);
+
   const handleApplyToAsset = useCallback(
     async (target: TextureApplyTarget) => {
       setApplyMenuOpen(false);
@@ -1777,7 +1785,15 @@ const TextureMakerInner: React.FC = () => {
             nearest={texFilter === 'nearest'}
             quadEditMode={quadEditMode}
             quadDrawArmToken={quadDrawArmToken}
-            onToggleQuadEditMode={setQuadEditMode}
+            onToggleQuadEditMode={(next) => {
+              setQuadEditMode(next);
+              if (next) setCloneEditMode(false);
+            }}
+            cloneEditMode={cloneEditMode}
+            onToggleCloneEditMode={(next) => {
+              setCloneEditMode(next);
+              if (next) setQuadEditMode(false);
+            }}
             onUpdateNodeParams={handleBatchParamChange}
             onBakeQuadGrab={(id, replace = false) => void handleBakeQuadGrab(id, replace)}
           />
@@ -1917,6 +1933,15 @@ const TextureMakerInner: React.FC = () => {
                 onSplitImage={(key, src) => void handleSplitNodeImage(selectedNode.id, key, src)}
                 onPickQuad={(draw) => handlePickQuad(selectedNode.id, draw)}
                 onBakeQuadGrab={(replace) => void handleBakeQuadGrab(selectedNode.id, replace)}
+                cloneEditMode={cloneEditMode && previewNode?.id === selectedNode.id}
+                onToggleCloneEdit={(next) => {
+                  if (next) {
+                    setPreviewPinned(false);
+                    setPreviewNodeId(selectedNode.id);
+                    setQuadEditMode(false);
+                  }
+                  setCloneEditMode(next);
+                }}
               />
             ) : (
               <div className="empty">
@@ -2537,6 +2562,8 @@ interface NodeInspectorPanelProps {
   onSplitImage: (key: string, src: string) => void;
   onPickQuad: (draw?: boolean) => void;
   onBakeQuadGrab: (replace?: boolean) => void;
+  cloneEditMode?: boolean;
+  onToggleCloneEdit?: (next: boolean) => void;
 }
 
 const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
@@ -2549,12 +2576,16 @@ const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
   onSplitImage,
   onPickQuad,
   onBakeQuadGrab,
+  cloneEditMode = false,
+  onToggleCloneEdit,
 }) => {
   const def = NODE_DEFS[node.data.nodeType];
   if (!def) return null;
 
   const isImageNode = node.data.nodeType === 'image';
   const isQuadGrabNode = node.data.nodeType === 'quad_grab';
+  const isCloneStampNode = node.data.nodeType === 'clone_stamp';
+  const cloneStrokes = isCloneStampNode ? parseCloneStrokes(node.data.params?.strokes) : [];
   const imgSrc = isImageNode || isQuadGrabNode ? String(node.data.params?.src ?? '') : '';
   const hasImgSrc = Boolean(imgSrc);
   const rawCx = Number(node.data.params?.cropX ?? 0);
@@ -2575,6 +2606,41 @@ const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
         </span>
         <span className="tex-insp-title">{node.data.label || def.label}</span>
       </div>
+
+      {isCloneStampNode && (
+        <div className="tex-insp-quad-actions" style={{ marginBottom: 8 }}>
+          <div className="tex-insp-img-row">
+            <button
+              type="button"
+              className={`btn sm${cloneEditMode ? ' accent' : ''}`}
+              onClick={() => onToggleCloneEdit?.(!cloneEditMode)}
+            >
+              {cloneEditMode ? 'Done Painting' : 'Paint in 2D Preview'}
+            </button>
+            <button
+              type="button"
+              className="btn sm"
+              disabled={!cloneStrokes.length}
+              onClick={() =>
+                onBatchChange({ strokes: serializeCloneStrokes(cloneStrokes.slice(0, -1)) })
+              }
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              className="btn sm"
+              disabled={!cloneStrokes.length}
+              onClick={() => onBatchChange({ strokes: '[]' })}
+            >
+              Clear ({cloneStrokes.length})
+            </button>
+          </div>
+          <div className="texw-hint">
+            Alt+Click in 2D preview to set source · Drag to paint · Shift+Scroll for size
+          </div>
+        </div>
+      )}
 
       {def.params.length === 0 ? (
         <div className="empty">This node has no editable parameters.</div>

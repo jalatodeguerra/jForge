@@ -15,9 +15,11 @@ import {
   parseCurve,
   parseGradient,
   rgbToHex,
-  sampleGradient,
+  sampleGradientRgba,
   serializeCurve,
   serializeGradient,
+  stopAlpha,
+  stopToCssRgba,
   type CurvePoint,
   type GradientStop,
 } from '../engine/rampCurve';
@@ -240,8 +242,11 @@ export const TexGradientWidget: React.FC<WidgetProps> = ({ label, value, onChang
     if (e.button !== 0) return;
     e.stopPropagation();
     const { p } = posOf(e);
-    const c = rgbToHex(sampleGradient(stops, p));
-    const next: GradientStop[] = [...stops, [p, c]];
+    const rgba = sampleGradientRgba(stops, p);
+    const c = rgbToHex(rgba);
+    const a = rgba[3];
+    const newStop: GradientStop = a < 0.999 ? [p, c, a] : [p, c];
+    const next: GradientStop[] = [...stops, newStop];
     const sorted = commit(next, next.length - 1);
     const idx = sorted.findIndex((s) => s[0] === p && s[1] === c);
     dragRef.current = { idx, stops: sorted, off: false };
@@ -265,7 +270,9 @@ export const TexGradientWidget: React.FC<WidgetProps> = ({ label, value, onChang
     const { p, below } = posOf(e);
     dr.off = below > 28 && dr.stops.length > 2;
     const next = dr.stops.map((s) => [...s] as GradientStop);
-    next[dr.idx] = [p, next[dr.idx][1]];
+    const curStop = next[dr.idx];
+    const a = stopAlpha(curStop);
+    next[dr.idx] = a < 0.999 ? [p, curStop[1], a] : [p, curStop[1]];
     const tagged = next.map((s, i) => ({ s, i }));
     tagged.sort((a, b) => a.s[0] - b.s[0]);
     dr.idx = tagged.findIndex((t) => t.i === dr.idx);
@@ -281,6 +288,7 @@ export const TexGradientWidget: React.FC<WidgetProps> = ({ label, value, onChang
   };
 
   const cur = stops[safeSel];
+  const curAlpha = cur ? stopAlpha(cur) : 1;
   return (
     <div className={`texw texw-grad${compact ? ' compact' : ''}`}>
       <div className="texw-hdr">
@@ -326,16 +334,17 @@ export const TexGradientWidget: React.FC<WidgetProps> = ({ label, value, onChang
           className="texw-grad-bar"
           role="img"
           aria-label={`${label} gradient, click to add a stop`}
-          style={{ background: gradientCss(value) }}
           onPointerDown={onBarDown}
-        />
+        >
+          <div className="texw-grad-bar-fill" style={{ background: gradientCss(value) }} />
+        </div>
         <div className="texw-grad-stops">
-          {stops.map(([p, c], i) => (
+          {stops.map((s, i) => (
             <div
               key={i}
               className={`texw-grad-stop${i === safeSel ? ' sel' : ''}`}
-              style={{ left: `${p * 100}%`, '--c': c } as React.CSSProperties}
-              title={`${c} at ${Math.round(p * 100)}%`}
+              style={{ left: `${s[0] * 100}%`, '--c': stopToCssRgba(s) } as React.CSSProperties}
+              title={`${s[1]} (${Math.round(stopAlpha(s) * 100)}% alpha) at ${Math.round(s[0] * 100)}%`}
               onPointerDown={(e) => onStopDown(e, i)}
               onDoubleClick={(e) => {
                 e.stopPropagation();
@@ -346,57 +355,109 @@ export const TexGradientWidget: React.FC<WidgetProps> = ({ label, value, onChang
         </div>
       </div>
       {cur && (
-        <div className="texw-grad-edit">
-          <label className={`texw-grad-swatch ${NF}`} style={{ background: cur[1] }}>
+        <>
+          <div className="texw-grad-edit">
+            <label className={`texw-grad-swatch ${NF}`}>
+              <span className="texw-grad-swatch-fill" style={{ background: stopToCssRgba(cur) }} />
+              <input
+                type="color"
+                aria-label={`${label} stop color`}
+                value={cur[1]}
+                onChange={(e) => {
+                  const next = stops.map((s) => [...s] as GradientStop);
+                  const a = stopAlpha(next[safeSel]);
+                  next[safeSel] = a < 0.999 ? [next[safeSel][0], e.target.value, a] : [next[safeSel][0], e.target.value];
+                  onChange(serializeGradient(next));
+                }}
+              />
+            </label>
+            <span className="texw-grad-hex">{cur[1]}</span>
             <input
-              type="color"
-              aria-label={`${label} stop color`}
-              value={cur[1]}
+              type="number"
+              className={`texw-grad-pos ${NF}`}
+              aria-label={`${label} stop position`}
+              min={0}
+              max={100}
+              step={1}
+              value={Math.round(cur[0] * 100)}
               onChange={(e) => {
+                const v = clamp01(Number(e.target.value) / 100);
+                if (!Number.isFinite(v)) return;
                 const next = stops.map((s) => [...s] as GradientStop);
-                next[safeSel] = [next[safeSel][0], e.target.value];
+                const a = stopAlpha(next[safeSel]);
+                next[safeSel] = a < 0.999 ? [v, next[safeSel][1], a] : [v, next[safeSel][1]];
+                commit(next, safeSel);
+              }}
+            />
+            <span className="texw-grad-pct">%</span>
+            <button
+              type="button"
+              className={`texw-btn ${NF}`}
+              title="Distribute stops evenly"
+              aria-label="Distribute stops evenly"
+              disabled={stops.length <= 2}
+              onClick={() => {
+                const n = stops.length;
+                const next = stops.map((s, i) => {
+                  const p = n > 1 ? i / (n - 1) : 0;
+                  const a = stopAlpha(s);
+                  return (a < 0.999 ? [p, s[1], a] : [p, s[1]]) as GradientStop;
+                });
+                onChange(serializeGradient(next));
+              }}
+            >
+              ⋯
+            </button>
+            <button
+              type="button"
+              className={`texw-btn ${NF}`}
+              title="Reverse gradient"
+              aria-label="Reverse gradient"
+              onClick={() =>
+                onChange(
+                  serializeGradient(
+                    stops.map((s) => {
+                      const a = stopAlpha(s);
+                      return (a < 0.999 ? [1 - s[0], s[1], a] : [1 - s[0], s[1]]) as GradientStop;
+                    })
+                  )
+                )
+              }
+            >
+              ⇄
+            </button>
+            <button
+              type="button"
+              className={`texw-btn ${NF}`}
+              title="Remove stop"
+              aria-label="Remove stop"
+              disabled={stops.length <= 2}
+              onClick={() => remove(safeSel)}
+            >
+              ×
+            </button>
+          </div>
+          <div className="texw-grad-alpha">
+            <span className="texw-grad-alpha-lbl">Alpha</span>
+            <input
+              type="range"
+              className={NF}
+              aria-label={`${label} stop alpha`}
+              min={0}
+              max={100}
+              step={1}
+              value={Math.round(curAlpha * 100)}
+              onChange={(e) => {
+                const a = clamp01(Number(e.target.value) / 100);
+                if (!Number.isFinite(a)) return;
+                const next = stops.map((s) => [...s] as GradientStop);
+                next[safeSel] = a < 0.999 ? [next[safeSel][0], next[safeSel][1], a] : [next[safeSel][0], next[safeSel][1]];
                 onChange(serializeGradient(next));
               }}
             />
-          </label>
-          <span className="texw-grad-hex">{cur[1]}</span>
-          <input
-            type="number"
-            className={`texw-grad-pos ${NF}`}
-            aria-label={`${label} stop position`}
-            min={0}
-            max={100}
-            step={1}
-            value={Math.round(cur[0] * 100)}
-            onChange={(e) => {
-              const v = clamp01(Number(e.target.value) / 100);
-              if (!Number.isFinite(v)) return;
-              const next = stops.map((s) => [...s] as GradientStop);
-              next[safeSel] = [v, next[safeSel][1]];
-              commit(next, safeSel);
-            }}
-          />
-          <span className="texw-grad-pct">%</span>
-          <button
-            type="button"
-            className={`texw-btn ${NF}`}
-            title="Reverse gradient"
-            aria-label="Reverse gradient"
-            onClick={() => onChange(serializeGradient(stops.map(([p, c]) => [1 - p, c] as GradientStop)))}
-          >
-            ⇄
-          </button>
-          <button
-            type="button"
-            className={`texw-btn ${NF}`}
-            title="Remove stop"
-            aria-label="Remove stop"
-            disabled={stops.length <= 2}
-            onClick={() => remove(safeSel)}
-          >
-            ×
-          </button>
-        </div>
+            <span className="texw-grad-alpha-val">{Math.round(curAlpha * 100)}%</span>
+          </div>
+        </>
       )}
     </div>
   );

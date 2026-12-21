@@ -870,6 +870,13 @@ export type TextureNodeType =
   | 'leaf_shape'
   | 'mesh_bake'
   | 'tex_ref'
+  | 'material_mix'
+  | 'offset_wrap'
+  | 'stochastic_tile'
+  | 'smart_seam'
+  | 'tile_grid'
+  | 'tile_transform'
+  | 'clone_stamp'
   | 'output';
 
 export type TextureNodeCategory = 'Generator' | 'Foliage' | 'Filter' | 'Tiling' | 'PBR' | 'Output';
