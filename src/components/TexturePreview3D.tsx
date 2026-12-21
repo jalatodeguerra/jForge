@@ -5,11 +5,15 @@ import type { TextureEvalResult, TextureOutputChannel } from '../engine/types';
 import {
   DEFAULT_QUAD_PARAMS,
   NODE_DEFS,
+  appendSpacedClonePoints,
   computeQuadHomography,
   mapQuadPoint,
   orderQuadPoints,
+  parseCloneStrokes,
   quadCornersToParams,
   readQuadCorners,
+  serializeCloneStrokes,
+  type CloneStroke,
   type QuadCorners,
   type QuadPoint,
 } from '../engine/textureGraph';
@@ -108,6 +112,8 @@ export interface TexturePreview3DProps {
   quadEditMode?: boolean;
   quadDrawArmToken?: number;
   onToggleQuadEditMode?: (next: boolean) => void;
+  cloneEditMode?: boolean;
+  onToggleCloneEditMode?: (next: boolean) => void;
   onUpdateNodeParams?: (nodeId: string, patch: Record<string, number | string>) => void;
   onBakeQuadGrab?: (nodeId: string, replace?: boolean) => void;
 }
@@ -305,6 +311,8 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
   quadEditMode = false,
   quadDrawArmToken = 0,
   onToggleQuadEditMode,
+  cloneEditMode = false,
+  onToggleCloneEditMode,
   onUpdateNodeParams,
   onBakeQuadGrab,
 }) => {
@@ -315,6 +323,10 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
   const [lightPreset, setLightPreset] = useState<LightPreset>('studio');
   const [autoRotate, setAutoRotate] = useState(false);
   const [relief, setRelief] = useState(0);
+  const [clonePickSource, setClonePickSource] = useState(false);
+  const [cloneHoverUv, setCloneHoverUv] = useState<{ u: number; v: number } | null>(null);
+  const [cloneLiveSrcUv, setCloneLiveSrcUv] = useState<{ u: number; v: number } | null>(null);
+  const isPaintingCloneRef = useRef(false);
 
   const [channelFilter, setChannelFilter] = useState<ChannelFilter>('rgba');
   const [zoom, setZoom] = useState(1);
@@ -572,6 +584,33 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
   const activeQuadEdit = Boolean(quadEditMode && canQuadEdit);
   const activeQuadEditRef = useRef(activeQuadEdit);
   activeQuadEditRef.current = activeQuadEdit;
+  const isCloneNode = selectedNodeType === 'clone_stamp';
+  const activeCloneEdit = Boolean(cloneEditMode && isCloneNode);
+  const activeCloneEditRef = useRef(activeCloneEdit);
+  activeCloneEditRef.current = activeCloneEdit;
+  const cloneStrokes = useMemo(
+    () => (isCloneNode ? parseCloneStrokes(selectedNode?.data.params?.strokes) : []),
+    [isCloneNode, selectedNode?.data.params?.strokes]
+  );
+  const cloneStrokesRef = useRef<CloneStroke[]>(cloneStrokes);
+  cloneStrokesRef.current = cloneStrokes;
+  const cloneBrushRadius = isCloneNode ? Math.max(0.01, Math.min(0.35, Number(selectedNode?.data.params?.brushRadius ?? 0.08))) : 0.08;
+  const cloneHardness = isCloneNode ? Math.max(0, Math.min(1, Number(selectedNode?.data.params?.hardness ?? 0.45))) : 0.45;
+  const cloneOpacity = isCloneNode ? Math.max(0.05, Math.min(1, Number(selectedNode?.data.params?.opacity ?? 1))) : 1;
+  const cloneMode = isCloneNode && String(selectedNode?.data.params?.mode ?? 'clone') === 'heal' ? 'heal' : 'clone';
+  const cloneSourceX = isCloneNode ? Math.max(0, Math.min(1, Number(selectedNode?.data.params?.sourceX ?? 0.25))) : 0.25;
+  const cloneSourceY = isCloneNode ? Math.max(0, Math.min(1, Number(selectedNode?.data.params?.sourceY ?? 0.5))) : 0.5;
+  const cloneTileWrap = !isCloneNode || String(selectedNode?.data.params?.tileWrap ?? 'yes') === 'yes';
+
+  useEffect(() => {
+    if (activeCloneEdit) setTab('2d');
+    else {
+      setClonePickSource(false);
+      setCloneHoverUv(null);
+      setCloneLiveSrcUv(null);
+    }
+  }, [activeCloneEdit]);
+
   const quadImageRef = useRef(quadImage);
   quadImageRef.current = quadImage;
   const drawPointsRef = useRef(drawPoints);
@@ -955,6 +994,12 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      if (activeCloneEditRef.current && e.shiftKey && selectedNodeId && onUpdateNodeParams) {
+        const step = e.deltaY < 0 ? 0.01 : -0.01;
+        const nextR = clampVal(Math.round((cloneBrushRadius + step) * 200) / 200, 0.01, 0.35);
+        onUpdateNodeParams(selectedNodeId, { brushRadius: nextR });
+        return;
+      }
       const rect = el.getBoundingClientRect();
       const w = Math.max(1, rect.width);
       const h = Math.max(1, rect.height);
@@ -998,7 +1043,133 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
 
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [tab]);
+  }, [tab, selectedNodeId, onUpdateNodeParams, cloneBrushRadius]);
+
+  const clientToCloneUv = useCallback((clientX: number, clientY: number): { u: number; v: number } | null => {
+    const el = stage2dRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    const w = Math.max(1, rect.width);
+    const h = Math.max(1, rect.height);
+    const mx = clientX - rect.left;
+    const my = clientY - rect.top;
+    const { drawSize, drawX, drawY } = get2dLayout(w, h, zoomRef.current, panRef.current);
+    const nx = (mx - drawX) / drawSize;
+    const ny = (my - drawY) / drawSize;
+    if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return null;
+    const rep = tileRepeatRef.current;
+    const u = (((nx * rep) % 1) + 1) % 1;
+    const vCanvas = (((ny * rep) % 1) + 1) % 1;
+    // Flip Y so UV matches WebGL2 bottom-up v_uv
+    return { u, v: 1 - vCanvas };
+  }, []);
+
+  const handleCloneUndo = useCallback(() => {
+    if (!selectedNodeId || !onUpdateNodeParams || !cloneStrokesRef.current.length) return;
+    const next = cloneStrokesRef.current.slice(0, -1);
+    onUpdateNodeParams(selectedNodeId, { strokes: serializeCloneStrokes(next) });
+  }, [selectedNodeId, onUpdateNodeParams]);
+
+  const handleCloneClear = useCallback(() => {
+    if (!selectedNodeId || !onUpdateNodeParams || !cloneStrokesRef.current.length) return;
+    onUpdateNodeParams(selectedNodeId, { strokes: '[]' });
+  }, [selectedNodeId, onUpdateNodeParams]);
+
+  const handleClonePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!activeCloneEditRef.current || !selectedNodeId || !onUpdateNodeParams) return false;
+      if (e.button === 1) return false; // middle-drag pans
+      if (e.button !== 0) return false;
+      const pt = clientToCloneUv(e.clientX, e.clientY);
+      if (!pt) return false;
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (e.altKey || clonePickSource) {
+        onUpdateNodeParams(selectedNodeId, {
+          sourceX: Math.round(pt.u * 1000) / 1000,
+          sourceY: Math.round(pt.v * 1000) / 1000,
+        });
+        setClonePickSource(false);
+        return true;
+      }
+
+      isPaintingCloneRef.current = true;
+      const ox = cloneSourceX - pt.u;
+      const oy = cloneSourceY - pt.v;
+      const baseStrokes = cloneStrokesRef.current;
+      let curStroke: CloneStroke = {
+        ox,
+        oy,
+        r: cloneBrushRadius,
+        h: cloneHardness,
+        o: cloneOpacity,
+        m: cloneMode === 'heal' ? 1 : 0,
+        pts: [[pt.u, pt.v]],
+      };
+      setCloneLiveSrcUv({ u: cloneSourceX, v: cloneSourceY });
+      onUpdateNodeParams(selectedNodeId, { strokes: serializeCloneStrokes([...baseStrokes, curStroke]) });
+
+      const onMove = (ev: PointerEvent) => {
+        const p = clientToCloneUv(ev.clientX, ev.clientY);
+        if (!p) return;
+        setCloneHoverUv(p);
+        const su = cloneTileWrap ? (((p.u + ox) % 1) + 1) % 1 : clampVal(p.u + ox, 0, 1);
+        const sv = cloneTileWrap ? (((p.v + oy) % 1) + 1) % 1 : clampVal(p.v + oy, 0, 1);
+        setCloneLiveSrcUv({ u: su, v: sv });
+        const nextPts = appendSpacedClonePoints(curStroke.pts, p.u, p.v, curStroke.r);
+        if (nextPts === curStroke.pts) return;
+        curStroke = { ...curStroke, pts: nextPts };
+        onUpdateNodeParams(selectedNodeId, { strokes: serializeCloneStrokes([...baseStrokes, curStroke]) });
+      };
+
+      const onUp = () => {
+        isPaintingCloneRef.current = false;
+        setCloneLiveSrcUv(null);
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+      return true;
+    },
+    [
+      selectedNodeId,
+      onUpdateNodeParams,
+      clientToCloneUv,
+      clonePickSource,
+      cloneSourceX,
+      cloneSourceY,
+      cloneBrushRadius,
+      cloneHardness,
+      cloneOpacity,
+      cloneMode,
+      cloneTileWrap,
+    ]
+  );
+
+  const cloneOverlayGeom = useMemo(() => {
+    if (!activeCloneEdit || tab !== '2d') return null;
+    const w = Math.max(1, stage2dSize.w);
+    const h = Math.max(1, stage2dSize.h);
+    const { drawSize, drawX, drawY } = get2dLayout(w, h, zoom, pan);
+    const tilePx = drawSize / tileRepeat;
+    const uvToStage = (u: number, v: number) => ({
+      x: drawX + u * tilePx,
+      y: drawY + (1 - v) * tilePx,
+    });
+    const srcUv = cloneLiveSrcUv ?? { u: cloneSourceX, v: cloneSourceY };
+    return {
+      w,
+      h,
+      radiusPx: cloneBrushRadius * tilePx,
+      srcPt: uvToStage(srcUv.u, srcUv.v),
+      hoverPt: cloneHoverUv ? uvToStage(cloneHoverUv.u, cloneHoverUv.v) : null,
+    };
+  }, [activeCloneEdit, tab, stage2dSize, zoom, pan, tileRepeat, cloneLiveSrcUv, cloneSourceX, cloneSourceY, cloneBrushRadius, cloneHoverUv]);
 
   const updateHoverFromClient = useCallback(
     (clientX: number, clientY: number) => {
@@ -1049,7 +1220,8 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
 
   const handle2dPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (isDraggingSplitRef.current || isDraggingQuadRef.current) return;
+      if (isDraggingSplitRef.current || isDraggingQuadRef.current || isPaintingCloneRef.current) return;
+      if (activeCloneEditRef.current && handleClonePointerDown(e)) return;
       const isAltOrMiddle = e.button === 1 || (e.button === 0 && e.altKey);
       if (activeQuadEditRef.current && drawPointsRef.current !== null && !isAltOrMiddle) {
         return;
@@ -1375,6 +1547,17 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
               Pick Quad
             </button>
           )}
+          {isCloneNode && (
+            <button
+              type="button"
+              className={`tex-preview-icon-btn${activeCloneEdit ? ' on' : ''}`}
+              aria-pressed={activeCloneEdit}
+              title={activeCloneEdit ? 'Exit Clone Stamp paint mode' : 'Paint Clone Stamp strokes in 2D preview'}
+              onClick={() => onToggleCloneEditMode?.(!activeCloneEdit)}
+            >
+              {activeCloneEdit ? 'Done Clone' : 'Paint Clone'}
+            </button>
+          )}
           {tab === '2d' && (
             <span className="tex-preview-res mono">
               {activeQuadEdit && quadImage
@@ -1543,6 +1726,65 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
             </button>
           )}
         </div>
+      ) : activeCloneEdit ? (
+        <div className="tex-preview-subbar tex-quad-toolbar">
+          <button
+            type="button"
+            className={`tex-preview-icon-btn${clonePickSource ? ' on' : ''}`}
+            aria-pressed={clonePickSource}
+            title="Click on the 2D preview to set clone source (or Alt+Click anytime)"
+            onClick={() => setClonePickSource((v) => !v)}
+          >
+            {clonePickSource ? 'Click Source…' : 'Set Source'}
+          </button>
+
+          <button
+            type="button"
+            className={`tex-preview-icon-btn${cloneMode === 'heal' ? ' on' : ''}`}
+            aria-pressed={cloneMode === 'heal'}
+            title="Toggle between Clone Stamp and Healing Brush (luminance/tone matched)"
+            onClick={() => {
+              if (selectedNodeId && onUpdateNodeParams) {
+                onUpdateNodeParams(selectedNodeId, { mode: cloneMode === 'heal' ? 'clone' : 'heal' });
+              }
+            }}
+          >
+            {cloneMode === 'heal' ? 'Heal' : 'Clone'}
+          </button>
+
+          <button
+            type="button"
+            className="tex-preview-icon-btn"
+            disabled={!cloneStrokes.length}
+            title="Undo last clone stroke"
+            onClick={handleCloneUndo}
+          >
+            Undo
+          </button>
+
+          <button
+            type="button"
+            className="tex-preview-icon-btn"
+            disabled={!cloneStrokes.length}
+            title="Clear all clone strokes"
+            onClick={handleCloneClear}
+          >
+            Clear ({cloneStrokes.length})
+          </button>
+
+          <div className="seg sm" role="group" aria-label="Texture tiling repeat">
+            {([1, 2, 3] as const).map((rep) => (
+              <button
+                key={rep}
+                type="button"
+                className={tileRepeat === rep ? 'on' : ''}
+                onClick={() => setTileRepeat(rep)}
+              >
+                {rep}×
+              </button>
+            ))}
+          </div>
+        </div>
       ) : (
         <div className="tex-preview-subbar">
           <div className="seg sm" role="group" aria-label="Texture tiling repeat">
@@ -1589,9 +1831,11 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
         <span className="tex-preview-target-lbl">
           {activeQuadEdit
             ? `Quad Picker: ${previewLabel}`
-            : isComparing
-              ? `A: ${compareLabel} • B: ${previewLabel}`
-              : `Preview: ${previewLabel}`}
+            : activeCloneEdit
+              ? `Clone Paint: ${previewLabel}`
+              : isComparing
+                ? `A: ${compareLabel} • B: ${previewLabel}`
+                : `Preview: ${previewLabel}`}
         </span>
         {isComparing && onSetCompareNodeId && (
           <button
@@ -1615,12 +1859,15 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
         {tab === '2d' && (
           <div
             ref={stage2dRef}
-            className="tex-preview-2d"
+            className={`tex-preview-2d${activeCloneEdit ? ' clone-mode' : ''}`}
             onPointerDown={handle2dPointerDown}
             onPointerMove={(e) => {
               if (activeQuadEdit && drawPoints !== null) {
                 setHoverImgPt(clientToQuadImagePt(e.clientX, e.clientY));
                 return;
+              }
+              if (activeCloneEdit) {
+                setCloneHoverUv(clientToCloneUv(e.clientX, e.clientY));
               }
               if (!activeQuadEdit && !isPanningRef.current && !isDraggingSplitRef.current) {
                 updateHoverFromClient(e.clientX, e.clientY);
@@ -1629,8 +1876,9 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
             onPointerLeave={() => {
               setHoverInfo(null);
               if (activeQuadEdit) setHoverImgPt(null);
+              if (activeCloneEdit) setCloneHoverUv(null);
             }}
-            onDoubleClick={handleResetView2d}
+            onDoubleClick={activeCloneEdit ? undefined : handleResetView2d}
           >
             <canvas ref={canvas2dRef} className="tex-preview-2d-canvas" />
 
@@ -1640,6 +1888,39 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
 
             {!activeQuadEdit && !sourceCanvasB && (
               <div className="tex-preview-empty">Evaluating…</div>
+            )}
+
+            {cloneOverlayGeom && (
+              <svg
+                className="tex-clone-svg"
+                viewBox={`0 0 ${cloneOverlayGeom.w} ${cloneOverlayGeom.h}`}
+                width={cloneOverlayGeom.w}
+                height={cloneOverlayGeom.h}
+                aria-label="Clone Stamp brush overlay"
+              >
+                {cloneOverlayGeom.hoverPt && (
+                  <line
+                    className="tex-clone-link"
+                    x1={cloneOverlayGeom.srcPt.x}
+                    y1={cloneOverlayGeom.srcPt.y}
+                    x2={cloneOverlayGeom.hoverPt.x}
+                    y2={cloneOverlayGeom.hoverPt.y}
+                  />
+                )}
+                <g transform={`translate(${cloneOverlayGeom.srcPt.x}, ${cloneOverlayGeom.srcPt.y})`}>
+                  <circle className="tex-clone-src-ring" r={Math.max(5, cloneOverlayGeom.radiusPx * 0.35)} />
+                  <line className="tex-clone-src-cross" x1={-7} y1={0} x2={7} y2={0} />
+                  <line className="tex-clone-src-cross" x1={0} y1={-7} x2={0} y2={7} />
+                </g>
+                {cloneOverlayGeom.hoverPt && (
+                  <circle
+                    className={`tex-clone-brush${clonePickSource ? ' pick' : ''}`}
+                    cx={cloneOverlayGeom.hoverPt.x}
+                    cy={cloneOverlayGeom.hoverPt.y}
+                    r={Math.max(3, cloneOverlayGeom.radiusPx)}
+                  />
+                )}
+              </svg>
             )}
 
             {quadOverlayGeom && drawPoints === null && (
@@ -1773,14 +2054,22 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
               ? drawPoints !== null
                 ? `Click 4 corners on image (${drawPoints.length}/4) • Esc to cancel • Scroll to zoom`
                 : 'Drag corners or quad • Scroll to zoom • Drag outside to pan'
-              : hoverInfo
-                ? `UV ${hoverInfo.u.toFixed(2)}, ${hoverInfo.v.toFixed(2)} • RGBA ${hoverInfo.r}, ${hoverInfo.g}, ${hoverInfo.b}, ${hoverInfo.a}`
-                : 'UV —, — • RGBA —, —, —, —'}
+              : activeCloneEdit
+                ? clonePickSource
+                  ? 'Click anywhere on texture to set Clone Source'
+                  : `Alt+Click: set source • Drag: ${cloneMode === 'heal' ? 'heal' : 'clone'} • Shift+Scroll: size (${Math.round(cloneBrushRadius * 100)}%)`
+                : hoverInfo
+                  ? `UV ${hoverInfo.u.toFixed(2)}, ${hoverInfo.v.toFixed(2)} • RGBA ${hoverInfo.r}, ${hoverInfo.g}, ${hoverInfo.b}, ${hoverInfo.a}`
+                  : 'UV —, — • RGBA —, —, —, —'}
           </div>
 
           {activeQuadEdit ? (
             <div className="tex-preview-node-note">
               Quad Grab • Source image ({quadImage ? `${quadImage.w}×${quadImage.h}` : '…'})
+            </div>
+          ) : activeCloneEdit ? (
+            <div className="tex-preview-node-note">
+              Clone Stamp • {cloneStrokes.length} stroke{cloneStrokes.length === 1 ? '' : 's'} • Source ({cloneSourceX.toFixed(2)}, {cloneSourceY.toFixed(2)})
             </div>
           ) : showChannelTabs ? (
             <div className="tex-ch-tabs" role="tablist" aria-label="2D output channel">

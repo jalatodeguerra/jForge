@@ -37,36 +37,50 @@ import type { TextureApplyTarget } from '../engine/types';
 import { PresetBrowser } from './PresetBrowser';
 import { ScatterPanel } from './ScatterPanel';
 
-const SLOT_LABEL: Record<string, string> = { bark: 'Bark', leaf: 'Leaf sheet', grass: 'Grass sheet', rock: 'Rock surface', core: 'Canopy core', snow: 'Snow', fruit: 'Fruit / blossom', moss: 'Moss' };
+const SLOT_LABEL: Record<string, string> = {
+  bark: 'Bark',
+  leaf: 'Leaf sheet',
+  grass: 'Grass blades',
+  clump: 'Clump source',
+  rock: 'Rock surface',
+  core: 'Canopy core',
+  snow: 'Snow',
+  fruit: 'Fruit / blossom',
+  moss: 'Moss',
+};
 function slotLabelFor(slot: TextureApplyTarget): string {
   if (P.style !== 'cards') {
     if (slot === 'leaf') return 'Foliage';
-    if (slot === 'grass') return 'Grass';
+    if (slot === 'grass') return 'Grass blades';
   }
   return SLOT_LABEL[slot] || slot;
 }
 function slotsFor(mode: string, links: Partial<Record<string, unknown>>): TextureApplyTarget[] {
   // the canopy core slot shows once the core is on (cards style, not palms)
   const core: TextureApplyTarget[] = P.cCore && P.style === 'cards' && !(mode === 'tree' && P.tKind === 'palm') ? ['core'] : [];
+  const clump: TextureApplyTarget[] = P.style === 'cards' || P.clumpOn || !!links.clump ? ['clump'] : [];
   const snow: TextureApplyTarget[] = P.tSnow > 0 || !!links.snow ? ['snow'] : [];
   const fruit: TextureApplyTarget[] = !(mode === 'tree' && P.tKind === 'palm') && (P.tFruit > 0 || !!links.fruit) ? ['fruit'] : [];
   const moss: TextureApplyTarget[] = P.rMoss > 0 || !!links.moss ? ['moss'] : [];
   return mode === 'tree'
-    ? ['bark', 'leaf', ...core, ...snow, ...fruit]
+    ? ['bark', 'leaf', ...clump, ...core, ...snow, ...fruit]
     : mode === 'bush'
-      ? ['leaf', ...core, ...snow, ...fruit]
+      ? ['leaf', ...clump, ...core, ...snow, ...fruit]
       : mode === 'grass'
-        ? ['grass']
+        ? ['grass', ...clump]
         : mode === 'rock'
           ? ['rock', ...moss, ...snow]
           : [];
 }
 
-/** Slots that accept a texture dragged from the library; a linked texture keeps updating the asset as its graph changes. */
+/** Slots that accept a texture dragged or picked from the library; a linked texture keeps updating the asset as its graph changes. */
 const TextureSlots: React.FC<{ onEdit: (id: string) => void }> = ({ onEdit }) => {
   const [over, setOver] = useState<string | null>(null);
   const links = getTexLinks();
   const slots = slotsFor(P.mode, links);
+  const projectTextures = [...lib.textures.values()]
+    .filter((t) => (t.projectId || 'default') === (lib.projectId || 'default'))
+    .sort((a, b) => a.name.localeCompare(b.name));
   if (!slots.length) return null;
   return (
     <div className="texslots" id="texSlots" aria-label="Texture slots">
@@ -110,6 +124,23 @@ const TextureSlots: React.FC<{ onEdit: (id: string) => void }> = ({ onEdit }) =>
                   ×
                 </button>
               </>
+            ) : projectTextures.length > 0 ? (
+              <select
+                className="slot-pick"
+                aria-label={`Pick ${label} texture`}
+                value=""
+                onChange={(e) => {
+                  const id = e.target.value;
+                  if (id && lib.textures.has(id)) void applyTextureToAsset(id, slot, { link: true });
+                }}
+              >
+                <option value="">Pick or drop texture…</option>
+                {projectTextures.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
             ) : (
               <span className="slot-empty">Drop a texture here</span>
             )}

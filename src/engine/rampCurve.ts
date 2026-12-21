@@ -12,7 +12,8 @@
  */
 
 export type CurvePoint = [number, number];
-export type GradientStop = [number, string];
+/** Gradient stop: [pos 0..1, "#rrggbb"] or [pos 0..1, "#rrggbb", alpha 0..1]. */
+export type GradientStop = [number, string] | [number, string, number];
 
 export const LUT_N = 64;
 
@@ -161,6 +162,9 @@ export function rgbToHex(c: number[]): string {
       .join('')
   );
 }
+export function stopAlpha(s: GradientStop): number {
+  return s.length >= 3 && Number.isFinite(s[2]) ? clamp01(s[2]!) : 1;
+}
 
 export function parseGradient(src: unknown): GradientStop[] {
   let stops: GradientStop[] = [];
@@ -169,28 +173,51 @@ export function parseGradient(src: unknown): GradientStop[] {
     if (Array.isArray(raw)) {
       stops = raw
         .filter((s) => Array.isArray(s) && s.length >= 2 && Number.isFinite(+s[0]) && HEX_RE.test(String(s[1])))
-        .map((s) => [clamp01(+s[0]), '#' + HEX_RE.exec(String(s[1]))![1].toLowerCase()] as GradientStop);
+        .map((s) => {
+          const pos = clamp01(+s[0]);
+          const col = '#' + HEX_RE.exec(String(s[1]))![1].toLowerCase();
+          const a = s.length >= 3 && Number.isFinite(+s[2]) ? clamp01(+s[2]) : 1;
+          return a < 0.999 ? ([pos, col, a] as GradientStop) : ([pos, col] as GradientStop);
+        });
     }
   } catch {
     /* fall through */
   }
   if (stops.length === 0) stops = parseGradient(DEFAULT_GRADIENT);
-  if (stops.length === 1) stops = [stops[0], [1, stops[0][1]]];
+  if (stops.length === 1) {
+    const a = stopAlpha(stops[0]);
+    stops = [stops[0], a < 0.999 ? [1, stops[0][1], a] : [1, stops[0][1]]];
+  }
   stops.sort((a, b) => a[0] - b[0]);
   return stops;
 }
 
 export function serializeGradient(stops: GradientStop[]): string {
-  return JSON.stringify(stops.map(([p, c]) => [r3(p), c]));
+  return JSON.stringify(
+    stops.map((s) => {
+      const a = stopAlpha(s);
+      return a < 0.999 ? [r3(s[0]), s[1], r3(a)] : [r3(s[0]), s[1]];
+    })
+  );
 }
 
 export type GradientInterp = 'linear' | 'smooth' | 'step';
 
-export function sampleGradient(stops: GradientStop[], t: number, interp: GradientInterp = 'linear'): [number, number, number] {
+export function sampleGradientRgba(
+  stops: GradientStop[],
+  t: number,
+  interp: GradientInterp = 'linear'
+): [number, number, number, number] {
   const x = clamp01(t);
-  if (x <= stops[0][0]) return hexToRgb(stops[0][1]);
+  if (x <= stops[0][0]) {
+    const c = hexToRgb(stops[0][1]);
+    return [c[0], c[1], c[2], stopAlpha(stops[0])];
+  }
   const last = stops[stops.length - 1];
-  if (x >= last[0]) return hexToRgb(last[1]);
+  if (x >= last[0]) {
+    const c = hexToRgb(last[1]);
+    return [c[0], c[1], c[2], stopAlpha(last)];
+  }
   let i = 0;
   while (i < stops.length - 2 && x > stops[i + 1][0]) i++;
   const a = stops[i];
@@ -201,7 +228,19 @@ export function sampleGradient(stops: GradientStop[], t: number, interp: Gradien
   else if (interp === 'step') f = f < 1 ? 0 : 1;
   const ca = hexToRgb(a[1]);
   const cb = hexToRgb(b[1]);
-  return [ca[0] + (cb[0] - ca[0]) * f, ca[1] + (cb[1] - ca[1]) * f, ca[2] + (cb[2] - ca[2]) * f];
+  const aa = stopAlpha(a);
+  const ab = stopAlpha(b);
+  return [
+    ca[0] + (cb[0] - ca[0]) * f,
+    ca[1] + (cb[1] - ca[1]) * f,
+    ca[2] + (cb[2] - ca[2]) * f,
+    aa + (ab - aa) * f,
+  ];
+}
+
+export function sampleGradient(stops: GradientStop[], t: number, interp: GradientInterp = 'linear'): [number, number, number] {
+  const c = sampleGradientRgba(stops, t, interp);
+  return [c[0], c[1], c[2]];
 }
 
 /** Flat rgb triplets, n entries. */
@@ -212,14 +251,31 @@ export function gradientLut(src: unknown, interp: GradientInterp = 'linear', n =
   return out;
 }
 
+/** Flat rgba quadruplets, n entries. */
+export function gradientLutRgba(src: unknown, interp: GradientInterp = 'linear', n = LUT_N): number[] {
+  const stops = parseGradient(src);
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) out.push(...sampleGradientRgba(stops, i / (n - 1), interp));
+  return out;
+}
+
+export function stopToCssRgba(s: GradientStop): string {
+  const [r, g, b] = hexToRgb(s[1]);
+  const a = stopAlpha(s);
+  return `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}, ${r3(a)})`;
+}
+
 export function gradientCss(src: unknown): string {
   const stops = parseGradient(src);
-  return `linear-gradient(90deg, ${stops.map(([p, c]) => `${c} ${(p * 100).toFixed(1)}%`).join(', ')})`;
+  return `linear-gradient(90deg, ${stops.map((s) => `${stopToCssRgba(s)} ${(s[0] * 100).toFixed(1)}%`).join(', ')})`;
 }
 
 export const GRADIENT_PRESETS: Array<{ id: string; label: string; value: string }> = [
   { id: 'gray', label: 'Black to white', value: DEFAULT_GRADIENT },
+  { id: 'fade_white', label: 'Fade to transparent (white)', value: '[[0,"#ffffff",1],[1,"#ffffff",0]]' },
+  { id: 'fade_soft', label: 'Soft alpha mask (0 → 1 → 0)', value: '[[0,"#ffffff",0],[0.5,"#ffffff",1],[1,"#ffffff",0]]' },
   { id: 'foliage', label: 'Foliage greens', value: '[[0,"#161914"],[0.33,"#3d5c28"],[0.67,"#71993e"],[1,"#bed47b"]]' },
+  { id: 'grass_blade', label: 'Grass blade (root → tip)', value: '[[0,"#1d3614",1],[0.45,"#4a7d28",1],[0.85,"#98c44d",1],[1,"#d5cf7a",0.85]]' },
   { id: 'season', label: 'Seasons (green, autumn, dead)', value: '[[0,"#4f8a2a"],[0.3,"#8fa83a"],[0.5,"#d9a62b"],[0.68,"#c4521e"],[0.85,"#7a3b1c"],[1,"#5e4a33"]]' },
   { id: 'autumn', label: 'Autumn', value: '[[0,"#5a1f0e"],[0.35,"#a8341a"],[0.7,"#e08a1f"],[1,"#f4cf5a"]]' },
   { id: 'bark', label: 'Bark', value: '[[0,"#1c130c"],[0.5,"#4f3a28"],[1,"#9a8166"]]' },
@@ -237,6 +293,11 @@ float lutF(float lut[${LUT_N}], float x) {
   return mix(lut[i], lut[i + 1], t - float(i));
 }
 vec3 lutC(vec3 lut[${LUT_N}], float x) {
+  float t = clamp(x, 0.0, 1.0) * float(${LUT_N - 1});
+  int i = int(min(floor(t), float(${LUT_N - 2})));
+  return mix(lut[i], lut[i + 1], t - float(i));
+}
+vec4 lutC4(vec4 lut[${LUT_N}], float x) {
   float t = clamp(x, 0.0, 1.0) * float(${LUT_N - 1});
   int i = int(min(floor(t), float(${LUT_N - 2})));
   return mix(lut[i], lut[i + 1], t - float(i));

@@ -11,6 +11,7 @@ import type { TextureNodeDef, TextureNodeType } from './types';
 import { FOLIAGE_NODES } from './textureNodesFoliage';
 import { DEFAULT_CURVE, GLSL_LUT, LUT_N, curveLut, serializeCurve } from './rampCurve';
 import { NEW_NODES } from './textureNodesNew';
+import { TILING_NODES } from './textureNodesTiling';
 
 /** Curves node saves from before the curve widget: outputs at x = 0, .25, .5, .75, 1. */
 function legacyCurve(p: Record<string, number | string>): string {
@@ -19,7 +20,7 @@ function legacyCurve(p: Record<string, number | string>): string {
   return serializeCurve(['p0', 'p25', 'p50', 'p75', 'p100'].map((k, i) => [d[i], num(p, k, d[i])]));
 }
 
-export type UniformValue = number | { i: number } | number[] | { fv: number[] } | { v3v: number[] };
+export type UniformValue = number | { i: number } | number[] | { fv: number[] } | { v3v: number[] } | { v4v: number[] };
 
 export interface ExtraNodeSpec {
   def: TextureNodeDef;
@@ -1038,6 +1039,136 @@ export const EXTRA_NODES: Partial<Record<TextureNodeType, ExtraNodeSpec>> = {
       u_seed: { i: Math.round(num(p, 'seed', 1)) },
     }),
   },
+  material_mix: {
+    def: {
+      type: 'material_mix',
+      label: 'Material Mix',
+      category: 'PBR',
+      inputs: [{ id: 'mask', label: 'Mask' }],
+      outputs: [
+        { id: 'albedo', label: 'Albedo' },
+        { id: 'normal', label: 'Normal' },
+        { id: 'roughness', label: 'Roughness' },
+        { id: 'ao', label: 'AO' },
+        { id: 'height', label: 'Height' },
+        { id: 'blend_mask', label: 'Blend Mask' },
+      ],
+      params: [
+        { key: 'matA', label: 'Material A', type: 'texture', default: '' },
+        { key: 'matB', label: 'Material B', type: 'texture', default: '' },
+        {
+          key: 'mode',
+          label: 'Blend Mode',
+          type: 'select',
+          options: [
+            { value: 'mix', label: 'Mask / Factor' },
+            { value: 'height', label: 'Height Blend' },
+          ],
+          default: 'mix',
+        },
+        { key: 'mix', label: 'Mix', type: 'range', min: 0, max: 1, step: 0.01, default: 0.5 },
+        { key: 'heightContrast', label: 'Height Sharpness', type: 'range', min: 0.02, max: 1, step: 0.02, default: 0.2 },
+        { key: 'heightBias', label: 'Height Bias', type: 'range', min: -1, max: 1, step: 0.02, default: 0 },
+        {
+          key: 'normalMode',
+          label: 'Normal Blend',
+          type: 'select',
+          options: [
+            { value: 'lerp', label: 'Blend (Lerp)' },
+            { value: 'rnm', label: 'Detail Overlay' },
+          ],
+          default: 'lerp',
+        },
+        {
+          key: 'invertMask',
+          label: 'Invert Mask',
+          type: 'select',
+          options: [
+            { value: 'no', label: 'No' },
+            { value: 'yes', label: 'Yes' },
+          ],
+          default: 'no',
+        },
+      ],
+    },
+    fs: `${HEAD}
+uniform sampler2D u_a;
+uniform int u_has_a_ch;
+uniform sampler2D u_b;
+uniform int u_has_b_ch;
+uniform sampler2D u_ha;
+uniform int u_has_a_height;
+uniform sampler2D u_hb;
+uniform int u_has_b_height;
+uniform sampler2D u_mask;
+uniform int u_has_mask;
+uniform int u_mode; // 0 mix, 1 height
+uniform float u_mix;
+uniform float u_contrast;
+uniform float u_bias;
+uniform int u_normalMode; // 0 lerp, 1 detail overlay
+uniform int u_invertMask;
+uniform int u_out; // 0 albedo, 1 normal, 2 roughness, 3 ao, 4 height, 5 blend_mask
+void main() {
+  float m = u_has_mask == 1 ? dot(texture(u_mask, v_uv).rgb, vec3(0.299, 0.587, 0.114)) : 1.0;
+  if (u_invertMask == 1) m = 1.0 - m;
+  float fac = clamp(m * u_mix, 0.0, 1.0);
+  float w = fac;
+  if (u_mode == 1) {
+    float ha = u_has_a_height == 1 ? dot(texture(u_ha, v_uv).rgb, vec3(0.299, 0.587, 0.114)) : 0.5;
+    float hb = u_has_b_height == 1 ? dot(texture(u_hb, v_uv).rgb, vec3(0.299, 0.587, 0.114)) : 0.5;
+    if (fac <= 0.001) {
+      w = 0.0;
+    } else if (fac >= 0.999) {
+      w = 1.0;
+    } else {
+      float d = (hb + u_bias) - ha + (fac * 2.0 - 1.0);
+      float c = max(0.01, u_contrast);
+      w = smoothstep(-c, c, d);
+    }
+  }
+  if (u_out == 5) {
+    outColor = vec4(vec3(w), 1.0);
+    return;
+  }
+  vec4 defA = u_out == 1 ? vec4(0.5, 0.5, 1.0, 1.0) : u_out == 3 ? vec4(1.0) : vec4(0.5, 0.5, 0.5, 1.0);
+  vec4 ca = u_has_a_ch == 1 ? texture(u_a, v_uv) : defA;
+  vec4 cb = u_has_b_ch == 1 ? texture(u_b, v_uv) : defA;
+  if (u_out == 1) {
+    vec3 na = ca.rgb * 2.0 - 1.0;
+    vec3 nb = cb.rgb * 2.0 - 1.0;
+    vec3 n;
+    if (u_normalMode == 1) {
+      n = normalize(vec3(na.xy + nb.xy * w, max(0.01, na.z * mix(1.0, max(0.01, nb.z), w))));
+    } else {
+      n = normalize(mix(na, nb, w));
+    }
+    outColor = vec4(n * 0.5 + 0.5, 1.0);
+    return;
+  }
+  outColor = mix(ca, cb, w);
+}
+`,
+    samplers: [
+      ['u_a', 'a_ch'],
+      ['u_b', 'b_ch'],
+      ['u_ha', 'a_height'],
+      ['u_hb', 'b_height'],
+      ['u_mask', 'mask'],
+    ],
+    uniforms: (p) => ({
+      u_mode: { i: str(p, 'mode', 'mix') === 'height' ? 1 : 0 },
+      u_mix: num(p, 'mix', 0.5),
+      u_contrast: num(p, 'heightContrast', 0.2),
+      u_bias: num(p, 'heightBias', 0),
+      u_normalMode: { i: str(p, 'normalMode', 'lerp') === 'rnm' ? 1 : 0 },
+      u_invertMask: { i: str(p, 'invertMask', 'no') === 'yes' ? 1 : 0 },
+      u_out: {
+        i: Math.max(0, ['albedo', 'normal', 'roughness', 'ao', 'height', 'blend_mask'].indexOf(str(p, '_ch', 'albedo'))),
+      },
+    }),
+  },
   ...(FOLIAGE_NODES as Partial<Record<TextureNodeType, ExtraNodeSpec>>),
   ...(NEW_NODES as Partial<Record<TextureNodeType, ExtraNodeSpec>>),
+  ...(TILING_NODES as Partial<Record<TextureNodeType, ExtraNodeSpec>>),
 };

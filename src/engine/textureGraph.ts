@@ -14,7 +14,7 @@ import { godotSafe, makeStandardMaterialTres } from './godotExport';
 import * as THREE from 'three';
 import { EXTRA_NODES } from './textureNodesExtra';
 import { bakeMesh, type BakeOutput, type BakeView } from './meshBake';
-import { DEFAULT_CURVE, GLSL_LUT, LUT_N, curveLut, gradientLut, isIdentityCurve, serializeGradient, type GradientInterp } from './rampCurve';
+import { DEFAULT_CURVE, DEFAULT_GRADIENT, GLSL_LUT, LUT_N, curveLut, gradientLutRgba, isIdentityCurve, serializeGradient, type GradientInterp } from './rampCurve';
 import {
   DEFAULT_QUAD_CORNERS,
   DEFAULT_QUAD_PARAMS,
@@ -28,6 +28,15 @@ import {
   type QuadPoint,
 } from './quadHomography';
 
+import {
+  appendSpacedClonePoints,
+  flattenCloneDabs,
+  parseCloneStrokes,
+  serializeCloneStrokes,
+  type CloneDab,
+  type CloneStroke,
+} from './cloneStamp';
+
 export {
   DEFAULT_QUAD_CORNERS,
   DEFAULT_QUAD_PARAMS,
@@ -39,6 +48,12 @@ export {
   transformQuadST,
   type QuadCorners,
   type QuadPoint,
+  appendSpacedClonePoints,
+  flattenCloneDabs,
+  parseCloneStrokes,
+  serializeCloneStrokes,
+  type CloneDab,
+  type CloneStroke,
 };
 
 /** Color Ramp saves from before the gradient widget: c0..c3 at 0, p1, p2, 1. */
@@ -65,13 +80,17 @@ function legacyRamp(p: Record<string, number | string>): string {
   ]);
 }
 const rampLutCache = new Map<string, number[]>();
-function rampLutFor(params: Record<string, number | string>): number[] {
-  const src = typeof params.ramp === 'string' ? params.ramp : legacyRamp(params);
-  const interp = String(params.interpolation ?? 'smooth') as GradientInterp;
+function rampLutFor(
+  params: Record<string, number | string>,
+  fallbackRamp?: string,
+  defaultInterp: GradientInterp = 'smooth'
+): number[] {
+  const src = typeof params.ramp === 'string' ? params.ramp : fallbackRamp ?? legacyRamp(params);
+  const interp = String(params.interpolation ?? defaultInterp) as GradientInterp;
   const key = interp + src;
   let lut = rampLutCache.get(key);
   if (!lut) {
-    lut = gradientLut(src, interp);
+    lut = gradientLutRgba(src, interp);
     if (rampLutCache.size > 256) rampLutCache.clear();
     rampLutCache.set(key, lut);
   }
@@ -162,12 +181,29 @@ const BASE_NODE_DEFS = {
           { value: 'radial', label: 'Radial' },
           { value: 'mirror_x', label: 'Mirror X' },
           { value: 'mirror_y', label: 'Mirror Y' },
+          { value: 'angular', label: 'Angular (Conic)' },
+          { value: 'diamond', label: 'Diamond' },
+          { value: 'box', label: 'Box' },
         ],
         default: 'mirror_y',
       },
-      { key: 'angle', label: 'Angle', type: 'range', min: 0, max: 360, step: 15, default: 0 },
-      { key: 'repeat', label: 'Repeat', type: 'range', min: 1, max: 8, step: 1, default: 1 },
-      { key: 'smooth', label: 'Smooth', type: 'range', min: 0, max: 1, step: 0.05, default: 0.5 },
+      { key: 'ramp', label: 'Colors & Alpha', type: 'gradient', default: DEFAULT_GRADIENT },
+      {
+        key: 'interpolation',
+        label: 'Interp',
+        type: 'select',
+        options: [
+          { value: 'linear', label: 'Linear' },
+          { value: 'smooth', label: 'Smooth' },
+          { value: 'step', label: 'Constant (Stepped)' },
+        ],
+        default: 'linear',
+      },
+      { key: 'steps', label: 'Steps (0 = smooth)', type: 'range', min: 0, max: 32, step: 1, default: 0 },
+      { key: 'angle', label: 'Angle', type: 'range', min: 0, max: 360, step: 5, default: 0 },
+      { key: 'repeat', label: 'Repeat', type: 'range', min: 1, max: 16, step: 1, default: 1 },
+      { key: 'offset', label: 'Offset', type: 'range', min: -1, max: 1, step: 0.02, default: 0 },
+      { key: 'smooth', label: 'Ease', type: 'range', min: 0, max: 1, step: 0.05, default: 0.5 },
     ],
   },
   shape: {
@@ -830,6 +866,17 @@ const BASE_NODE_DEFS = {
         ],
         default: 'luma',
       },
+      {
+        key: 'alphaMode',
+        label: 'Alpha',
+        type: 'select',
+        options: [
+          { value: 'multiply', label: 'Multiply Input' },
+          { value: 'replace', label: 'Use Ramp Alpha' },
+          { value: 'keep', label: 'Keep Input' },
+        ],
+        default: 'multiply',
+      },
     ],
   },
   hsl: {
@@ -1132,6 +1179,60 @@ const BASE_NODE_DEFS = {
     params: [
       { key: 'radius', label: 'Radius', type: 'range', min: 1, max: 8, step: 1, default: 2 },
       { key: 'contrast', label: 'Contrast', type: 'range', min: 0.5, max: 8, step: 0.25, default: 2.5 },
+    ],
+  },
+  clone_stamp: {
+    type: 'clone_stamp',
+    label: 'Clone Stamp',
+    category: 'Filter',
+    inputs: [
+      { id: 'in', label: 'Base / Albedo' },
+      { id: 'normal', label: 'Normal' },
+      { id: 'roughness', label: 'Roughness' },
+      { id: 'ao', label: 'AO' },
+      { id: 'height', label: 'Height' },
+    ],
+    outputs: [
+      { id: 'out', label: 'Base / Albedo' },
+      { id: 'normal', label: 'Normal' },
+      { id: 'roughness', label: 'Roughness' },
+      { id: 'ao', label: 'AO' },
+      { id: 'height', label: 'Height' },
+      { id: 'mask', label: 'Stamp Mask' },
+    ],
+    portParams: {
+      normal: { output: 'normal' },
+      roughness: { output: 'roughness' },
+      ao: { output: 'ao' },
+      height: { output: 'height' },
+      mask: { output: 'mask' },
+    },
+    params: [
+      {
+        key: 'mode',
+        label: 'Brush Mode',
+        type: 'select',
+        options: [
+          { value: 'clone', label: 'Clone Stamp' },
+          { value: 'heal', label: 'Healing Brush' },
+        ],
+        default: 'clone',
+      },
+      { key: 'brushRadius', label: 'Brush Size', type: 'range', min: 0.01, max: 0.35, step: 0.005, default: 0.08 },
+      { key: 'hardness', label: 'Hardness', type: 'range', min: 0, max: 1, step: 0.05, default: 0.45 },
+      { key: 'opacity', label: 'Opacity', type: 'range', min: 0.05, max: 1, step: 0.05, default: 1.0 },
+      {
+        key: 'tileWrap',
+        label: 'Tile Wrap',
+        type: 'select',
+        options: [
+          { value: 'yes', label: 'Wrap Across Seams' },
+          { value: 'no', label: 'Clamp to Canvas' },
+        ],
+        default: 'yes',
+      },
+      { key: 'sourceX', label: 'Source U', type: 'range', min: 0, max: 1, step: 0.01, default: 0.25, inspectorOnly: true },
+      { key: 'sourceY', label: 'Source V', type: 'range', min: 0, max: 1, step: 0.01, default: 0.5, inspectorOnly: true },
     ],
   },
   output: {
@@ -2407,10 +2508,14 @@ const FS_GRADIENT = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 outColor;
-uniform int u_mode; // 0=linear, 1=radial, 2=mirror_x, 3=mirror_y
+uniform int u_mode; // 0=linear, 1=radial, 2=mirror_x, 3=mirror_y, 4=angular, 5=diamond, 6=box
 uniform float u_angle;
 uniform float u_repeat;
+uniform float u_offset;
 uniform float u_smooth;
+uniform float u_steps;
+uniform vec4 u_ramp[${LUT_N}];
+${GLSL_LUT}
 void main() {
   float rep = max(1.0, round(u_repeat));
   float t = 0.0;
@@ -2420,22 +2525,36 @@ void main() {
     if (rep > 1.0) {
       vec2 kv = round(dir * rep);
       if (dot(kv, kv) < 0.5) kv = vec2(1.0, 0.0);
-      t = fract(dot(v_uv, kv));
+      t = fract(dot(v_uv, kv) + u_offset);
     } else {
       float span = max(0.001, abs(dir.x) + abs(dir.y));
-      t = clamp(dot(v_uv - 0.5, dir) / span + 0.5, 0.0, 1.0);
+      t = clamp(dot(v_uv - 0.5, dir) / span + 0.5 + u_offset, 0.0, 1.0);
     }
   } else if (u_mode == 1) {
     vec2 p = fract(v_uv * rep) - 0.5;
-    t = 1.0 - clamp(length(p) * 2.0, 0.0, 1.0);
+    t = 1.0 - clamp(length(p) * 2.0 - u_offset, 0.0, 1.0);
   } else if (u_mode == 2) {
-    t = 1.0 - abs(2.0 * fract(v_uv.x * rep) - 1.0);
+    t = 1.0 - abs(2.0 * fract(v_uv.x * rep + u_offset) - 1.0);
+  } else if (u_mode == 3) {
+    t = 1.0 - abs(2.0 * fract(v_uv.y * rep + u_offset) - 1.0);
+  } else if (u_mode == 4) {
+    vec2 p = fract(v_uv * rep) - 0.5;
+    float a = atan(p.y, p.x) / 6.28318530718 + 0.5 + u_angle / 360.0 + u_offset;
+    t = fract(a);
+  } else if (u_mode == 5) {
+    vec2 p = abs(fract(v_uv * rep) - 0.5) * 2.0;
+    t = 1.0 - clamp((p.x + p.y) * 0.5 - u_offset, 0.0, 1.0);
   } else {
-    t = 1.0 - abs(2.0 * fract(v_uv.y * rep) - 1.0);
+    vec2 p = abs(fract(v_uv * rep) - 0.5) * 2.0;
+    t = 1.0 - clamp(max(p.x, p.y) - u_offset, 0.0, 1.0);
   }
   float sm = t * t * (3.0 - 2.0 * t);
   t = clamp(mix(t, sm, u_smooth), 0.0, 1.0);
-  outColor = vec4(vec3(t), 1.0);
+  if (u_steps >= 2.0) {
+    float s = floor(u_steps + 0.5);
+    t = floor(min(t, 0.999999) * s) / max(1.0, s - 1.0);
+  }
+  outColor = clamp(lutC4(u_ramp, t), 0.0, 1.0);
 }
 `;
 
@@ -3984,13 +4103,16 @@ precision highp float;
 in vec2 v_uv;
 out vec4 outColor;
 uniform sampler2D u_in;
-uniform vec3 u_ramp[${LUT_N}];
+uniform vec4 u_ramp[${LUT_N}];
 uniform int u_src; // 0 luminance, 1 red, 2 alpha
+uniform int u_alphaMode; // 0 multiply, 1 replace, 2 keep
 ${GLSL_LUT}
 void main() {
   vec4 c = texture(u_in, v_uv);
   float v = u_src == 1 ? c.r : u_src == 2 ? c.a : dot(c.rgb, vec3(0.299, 0.587, 0.114));
-  outColor = vec4(clamp(lutC(u_ramp, v), 0.0, 1.0), c.a);
+  vec4 rc = clamp(lutC4(u_ramp, v), 0.0, 1.0);
+  float a = u_alphaMode == 1 ? rc.a : u_alphaMode == 2 ? c.a : c.a * rc.a;
+  outColor = vec4(rc.rgb, clamp(a, 0.0, 1.0));
 }
 `;
 
@@ -4248,6 +4370,71 @@ void main() {
 }
 `;
 
+const FS_CLONE_STAMP = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 outColor;
+uniform sampler2D u_prev;
+uniform int u_count;
+uniform int u_wrap;
+uniform int u_isMask;
+uniform int u_allowHeal;
+uniform int u_initMask;
+uniform vec4 u_dabs[32];  // (dstX, dstY, offX, offY)
+uniform vec4 u_props[32]; // (radius, hardness, opacity, mode)
+
+vec2 sampleUv(vec2 uv) {
+  return u_wrap == 1 ? fract(uv) : clamp(uv, 0.0, 1.0);
+}
+
+vec3 ringBlur(vec2 uv, float rad) {
+  float d = max(0.002, rad * 0.65);
+  vec3 s = texture(u_prev, sampleUv(uv)).rgb * 0.2;
+  s += texture(u_prev, sampleUv(uv + vec2(d, 0.0))).rgb * 0.2;
+  s += texture(u_prev, sampleUv(uv - vec2(d, 0.0))).rgb * 0.2;
+  s += texture(u_prev, sampleUv(uv + vec2(0.0, d))).rgb * 0.2;
+  s += texture(u_prev, sampleUv(uv - vec2(0.0, d))).rgb * 0.2;
+  return s;
+}
+
+void main() {
+  vec4 col = u_initMask == 1 ? vec4(0.0, 0.0, 0.0, 1.0) : texture(u_prev, v_uv);
+  for (int i = 0; i < 32; i++) {
+    if (i >= u_count) break;
+    vec4 dab = u_dabs[i];
+    vec4 prop = u_props[i];
+    vec2 dst = dab.xy;
+    vec2 off = dab.zw;
+    float r = max(0.002, prop.x);
+    float h = clamp(prop.y, 0.0, 0.98);
+    float o = clamp(prop.z, 0.0, 1.0);
+    float mode = prop.w;
+    vec2 delta = u_wrap == 1 ? fract(v_uv - dst + 0.5) - 0.5 : (v_uv - dst);
+    float dist = length(delta);
+    if (dist >= r) continue;
+    float inner = r * h;
+    float falloff = 1.0 - smoothstep(inner, r, dist);
+    float w = clamp(falloff * o, 0.0, 1.0);
+    if (u_isMask == 1) {
+      col.rgb = mix(col.rgb, vec3(1.0), w);
+      col.a = 1.0;
+    } else {
+      vec2 suv = sampleUv(v_uv + off);
+      vec4 src = texture(u_prev, suv);
+      if (mode > 0.5 && u_allowHeal == 1) {
+        vec3 srcLow = ringBlur(suv, r);
+        vec3 dstLow = ringBlur(v_uv, r);
+        vec3 healed = clamp(src.rgb - srcLow + dstLow, 0.0, 1.0);
+        col = vec4(mix(col.rgb, healed, w), mix(col.a, src.a, w));
+      } else {
+        col = mix(col, src, w);
+      }
+    }
+  }
+  outColor = clamp(col, 0.0, 1.0);
+}
+`;
+
 const FS_BY_TYPE: Record<string, string> = {
   simplex: FS_SIMPLEX,
   voronoi: FS_VORONOI,
@@ -4286,6 +4473,7 @@ const FS_BY_TYPE: Record<string, string> = {
   delight: FS_DELIGHT,
   premultiply: FS_PREMULTIPLY,
   edge_bleed: FS_EDGE_BLEED,
+  clone_stamp: FS_CLONE_STAMP,
   tile_sampler: FS_TILE_SAMPLER,
   make_tileable: FS_MAKE_TILEABLE,
   hex_tile: FS_HEX_TILE,
@@ -4559,11 +4747,27 @@ function evaluateTextureGraphWebGL2(
         const prog = getProgram(st, 'gradient');
         gl.useProgram(prog);
         const modeStr = strParam(params, 'mode', 'mirror_y');
-        const mode = modeStr === 'radial' ? 1 : modeStr === 'mirror_x' ? 2 : modeStr === 'mirror_y' ? 3 : 0;
+        const mode =
+          modeStr === 'radial'
+            ? 1
+            : modeStr === 'mirror_x'
+              ? 2
+              : modeStr === 'mirror_y'
+                ? 3
+                : modeStr === 'angular'
+                  ? 4
+                  : modeStr === 'diamond'
+                    ? 5
+                    : modeStr === 'box'
+                      ? 6
+                      : 0;
         gl.uniform1i(gl.getUniformLocation(prog, 'u_mode'), mode);
         gl.uniform1f(gl.getUniformLocation(prog, 'u_angle'), numParam(params, 'angle', 0));
         gl.uniform1f(gl.getUniformLocation(prog, 'u_repeat'), numParam(params, 'repeat', 1));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_offset'), numParam(params, 'offset', 0));
         gl.uniform1f(gl.getUniformLocation(prog, 'u_smooth'), numParam(params, 'smooth', 0.5));
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_steps'), numParam(params, 'steps', 0));
+        gl.uniform4fv(gl.getUniformLocation(prog, 'u_ramp'), rampLutFor(params, DEFAULT_GRADIENT, 'linear'));
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       } else if (nt === 'shape') {
         const prog = getProgram(st, 'shape');
@@ -5080,9 +5284,11 @@ function evaluateTextureGraphWebGL2(
         const prog = getProgram(st, 'color_ramp');
         gl.useProgram(prog);
         bindTex(gl, 0, getInTex('in') || neutralRT.tex, gl.getUniformLocation(prog, 'u_in'));
-        gl.uniform3fv(gl.getUniformLocation(prog, 'u_ramp'), rampLutFor(params));
+        gl.uniform4fv(gl.getUniformLocation(prog, 'u_ramp'), rampLutFor(params));
         const srcStr = strParam(params, 'source', 'luma');
         gl.uniform1i(gl.getUniformLocation(prog, 'u_src'), srcStr === 'r' ? 1 : srcStr === 'alpha' ? 2 : 0);
+        const aStr = strParam(params, 'alphaMode', 'multiply');
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_alphaMode'), aStr === 'replace' ? 1 : aStr === 'keep' ? 2 : 0);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       } else if (nt === 'hsl') {
         const prog = getProgram(st, 'hsl');
@@ -5234,6 +5440,7 @@ function evaluateTextureGraphWebGL2(
           if (typeof val === 'number') gl.uniform1f(loc, val);
           else if ('fv' in val) gl.uniform1fv(loc, val.fv);
           else if ('v3v' in val) gl.uniform3fv(loc, val.v3v);
+          else if ('v4v' in val) gl.uniform4fv(loc, val.v4v);
           else if (Array.isArray(val)) {
             if (val.length === 2) gl.uniform2f(loc, val[0], val[1]);
             else if (val.length === 3) gl.uniform3f(loc, val[0], val[1], val[2]);
@@ -5249,6 +5456,64 @@ function evaluateTextureGraphWebGL2(
         gl.uniform1i(gl.getUniformLocation(prog, 'u_radius'), Math.min(16, Math.max(1, Math.round(numParam(params, 'radius', 6)))));
         gl.uniform1f(gl.getUniformLocation(prog, 'u_threshold'), numParam(params, 'threshold', 0.1));
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else if (nt === 'clone_stamp') {
+        const prog = getProgram(st, 'clone_stamp');
+        gl.useProgram(prog);
+        const outCh = strParam(params, 'output', 'out');
+        const isMask = outCh === 'mask' ? 1 : 0;
+        const allowHeal = outCh === 'out' ? 1 : 0;
+        const inPort = outCh === 'out' || outCh === 'mask' ? 'in' : outCh;
+        const baseTex = getInTex(inPort) || neutralRT.tex;
+        const wrap = strParam(params, 'tileWrap', 'yes') === 'yes' ? 1 : 0;
+        const dabs = flattenCloneDabs(parseCloneStrokes(params.strokes));
+        const uPrevLoc = gl.getUniformLocation(prog, 'u_prev');
+        const uCountLoc = gl.getUniformLocation(prog, 'u_count');
+        const uWrapLoc = gl.getUniformLocation(prog, 'u_wrap');
+        const uIsMaskLoc = gl.getUniformLocation(prog, 'u_isMask');
+        const uAllowHealLoc = gl.getUniformLocation(prog, 'u_allowHeal');
+        const uInitMaskLoc = gl.getUniformLocation(prog, 'u_initMask');
+        const uDabsLoc = gl.getUniformLocation(prog, 'u_dabs');
+        const uPropsLoc = gl.getUniformLocation(prog, 'u_props');
+        gl.uniform1i(uWrapLoc, wrap);
+        gl.uniform1i(uIsMaskLoc, isMask);
+        gl.uniform1i(uAllowHealLoc, allowHeal);
+
+        const dabBuf = new Float32Array(32 * 4);
+        const propBuf = new Float32Array(32 * 4);
+        const batches = Math.max(1, Math.ceil(dabs.length / 32));
+        const tmp = batches > 1 ? createRenderTarget(gl, size) : null;
+        let writeToRt = batches % 2 === 1;
+        let curSrcTex: WebGLTexture = baseTex;
+
+        for (let b = 0; b < batches; b++) {
+          const start = b * 32;
+          const count = Math.min(32, Math.max(0, dabs.length - start));
+          for (let i = 0; i < count; i++) {
+            const d = dabs[start + i];
+            dabBuf[i * 4] = d.dx;
+            dabBuf[i * 4 + 1] = d.dy;
+            dabBuf[i * 4 + 2] = d.ox;
+            dabBuf[i * 4 + 3] = d.oy;
+            propBuf[i * 4] = d.r;
+            propBuf[i * 4 + 1] = d.h;
+            propBuf[i * 4 + 2] = d.o;
+            propBuf[i * 4 + 3] = d.m;
+          }
+          const dstTarget = writeToRt ? rt : tmp!;
+          gl.bindFramebuffer(gl.FRAMEBUFFER, dstTarget.fbo);
+          bindTex(gl, 0, curSrcTex, uPrevLoc);
+          gl.uniform1i(uCountLoc, count);
+          gl.uniform1i(uInitMaskLoc, b === 0 && isMask === 1 ? 1 : 0);
+          gl.uniform4fv(uDabsLoc, dabBuf);
+          gl.uniform4fv(uPropsLoc, propBuf);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+          curSrcTex = dstTarget.tex;
+          writeToRt = !writeToRt;
+        }
+        if (tmp) {
+          gl.deleteFramebuffer(tmp.fbo);
+          gl.deleteTexture(tmp.tex);
+        }
       }
 
       // optional Contrast Curve on generators: one Curves pass over the node's result
@@ -5562,7 +5827,12 @@ function evaluateTextureGraphFallback(
     }
 
     const params = withDefaults(nt, node.data?.params);
-    const rampLut = nt === 'color_ramp' ? rampLutFor(params) : null;
+    const rampLut =
+      nt === 'color_ramp'
+        ? rampLutFor(params)
+        : nt === 'gradient'
+          ? rampLutFor(params, DEFAULT_GRADIENT, 'linear')
+          : null;
     const inMap = incoming.get(node.id);
     const getIn = (port: string) => {
       const id = inMap?.get(port);
@@ -5928,7 +6198,10 @@ function evaluateTextureGraphFallback(
             const mode = strParam(params, 'mode', 'mirror_y');
             const angle = numParam(params, 'angle', 0);
             const rep = Math.max(1, Math.round(numParam(params, 'repeat', 1)));
+            const offset = numParam(params, 'offset', 0);
             const smoothAmt = numParam(params, 'smooth', 0.5);
+            const steps = Math.round(numParam(params, 'steps', 0));
+            const fract = (x: number) => x - Math.floor(x);
             let t = 0;
             if (mode === 'linear') {
               const a = (angle * Math.PI) / 180;
@@ -5941,23 +6214,45 @@ function evaluateTextureGraphFallback(
                   kx = 1;
                   ky = 0;
                 }
-                const d = u * kx + v * ky;
-                t = d - Math.floor(d);
+                t = fract(u * kx + v * ky + offset);
               } else {
                 const span = Math.max(0.001, Math.abs(dx) + Math.abs(dy));
-                t = clamp01(((u - 0.5) * dx + (v - 0.5) * dy) / span + 0.5);
+                t = clamp01(((u - 0.5) * dx + (v - 0.5) * dy) / span + 0.5 + offset);
               }
             } else if (mode === 'radial') {
-              const rx = u * rep - Math.floor(u * rep) - 0.5;
-              const ry = v * rep - Math.floor(v * rep) - 0.5;
-              t = 1 - clamp01(Math.hypot(rx, ry) * 2);
+              const rx = fract(u * rep) - 0.5;
+              const ry = fract(v * rep) - 0.5;
+              t = 1 - clamp01(Math.hypot(rx, ry) * 2 - offset);
             } else if (mode === 'mirror_x') {
-              t = 1 - Math.abs(2 * (u * rep - Math.floor(u * rep)) - 1);
+              t = 1 - Math.abs(2 * fract(u * rep + offset) - 1);
+            } else if (mode === 'mirror_y') {
+              t = 1 - Math.abs(2 * fract(v * rep + offset) - 1);
+            } else if (mode === 'angular') {
+              const rx = fract(u * rep) - 0.5;
+              const ry = fract(v * rep) - 0.5;
+              t = fract(Math.atan2(ry, rx) / (Math.PI * 2) + 0.5 + angle / 360 + offset);
+            } else if (mode === 'diamond') {
+              const rx = Math.abs(fract(u * rep) - 0.5) * 2;
+              const ry = Math.abs(fract(v * rep) - 0.5) * 2;
+              t = 1 - clamp01((rx + ry) * 0.5 - offset);
             } else {
-              t = 1 - Math.abs(2 * (v * rep - Math.floor(v * rep)) - 1);
+              const rx = Math.abs(fract(u * rep) - 0.5) * 2;
+              const ry = Math.abs(fract(v * rep) - 0.5) * 2;
+              t = 1 - clamp01(Math.max(rx, ry) - offset);
             }
             const sm = t * t * (3 - 2 * t);
-            r = g = b = clamp01(t + (sm - t) * smoothAmt);
+            t = clamp01(t + (sm - t) * smoothAmt);
+            if (steps >= 2) {
+              t = Math.floor(Math.min(t, 0.999999) * steps) / Math.max(1, steps - 1);
+            }
+            const lut = rampLut!;
+            const lt = t * (LUT_N - 1);
+            const i0 = Math.min(LUT_N - 2, Math.floor(lt));
+            const f = lt - i0;
+            r = lut[i0 * 4] + (lut[i0 * 4 + 4] - lut[i0 * 4]) * f;
+            g = lut[i0 * 4 + 1] + (lut[i0 * 4 + 5] - lut[i0 * 4 + 1]) * f;
+            b = lut[i0 * 4 + 2] + (lut[i0 * 4 + 6] - lut[i0 * 4 + 2]) * f;
+            alpha = lut[i0 * 4 + 3] + (lut[i0 * 4 + 7] - lut[i0 * 4 + 3]) * f;
           } else if (nt === 'shape') {
             const shape = strParam(params, 'shape', 'circle');
             const rep = Math.max(1, Math.round(numParam(params, 'repeat', 2)));
@@ -7217,10 +7512,12 @@ function evaluateTextureGraphFallback(
             const t = v * (LUT_N - 1);
             const i0 = Math.min(LUT_N - 2, Math.floor(t));
             const f = t - i0;
-            r = lut[i0 * 3] + (lut[i0 * 3 + 3] - lut[i0 * 3]) * f;
-            g = lut[i0 * 3 + 1] + (lut[i0 * 3 + 4] - lut[i0 * 3 + 1]) * f;
-            b = lut[i0 * 3 + 2] + (lut[i0 * 3 + 5] - lut[i0 * 3 + 2]) * f;
-            alpha = src[idx + 3];
+            r = lut[i0 * 4] + (lut[i0 * 4 + 4] - lut[i0 * 4]) * f;
+            g = lut[i0 * 4 + 1] + (lut[i0 * 4 + 5] - lut[i0 * 4 + 1]) * f;
+            b = lut[i0 * 4 + 2] + (lut[i0 * 4 + 6] - lut[i0 * 4 + 2]) * f;
+            const ra = lut[i0 * 4 + 3] + (lut[i0 * 4 + 7] - lut[i0 * 4 + 3]) * f;
+            const aMode = strParam(params, 'alphaMode', 'multiply');
+            alpha = clamp01(aMode === 'replace' ? ra : aMode === 'keep' ? src[idx + 3] : src[idx + 3] * ra);
           } else if (nt === 'hsl') {
             const src = getIn('in') || neutral;
             const cr = clamp01(src[idx]);
@@ -7407,6 +7704,20 @@ function evaluateTextureGraphFallback(
                   }
                 }
               }
+            }
+          } else if (nt === 'clone_stamp') {
+            const outCh = strParam(params, 'output', 'out');
+            const isMask = outCh === 'mask';
+            const inPort = outCh === 'out' || isMask ? 'in' : outCh;
+            const src = getIn(inPort) || neutral;
+            if (isMask) {
+              r = g = b = 0;
+              alpha = 1;
+            } else {
+              r = src[idx];
+              g = src[idx + 1];
+              b = src[idx + 2];
+              alpha = src[idx + 3];
             }
           } else if (EXTRA_NODES[nt]?.fs) {
             // New (GPU-only) nodes: the CPU fallback passes the first connected input through.
@@ -7649,22 +7960,30 @@ function expandMeshBakes(nodes: TextureGraphNode[], size: number, onReady?: () =
 export function setTextureResolver(fn: (id: string) => TextureGraphRecord | undefined) {
   texResolver = fn;
 }
-/** Ids of every saved texture this graph pulls in through Saved Texture nodes (recursively). */
+/** Ids of every saved texture this graph pulls in through Saved Texture or Material Mix nodes (recursively). */
 export function textureRefDeps(nodes: TextureGraphNode[], seen = new Set<string>()): string[] {
   const visit = (list: TextureGraphNode[], depth: number) => {
     for (const n of list) {
       if (n.data?.group && depth < 5) visit(n.data.group.nodes, depth + 1);
-      if (n.data?.nodeType !== 'tex_ref') continue;
-      const id = String(n.data.params?.tex || '');
-      if (!id || seen.has(id)) continue;
-      seen.add(id);
-      const rec = texResolver(id);
-      if (rec && depth < 8) visit(rec.nodes, depth + 1);
+      const nt = n.data?.nodeType;
+      const ids: string[] =
+        nt === 'tex_ref'
+          ? [String(n.data.params?.tex || '')]
+          : nt === 'material_mix'
+            ? [String(n.data.params?.matA || ''), String(n.data.params?.matB || '')]
+            : [];
+      for (const id of ids) {
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        const rec = texResolver(id);
+        if (rec && depth < 8) visit(rec.nodes, depth + 1);
+      }
     }
   };
   visit(nodes, 0);
   return [...seen];
 }
+const MIX_OUT_CHANNELS = ['albedo', 'normal', 'roughness', 'ao', 'height', 'blend_mask'] as const;
 export function expandTextureRefs(
   nodes: TextureGraphNode[],
   edges: TextureGraphEdge[],
@@ -7672,22 +7991,23 @@ export function expandTextureRefs(
   selfId?: string
 ): { nodes: TextureGraphNode[]; edges: TextureGraphEdge[]; primary: Map<string, string> } {
   const primary = new Map<string, string>();
-  if (!nodes.some((n) => n.data?.nodeType === 'tex_ref')) return { nodes, edges, primary };
+  if (!nodes.some((n) => n.data?.nodeType === 'tex_ref' || n.data?.nodeType === 'material_mix')) {
+    return { nodes, edges, primary };
+  }
   const outNodes: TextureGraphNode[] = [];
   const outEdges: TextureGraphEdge[] = [];
-  // ref node id -> channel -> [source node, source handle]
+  // ref/mix node id -> output channel -> [source node, source handle]
   const ports = new Map<string, Map<string, [string, string | undefined]>>();
-  for (const n of nodes) {
-    if (n.data?.nodeType !== 'tex_ref') {
-      outNodes.push(n);
-      continue;
-    }
-    const id = String(n.data.params?.tex || '');
+  // material_mix node id -> list of internal per-channel node ids that need incoming mask edges
+  const mixTargets = new Map<string, string[]>();
+
+  const inlineRef = (
+    pre: string,
+    id: string
+  ): { map: Map<string, [string, string | undefined]>; innerNodes: TextureGraphNode[] } | null => {
     const rec = id ? texResolver(id) : undefined;
+    if (!rec || id === selfId || stack.includes(id) || stack.length > 6) return null;
     const map = new Map<string, [string, string | undefined]>();
-    ports.set(n.id, map);
-    if (!rec || id === selfId || stack.includes(id) || stack.length > 6) continue;
-    const pre = n.id + REF_SEP;
     const gIn = expandGroupNodes(rec.nodes, rec.edges);
     const inner = expandTextureRefs(gIn.nodes, gIn.edges, [...stack, id], selfId);
     const outNode = inner.nodes.find((x) => x.data?.nodeType === 'output');
@@ -7703,7 +8023,6 @@ export function expandTextureRefs(
       }
       outEdges.push({ ...e, id: pre + e.id, source: pre + e.source, target: pre + e.target });
     }
-    // channels the referenced Output leaves unwired export its defaults: mirror them with solid colours
     const op = outNode?.data?.params || {};
     const gray = (v: number) => {
       const h = Math.round(clamp01(v) * 255).toString(16).padStart(2, '0');
@@ -7722,22 +8041,81 @@ export function expandTextureRefs(
       outNodes.push({ id: did, type: 'textureNode', position: { x: 0, y: 0 }, data: { nodeType: 'solid_color', params: { color, alpha: 1 } } });
       map.set(ch, [did, 'out']);
     }
-    const first = ['albedo', 'height', 'normal', 'roughness', 'ao'].map((c) => map.get(c)).find(Boolean);
-    if (first) {
-      const def = NODE_DEFS[inner.nodes.find((x) => pre + x.id === first[0])?.data?.nodeType as TextureNodeType];
-      const multi = !!(def?.portParams || def?.portTypes) && first[1] && first[1] !== 'out';
-      primary.set(n.id, multi ? first[0] + PORT_SEP + first[1] : first[0]);
-    }
-  }
-  for (const e of edges) {
-    const m = ports.get(e.source);
-    if (!m) {
-      outEdges.push(e);
+    return { map, innerNodes: inner.nodes };
+  };
+
+  for (const n of nodes) {
+    const nt = n.data?.nodeType;
+    if (nt !== 'tex_ref' && nt !== 'material_mix') {
+      outNodes.push(n);
       continue;
     }
-    const src = m.get(e.sourceHandle || 'albedo');
-    if (!src) continue; // channel not wired in the referenced texture: input stays empty
-    outEdges.push({ ...e, id: e.id + '@ref', source: src[0], sourceHandle: src[1] });
+    if (nt === 'tex_ref') {
+      const id = String(n.data.params?.tex || '');
+      const pre = n.id + REF_SEP;
+      const inlined = inlineRef(pre, id);
+      const map = inlined ? inlined.map : new Map<string, [string, string | undefined]>();
+      ports.set(n.id, map);
+      if (inlined) {
+        const first = ['albedo', 'height', 'normal', 'roughness', 'ao'].map((c) => map.get(c)).find(Boolean);
+        if (first) {
+          const def = NODE_DEFS[inlined.innerNodes.find((x) => pre + x.id === first[0])?.data?.nodeType as TextureNodeType];
+          const multi = !!(def?.portParams || def?.portTypes) && first[1] && first[1] !== 'out';
+          primary.set(n.id, multi ? first[0] + PORT_SEP + first[1] : first[0]);
+        }
+      }
+      continue;
+    }
+    // material_mix: inline matA and matB and emit one evaluator node per PBR output channel
+    const matAId = String(n.data.params?.matA || '');
+    const matBId = String(n.data.params?.matB || '');
+    const refA = inlineRef(n.id + REF_SEP + 'A' + REF_SEP, matAId);
+    const refB = inlineRef(n.id + REF_SEP + 'B' + REF_SEP, matBId);
+    const outMap = new Map<string, [string, string | undefined]>();
+    const targets: string[] = [];
+    const baseParams = { ...(n.data.params || {}) };
+    const ha = refA?.map.get('height');
+    const hb = refB?.map.get('height');
+    for (const ch of MIX_OUT_CHANNELS) {
+      // Keep original node id for albedo so the graph node's thumbnail previews the blended Albedo
+      const cid = ch === 'albedo' ? n.id : `${n.id}${REF_SEP}out_${ch}`;
+      targets.push(cid);
+      outNodes.push({
+        ...n,
+        id: cid,
+        data: { ...n.data, nodeType: 'material_mix', params: { ...baseParams, _ch: ch } },
+      });
+      outMap.set(ch, [cid, 'out']);
+      if (ch !== 'blend_mask') {
+        const sa = refA?.map.get(ch);
+        if (sa) outEdges.push({ id: `${cid}@a`, source: sa[0], sourceHandle: sa[1], target: cid, targetHandle: 'a_ch' });
+        const sb = refB?.map.get(ch);
+        if (sb) outEdges.push({ id: `${cid}@b`, source: sb[0], sourceHandle: sb[1], target: cid, targetHandle: 'b_ch' });
+      }
+      if (ha) outEdges.push({ id: `${cid}@ha`, source: ha[0], sourceHandle: ha[1], target: cid, targetHandle: 'a_height' });
+      if (hb) outEdges.push({ id: `${cid}@hb`, source: hb[0], sourceHandle: hb[1], target: cid, targetHandle: 'b_height' });
+    }
+    ports.set(n.id, outMap);
+    mixTargets.set(n.id, targets);
+  }
+  for (const e of edges) {
+    let src = e.source;
+    let srcH = e.sourceHandle;
+    const m = ports.get(e.source);
+    if (m) {
+      const resolved = m.get(e.sourceHandle || 'albedo');
+      if (!resolved) continue;
+      src = resolved[0];
+      srcH = resolved[1];
+    }
+    const mt = mixTargets.get(e.target);
+    if (mt) {
+      for (const tid of mt) {
+        outEdges.push({ ...e, id: `${e.id}@mix_${tid}`, source: src, sourceHandle: srcH, target: tid });
+      }
+      continue;
+    }
+    outEdges.push(m ? { ...e, id: e.id + '@ref', source: src, sourceHandle: srcH } : e);
   }
   return { nodes: outNodes, edges: outEdges, primary };
 }

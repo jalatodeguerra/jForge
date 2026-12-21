@@ -530,6 +530,10 @@ void main() {
 
 /* ---------------------------------------------------------------- Grass Tuft */
 const FS_GRASS = `${FOLIAGE_HEAD}
+uniform sampler2D u_blade;
+uniform int u_has_blade;
+uniform sampler2D u_blade2;
+uniform int u_has_blade2;
 uniform float u_count;
 uniform float u_height;
 uniform float u_heightRand;
@@ -550,6 +554,7 @@ void main() {
   vec2 p = v_uv;
   int N = int(clamp(round(u_count), 1.0, float(MAXN)));
   float aa = 1.25 / u_size;
+  bool hasTex = u_has_blade == 1 || u_has_blade2 == 1;
   vec4 acc = vec4(0.0);
   float hAcc = 0.0;
   for (int i = 0; i < MAXN; i++) {
@@ -562,17 +567,47 @@ void main() {
     float ang = (r1.y - 0.5) * u_fan * 1.6 + (bx - 0.5) * u_fan * 1.2;
     float h = u_height * 0.95 * (1.0 - u_heightRand * r2.x);
     float bend = u_bend * (0.4 + 0.6 * r2.y);
+    float padW = hasTex ? u_width * 4.0 : u_width;
     // quick reject on the bounding box
-    if (abs(p.x - bx) > h * (abs(sin(ang)) + 0.45 * bend) + u_width + aa + 0.01 || p.y > h + 0.03) continue;
-    float best = 9.0, bestS = 0.0;
+    if (abs(p.x - bx) > h * (abs(sin(ang)) + 0.45 * bend) + padW + aa + 0.01 || p.y > h + 0.03) continue;
+    float best = 9.0, bestS = 0.0, bestSide = 0.0;
     vec2 prev = b;
     for (int k = 1; k <= 8; k++) {
       float s = float(k) / 8.0;
       vec2 cur = bladeAt(b, ang, h, bend, s);
-      float hh;
-      float d = segDist(p, prev, cur, hh);
-      if (d < best) { best = d; bestS = (float(k - 1) + hh) / 8.0; }
+      vec2 ba = cur - prev;
+      float hh = clamp(dot(p - prev, ba) / max(dot(ba, ba), 1.0e-8), 0.0, 1.0);
+      vec2 diff = p - (prev + ba * hh);
+      float d = length(diff);
+      if (d < best) {
+        best = d;
+        bestS = (float(k - 1) + hh) / 8.0;
+        vec2 tg = normalize(ba + vec2(0.0, 1.0e-6));
+        bestSide = dot(diff, vec2(tg.y, -tg.x));
+      }
       prev = cur;
+    }
+    if (hasTex) {
+      float halfW = u_width * 3.5 * (1.0 - u_heightRand * 0.3 * r3.x) + 0.5 / u_size;
+      if (best > halfW + aa) continue;
+      vec2 buv = vec2(0.5 + bestSide / max(halfW * 2.0, 1.0e-4), bestS);
+      if (r3.x > 0.5) buv.x = 1.0 - buv.x;
+      if (buv.x < 0.0 || buv.x > 1.0 || buv.y < 0.0 || buv.y > 1.0) continue;
+      bool use2 = u_has_blade2 == 1 && (u_has_blade == 0 || r2.y > 0.5);
+      vec4 stex = use2 ? textureLod(u_blade2, buv, 0.0) : textureLod(u_blade, buv, 0.0);
+      float edgeFade = 1.0 - smoothstep(halfW - aa, halfW + aa, best);
+      float a = stex.a * edgeFade;
+      if (a <= 0.002) continue;
+      vec3 c = stex.rgb;
+      c *= 1.0 + (r3.y - 0.5) * u_colorVar * 0.7;
+      float dryAmt = smoothstep(1.0 - u_dry, 1.0 - u_dry + 0.25, bestS + (r3.x - 0.5) * 0.3) * step(0.001, u_dry);
+      c = mix(c, u_dryCol, dryAmt);
+      c *= 0.65 + 0.35 * smoothstep(0.0, 0.3, bestS);
+      acc.rgb = c * a + acc.rgb * (1.0 - a);
+      acc.a = a + acc.a * (1.0 - a);
+      float bh = 0.3 + 0.5 * (float(i) / float(N)) + 0.2 * dot(c, vec3(0.3, 0.59, 0.11));
+      hAcc = bh * a + hAcc * (1.0 - a);
+      continue;
     }
     float w = u_width * (1.0 - u_heightRand * 0.3 * r3.x) * pow(1.0 - bestS, 0.75) + 0.4 / u_size;
     float a = 1.0 - smoothstep(w - aa, w + aa, best);
@@ -796,7 +831,10 @@ const grassTuft: ExtraNodeSpec = {
     type: 'grass_tuft',
     label: 'Grass Tuft',
     category: 'Foliage',
-    inputs: [],
+    inputs: [
+      { id: 'blade', label: 'Blade' },
+      { id: 'blade2', label: 'Blade 2' },
+    ],
     outputs: OUTPUTS,
     portParams: PORT_PARAMS,
     params: [
@@ -817,7 +855,10 @@ const grassTuft: ExtraNodeSpec = {
     ],
   },
   fs: FS_GRASS,
-  samplers: [],
+  samplers: [
+    ['u_blade', 'blade'],
+    ['u_blade2', 'blade2'],
+  ],
   uniforms: (p) => ({
     u_count: num(p, 'count', 28),
     u_height: num(p, 'height', 0.85),
