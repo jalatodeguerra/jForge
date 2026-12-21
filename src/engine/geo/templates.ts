@@ -1,3 +1,9 @@
+import {
+  buildModularBushGraph,
+  buildModularGrassGraph,
+  buildModularRockGraph,
+  buildModularTreeGraph,
+} from './modularGraphs';
 import { createGeoNode } from './nodes';
 import { defaultMaterialInputValue, type GeoGraphData, type GeoGraphEdge } from './types';
 
@@ -16,6 +22,11 @@ const edge = (
 });
 
 export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
+  'Modular Tree': () => buildModularTreeGraph({ preset: 'Oak', style: 'lowpoly', seed: 1 }),
+  'Textured Tree': () => buildModularTreeGraph({ preset: 'Oak', style: 'lowpoly', seed: 1, withProceduralBark: true }),
+  'Modular Rock': () => buildModularRockGraph({ preset: 'Boulder', style: 'lowpoly', seed: 3, withProceduralTex: true }),
+  'Modular Bush': () => buildModularBushGraph({ preset: 'Rounded', style: 'lowpoly', seed: 2 }),
+  'Modular Grass': () => buildModularGrassGraph({ preset: 'Meadow', style: 'lowpoly', seed: 5 }),
   'Mossy Rock': () => {
     const inp = createGeoNode('group_input', { x: -160, y: 60 }, { id: 'gi' });
     const rock = createGeoNode('jforge_rock', { x: 100, y: -40 }, {

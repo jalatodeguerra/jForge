@@ -437,6 +437,7 @@ const NUMERIC_VALUE_SOCKETS = new Set<GeoSocketType>(['float', 'int', 'bool', 'v
 
 export function areSocketTypesCompatible(src: GeoSocketType, dst: GeoSocketType): boolean {
   if (src === dst) return true;
+  if ((src === 'image' && dst === 'texture') || (src === 'texture' && dst === 'image')) return true;
   if (NUMERIC_VALUE_SOCKETS.has(src) && NUMERIC_VALUE_SOCKETS.has(dst)) return true;
   return false;
 }

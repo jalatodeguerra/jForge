@@ -6,6 +6,8 @@ export * from './sdfOps';
 export * from './modelingOps';
 export * from './layout';
 export * from './resolvers';
+export * from './mixedTexture';
 export * from './nodes';
 export * from './evaluator';
+export * from './modularGraphs';
 export * from './templates';

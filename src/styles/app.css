@@ -4512,3 +4512,305 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
   }
 }
 
+/* ============================================================
+   Node-first Studio layout (Viewport | Split | Graph)
+   ============================================================ */
+.studio-center {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  position: relative;
+}
+.studio-center > #vp {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+.studio-center[data-layout="graph"] > #vp {
+  flex: 0 0 0;
+  height: 0;
+  min-height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.studio-split-handle {
+  flex: 0 0 6px;
+  height: 6px;
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  cursor: row-resize;
+  position: relative;
+  z-index: 10;
+  transition: background .12s;
+}
+.studio-split-handle::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 36px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--line2);
+}
+.studio-split-handle:hover,
+.studio-split-handle.dragging {
+  background: rgba(182, 243, 107, .14);
+}
+.studio-split-handle:hover::after,
+.studio-split-handle.dragging::after {
+  background: var(--accent);
+}
+
+.studio-node-wrap {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #111316;
+}
+.studio-node-dock {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  background: #111316;
+}
+.studio-node-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  flex: none;
+  flex-wrap: wrap;
+}
+.studio-node-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px 2px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(182, 243, 107, .35);
+  background: rgba(182, 243, 107, .08);
+  color: var(--text);
+  font-size: 11px;
+}
+.studio-node-stats {
+  font-size: 11px;
+  color: var(--muted);
+}
+.studio-node-canvas {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+}
+
+/* Inline 2D thumbnail inside mixed-canvas GeoNodes */
+.geo-node-thumb {
+  margin: 4px 8px 6px;
+  border-radius: 5px;
+  overflow: hidden;
+  border: 1px solid var(--line2);
+  background: #0d0f12;
+  display: grid;
+  place-items: center;
+}
+.geo-node-thumb img {
+  display: block;
+  width: 100%;
+  height: 76px;
+  object-fit: cover;
+  image-rendering: auto;
+}
+
+/* Viewport floating node preview overlays */
+.vp-preview-pill {
+  position: absolute;
+  bottom: 58px;
+  left: 14px;
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  color: var(--text);
+  border-color: rgba(182, 243, 107, .45);
+}
+.vp-preview-pill b { color: var(--accent); font-weight: 600; }
+.vp-preview-pill .iconbtn {
+  background: var(--raised);
+  border: 0;
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 11px;
+  color: var(--text);
+}
+.vp-preview-pill .iconbtn:hover { background: #3a404a; }
+
+.vp-tex-preview {
+  position: absolute;
+  left: 14px;
+  bottom: 94px;
+  z-index: 8;
+  width: 148px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.vp-tex-preview-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.vp-tex-preview-hdr span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vp-tex-preview-hdr .iconbtn {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  padding: 0 4px;
+  font-size: 14px;
+  line-height: 1;
+}
+.vp-tex-preview-hdr .iconbtn:hover { color: var(--text); }
+.vp-tex-preview img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 4px;
+  border: 1px solid var(--line2);
+  background: #0d0f12;
+  object-fit: contain;
+}
+
+/* Inspector Node / Inputs tabs */
+.insp-node-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+.insp-node-tabs button {
+  border: 0;
+  border-radius: 6px;
+  padding: 5px 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.insp-node-tabs button:hover { color: var(--text); background: var(--hover); }
+.insp-node-tabs button.on { color: var(--text); background: var(--raised); }
+
+.insp-node-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+.insp-node-empty {
+  color: var(--muted);
+  font-size: 12px;
+  padding: 16px 8px;
+  text-align: center;
+  border: 1px dashed var(--line2);
+  border-radius: 8px;
+  line-height: 1.45;
+}
+.insp-node-hdr {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0 4px 9px;
+  border-left: 3px solid var(--accent);
+}
+.insp-node-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.insp-node-cat {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  font-weight: 600;
+}
+.insp-node-title {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.insp-node-acts {
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+.insp-node-desc {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.insp-node-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.insp-node-sec-title {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--muted);
+  font-weight: 600;
+}
+.insp-node-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.insp-node-text,
+.insp-node-num {
+  background: var(--bg);
+  border: 1px solid var(--line2);
+  border-radius: 5px;
+  padding: 4px 7px;
+  font-size: 12px;
+  min-width: 0;
+}
+.insp-exp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 7px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}

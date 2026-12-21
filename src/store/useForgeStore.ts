@@ -28,11 +28,17 @@ import type { ScreenName } from '../engine/types';
 export type { ScreenName };
 export type Screen = ScreenName;
 
+export type StudioViewLayout = 'viewport' | 'split' | 'graph';
+
 export interface ForgeStoreState {
   screen: ScreenName;
   version: number;
   activeTextureId: string | null;
+  studioViewLayout: StudioViewLayout;
+  selectedGeoNodeId: string | null;
   setScreen: (s: ScreenName) => void;
+  setStudioViewLayout: (layout: StudioViewLayout) => void;
+  setSelectedGeoNodeId: (nodeId: string | null) => void;
   openProjectView: (projectId: string) => void;
   openAssetInStudio: (assetId: string) => Promise<boolean>;
   openNewAssetInStudio: () => void;
@@ -48,24 +54,28 @@ export const useForgeStore = create<ForgeStoreState>((set) => ({
   screen: 'welcome',
   version: 0,
   activeTextureId: null,
+  studioViewLayout: 'viewport',
+  selectedGeoNodeId: null,
   setScreen: (s) => set({ screen: s }),
+  setStudioViewLayout: (layout) => set({ studioViewLayout: layout }),
+  setSelectedGeoNodeId: (nodeId) => set({ selectedGeoNodeId: nodeId }),
   openProjectView: (projectId) => {
     selectProject(projectId);
     set({ screen: 'project' });
   },
   openAssetInStudio: async (assetId) => {
     leaveStudioModes();
-    set({ screen: 'studio' });
+    set({ screen: 'studio', studioViewLayout: 'viewport', selectedGeoNodeId: null });
     return loadAsset(assetId);
   },
   openNewAssetInStudio: () => {
     leaveStudioModes();
     newAsset();
-    set({ screen: 'studio' });
+    set({ screen: 'studio', studioViewLayout: 'viewport', selectedGeoNodeId: null });
   },
   openGroupInStudio: async (groupId, scatter = false) => {
     leaveStudioModes();
-    set({ screen: 'studio' });
+    set({ screen: 'studio', studioViewLayout: 'viewport', selectedGeoNodeId: null });
     const ok = await openGroup(groupId);
     if (!ok) return false;
     if (scatter) return enterScatter(groupId);
@@ -85,21 +95,23 @@ export const useForgeStore = create<ForgeStoreState>((set) => ({
     return rec.id;
   },
   openGeoNodes: async (assetId) => {
+    leaveStudioModes();
     if (assetId) {
       await loadAsset(assetId);
     }
     if (P.mode !== 'nodes') {
       setType('nodes');
     } else if (!P.geoGraph) {
-      applyGeoTemplate('Mossy Rock');
+      applyGeoTemplate('Modular Tree');
     }
-    set({ screen: 'geonodes' });
+    set({ screen: 'studio', studioViewLayout: 'split', selectedGeoNodeId: null });
   },
-  openNewGeoNodes: (templateKey = 'Mossy Rock') => {
+  openNewGeoNodes: (templateKey = 'Modular Tree') => {
+    leaveStudioModes();
     newAsset();
     setType('nodes');
     applyGeoTemplate(templateKey);
-    set({ screen: 'geonodes' });
+    set({ screen: 'studio', studioViewLayout: 'split', selectedGeoNodeId: null });
   },
 }));
 

@@ -1,4 +1,4 @@
-import type { GeoMaterialSpec, GeoSet } from './types';
+import type { GeoMaterialSpec, GeoSet, GeoSkeletonValue } from './types';
 
 export interface GeoTreeBuildOpts {
   preset?: string;
@@ -21,6 +21,22 @@ export interface GeoTreeResult {
   branches: any[];
 }
 
+export interface GeoTreeBarkOpts {
+  lod?: number;
+  barkStyle?: string;
+  barkTint?: string;
+  material?: GeoMaterialSpec;
+}
+
+export interface GeoTreeCanopyOpts {
+  lod?: number;
+  style?: 'cards' | 'lowpoly' | 'stylized';
+  leafSize?: number;
+  leafColor?: string;
+  leafColor2?: string;
+  material?: GeoMaterialSpec;
+}
+
 export interface GeoRockBuildOpts {
   preset?: string;
   style?: 'cards' | 'lowpoly' | 'stylized';
@@ -31,6 +47,23 @@ export interface GeoRockBuildOpts {
   color?: string;
 }
 
+export interface GeoRockShapeOpts {
+  preset?: string;
+  style?: 'cards' | 'lowpoly' | 'stylized';
+  seed?: number;
+  lod?: number;
+  size?: number;
+  color?: string;
+}
+
+export interface GeoRockSurfaceOpts {
+  moss?: number;
+  mossColor?: string;
+  mossHeight?: number;
+  snow?: number;
+  material?: GeoMaterialSpec;
+}
+
 export interface GeoGrassBuildOpts {
   preset?: string;
   style?: 'cards' | 'lowpoly' | 'stylized';
@@ -39,6 +72,7 @@ export interface GeoGrassBuildOpts {
   count?: number;
   height?: number;
   color?: string;
+  material?: GeoMaterialSpec;
 }
 
 export interface GeoBushBuildOpts {
@@ -49,6 +83,7 @@ export interface GeoBushBuildOpts {
   size?: number;
   density?: number;
   color?: string;
+  material?: GeoMaterialSpec;
 }
 
 export interface GeoResolvedTexture {
@@ -62,7 +97,12 @@ export interface GeoResolvedTexture {
 
 export interface GeoResolvers {
   buildTree: (opts: GeoTreeBuildOpts) => GeoTreeResult;
+  buildTreeSkeleton: (opts: GeoTreeBuildOpts) => { skeleton: GeoSkeletonValue; curves: GeoSet };
+  buildTreeBark: (skeleton: GeoSkeletonValue, opts: GeoTreeBarkOpts) => GeoSet;
+  buildTreeCanopy: (skeleton: GeoSkeletonValue, opts: GeoTreeCanopyOpts) => GeoSet;
   buildRock: (opts: GeoRockBuildOpts) => GeoSet;
+  buildRockShape: (opts: GeoRockShapeOpts) => GeoSet;
+  buildRockSurface: (geo: GeoSet, opts: GeoRockSurfaceOpts) => GeoSet;
   buildGrass: (opts: GeoGrassBuildOpts) => GeoSet;
   buildBush: (opts: GeoBushBuildOpts) => GeoSet;
   buildLibraryAsset: (assetId: string, lod: number, visitedIds: Set<string>) => GeoSet | null;

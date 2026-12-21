@@ -1,0 +1,1002 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Background,
+  BackgroundVariant,
+  Controls,
+  MiniMap,
+  ReactFlow,
+  ReactFlowProvider,
+  addEdge,
+  useReactFlow,
+  type Connection,
+  type Edge,
+  type FinalConnectionState,
+  type NodeTypes,
+  type OnBeforeDelete,
+  type OnConnectEnd,
+  type OnConnectStart,
+  type OnEdgesChange,
+  type OnNodesChange,
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
+import {
+  areSocketTypesCompatible,
+  autoLayoutGeoGraph,
+  buildGeoGroupFromSelection,
+  buildModularGraphForMode,
+  createGeoNode,
+  GEO_CATEGORIES,
+  GEO_CATEGORY_COLORS,
+  GEO_NODE_LIST,
+  GEO_TEMPLATE_NAMES,
+  GEO_TEMPLATES,
+  getGeoNodeDef,
+  loadGeoGroupLibrary,
+  saveGeoGroupToLibrary,
+  SOCKET_COLORS,
+  type GeoExposedInput,
+  type GeoGraphData,
+  type GeoGraphEdge,
+  type GeoGraphNode,
+  type GeoGroupDef,
+  type GeoNodeCategory,
+  type GeoSocketType,
+} from '../engine/geo';
+import {
+  applyGeoTemplate,
+  ed,
+  getGeoGraphRev,
+  getGeoPreviewNodeId,
+  getLastGeoEval,
+  P,
+  promoteActiveAssetToModularGraph,
+  setGeoGraph,
+  setGeoPreviewNodeId,
+  showInfo,
+  uiState,
+} from '../engine/forgeEngine';
+import { useForgeStore } from '../store/useForgeStore';
+import { GeoNode, GeoNodeActionsContext, type GeoFlowNode } from './GeoNode';
+
+const nodeTypes: NodeTypes = {
+  geoNode: GeoNode,
+};
+
+function toGraphNodes(nodes: GeoFlowNode[]): GeoGraphNode[] {
+  return nodes.map((n) => ({
+    id: n.id,
+    type: n.type || 'geoNode',
+    position: { x: n.position.x, y: n.position.y },
+    data: {
+      nodeType: n.data.nodeType,
+      label: n.data.label,
+      params: JSON.parse(JSON.stringify(n.data.params || {})),
+      ...(n.data.muted ? { muted: true } : {}),
+      ...(n.data.group ? { group: JSON.parse(JSON.stringify(n.data.group)) } : {}),
+    },
+  }));
+}
+
+function toGraphEdges(edges: Edge[]): GeoGraphEdge[] {
+  return edges.map((e) => ({
+    id: e.id,
+    source: e.source,
+    sourceHandle: e.sourceHandle ?? null,
+    target: e.target,
+    targetHandle: e.targetHandle ?? null,
+  }));
+}
+
+function fromGraphNodes(nodes: GeoGraphNode[]): GeoFlowNode[] {
+  return nodes.map((n) => ({
+    id: n.id,
+    type: n.type || 'geoNode',
+    position: { x: n.position.x, y: n.position.y },
+    data: {
+      nodeType: n.data.nodeType,
+      label: n.data.label,
+      params: JSON.parse(JSON.stringify(n.data.params || {})),
+      ...(n.data.muted ? { muted: true } : {}),
+      ...(n.data.group ? { group: JSON.parse(JSON.stringify(n.data.group)) } : {}),
+    },
+  }));
+}
+
+function wouldCreateCycle(edges: Edge[], source: string, target: string): boolean {
+  if (source === target) return true;
+  const adj = new Map<string, string[]>();
+  for (const e of edges) {
+    let list = adj.get(e.source);
+    if (!list) {
+      list = [];
+      adj.set(e.source, list);
+    }
+    list.push(e.target);
+  }
+  const visited = new Set<string>([target]);
+  const stack = [target];
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    if (cur === source) return true;
+    for (const next of adj.get(cur) || []) {
+      if (!visited.has(next)) {
+        visited.add(next);
+        stack.push(next);
+      }
+    }
+  }
+  return false;
+}
+
+function styleEdges(rawEdges: Edge[], nodes: GeoFlowNode[], exposedInputs: GeoExposedInput[]): Edge[] {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  return rawEdges.map((e) => {
+    const sn = byId.get(e.source);
+    let color = '#8b949e';
+    if (sn) {
+      if (sn.data.nodeType === 'group_input') {
+        const inp = exposedInputs.find((x) => x.id === e.sourceHandle);
+        if (inp) color = SOCKET_COLORS[inp.type] || color;
+      } else {
+        const def = getGeoNodeDef(sn.data);
+        const port = def?.outputs.find((o) => o.id === e.sourceHandle) || def?.outputs[0];
+        if (port) color = SOCKET_COLORS[port.type] || color;
+      }
+    }
+    return {
+      ...e,
+      type: 'default',
+      style: { stroke: color, strokeWidth: 2 },
+    };
+  });
+}
+
+interface PendingConn {
+  nodeId: string;
+  handleId: string | null;
+  handleType: 'source' | 'target';
+  socketType: GeoSocketType;
+}
+
+function getCurrentPresetName(): string {
+  if (P.mode === 'rock') return uiState.rockPreset;
+  if (P.mode === 'bush') return uiState.bushPreset;
+  if (P.mode === 'grass') return uiState.grassPreset;
+  if (P.mode === 'tree') return uiState.preset;
+  return uiState.geoPreset || 'Modular Tree';
+}
+
+function resolveGraphSnapshot(): GeoGraphData {
+  if (P.mode === 'nodes') {
+    if (P.geoGraph && Array.isArray(P.geoGraph.nodes) && P.geoGraph.nodes.length > 0) {
+      return JSON.parse(JSON.stringify(P.geoGraph));
+    }
+    const tpl = GEO_TEMPLATES[uiState.geoPreset || 'Modular Tree'] || GEO_TEMPLATES['Mossy Rock'];
+    return tpl();
+  }
+  return buildModularGraphForMode(P.mode, {
+    preset: getCurrentPresetName(),
+    style: P.style,
+    seed: P.seed,
+  });
+}
+
+const StudioNodeGraphInner: React.FC = () => {
+  const version = useForgeStore((s) => s.version);
+  const selectedGeoNodeId = useForgeStore((s) => s.selectedGeoNodeId);
+  const setSelectedGeoNodeId = useForgeStore((s) => s.setSelectedGeoNodeId);
+  const rf = useReactFlow<GeoFlowNode, Edge>();
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const pendingConnRef = useRef<PendingConn | null>(null);
+  const commitTimerRef = useRef<number>(0);
+
+  const isPreviewMode = P.mode !== 'nodes';
+  const presetName = getCurrentPresetName();
+  const geoRev = getGeoGraphRev();
+  const syncKey = `${ed.id || 'draft'}:${P.mode}:${geoRev}:${isPreviewMode ? `${presetName}:${P.style}` : ''}`;
+
+  const [nodes, setNodes] = useState<GeoFlowNode[]>(() => {
+    const snap = resolveGraphSnapshot();
+    return fromGraphNodes(snap.nodes);
+  });
+  const [edges, setEdges] = useState<Edge[]>(() => {
+    const snap = resolveGraphSnapshot();
+    return styleEdges(
+      snap.edges.map((e) => ({ ...e })),
+      fromGraphNodes(snap.nodes),
+      snap.exposedInputs || []
+    );
+  });
+  const [exposedInputs, setExposedInputs] = useState<GeoExposedInput[]>(() => {
+    const snap = resolveGraphSnapshot();
+    return JSON.parse(JSON.stringify(snap.exposedInputs || []));
+  });
+  const [groupLib, setGroupLib] = useState<GeoGroupDef[]>(() => loadGeoGroupLibrary());
+
+  const [addMenu, setAddMenu] = useState<{
+    x: number;
+    y: number;
+    flowPos: { x: number; y: number };
+    pendingConn?: PendingConn;
+  } | null>(null);
+  const [addSearch, setAddSearch] = useState('');
+  const [addCat, setAddCat] = useState<GeoNodeCategory | 'All'>('All');
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; nodeId: string } | null>(null);
+
+  const nodesRef = useRef<GeoFlowNode[]>(nodes);
+  const edgesRef = useRef<Edge[]>(edges);
+  const exposedRef = useRef<GeoExposedInput[]>(exposedInputs);
+  const lastSyncKeyRef = useRef<string>(syncKey);
+  nodesRef.current = nodes;
+  edgesRef.current = edges;
+  exposedRef.current = exposedInputs;
+
+  // Re-hydrate ONLY on external changes (asset load, template switch, undo/redo, mode change, Inspector edits)
+  useEffect(() => {
+    if (syncKey === lastSyncKeyRef.current) return;
+    lastSyncKeyRef.current = syncKey;
+    const snap = resolveGraphSnapshot();
+    const prevIds = nodesRef.current.map((n) => n.id).sort().join(',');
+    const nextIds = (snap.nodes || []).map((n) => n.id).sort().join(',');
+    const selId = useForgeStore.getState().selectedGeoNodeId;
+    const fn = fromGraphNodes(snap.nodes || []).map((n) => ({
+      ...n,
+      selected: Boolean(selId && n.id === selId),
+    }));
+    const exp = JSON.parse(JSON.stringify(snap.exposedInputs || [])) as GeoExposedInput[];
+    setNodes(fn);
+    setEdges(styleEdges((snap.edges || []).map((e) => ({ ...e })), fn, exp));
+    setExposedInputs(exp);
+    if (prevIds !== nextIds) {
+      window.requestAnimationFrame(() => {
+        try {
+          void rf.fitView({ padding: 0.18, duration: 180 });
+        } catch {
+          /* ignore */
+        }
+      });
+    }
+  }, [syncKey, rf]);
+
+  // Fit view nicely on first mount
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      try {
+        void rf.fitView({ padding: 0.18, duration: 0 });
+      } catch {
+        /* ignore */
+      }
+    }, 60);
+    return () => window.clearTimeout(id);
+  }, [rf]);
+
+  // Close popups on outside click / Escape
+  useEffect(() => {
+    if (!addMenu && !ctxMenu) return;
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (addMenu && target && !target.closest('.geo-add-menu')) {
+        setAddMenu(null);
+      }
+      if (ctxMenu && target && !target.closest('.geo-ctx-menu')) {
+        setCtxMenu(null);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setAddMenu(null);
+        setCtxMenu(null);
+      }
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [addMenu, ctxMenu]);
+
+  const commitGraph = useCallback(
+    (
+      nextNodes: GeoFlowNode[],
+      nextEdges: Edge[],
+      nextExp: GeoExposedInput[] = exposedRef.current,
+      opts: { debounce?: boolean; forcePromote?: boolean } = {}
+    ) => {
+      const styled = styleEdges(nextEdges, nextNodes, nextExp);
+      setNodes(nextNodes);
+      setEdges(styled);
+      setExposedInputs(nextExp);
+
+      const data: GeoGraphData = {
+        nodes: toGraphNodes(nextNodes),
+        edges: toGraphEdges(styled),
+        exposedInputs: nextExp,
+      };
+
+      const push = () => {
+        if (P.mode !== 'nodes' || opts.forcePromote) {
+          promoteActiveAssetToModularGraph(data);
+        } else {
+          setGeoGraph(data, { record: true, rebuild: true });
+        }
+      };
+
+      window.clearTimeout(commitTimerRef.current);
+      if (opts.debounce && P.mode === 'nodes' && !opts.forcePromote) {
+        commitTimerRef.current = window.setTimeout(push, 60);
+      } else {
+        push();
+      }
+    },
+    []
+  );
+
+  // Sync Shift+A shortcut to open Add Node menu at center of graph pane
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.shiftKey && e.key.toLowerCase() === 'a') {
+        const t = e.target as HTMLElement | null;
+        if (
+          t &&
+          (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')
+        ) {
+          return;
+        }
+        const wrap = wrapRef.current;
+        if (!wrap) return;
+        const rect = wrap.getBoundingClientRect();
+        if (rect.width < 10 || rect.height < 10) return;
+        e.preventDefault();
+        setAddSearch('');
+        setAddCat('All');
+        setAddMenu({
+          x: rect.left + rect.width / 2 - 120,
+          y: Math.max(12, rect.top + rect.height / 2 - 150),
+          flowPos: rf.screenToFlowPosition({
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2,
+          }),
+        });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [rf]);
+
+  // Clean up debounce timer on unmount
+  useEffect(() => () => window.clearTimeout(commitTimerRef.current), []);
+
+  const onNodesChange: OnNodesChange<GeoFlowNode> = useCallback(
+    (changes) => {
+      const protectedIds = new Set(
+        nodesRef.current.filter((n) => n.data.nodeType === 'group_output').map((n) => n.id)
+      );
+      for (const id of protectedIds) {
+        const nc = changes.getForNode(id);
+        if (nc.some((c) => c.type === 'remove')) {
+          const filtered = nc.filter((c) => c.type !== 'remove');
+          changes.removeForNode(id);
+          for (const c of filtered) changes.add(c);
+        }
+      }
+      const hasRemove = changes.getByType('remove').length > 0;
+      const dragEnded = changes.getByType('position').some((c) => c.dragging === false);
+      const next = changes.applyTo(nodesRef.current);
+      if (hasRemove) {
+        const alive = new Set(next.map((n) => n.id));
+        const nextEdges = edgesRef.current.filter((e) => alive.has(e.source) && alive.has(e.target));
+        commitGraph(next, nextEdges);
+      } else {
+        setNodes(next);
+        if (dragEnded && P.mode === 'nodes') {
+          setGeoGraph(
+            {
+              nodes: toGraphNodes(next),
+              edges: toGraphEdges(edgesRef.current),
+              exposedInputs: exposedRef.current,
+            },
+            { record: false, rebuild: false, silent: true }
+          );
+        }
+      }
+      const selChange = changes.getByType('select').find((c) => c.selected);
+      if (selChange && 'id' in selChange) {
+        setSelectedGeoNodeId(selChange.id);
+      }
+    },
+    [commitGraph, setSelectedGeoNodeId]
+  );
+
+  const onEdgesChange: OnEdgesChange<Edge> = useCallback(
+    (changes) => {
+      const hasRemove = changes.getByType('remove').length > 0;
+      const next = changes.applyTo(edgesRef.current);
+      if (hasRemove) {
+        commitGraph(nodesRef.current, next);
+      } else {
+        setEdges(next);
+      }
+    },
+    [commitGraph]
+  );
+
+  const onBeforeDelete: OnBeforeDelete<GeoFlowNode, Edge> = useCallback(async ({ nodes: delNodes, edges: delEdges }) => {
+    return {
+      nodes: delNodes.filter((n) => n.data.nodeType !== 'group_output'),
+      edges: delEdges,
+    };
+  }, []);
+
+  const getPortType = useCallback(
+    (nodeId: string, handleId: string | null | undefined, dir: 'source' | 'target'): GeoSocketType | null => {
+      const node = nodesRef.current.find((n) => n.id === nodeId);
+      if (!node) return null;
+      if (node.data.nodeType === 'group_input' && dir === 'source') {
+        const inp = exposedRef.current.find((x) => x.id === handleId);
+        return (inp?.type || 'float') as GeoSocketType;
+      }
+      const def = getGeoNodeDef(node.data);
+      if (!def) return null;
+      const list = dir === 'source' ? def.outputs : def.inputs;
+      const port = list.find((p) => p.id === handleId) || list[0];
+      return port ? port.type : null;
+    },
+    []
+  );
+
+  const isValidConnection = useCallback(
+    (conn: Edge | Connection) => {
+      if (!conn.source || !conn.target) return false;
+      if (wouldCreateCycle(edgesRef.current, conn.source, conn.target)) return false;
+      const st = getPortType(conn.source, conn.sourceHandle, 'source');
+      const dt = getPortType(conn.target, conn.targetHandle, 'target');
+      if (!st || !dt) return false;
+      return areSocketTypesCompatible(st, dt);
+    },
+    [getPortType]
+  );
+
+  const onConnect = useCallback(
+    (conn: Connection) => {
+      if (!conn.source || !conn.target) return;
+      const tNode = nodesRef.current.find((n) => n.id === conn.target);
+      const tDef = tNode ? getGeoNodeDef(tNode.data) : undefined;
+      const tPort = tDef?.inputs.find((p) => p.id === conn.targetHandle);
+      const filtered = tPort?.multi
+        ? edgesRef.current
+        : edgesRef.current.filter(
+            (e) => !(e.target === conn.target && e.targetHandle === conn.targetHandle)
+          );
+      const nextEdges = addEdge(
+        {
+          ...conn,
+          id: `ge_${conn.source}_${conn.sourceHandle || 'o'}_${conn.target}_${conn.targetHandle || 'i'}_${Date.now().toString(36)}`,
+        },
+        filtered
+      );
+      commitGraph(nodesRef.current, nextEdges);
+    },
+    [commitGraph]
+  );
+
+  const onConnectStart: OnConnectStart = useCallback(
+    (_evt, params) => {
+      if (!params.nodeId || !params.handleType) return;
+      const sock = getPortType(params.nodeId, params.handleId, params.handleType);
+      if (!sock) return;
+      pendingConnRef.current = {
+        nodeId: params.nodeId,
+        handleId: params.handleId ?? null,
+        handleType: params.handleType,
+        socketType: sock,
+      };
+    },
+    [getPortType]
+  );
+
+  const onConnectEnd: OnConnectEnd = useCallback(
+    (event, state: FinalConnectionState) => {
+      const pending = pendingConnRef.current;
+      pendingConnRef.current = null;
+      if (!pending || state.isValid) return;
+      const e = event as MouseEvent;
+      if (typeof e.clientX !== 'number' || typeof e.clientY !== 'number') return;
+      setAddSearch('');
+      setAddCat('All');
+      setAddMenu({
+        x: Math.min(window.innerWidth - 260, Math.max(8, e.clientX)),
+        y: Math.min(window.innerHeight - 340, Math.max(8, e.clientY)),
+        flowPos: rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }),
+        pendingConn: pending,
+      });
+    },
+    [rf]
+  );
+
+  const handleAddNode = useCallback(
+    (nodeType: string, group?: GeoGroupDef) => {
+      const menu = addMenu;
+      const wrap = wrapRef.current;
+      const flowPos = menu
+        ? menu.flowPos
+        : wrap
+          ? rf.screenToFlowPosition({
+              x: wrap.getBoundingClientRect().left + wrap.getBoundingClientRect().width / 2,
+              y: wrap.getBoundingClientRect().top + wrap.getBoundingClientRect().height / 2,
+            })
+          : { x: 100, y: 100 };
+      const created = createGeoNode(nodeType, flowPos, group ? { group, label: group.name } : {});
+      const fn: GeoFlowNode = {
+        id: created.id,
+        type: 'geoNode',
+        position: created.position,
+        data: { ...created.data },
+        selected: true,
+      };
+      const nextNodes = [...nodesRef.current.map((n) => ({ ...n, selected: false })), fn];
+      let nextEdges = edgesRef.current;
+
+      const pending = menu?.pendingConn;
+      if (pending) {
+        const def = getGeoNodeDef(fn.data);
+        if (def) {
+          if (pending.handleType === 'source') {
+            const match = def.inputs.find((p) => areSocketTypesCompatible(pending.socketType, p.type));
+            if (match) {
+              nextEdges = addEdge(
+                {
+                  id: `ge_${Date.now().toString(36)}`,
+                  source: pending.nodeId,
+                  sourceHandle: pending.handleId,
+                  target: fn.id,
+                  targetHandle: match.id,
+                },
+                nextEdges
+              );
+            }
+          } else {
+            const match = def.outputs.find((p) => areSocketTypesCompatible(p.type, pending.socketType));
+            if (match) {
+              nextEdges = addEdge(
+                {
+                  id: `ge_${Date.now().toString(36)}`,
+                  source: fn.id,
+                  sourceHandle: match.id,
+                  target: pending.nodeId,
+                  targetHandle: pending.handleId,
+                },
+                nextEdges
+              );
+            }
+          }
+        }
+      }
+      setAddMenu(null);
+      setSelectedGeoNodeId(fn.id);
+      commitGraph(nextNodes, nextEdges);
+    },
+    [addMenu, commitGraph, rf, setSelectedGeoNodeId]
+  );
+
+  const nodeActions = useMemo(
+    () => ({
+      onParamChange(nodeId: string, key: string, value: any) {
+        const nextNodes = nodesRef.current.map((n) =>
+          n.id === nodeId
+            ? { ...n, data: { ...n.data, params: { ...(n.data.params || {}), [key]: value } } }
+            : n
+        );
+        commitGraph(nextNodes, edgesRef.current, exposedRef.current, { debounce: true });
+      },
+      onPreviewNode(nodeId: string) {
+        const cur = getGeoPreviewNodeId();
+        if (P.mode !== 'nodes') {
+          promoteActiveAssetToModularGraph({
+            nodes: toGraphNodes(nodesRef.current),
+            edges: toGraphEdges(edgesRef.current),
+            exposedInputs: exposedRef.current,
+          });
+        }
+        setGeoPreviewNodeId(cur === nodeId ? null : nodeId);
+      },
+      onToggleMute(nodeId: string) {
+        const nextNodes = nodesRef.current.map((n) =>
+          n.id === nodeId ? { ...n, data: { ...n.data, muted: !n.data.muted } } : n
+        );
+        commitGraph(nextNodes, edgesRef.current);
+      },
+    }),
+    [commitGraph]
+  );
+
+  const handleAutoLayout = useCallback(() => {
+    const laidOut = autoLayoutGeoGraph(
+      toGraphNodes(nodesRef.current),
+      toGraphEdges(edgesRef.current)
+    );
+    const posMap = new Map(laidOut.map((n) => [n.id, n.position]));
+    const nextNodes: GeoFlowNode[] = nodesRef.current.map((n) => ({
+      ...n,
+      position: posMap.get(n.id) || n.position,
+    }));
+    commitGraph(nextNodes, edgesRef.current);
+    window.requestAnimationFrame(() => void rf.fitView({ padding: 0.18, duration: 200 }));
+  }, [commitGraph, rf]);
+
+  const handleGroupSelected = useCallback(() => {
+    const selectedIds = new Set(nodesRef.current.filter((n) => n.selected).map((n) => n.id));
+    if (selectedIds.size === 0) {
+      showInfo('Select one or more nodes to group.', 2000);
+      return;
+    }
+    const res = buildGeoGroupFromSelection(
+      'Node Group',
+      toGraphNodes(nodesRef.current),
+      toGraphEdges(edgesRef.current),
+      selectedIds
+    );
+    if (!res) return;
+    if (res.groupNode.data.group) {
+      saveGeoGroupToLibrary(res.groupNode.data.group);
+      setGroupLib(loadGeoGroupLibrary());
+    }
+    const nextNodes = fromGraphNodes(res.nextNodes);
+    const nextEdges = res.nextEdges.map((e) => ({ ...e }));
+    commitGraph(nextNodes, nextEdges);
+  }, [commitGraph]);
+
+  const handleDuplicateNode = useCallback(
+    (nodeId: string) => {
+      const orig = nodesRef.current.find((n) => n.id === nodeId);
+      if (!orig || orig.data.nodeType === 'group_output') return;
+      const dup = createGeoNode(
+        orig.data.nodeType,
+        { x: orig.position.x + 36, y: orig.position.y + 36 },
+        {
+          label: orig.data.label,
+          params: JSON.parse(JSON.stringify(orig.data.params || {})),
+          group: orig.data.group ? JSON.parse(JSON.stringify(orig.data.group)) : undefined,
+        }
+      );
+      const fn: GeoFlowNode = {
+        id: dup.id,
+        type: 'geoNode',
+        position: dup.position,
+        data: { ...dup.data },
+        selected: true,
+      };
+      setSelectedGeoNodeId(fn.id);
+      commitGraph([...nodesRef.current.map((n) => ({ ...n, selected: false })), fn], edgesRef.current);
+      setCtxMenu(null);
+    },
+    [commitGraph, setSelectedGeoNodeId]
+  );
+
+  const handleDeleteNode = useCallback(
+    (nodeId: string) => {
+      const target = nodesRef.current.find((n) => n.id === nodeId);
+      if (!target || target.data.nodeType === 'group_output') return;
+      const nextNodes = nodesRef.current.filter((n) => n.id !== nodeId);
+      const nextEdges = edgesRef.current.filter((e) => e.source !== nodeId && e.target !== nodeId);
+      if (selectedGeoNodeId === nodeId) setSelectedGeoNodeId(null);
+      if (getGeoPreviewNodeId() === nodeId) setGeoPreviewNodeId(null);
+      commitGraph(nextNodes, nextEdges);
+      setCtxMenu(null);
+    },
+    [commitGraph, selectedGeoNodeId, setSelectedGeoNodeId]
+  );
+
+  // Hydrate eval stats, errors, thumbnails, preview state onto nodes without disturbing positions
+  void version;
+  const evalRes = P.mode === 'nodes' ? getLastGeoEval() : null;
+  const activePreviewId = P.mode === 'nodes' ? getGeoPreviewNodeId() : null;
+
+  const displayNodes = useMemo(() => {
+    const incomingByNode = new Map<string, Set<string>>();
+    for (const e of edges) {
+      if (!e.targetHandle) continue;
+      let s = incomingByNode.get(e.target);
+      if (!s) {
+        s = new Set();
+        incomingByNode.set(e.target, s);
+      }
+      s.add(e.targetHandle);
+    }
+    return nodes.map((n) => ({
+      ...n,
+      data: {
+        ...n.data,
+        stats: evalRes?.nodeStats?.[n.id],
+        error: evalRes?.errors?.[n.id],
+        thumbUrl: evalRes?.nodeThumbs?.[n.id],
+        isPreviewed: activePreviewId === n.id,
+        connectedInputs: [...(incomingByNode.get(n.id) || [])],
+        exposedInputs,
+      },
+    }));
+  }, [nodes, edges, evalRes, activePreviewId, exposedInputs]);
+
+  const filteredAddNodes = useMemo(() => {
+    const q = addSearch.trim().toLowerCase();
+    const pending = addMenu?.pendingConn;
+    return GEO_NODE_LIST.filter((d) => {
+      if (d.type === 'group_output') return false;
+      if (addCat !== 'All' && d.category !== addCat) return false;
+      if (pending) {
+        const compatible =
+          pending.handleType === 'source'
+            ? d.inputs.some((p) => areSocketTypesCompatible(pending.socketType, p.type))
+            : d.outputs.some((p) => areSocketTypesCompatible(p.type, pending.socketType));
+        if (!compatible) return false;
+      }
+      if (!q) return true;
+      return `${d.label} ${d.category} ${d.type} ${d.description || ''}`.toLowerCase().includes(q);
+    });
+  }, [addSearch, addCat, addMenu]);
+
+  const filteredGroups = useMemo(() => {
+    const q = addSearch.trim().toLowerCase();
+    const pending = addMenu?.pendingConn;
+    return groupLib.filter((g) => {
+      if (addCat !== 'All' && addCat !== 'Output') return false;
+      if (pending) {
+        const compatible =
+          pending.handleType === 'source'
+            ? g.inputs.some((p) => areSocketTypesCompatible(pending.socketType, p.type))
+            : g.outputs.some((p) => areSocketTypesCompatible(p.type, pending.socketType));
+        if (!compatible) return false;
+      }
+      if (!q) return true;
+      return g.name.toLowerCase().includes(q);
+    });
+  }, [groupLib, addSearch, addCat, addMenu]);
+
+  return (
+    <div className="studio-node-dock" ref={wrapRef}>
+      <div className="studio-node-bar">
+        <button
+          type="button"
+          className="btn sm accent"
+          onClick={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const wrapRect = wrapRef.current?.getBoundingClientRect();
+            setAddSearch('');
+            setAddCat('All');
+            setAddMenu({
+              x: Math.min(window.innerWidth - 270, Math.max(8, rect.left)),
+              y: Math.max(8, rect.bottom + 6),
+              flowPos: wrapRect
+                ? rf.screenToFlowPosition({
+                    x: wrapRect.left + wrapRect.width / 2,
+                    y: wrapRect.top + wrapRect.height / 2,
+                  })
+                : { x: 100, y: 100 },
+            });
+          }}
+        >
+          + Add Node
+        </button>
+
+        <select
+          className="tex-node-select"
+          style={{ width: 150 }}
+          aria-label="Load modular graph template"
+          value=""
+          onChange={(e) => {
+            const v = e.target.value;
+            if (!v) return;
+            if (P.mode !== 'nodes') {
+              const fn = GEO_TEMPLATES[v];
+              if (fn) promoteActiveAssetToModularGraph(fn(), v);
+            } else {
+              applyGeoTemplate(v);
+            }
+          }}
+        >
+          <option value="">Templates…</option>
+          {GEO_TEMPLATE_NAMES.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+
+        <button type="button" className="btn sm ghost" onClick={handleAutoLayout} title="Auto-arrange nodes">
+          Layout
+        </button>
+        <button type="button" className="btn sm ghost" onClick={handleGroupSelected} title="Group selected nodes">
+          Group
+        </button>
+        <button
+          type="button"
+          className="btn sm ghost"
+          onClick={() => void rf.fitView({ padding: 0.18, duration: 200 })}
+          title="Fit graph view"
+        >
+          Fit
+        </button>
+
+        {activePreviewId && (
+          <button
+            type="button"
+            className="btn sm"
+            style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}
+            onClick={() => setGeoPreviewNodeId(null)}
+          >
+            Clear Preview ×
+          </button>
+        )}
+
+        <div className="grow" />
+
+        {isPreviewMode ? (
+          <div className="studio-node-chip">
+            <span>Modular preview · edit any node to customize</span>
+            <button
+              type="button"
+              className="btn sm"
+              onClick={() =>
+                promoteActiveAssetToModularGraph({
+                  nodes: toGraphNodes(nodesRef.current),
+                  edges: toGraphEdges(edgesRef.current),
+                  exposedInputs: exposedRef.current,
+                })
+              }
+            >
+              Customize
+            </button>
+          </div>
+        ) : (
+          <span className="studio-node-stats mono">
+            {nodes.length} nodes · {evalRes ? `${evalRes.totalMs.toFixed(1)} ms` : 'ready'}
+          </span>
+        )}
+      </div>
+
+      <div className="studio-node-canvas">
+        <GeoNodeActionsContext.Provider value={nodeActions}>
+          <ReactFlow
+            nodes={displayNodes}
+            edges={edges}
+            nodeTypes={nodeTypes}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onBeforeDelete={onBeforeDelete}
+            onConnect={onConnect}
+            onConnectStart={onConnectStart}
+            onConnectEnd={onConnectEnd}
+            isValidConnection={isValidConnection}
+            onNodeClick={(_evt, node) => setSelectedGeoNodeId(node.id)}
+            onPaneClick={() => setSelectedGeoNodeId(null)}
+            onNodeContextMenu={(evt, node) => {
+              evt.preventDefault();
+              setSelectedGeoNodeId(node.id);
+              setCtxMenu({
+                x: Math.min(window.innerWidth - 180, evt.clientX),
+                y: Math.min(window.innerHeight - 160, evt.clientY),
+                nodeId: node.id,
+              });
+            }}
+            fitView
+            minZoom={0.18}
+            maxZoom={2.2}
+            proOptions={{ hideAttribution: true }}
+            deleteKeyCode={['Backspace', 'Delete']}
+          >
+            <Background variant={BackgroundVariant.Dots} gap={18} size={1.2} color="#2c3138" />
+            <Controls showInteractive={false} />
+            <MiniMap
+              pannable
+              zoomable
+              nodeColor={(n) => {
+                const def = getGeoNodeDef((n as GeoFlowNode).data);
+                return def ? GEO_CATEGORY_COLORS[def.category] || '#5FD38D' : '#5FD38D';
+              }}
+              maskColor="rgba(14,15,17,0.68)"
+            />
+          </ReactFlow>
+        </GeoNodeActionsContext.Provider>
+      </div>
+
+      {addMenu && (
+        <div
+          className="geo-add-menu"
+          style={{ left: addMenu.x, top: Math.max(8, Math.min(window.innerHeight - 360, addMenu.y)) }}
+        >
+          <input
+            type="text"
+            autoFocus
+            placeholder="Search nodes (Tree, Bark, Simplex, PBR…)"
+            value={addSearch}
+            onChange={(e) => setAddSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && filteredAddNodes[0]) {
+                handleAddNode(filteredAddNodes[0].type);
+              }
+            }}
+          />
+          <div className="geo-add-cats">
+            {(['All', ...GEO_CATEGORIES] as (GeoNodeCategory | 'All')[]).map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                className={addCat === cat ? 'on' : ''}
+                onClick={() => setAddCat(cat)}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+          <div className="geo-add-list">
+            {filteredAddNodes.map((def) => (
+              <button
+                key={def.type}
+                type="button"
+                onClick={() => handleAddNode(def.type)}
+              >
+                <span
+                  className="dot"
+                  style={{ background: GEO_CATEGORY_COLORS[def.category] || '#5FD38D' }}
+                />
+                <span className="lbl">{def.label}</span>
+                <span className="cat">{def.category}</span>
+              </button>
+            ))}
+            {filteredGroups.map((grp) => (
+              <button
+                key={grp.id}
+                type="button"
+                onClick={() => handleAddNode('geo_group', grp)}
+              >
+                <span className="dot" style={{ background: GEO_CATEGORY_COLORS.Output }} />
+                <span className="lbl">{grp.name}</span>
+                <span className="cat">Group</span>
+              </button>
+            ))}
+            {filteredAddNodes.length === 0 && filteredGroups.length === 0 && (
+              <div className="geo-add-empty">No matching nodes</div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {ctxMenu && (
+        <div className="menu geo-ctx-menu" style={{ position: 'fixed', left: ctxMenu.x, top: ctxMenu.y }}>
+          <button
+            type="button"
+            onClick={() => {
+              nodeActions.onPreviewNode(ctxMenu.nodeId);
+              setCtxMenu(null);
+            }}
+          >
+            {activePreviewId === ctxMenu.nodeId ? 'Stop previewing' : 'Preview in Viewport'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              nodeActions.onToggleMute(ctxMenu.nodeId);
+              setCtxMenu(null);
+            }}
+          >
+            Mute / Unmute
+          </button>
+          <button type="button" onClick={() => handleDuplicateNode(ctxMenu.nodeId)}>
+            Duplicate
+          </button>
+          <button type="button" className="danger" onClick={() => handleDeleteNode(ctxMenu.nodeId)}>
+            Delete
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const StudioNodeGraph: React.FC = () => (
+  <ReactFlowProvider>
+    <StudioNodeGraphInner />
+  </ReactFlowProvider>
+);
+
+export default StudioNodeGraph;

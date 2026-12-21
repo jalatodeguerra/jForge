@@ -53,18 +53,22 @@ import {
   setMeshBakeResolver,
 } from './textureGraph';
 import {
+  buildModularGraphForMode,
   clearGeoEvalCache,
+  cloneGeoSet,
   defaultMaterial as geoDefaultMaterial,
   emptyGeoSet,
   evaluateGeoGraph,
   geoSetToThreeGroup,
   GEO_TEMPLATES,
   setGeoResolvers,
+  setMaterialGeoSet,
   threeObjectToGeoSet,
   type GeoEvalResult,
   type GeoGraphData,
   type GeoResolvedTexture,
   type GeoSet,
+  type GeoSkeletonValue,
 } from './geo';
 import type {
   ArrangeMode,
@@ -7332,6 +7336,25 @@ export function getLastGeoEval(): GeoEvalResult | null {
   return lastGeoEval;
 }
 
+let geoPreviewNodeId: string | null = null;
+let geoIgnorePreview = 0;
+let geoGraphRev = 0;
+
+export function getGeoPreviewNodeId(): string | null {
+  return geoPreviewNodeId;
+}
+
+export function setGeoPreviewNodeId(id: string | null): void {
+  if (geoPreviewNodeId === id) return;
+  geoPreviewNodeId = id;
+  notify();
+  schedule();
+}
+
+export function getGeoGraphRev(): number {
+  return geoGraphRev;
+}
+
 export interface TriFit {
   target: number;
   /** Topology multiplier that fits the target (1 = untouched). */
@@ -7459,19 +7482,23 @@ function buildObjectRaw(lod: number, pieceOverride: number | null = null) {
   let meshes: (THREE.Mesh | null)[] = [];
   if (P.mode === 'nodes') {
     if (!P.geoGraph) {
-      P.geoGraph = GEO_TEMPLATES[uiState.geoPreset || 'Mossy Rock']?.() || GEO_TEMPLATES['Mossy Rock']();
+      P.geoGraph = GEO_TEMPLATES[uiState.geoPreset || 'Modular Tree']?.() || GEO_TEMPLATES['Mossy Rock']();
     }
     const res = evaluateGeoGraph(P.geoGraph, {
       seed: P.seed,
       lod,
       exposedInputs: P.geoInputs || {},
+      previewNodeId: geoIgnorePreview > 0 ? null : geoPreviewNodeId,
       activeAssetId: ed.id || undefined,
     });
-    lastGeoEval = res;
-    if (res.output.skeleton && Array.isArray(res.output.skeleton)) {
+    if (geoIgnorePreview === 0) lastGeoEval = res;
+    const displaySet = geoIgnorePreview === 0 && res.preview ? res.preview : res.output;
+    if (displaySet.skeleton && Array.isArray(displaySet.skeleton)) {
+      skeletonOf.set(g, displaySet.skeleton);
+    } else if (res.output.skeleton && Array.isArray(res.output.skeleton)) {
       skeletonOf.set(g, res.output.skeleton);
     }
-    const built = geoSetToThreeGroup(res.output);
+    const built = geoSetToThreeGroup(displaySet);
     const children = [...built.children];
     for (const ch of children) {
       if ((ch as any).isMesh) {
@@ -7481,6 +7508,8 @@ function buildObjectRaw(lod: number, pieceOverride: number | null = null) {
         m.geometry.name = P.name + '_' + (m.name || 'GeoMesh');
         m.castShadow = m.receiveShadow = true;
         g.add(m);
+      } else if ((ch as any).isLine || (ch as any).isLineSegments || (ch as any).isPoints) {
+        g.add(ch);
       }
     }
     return g;
@@ -8769,29 +8798,34 @@ export function mergeForExport(o: THREE.Object3D): THREE.Object3D {
 }
 
 export async function exportFiles(pieceOverride: number | null = null, suffix = '', meta?: { height: number; tris: number[]; width?: number }, wind = false, merge = false) {
-  syncMaterials(false);
-  const files: { name: string; data: Uint8Array }[] = [];
-  for (let l = 0; l < P.lodCount; l++) {
-    let o: THREE.Object3D = buildObject(l, pieceOverride);
-    if (wind && P.mode !== 'rock') addWindData(o, skeletonOf.get(o));
-    o.name = safeName(P.name) + suffix + (P.lodCount > 1 ? '_LOD' + l : '');
-    if (merge) o = mergeForExport(o);
-    if (meta) {
-      if (l === 0) {
-        const bb = new THREE.Box3().setFromObject(o);
-        meta.height = Math.max(0.1, bb.max.y);
-        meta.width = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z);
+  geoIgnorePreview++;
+  try {
+    syncMaterials(false);
+    const files: { name: string; data: Uint8Array }[] = [];
+    for (let l = 0; l < P.lodCount; l++) {
+      let o: THREE.Object3D = buildObject(l, pieceOverride);
+      if (wind && P.mode !== 'rock') addWindData(o, skeletonOf.get(o));
+      o.name = safeName(P.name) + suffix + (P.lodCount > 1 ? '_LOD' + l : '');
+      if (merge) o = mergeForExport(o);
+      if (meta) {
+        if (l === 0) {
+          const bb = new THREE.Box3().setFromObject(o);
+          meta.height = Math.max(0.1, bb.max.y);
+          meta.width = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z);
+        }
+        meta.tris.push(stats(o).tris);
       }
-      meta.tris.push(stats(o).tris);
+      const buf = (await exporter.parseAsync(o, { binary: true })) as ArrayBuffer;
+      const patched = await patchGLB(buf, l);
+      files.push({ name: o.name + '.glb', data: new Uint8Array(patched) });
+      o.traverse((x: any) => x.geometry && x.geometry.dispose());
     }
-    const buf = (await exporter.parseAsync(o, { binary: true })) as ArrayBuffer;
-    const patched = await patchGLB(buf, l);
-    files.push({ name: o.name + '.glb', data: new Uint8Array(patched) });
-    o.traverse((x: any) => x.geometry && x.geometry.dispose());
+    // put the viewport's export-size preview maps back
+    if (P.texPreview) syncMaterials();
+    return files;
+  } finally {
+    geoIgnorePreview--;
   }
-  // put the viewport's export-size preview maps back
-  if (P.texPreview) syncMaterials();
-  return files;
 }
 
 function deliver(files: { name: string; data: Uint8Array }[], zipName: string) {
@@ -9013,6 +9047,7 @@ export async function buildSkinnedGLB(): Promise<{ name: string; data: Uint8Arra
     throw new Error('Skinned export works on trees.');
   }
   let keep: THREE.Object3D | null = null;
+  geoIgnorePreview++;
   try {
     syncMaterials(false);
     const o = buildObject(0);
@@ -9031,6 +9066,7 @@ export async function buildSkinnedGLB(): Promise<{ name: string; data: Uint8Arra
     const glb = new Uint8Array(await patchGLB(buf, 0));
     return { name: safeName(P.name) + '_skinned.glb', data: glb, bones };
   } finally {
+    geoIgnorePreview--;
     keep?.traverse((x: any) => x.geometry && x.geometry.dispose());
     if (P.texPreview) syncMaterials();
   }
@@ -9064,6 +9100,7 @@ export function spriteSheetForCurrent(): SpriteSheet {
   scWindU.uWind.value = scWindU.uSeason.value = 0;
   const made: THREE.Object3D[] = [];
   let mixer: THREE.AnimationMixer | null = null;
+  geoIgnorePreview++;
   try {
     let obj: THREE.Object3D = buildObject(0);
     made.push(obj);
@@ -9335,6 +9372,128 @@ setGeoResolvers({
     });
   },
 
+  buildTreeSkeleton(opts) {
+    const presetName = opts.preset || 'Oak';
+    const presetPatch = (opts.preset && PRESETS[opts.preset]) || {};
+    const style = opts.style || 'lowpoly';
+    const seed = opts.seed ?? 1;
+    const patch: Partial<ForgeParams> = {
+      mode: 'tree',
+      style,
+      ...TREE_DEFAULTS,
+      ...presetPatch,
+      seed,
+    };
+    if (opts.trunkLen !== undefined) patch.tTrunkLen = opts.trunkLen;
+    if (opts.trunkRad !== undefined) patch.tTrunkRad = opts.trunkRad;
+    if (opts.levels !== undefined) patch.tLevels = Math.max(1, Math.min(3, Math.round(opts.levels)));
+    if (opts.age !== undefined) patch.tAge = opts.age;
+
+    return withTempForgeParams(patch, () => {
+      const rng = new RNG(P.seed);
+      const t = genTree(rng);
+      const splines = t.branches.map((br) => {
+        const pts = new Float32Array(br.pts.length * 3);
+        const radii = new Float32Array(br.pts.length);
+        const tilts = new Float32Array(br.pts.length);
+        for (let i = 0; i < br.pts.length; i++) {
+          pts[i * 3] = br.pts[i].x;
+          pts[i * 3 + 1] = br.pts[i].y;
+          pts[i * 3 + 2] = br.pts[i].z;
+          radii[i] = Math.max(0.005, br.rad[i] ?? 0.04);
+        }
+        return { points: pts, radii, tilts, closed: false };
+      });
+      const curves: GeoSet = {
+        ...emptyGeoSet(),
+        curves: splines.length > 0 ? { splines, attributes: {} } : null,
+      };
+      const skeleton: GeoSkeletonValue = {
+        __skeleton: true,
+        treeData: t,
+        curves,
+        style,
+        preset: presetName,
+        seed,
+        patch: { ...patch },
+      };
+      return { skeleton, curves };
+    });
+  },
+
+  buildTreeBark(skeleton, opts) {
+    const t = skeleton.treeData;
+    if (!t) return emptyGeoSet();
+    const patch: Partial<ForgeParams> = {
+      ...(skeleton.patch || {}),
+      mode: 'tree',
+    };
+    if (opts.barkStyle) patch.tBarkStyle = opts.barkStyle as ForgeParams['tBarkStyle'];
+    if (opts.barkTint) patch.tBarkTint = opts.barkTint;
+
+    return withTempForgeParams(patch, () => {
+      const lod = Math.max(0, Math.min(2, opts.lod ?? 0));
+      const barkMesh = buildBark([...t.branches, ...t.roots], lod);
+      if (!barkMesh) return emptyGeoSet();
+      applyNormals(barkMesh);
+      const grp = new THREE.Group();
+      grp.add(barkMesh);
+      const set = threeObjectToGeoSet(grp);
+      barkMesh.geometry.dispose();
+      return opts.material ? setMaterialGeoSet(set, opts.material) : set;
+    });
+  },
+
+  buildTreeCanopy(skeleton, opts) {
+    const t = skeleton.treeData;
+    if (!t) return emptyGeoSet();
+    const style = opts.style || skeleton.style || 'lowpoly';
+    const patch: Partial<ForgeParams> = {
+      ...(skeleton.patch || {}),
+      mode: 'tree',
+      style,
+    };
+    if (opts.leafSize !== undefined) patch.tLeafSize = opts.leafSize;
+    if (opts.leafColor) {
+      patch.tLeafColor = opts.leafColor;
+      if (!opts.leafColor2) patch.tLeafColor2 = opts.leafColor;
+    }
+    if (opts.leafColor2) patch.tLeafColor2 = opts.leafColor2;
+
+    return withTempForgeParams(patch, () => {
+      const lod = Math.max(0, Math.min(2, opts.lod ?? 0));
+      const pieces = pieceList(null);
+      let meshes: (THREE.Mesh | null)[];
+      if (solidStyle()) {
+        meshes = buildTreeSolid(t, lod);
+        meshes.push(...treeExtras(t, meshes, lod));
+      } else {
+        if (P.tKind !== 'palm') shellBias(t.cards, t.center, t.radii);
+        meshes = [
+          ...buildDenseCards(t.cards, t.center, t.radii, lod, pieces, P.tLeafSize),
+        ];
+        meshes.push(...treeExtras(t, meshes, lod));
+      }
+      const grp = new THREE.Group();
+      for (const m of meshes) {
+        if (!m) continue;
+        if (m.name === 'Bark') {
+          m.geometry.dispose();
+          continue;
+        }
+        applyNormals(m);
+        grp.add(m);
+      }
+      const set = threeObjectToGeoSet(grp);
+      for (const m of meshes) {
+        if (m && m.name !== 'Bark') m.geometry.dispose();
+      }
+      const finalSet = opts.material ? setMaterialGeoSet(set, opts.material) : set;
+      finalSet.skeleton = t.branches;
+      return finalSet;
+    });
+  },
+
   buildRock(opts) {
     const presetPatch = (opts.preset && ROCK_PRESETS[opts.preset]) || {};
     const patch: Partial<ForgeParams> = {
@@ -9356,6 +9515,97 @@ setGeoResolvers({
       m.geometry.dispose();
       return set;
     });
+  },
+
+  buildRockShape(opts) {
+    const presetPatch = (opts.preset && ROCK_PRESETS[opts.preset]) || {};
+    const patch: Partial<ForgeParams> = {
+      mode: 'rock',
+      style: opts.style || 'lowpoly',
+      ...ROCK_DEFAULTS,
+      ...presetPatch,
+      rMoss: 0,
+      seed: opts.seed ?? 1,
+    };
+    if (opts.size !== undefined) patch.rSize = opts.size;
+    if (opts.color) patch.rColor = opts.color;
+    return withTempForgeParams(patch, () => {
+      const m = buildRocks(Math.max(0, Math.min(2, opts.lod ?? 0)));
+      applyNormals(m);
+      const grp = new THREE.Group();
+      grp.add(m);
+      const set = threeObjectToGeoSet(grp);
+      m.geometry.dispose();
+      return set;
+    });
+  },
+
+  buildRockSurface(geo, opts) {
+    let out = cloneGeoSet(geo);
+    if (opts.material) {
+      out = setMaterialGeoSet(out, opts.material);
+    }
+    const moss = Math.max(0, Math.min(1, opts.moss ?? 0));
+    const mossHeight = Math.max(0, Math.min(1, opts.mossHeight ?? 0.45));
+    const mossCol = new THREE.Color(opts.mossColor || '#5c7c32');
+    if (moss > 0.005) {
+      for (const m of out.meshes) {
+        const vc = m.positions.length / 3;
+        if (!m.colors || m.colors.length !== vc * 3) {
+          m.colors = new Float32Array(vc * 3);
+          const base = new THREE.Color(m.material.color || '#80848a');
+          for (let i = 0; i < vc; i++) {
+            m.colors[i * 3] = base.r;
+            m.colors[i * 3 + 1] = base.g;
+            m.colors[i * 3 + 2] = base.b;
+          }
+        }
+        let maxY = -Infinity;
+        let minY = Infinity;
+        for (let i = 0; i < vc; i++) {
+          const y = m.positions[i * 3 + 1];
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+        const span = Math.max(1e-4, maxY - minY);
+        const hThresh = 1 - mossHeight;
+        for (let i = 0; i < vc; i++) {
+          const ny = m.normals ? m.normals[i * 3 + 1] : 0;
+          const hNorm = (m.positions[i * 3 + 1] - minY) / span;
+          const slopeMask = Math.max(0, Math.min(1, (ny - 0.35) / 0.45));
+          const heightMask = Math.max(0, Math.min(1, (hNorm - hThresh * 0.6) / 0.35));
+          const w = Math.max(0, Math.min(1, slopeMask * heightMask * moss * 1.4));
+          if (w > 0) {
+            m.colors[i * 3] = m.colors[i * 3] * (1 - w) + mossCol.r * w;
+            m.colors[i * 3 + 1] = m.colors[i * 3 + 1] * (1 - w) + mossCol.g * w;
+            m.colors[i * 3 + 2] = m.colors[i * 3 + 2] * (1 - w) + mossCol.b * w;
+          }
+        }
+        m.material = { ...m.material, vertexColors: true };
+      }
+    }
+    const snow = Math.max(0, Math.min(1, opts.snow ?? 0));
+    if (snow > 0.01 && out.meshes.length > 0) {
+      withTempForgeParams({ tSnow: snow }, () => {
+        const tmpGrp = geoSetToThreeGroup(out);
+        const snowMeshes: THREE.Mesh[] = [];
+        tmpGrp.traverse((ch: any) => {
+          if (ch.isMesh) {
+            const s = snowOn(ch as THREE.Mesh, 'shell', mats.snow);
+            if (s) snowMeshes.push(s);
+          }
+        });
+        if (snowMeshes.length > 0) {
+          const sGrp = new THREE.Group();
+          for (const sm of snowMeshes) sGrp.add(sm);
+          const sSet = threeObjectToGeoSet(sGrp);
+          out.meshes.push(...sSet.meshes);
+          for (const sm of snowMeshes) sm.geometry.dispose();
+        }
+        disposeObj(tmpGrp);
+      });
+    }
+    return out;
   },
 
   buildGrass(opts) {
@@ -9390,7 +9640,7 @@ setGeoResolvers({
       for (const m of meshes) {
         if (m) m.geometry.dispose();
       }
-      return set;
+      return opts.material ? setMaterialGeoSet(set, opts.material) : set;
     });
   },
 
@@ -9430,7 +9680,7 @@ setGeoResolvers({
       for (const m of meshes) {
         if (m) m.geometry.dispose();
       }
-      return set;
+      return opts.material ? setMaterialGeoSet(set, opts.material) : set;
     });
   },
 
@@ -9674,6 +9924,8 @@ function restoreParams(snap: Record<string, any>) {
     const a = lib.assets.get(ed.id);
     if (a) a.name = P.name;
   }
+  geoPreviewNodeId = null;
+  geoGraphRev++;
   rebuild(true);
   onEdited();
 }
@@ -10209,14 +10461,16 @@ function makeThumbInner() {
   let o: THREE.Group;
   const was = [rockDraft, rockPreview];
   rockDraft = rockPreview = isRock() && realRock();
+  geoIgnorePreview++;
   try {
     o = buildObject(0);
+    if (stats(o).tris > 60000 && P.lodCount > 1) {
+      disposeObj(o);
+      o = buildObject(1);
+    }
   } finally {
+    geoIgnorePreview--;
     [rockDraft, rockPreview] = was;
-  }
-  if (stats(o).tris > 60000 && P.lodCount > 1) {
-    disposeObj(o);
-    o = buildObject(1);
   }
   const url = renderThumb(o);
   disposeObj(o);
@@ -10277,6 +10531,7 @@ export function renderAssetPreview(opts: PreviewOptions = {}) {
 
   let o: THREE.Object3D | null = null;
   let C: ReturnType<typeof getPreviewCtx> | null = null;
+  geoIgnorePreview++;
   try {
     syncMaterials(true);
     o = buildObject(lod);
@@ -10336,6 +10591,7 @@ export function renderAssetPreview(opts: PreviewOptions = {}) {
       bounds,
     };
   } finally {
+    geoIgnorePreview--;
     if (o) {
       if (C) C.sc.remove(o);
       if (viewMode !== 'shaded') restoreView(o);
@@ -10490,6 +10746,8 @@ export async function loadAsset(id: string, o: { keepView?: boolean } = {}) {
     ed = { id: a.id, images: { ...(a.images || {}) }, texLinks: a.texLinks ? JSON.parse(JSON.stringify(a.texLinks)) : undefined, created: a.created, draft: !!a.draft };
     rememberLast(a.id);
     Object.assign(uiState, UIS0, a.preset || {});
+    geoPreviewNodeId = null;
+    geoGraphRev++;
     if (!o.keepView) needFrame = true;
     rebuild(true);
     historyReset();
@@ -10567,6 +10825,8 @@ export function newAsset() {
     });
     ed = { id: null, images: {}, created: 0, draft: false };
     Object.assign(uiState, UIS0);
+    geoPreviewNodeId = null;
+    geoGraphRev++;
     needFrame = true;
     rebuild(true);
     historyReset();
@@ -12779,10 +13039,12 @@ export function applyRockPreset(v: string) {
 }
 
 export function applyGeoTemplate(name: string) {
-  const fn = GEO_TEMPLATES[name] || GEO_TEMPLATES['Mossy Rock'];
-  uiState.geoPreset = name in GEO_TEMPLATES ? name : 'Mossy Rock';
+  const fn = GEO_TEMPLATES[name] || GEO_TEMPLATES['Modular Tree'] || GEO_TEMPLATES['Mossy Rock'];
+  uiState.geoPreset = name in GEO_TEMPLATES ? name : 'Modular Tree';
   P.geoGraph = fn();
   P.geoInputs = {};
+  geoPreviewNodeId = null;
+  geoGraphRev++;
   clearGeoEvalCache();
   needFrame = true;
   onEdited();
@@ -12790,11 +13052,55 @@ export function applyGeoTemplate(name: string) {
   schedule();
 }
 
-export function setGeoGraph(graph: GeoGraphData, opts: { record?: boolean; rebuild?: boolean; silent?: boolean } = {}) {
+export function setGeoGraph(
+  graph: GeoGraphData,
+  opts: { record?: boolean; rebuild?: boolean; silent?: boolean; external?: boolean } = {}
+) {
   P.geoGraph = JSON.parse(JSON.stringify(graph));
+  if (opts.external) {
+    geoGraphRev++;
+  }
   if (opts.record !== false) onEdited();
   if (!opts.silent) notify();
   if (opts.rebuild !== false) schedule();
+}
+
+export function promoteActiveAssetToModularGraph(graphOverride?: GeoGraphData, templateName?: string) {
+  const mode = P.mode === 'nodes' ? 'tree' : P.mode;
+  const preset =
+    mode === 'rock'
+      ? uiState.rockPreset
+      : mode === 'bush'
+        ? uiState.bushPreset
+        : mode === 'grass'
+          ? uiState.grassPreset
+          : uiState.preset;
+  const nextGraph =
+    graphOverride
+      ? JSON.parse(JSON.stringify(graphOverride))
+      : buildModularGraphForMode(mode, { preset, style: P.style, seed: P.seed });
+  if (templateName) {
+    uiState.geoPreset = templateName;
+  } else {
+    const defaultTpl =
+      mode === 'rock'
+        ? 'Modular Rock'
+        : mode === 'bush'
+          ? 'Modular Bush'
+          : mode === 'grass'
+            ? 'Modular Grass'
+            : 'Modular Tree';
+    uiState.geoPreset = defaultTpl;
+  }
+  P.mode = 'nodes';
+  P.geoGraph = nextGraph;
+  P.geoInputs = {};
+  geoPreviewNodeId = null;
+  geoGraphRev++;
+  clearGeoEvalCache();
+  onEdited();
+  notify();
+  schedule();
 }
 
 export function setGeoInputValue(inputId: string, value: any) {
@@ -12807,11 +13113,13 @@ export function setGeoInputValue(inputId: string, value: any) {
 export function setType(v: ForgeMode) {
   P.mode = v;
   P.name = NAMES[v];
+  geoPreviewNodeId = null;
   if (v === 'nodes' && !P.geoGraph) {
-    const preset = uiState.geoPreset && GEO_TEMPLATES[uiState.geoPreset] ? uiState.geoPreset : 'Mossy Rock';
+    const preset = uiState.geoPreset && GEO_TEMPLATES[uiState.geoPreset] ? uiState.geoPreset : 'Modular Tree';
     P.geoGraph = GEO_TEMPLATES[preset]();
     P.geoInputs = {};
   }
+  geoGraphRev++;
   applyClumps();
   needFrame = true;
   notify();

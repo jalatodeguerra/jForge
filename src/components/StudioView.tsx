@@ -41,7 +41,9 @@ import {
   getCamAngle,
   getCamProj,
   getEnvName,
+  getGeoPreviewNodeId,
   getInfoMessage,
+  getLastGeoEval,
   getStatsSnapshot,
   getStripView,
   groupMode,
@@ -74,6 +76,7 @@ import {
   setCamAngle,
   setCamProj,
   setEnv,
+  setGeoPreviewNodeId,
   setPreviewLod,
   setRockImage,
   setStripView,
@@ -88,10 +91,12 @@ import {
   VIEWS,
   viewState,
 } from '../engine/forgeEngine';
+import { getGeoNodeDef } from '../engine/geo';
 import { getHistory, historyJump, redo, undo } from '../engine/history';
 import type { ArrangeMode, Atlas, CamAngle, CamProj, EnvName, Piece, ScatterCam } from '../engine/types';
-import { useForgeStore } from '../store/useForgeStore';
+import { useForgeStore, type StudioViewLayout } from '../store/useForgeStore';
 import { Inspector } from './Inspector';
+import { StudioNodeGraph } from './StudioNodeGraph';
 import { StudioSidebar } from './StudioSidebar';
 
 const PieceThumb: React.FC<{ atlas: Atlas; piece: Piece }> = ({ atlas, piece }) => {
@@ -125,8 +130,11 @@ const readAsDataURL = (file: File): Promise<string> =>
 export const StudioView: React.FC = () => {
   useForgeStore((s) => s.version);
   const setScreen = useForgeStore((s) => s.setScreen);
+  const studioViewLayout = useForgeStore((s) => s.studioViewLayout);
+  const setStudioViewLayout = useForgeStore((s) => s.setStudioViewLayout);
 
   const viewRef = useRef<HTMLDivElement>(null);
+  const centerRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const memRef = useRef<HTMLDivElement>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
@@ -134,6 +142,11 @@ export const StudioView: React.FC = () => {
   const pickerRef = useRef<HTMLDivElement>(null);
   const addMemberBtnRef = useRef<HTMLButtonElement>(null);
   const seedInputRef = useRef<HTMLInputElement>(null);
+
+  const [graphHeight, setGraphHeight] = useState<number>(() =>
+    Math.max(240, Math.round(window.innerHeight * 0.44))
+  );
+  const [draggingSplit, setDraggingSplit] = useState(false);
 
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [godotOpen, setGodotOpen] = useState(false);
@@ -162,12 +175,43 @@ export const StudioView: React.FC = () => {
   const [histOpen, setHistOpen] = useState(false);
   const histRef = useRef<HTMLDivElement>(null);
 
-  // Undo / redo shortcuts (not while typing in a text field)
+  // Horizontal split drag
+  useEffect(() => {
+    if (!draggingSplit) return;
+    const onMove = (e: PointerEvent) => {
+      const box = centerRef.current?.getBoundingClientRect();
+      if (!box) return;
+      const next = box.bottom - e.clientY;
+      const minH = 180;
+      const maxH = Math.max(minH, Math.round(box.height * 0.78));
+      setGraphHeight(Math.max(minH, Math.min(maxH, next)));
+    };
+    const onUp = () => setDraggingSplit(false);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, [draggingSplit]);
+
+  // Undo / redo & Tab layout toggle shortcuts (not while typing in a text field)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || (t.tagName === 'INPUT' && !['range', 'checkbox', 'radio'].includes((t as HTMLInputElement).type)))) return;
+      const inField = Boolean(
+        t &&
+          (t.tagName === 'TEXTAREA' ||
+            t.tagName === 'SELECT' ||
+            (t.tagName === 'INPUT' && !['range', 'checkbox', 'radio'].includes((t as HTMLInputElement).type)))
+      );
+      if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey && !inField && !scatterMode) {
+        e.preventDefault();
+        const cur = useForgeStore.getState().studioViewLayout;
+        setStudioViewLayout(cur === 'viewport' ? 'split' : 'viewport');
+        return;
+      }
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || inField) return;
       const k = e.key.toLowerCase();
       if (k === 'z' && !e.shiftKey) undo();
       else if ((k === 'z' && e.shiftKey) || k === 'y') redo();
@@ -176,7 +220,7 @@ export const StudioView: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [setStudioViewLayout]);
 
   useEffect(() => {
     if (!histOpen) return;
@@ -375,6 +419,17 @@ export const StudioView: React.FC = () => {
     ? projectAssets.filter((a) => !activeGroup.members.some((m) => m.assetId === a.id))
     : [];
 
+  const effectiveLayout: StudioViewLayout = inScatter ? 'viewport' : studioViewLayout;
+  const activeGeoPreviewId = P.mode === 'nodes' ? getGeoPreviewNodeId() : null;
+  const activeGeoEval = P.mode === 'nodes' ? getLastGeoEval() : null;
+  const activeGeoPreviewImage = activeGeoPreviewId ? activeGeoEval?.previewImage || null : null;
+  const activeGeoPreviewLabel = (() => {
+    if (!activeGeoPreviewId || !P.geoGraph) return '';
+    const n = P.geoGraph.nodes.find((x) => x.id === activeGeoPreviewId);
+    if (!n) return activeGeoPreviewId;
+    return n.data.label || getGeoNodeDef(n.data)?.label || n.data.nodeType;
+  })();
+
   return (
     <div id="app" className={`screen-studio${libCollapsed ? ' lib-collapsed' : ''}`}>
       <header id="top">
@@ -419,9 +474,9 @@ export const StudioView: React.FC = () => {
             type="button"
             className="btn sm accent"
             style={{ marginLeft: 8 }}
-            onClick={() => setScreen('geonodes')}
+            onClick={() => setStudioViewLayout(studioViewLayout === 'viewport' ? 'split' : 'viewport')}
           >
-            Edit Node Graph
+            {studioViewLayout === 'viewport' ? 'Show Node Graph' : 'Hide Node Graph'}
           </button>
         ) : (
           <div className="style-controls">
@@ -448,6 +503,27 @@ export const StudioView: React.FC = () => {
             >
               PS1
             </button>
+          </div>
+        )}
+
+        {!inScatter && (
+          <div className="seg sm" id="segLayout" role="group" aria-label="Workspace layout" style={{ marginLeft: 6 }}>
+            {([
+              ['viewport', 'Viewport'],
+              ['split', 'Split'],
+              ['graph', 'Graph'],
+            ] as [StudioViewLayout, string][]).map(([v, label]) => (
+              <button
+                key={v}
+                type="button"
+                data-v={v}
+                className={studioViewLayout === v ? 'on' : ''}
+                title={v === 'split' ? 'Toggle Split Node Graph (Tab)' : `${label} view`}
+                onClick={() => setStudioViewLayout(v)}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         )}
 
@@ -673,8 +749,42 @@ export const StudioView: React.FC = () => {
           onToggleCollapsed={() => setLibCollapsed((v) => !v)}
           onExpand={() => setLibCollapsed(false)}
         />
-        <section id="vp" aria-label="Viewport" className={inGroup ? 'group' : undefined}>
-          <div id="view" ref={viewRef} />
+        <div className="studio-center" ref={centerRef} data-layout={effectiveLayout}>
+          <section id="vp" aria-label="Viewport" className={inGroup ? 'group' : undefined}>
+            <div id="view" ref={viewRef} />
+
+            {activeGeoPreviewId && (
+              <div className="vp-preview-pill glass">
+                <span>Previewing: <b>{activeGeoPreviewLabel}</b></span>
+                <button
+                  type="button"
+                  className="iconbtn"
+                  title="Return to Group Output"
+                  aria-label="Reset node preview"
+                  onClick={() => setGeoPreviewNodeId(null)}
+                >
+                  Reset ×
+                </button>
+              </div>
+            )}
+
+            {activeGeoPreviewImage && (
+              <div className="vp-tex-preview glass">
+                <div className="vp-tex-preview-hdr">
+                  <span>{activeGeoPreviewLabel}</span>
+                  <button
+                    type="button"
+                    className="iconbtn"
+                    title="Close 2D preview"
+                    aria-label="Close 2D preview"
+                    onClick={() => setGeoPreviewNodeId(null)}
+                  >
+                    ×
+                  </button>
+                </div>
+                <img src={activeGeoPreviewImage} alt={activeGeoPreviewLabel} />
+              </div>
+            )}
 
           <div className="ov tl">
             <div className="seg glass" id="ovViews" role="group" aria-label="View mode">
@@ -1355,6 +1465,33 @@ export const StudioView: React.FC = () => {
             </div>
           </div>
         </section>
+
+        {effectiveLayout === 'split' && (
+          <div
+            className={`studio-split-handle${draggingSplit ? ' dragging' : ''}`}
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Resize node graph panel"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              setDraggingSplit(true);
+            }}
+          />
+        )}
+
+        {effectiveLayout !== 'viewport' && (
+          <div
+            className="studio-node-wrap"
+            style={
+              effectiveLayout === 'split'
+                ? { height: graphHeight, flex: `0 0 ${graphHeight}px` }
+                : { flex: '1 1 auto', minHeight: 0 }
+            }
+          >
+            <StudioNodeGraph />
+          </div>
+        )}
+        </div>
 
         <Inspector />
       </main>
