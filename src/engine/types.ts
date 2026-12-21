@@ -811,6 +811,7 @@ export type TextureNodeType =
   | 'splatter'
   | 'cellular_fbm'
   | 'image'
+  | 'quad_grab'
   | 'levels'
   | 'colorize'
   | 'blend'

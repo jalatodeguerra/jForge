@@ -15,6 +15,31 @@ import * as THREE from 'three';
 import { EXTRA_NODES } from './textureNodesExtra';
 import { bakeMesh, type BakeOutput, type BakeView } from './meshBake';
 import { DEFAULT_CURVE, GLSL_LUT, LUT_N, curveLut, gradientLut, isIdentityCurve, serializeGradient, type GradientInterp } from './rampCurve';
+import {
+  DEFAULT_QUAD_CORNERS,
+  DEFAULT_QUAD_PARAMS,
+  computeQuadHomography,
+  mapQuadPoint,
+  orderQuadPoints,
+  quadCornersToParams,
+  readQuadCorners,
+  transformQuadST,
+  type QuadCorners,
+  type QuadPoint,
+} from './quadHomography';
+
+export {
+  DEFAULT_QUAD_CORNERS,
+  DEFAULT_QUAD_PARAMS,
+  computeQuadHomography,
+  mapQuadPoint,
+  orderQuadPoints,
+  quadCornersToParams,
+  readQuadCorners,
+  transformQuadST,
+  type QuadCorners,
+  type QuadPoint,
+};
 
 /** Color Ramp saves from before the gradient widget: c0..c3 at 0, p1, p2, 1. */
 function legacyRamp(p: Record<string, number | string>): string {
@@ -462,6 +487,61 @@ const BASE_NODE_DEFS = {
       { key: 'cropY', label: 'Crop Y', type: 'range', min: 0, max: 0.95, step: 0.01, default: 0 },
       { key: 'cropW', label: 'Crop W', type: 'range', min: 0.05, max: 1, step: 0.01, default: 1 },
       { key: 'cropH', label: 'Crop H', type: 'range', min: 0.05, max: 1, step: 0.01, default: 1 },
+    ],
+  },
+  quad_grab: {
+    type: 'quad_grab',
+    label: 'Quad Grab',
+    category: 'Generator',
+    inputs: [],
+    outputs: [{ id: 'out', label: 'Out' }],
+    params: [
+      { key: 'src', label: 'Source', type: 'image', default: '' },
+      {
+        key: 'channel',
+        label: 'Channel',
+        type: 'select',
+        options: [
+          { value: 'rgb', label: 'RGB Color' },
+          { value: 'luma', label: 'Grayscale' },
+          { value: 'alpha', label: 'Alpha Mask' },
+          { value: 'r', label: 'Red' },
+          { value: 'g', label: 'Green' },
+          { value: 'b', label: 'Blue' },
+        ],
+        default: 'rgb',
+      },
+      {
+        key: 'rotate',
+        label: 'Rotate',
+        type: 'select',
+        options: [
+          { value: '0', label: '0°' },
+          { value: '90', label: '90°' },
+          { value: '180', label: '180°' },
+          { value: '270', label: '270°' },
+        ],
+        default: '0',
+      },
+      {
+        key: 'flip',
+        label: 'Flip',
+        type: 'select',
+        options: [
+          { value: 'none', label: 'None' },
+          { value: 'h', label: 'Horizontal' },
+          { value: 'v', label: 'Vertical' },
+        ],
+        default: 'none',
+      },
+      { key: 'p0x', label: 'TL X', type: 'range', min: 0, max: 1, step: 0.001, default: 0.1, inspectorOnly: true },
+      { key: 'p0y', label: 'TL Y', type: 'range', min: 0, max: 1, step: 0.001, default: 0.1, inspectorOnly: true },
+      { key: 'p1x', label: 'TR X', type: 'range', min: 0, max: 1, step: 0.001, default: 0.9, inspectorOnly: true },
+      { key: 'p1y', label: 'TR Y', type: 'range', min: 0, max: 1, step: 0.001, default: 0.1, inspectorOnly: true },
+      { key: 'p2x', label: 'BR X', type: 'range', min: 0, max: 1, step: 0.001, default: 0.9, inspectorOnly: true },
+      { key: 'p2y', label: 'BR Y', type: 'range', min: 0, max: 1, step: 0.001, default: 0.9, inspectorOnly: true },
+      { key: 'p3x', label: 'BL X', type: 'range', min: 0, max: 1, step: 0.001, default: 0.1, inspectorOnly: true },
+      { key: 'p3y', label: 'BL Y', type: 'range', min: 0, max: 1, step: 0.001, default: 0.9, inspectorOnly: true },
     ],
   },
   levels: {
@@ -1930,7 +2010,7 @@ export function preloadGraphImages(rootNodes: TextureGraphNode[]): Promise<void>
     if (rec) collect(rec.nodes, 0);
   }
   for (const node of nodes) {
-    if (node.data?.nodeType !== 'image') continue;
+    if (node.data?.nodeType !== 'image' && node.data?.nodeType !== 'quad_grab') continue;
     const src = strParam(node.data?.params, 'src', '');
     if (!src) continue;
     const cached = getCachedImage(src);
@@ -3289,6 +3369,71 @@ void main() {
 }
 `;
 
+const FS_QUAD_GRAB = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 outColor;
+uniform sampler2D u_tex;
+uniform int u_hasTex;
+uniform int u_channel; // 0=rgb, 1=luma, 2=alpha, 3=r, 4=g, 5=b
+uniform int u_rot; // 0=0, 1=90, 2=180, 3=270 clockwise
+uniform int u_flip; // 0=none, 1=h, 2=v
+uniform int u_useHomog;
+uniform mat3 u_homog;
+uniform vec2 u_p0;
+uniform vec2 u_p1;
+uniform vec2 u_p2;
+uniform vec2 u_p3;
+void main() {
+  if (u_hasTex == 0) {
+    float cx = floor(v_uv.x * 8.0);
+    float cy = floor(v_uv.y * 8.0);
+    float chk = mod(cx + cy, 2.0);
+    float v = mix(0.13, 0.18, chk);
+    outColor = vec4(vec3(v), 1.0);
+    return;
+  }
+  vec2 st = vec2(v_uv.x, 1.0 - v_uv.y);
+  if (u_flip == 1) st.x = 1.0 - st.x;
+  else if (u_flip == 2) st.y = 1.0 - st.y;
+  if (u_rot == 1) st = vec2(st.y, 1.0 - st.x);
+  else if (u_rot == 2) st = vec2(1.0 - st.x, 1.0 - st.y);
+  else if (u_rot == 3) st = vec2(1.0 - st.y, st.x);
+
+  vec2 imgPos;
+  bool usedH = false;
+  if (u_useHomog == 1) {
+    vec3 q = u_homog * vec3(st, 1.0);
+    if (q.z > 1e-5) {
+      imgPos = q.xy / q.z;
+      usedH = true;
+    }
+  }
+  if (!usedH) {
+    vec2 top = mix(u_p0, u_p1, st.x);
+    vec2 bot = mix(u_p3, u_p2, st.x);
+    imgPos = mix(top, bot, st.y);
+  }
+  vec2 tuv = vec2(clamp(imgPos.x, 0.0, 1.0), 1.0 - clamp(imgPos.y, 0.0, 1.0));
+  vec4 texel = texture(u_tex, tuv);
+  if (u_channel == 2) {
+    outColor = vec4(vec3(texel.a), 1.0);
+    return;
+  }
+  vec3 rgb = texel.rgb;
+  if (u_channel == 1) {
+    rgb = vec3(dot(rgb, vec3(0.299, 0.587, 0.114)));
+  } else if (u_channel == 3) {
+    rgb = vec3(rgb.r);
+  } else if (u_channel == 4) {
+    rgb = vec3(rgb.g);
+  } else if (u_channel == 5) {
+    rgb = vec3(rgb.b);
+  }
+  outColor = vec4(rgb, texel.a);
+}
+`;
+
 const FS_LEAF_BLADE = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -4119,6 +4264,7 @@ const FS_BY_TYPE: Record<string, string> = {
   splatter: FS_SPLATTER,
   cellular_fbm: FS_CELLULAR_FBM,
   image: FS_IMAGE,
+  quad_grab: FS_QUAD_GRAB,
   levels: FS_LEVELS,
   colorize: FS_COLORIZE,
   blend: FS_BLEND,
@@ -4729,6 +4875,52 @@ function evaluateTextureGraphWebGL2(
           numParam(params, 'cropW', 1),
           numParam(params, 'cropH', 1)
         );
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else if (nt === 'quad_grab') {
+        const prog = getProgram(st, 'quad_grab');
+        gl.useProgram(prog);
+        const src = strParam(params, 'src', '');
+        const cached = getCachedImage(src, onImageReady);
+        const hasTex = !!(cached && cached.status === 'ready' && cached.width > 0 && cached.height > 0 && (cached.canvas || cached.rgba));
+        if (hasTex && cached) {
+          const imgTex = gl.createTexture()!;
+          tempTextures.push(imgTex);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, imgTex);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+          if (cached.canvas) {
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cached.canvas);
+          } else if (cached.rgba) {
+            const bytes = new Uint8Array(cached.rgba.buffer, cached.rgba.byteOffset, cached.rgba.byteLength);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, cached.width, cached.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+          }
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+          gl.uniform1i(gl.getUniformLocation(prog, 'u_tex'), 0);
+        } else {
+          bindTex(gl, 0, neutralRT.tex, gl.getUniformLocation(prog, 'u_tex'));
+        }
+        const chStr = strParam(params, 'channel', 'rgb');
+        const ch = chStr === 'luma' ? 1 : chStr === 'alpha' ? 2 : chStr === 'r' ? 3 : chStr === 'g' ? 4 : chStr === 'b' ? 5 : 0;
+        const rotDeg = ((Math.round(numParam(params, 'rotate', 0) / 90) * 90) % 360 + 360) % 360;
+        const rot = rotDeg === 90 ? 1 : rotDeg === 180 ? 2 : rotDeg === 270 ? 3 : 0;
+        const flipStr = strParam(params, 'flip', 'none');
+        const flip = flipStr === 'h' ? 1 : flipStr === 'v' ? 2 : 0;
+        const corners = readQuadCorners(params);
+        const H = computeQuadHomography(corners);
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_hasTex'), hasTex ? 1 : 0);
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_channel'), ch);
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_rot'), rot);
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_flip'), flip);
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_useHomog'), H.degenerate ? 0 : 1);
+        gl.uniformMatrix3fv(gl.getUniformLocation(prog, 'u_homog'), false, H.mat3ColMajor);
+        gl.uniform2f(gl.getUniformLocation(prog, 'u_p0'), corners[0].x, corners[0].y);
+        gl.uniform2f(gl.getUniformLocation(prog, 'u_p1'), corners[1].x, corners[1].y);
+        gl.uniform2f(gl.getUniformLocation(prog, 'u_p2'), corners[2].x, corners[2].y);
+        gl.uniform2f(gl.getUniformLocation(prog, 'u_p3'), corners[3].x, corners[3].y);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       } else if (nt === 'leaf_blade') {
         const prog = getProgram(st, 'leaf_blade');
@@ -5492,6 +5684,81 @@ function evaluateTextureGraphFallback(
           const tuvYTop = cy + (1 - csuvy) * ch;
           const gx = tuvX * imgW - 0.5;
           const gy = tuvYTop * imgH - 0.5;
+          const ix = Math.floor(gx);
+          const iy = Math.floor(gy);
+          const tx = gx - ix;
+          const ty = gy - iy;
+          const x0 = Math.max(0, Math.min(imgW - 1, ix));
+          const x1 = Math.max(0, Math.min(imgW - 1, ix + 1));
+          const y0 = Math.max(0, Math.min(imgH - 1, iy));
+          const y1 = Math.max(0, Math.min(imgH - 1, iy + 1));
+          const i00 = (y0 * imgW + x0) * 4;
+          const i10 = (y0 * imgW + x1) * 4;
+          const i01 = (y1 * imgW + x0) * 4;
+          const i11 = (y1 * imgW + x1) * 4;
+          const w00 = (1 - tx) * (1 - ty);
+          const w10 = tx * (1 - ty);
+          const w01 = (1 - tx) * ty;
+          const w11 = tx * ty;
+          const sr = (rgba[i00] * w00 + rgba[i10] * w10 + rgba[i01] * w01 + rgba[i11] * w11) / 255;
+          const sg = (rgba[i00 + 1] * w00 + rgba[i10 + 1] * w10 + rgba[i01 + 1] * w01 + rgba[i11 + 1] * w11) / 255;
+          const sb = (rgba[i00 + 2] * w00 + rgba[i10 + 2] * w10 + rgba[i01 + 2] * w01 + rgba[i11 + 2] * w11) / 255;
+          const sa = (rgba[i00 + 3] * w00 + rgba[i10 + 3] * w10 + rgba[i01 + 3] * w01 + rgba[i11 + 3] * w11) / 255;
+          let r = sr;
+          let g = sg;
+          let b = sb;
+          let alpha = sa;
+          if (chStr === 'luma') {
+            r = g = b = sr * 0.299 + sg * 0.587 + sb * 0.114;
+          } else if (chStr === 'alpha') {
+            r = g = b = sa;
+            alpha = 1;
+          } else if (chStr === 'r') {
+            r = g = b = sr;
+          } else if (chStr === 'g') {
+            r = g = b = sg;
+          } else if (chStr === 'b') {
+            r = g = b = sb;
+          }
+          out[idx] = clamp01(r);
+          out[idx + 1] = clamp01(g);
+          out[idx + 2] = clamp01(b);
+          out[idx + 3] = clamp01(alpha);
+        }
+      }
+    } else if (nt === 'quad_grab') {
+      const src = strParam(params, 'src', '');
+      const cached = getCachedImage(src, onImageReady);
+      const hasTex = !!(cached && cached.status === 'ready' && cached.width > 0 && cached.height > 0 && cached.rgba);
+      const chStr = strParam(params, 'channel', 'rgb');
+      const rotDeg = numParam(params, 'rotate', 0);
+      const flipStr = strParam(params, 'flip', 'none');
+      const corners = readQuadCorners(params);
+      const H = computeQuadHomography(corners);
+      const imgW = hasTex && cached ? cached.width : 1;
+      const imgH = hasTex && cached ? cached.height : 1;
+      const rgba = hasTex && cached ? cached.rgba! : null;
+      for (let py = 0; py < size; py++) {
+        const tRaw = (py + 0.5) / size;
+        const v = 1 - tRaw;
+        for (let px = 0; px < size; px++) {
+          const sRaw = (px + 0.5) / size;
+          const idx = (py * size + px) * 4;
+          if (!rgba) {
+            const ckx = Math.floor(sRaw * 8);
+            const cky = Math.floor(v * 8);
+            const chk = ((ckx + cky) % 2 + 2) % 2;
+            const val = chk === 1 ? 0.18 : 0.13;
+            out[idx] = val;
+            out[idx + 1] = val;
+            out[idx + 2] = val;
+            out[idx + 3] = 1;
+            continue;
+          }
+          const st = transformQuadST(sRaw, tRaw, rotDeg, flipStr);
+          const imgPos = mapQuadPoint(H, st.s, st.t);
+          const gx = clamp01(imgPos.x) * imgW - 0.5;
+          const gy = clamp01(imgPos.y) * imgH - 0.5;
           const ix = Math.floor(gx);
           const iy = Math.floor(gy);
           const tx = gx - ix;
@@ -7738,4 +8005,12 @@ export async function exportGodotMaterial(rec: TextureGraphRecord, size = 1024):
   const blob = makeZip(files);
   void saveBlob(blob, `${safeTexName(rec.name)}_godot_material.zip`);
   return blob;
+}
+
+/** Evaluates a single Quad Grab node at the requested resolution and returns a PNG data URL. */
+export async function bakeQuadGrabNode(node: TextureGraphNode, size = 1024): Promise<string | null> {
+  await preloadGraphImages([node]);
+  const res = evaluateTextureGraph([node], [], size, { thumbs: false, targetNodeId: node.id });
+  const canvas = res.nodeCanvases[node.id];
+  return canvas ? canvas.toDataURL('image/png') : null;
 }

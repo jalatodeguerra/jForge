@@ -2684,6 +2684,122 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
   filter: brightness(1.1);
 }
 
+/* Quad Grab Interactive Overlay & Controls */
+.tex-quad-toolbar {
+  gap: 4px;
+  justify-content: flex-start;
+}
+
+.tex-quad-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 3;
+  overflow: visible;
+}
+
+.tex-quad-draw-overlay {
+  pointer-events: all;
+  cursor: crosshair;
+}
+
+.tex-quad-mask {
+  fill: rgba(0, 0, 0, 0.52);
+  pointer-events: none;
+}
+
+.tex-quad-grid {
+  stroke: rgba(255, 255, 255, 0.28);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  pointer-events: none;
+}
+
+.tex-quad-poly {
+  fill: rgba(182, 243, 107, 0.05);
+  stroke: var(--accent);
+  stroke-width: 1.75;
+  cursor: move;
+  pointer-events: all;
+}
+
+.tex-quad-top-edge {
+  stroke: #ffffff;
+  stroke-width: 2.5;
+  pointer-events: none;
+}
+
+.tex-quad-handle-group {
+  pointer-events: all;
+  cursor: grab;
+}
+
+.tex-quad-handle-group:active {
+  cursor: grabbing;
+}
+
+.tex-quad-handle-hit {
+  fill: transparent;
+}
+
+.tex-quad-handle {
+  fill: #121417;
+  stroke: #ffffff;
+  stroke-width: 2;
+}
+
+.tex-quad-handle.tl {
+  fill: var(--accent);
+  stroke: #0e0f11;
+}
+
+.tex-quad-handle-lbl {
+  fill: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  font-family: var(--mono);
+  paint-order: stroke;
+  stroke: rgba(14, 15, 17, 0.9);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  pointer-events: none;
+  user-select: none;
+}
+
+.tex-quad-draw-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+.tex-quad-draw-rubber {
+  stroke: rgba(182, 243, 107, 0.75);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+  pointer-events: none;
+}
+
+.tex-node-quad-row {
+  display: flex;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.tex-node-quad-row .tex-node-img-btn {
+  flex: 1;
+}
+
+.tex-insp-quad-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+  margin-bottom: 4px;
+}
+
 /* Studio Image Picker Modal */
 .tex-studio-modal-backdrop {
   position: fixed;
