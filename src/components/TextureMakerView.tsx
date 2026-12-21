@@ -24,10 +24,12 @@ import {
 import '@xyflow/react/dist/style.css';
 import {
   applyTextureToAsset,
+  bakeQuadGrabNode,
   clamp,
   collectStudioImages,
   buildGroupFromSelection,
   createTextureNode,
+  DEFAULT_QUAD_PARAMS,
   evaluateTextureGraph,
   loadGroupLibrary,
   removeGroupFromLibrary,
@@ -236,6 +238,8 @@ const TextureMakerInner: React.FC = () => {
   const [previewNodeId, setPreviewNodeId] = useState<string | null>(null);
   const [previewPinned, setPreviewPinned] = useState(false);
   const [compareNodeId, setCompareNodeId] = useState<string | null>(null);
+  const [quadEditMode, setQuadEditMode] = useState(false);
+  const [quadDrawArmToken, setQuadDrawArmToken] = useState(0);
 
   const [previewWidth, setPreviewWidth] = useState<number>(380);
   const [resizingPreview, setResizingPreview] = useState(false);
@@ -452,6 +456,7 @@ const TextureMakerInner: React.FC = () => {
       setPreviewNodeId(null);
       setPreviewPinned(false);
       setCompareNodeId(null);
+      setQuadEditMode(false);
       return;
     }
 
@@ -472,6 +477,7 @@ const TextureMakerInner: React.FC = () => {
     setPreviewNodeId(initialId);
     setPreviewPinned(false);
     setCompareNodeId(null);
+    setQuadEditMode(false);
 
     evaluateAndSaveNow(initialNodes, initialEdges, record, false);
     scheduleFitView();
@@ -888,6 +894,7 @@ const TextureMakerInner: React.FC = () => {
       setPreviewNodeId(initialId);
       setPreviewPinned(false);
       setCompareNodeId(null);
+      setQuadEditMode(false);
 
       const currentName = (rec.name || '').trim();
       const shouldAutoRename =
@@ -956,6 +963,18 @@ const TextureMakerInner: React.FC = () => {
                 nextParams.cropH = clamp(value, 0.05, 1 - cy);
               }
             }
+          } else if (n.data.nodeType === 'quad_grab') {
+            if (key === 'src') {
+              const prevSrc = String(n.data.params?.src ?? '');
+              if (String(value) === '' || String(value) !== prevSrc) {
+                Object.assign(nextParams, DEFAULT_QUAD_PARAMS);
+              }
+            } else if (
+              typeof value === 'number' &&
+              ['p0x', 'p0y', 'p1x', 'p1y', 'p2x', 'p2y', 'p3x', 'p3y'].includes(key)
+            ) {
+              nextParams[key] = clamp(Number.isFinite(value) ? value : 0, 0, 1);
+            }
           }
           return {
             ...n,
@@ -993,6 +1012,13 @@ const TextureMakerInner: React.FC = () => {
             nextParams.cropY = cy;
             nextParams.cropW = cw;
             nextParams.cropH = ch;
+          } else if (n.data.nodeType === 'quad_grab') {
+            for (const pk of ['p0x', 'p0y', 'p1x', 'p1y', 'p2x', 'p2y', 'p3x', 'p3y'] as const) {
+              if (pk in patch) {
+                const raw = Number(nextParams[pk]);
+                nextParams[pk] = clamp(Number.isFinite(raw) ? raw : DEFAULT_QUAD_PARAMS[pk], 0, 1);
+              }
+            }
           }
           return {
             ...n,
@@ -1012,14 +1038,28 @@ const TextureMakerInner: React.FC = () => {
     async (nodeId: string, key: string, file: File) => {
       try {
         const dataUrl = await readImageFileAsDataUrl(file);
-        handleBatchParamChange(nodeId, {
-          [key]: dataUrl,
-          cropX: 0,
-          cropY: 0,
-          cropW: 1,
-          cropH: 1,
-        });
-        flashStatus(`Loaded "${file.name}"`);
+        const target = nodesRef.current.find((n) => n.id === nodeId);
+        if (target?.data.nodeType === 'quad_grab') {
+          handleBatchParamChange(nodeId, {
+            [key]: dataUrl,
+            ...DEFAULT_QUAD_PARAMS,
+          });
+          setSelectedNodeId(nodeId);
+          setPreviewNodeId(nodeId);
+          setPreviewPinned(false);
+          setQuadEditMode(true);
+          setQuadDrawArmToken((v) => v + 1);
+          flashStatus(`Loaded "${file.name}" — click 4 corners in Preview`);
+        } else {
+          handleBatchParamChange(nodeId, {
+            [key]: dataUrl,
+            cropX: 0,
+            cropY: 0,
+            cropW: 1,
+            cropH: 1,
+          });
+          flashStatus(`Loaded "${file.name}"`);
+        }
       } catch {
         flashStatus('Failed to load image file');
       }
@@ -1118,18 +1158,114 @@ const TextureMakerInner: React.FC = () => {
         addNodeAt('image', undefined, { src: item.dataUrl });
         flashStatus(`Added Image node from "${item.label}"`);
       } else {
-        handleBatchParamChange(studioPickerTarget.nodeId, {
-          [studioPickerTarget.key]: item.dataUrl,
-          cropX: 0,
-          cropY: 0,
-          cropW: 1,
-          cropH: 1,
-        });
-        flashStatus(`Loaded "${item.label}"`);
+        const target = nodesRef.current.find((n) => n.id === studioPickerTarget.nodeId);
+        if (target?.data.nodeType === 'quad_grab') {
+          handleBatchParamChange(studioPickerTarget.nodeId, {
+            [studioPickerTarget.key]: item.dataUrl,
+            ...DEFAULT_QUAD_PARAMS,
+          });
+          setSelectedNodeId(studioPickerTarget.nodeId);
+          setPreviewNodeId(studioPickerTarget.nodeId);
+          setPreviewPinned(false);
+          setQuadEditMode(true);
+          setQuadDrawArmToken((v) => v + 1);
+          flashStatus(`Loaded "${item.label}" — click 4 corners in Preview`);
+        } else {
+          handleBatchParamChange(studioPickerTarget.nodeId, {
+            [studioPickerTarget.key]: item.dataUrl,
+            cropX: 0,
+            cropY: 0,
+            cropW: 1,
+            cropH: 1,
+          });
+          flashStatus(`Loaded "${item.label}"`);
+        }
       }
       setStudioPickerTarget(null);
     },
     [studioPickerTarget, addNodeAt, handleBatchParamChange, flashStatus]
+  );
+
+  const handlePickQuad = useCallback((nodeId: string, draw = false) => {
+    setSelectedNodeId(nodeId);
+    setPreviewNodeId(nodeId);
+    setPreviewPinned(false);
+    setQuadEditMode(true);
+    if (draw) {
+      setQuadDrawArmToken((v) => v + 1);
+    }
+  }, []);
+
+  const handleBakeQuadGrab = useCallback(
+    async (nodeId: string, replace = false) => {
+      const node = nodesRef.current.find((n) => n.id === nodeId);
+      if (!node || node.data.nodeType !== 'quad_grab') return;
+      const src = String(node.data.params?.src ?? '');
+      if (!src) {
+        flashStatus('Load an image before baking');
+        return;
+      }
+      const bakeSize = Math.max(64, exportResRef.current);
+      try {
+        const dataUrl = await bakeQuadGrabNode(toGraphNodes([node])[0], bakeSize);
+        if (!dataUrl) {
+          flashStatus('Failed to bake Quad Grab');
+          return;
+        }
+        const baseLabel = node.data.label || 'Quad Grab';
+        if (replace) {
+          setNodes((nds) =>
+            nds.map((n) =>
+              n.id !== nodeId
+                ? n
+                : {
+                    ...n,
+                    data: {
+                      nodeType: 'image',
+                      label: baseLabel === 'Quad Grab' ? 'Image (Baked)' : baseLabel,
+                      params: {
+                        ...getDefaultParams('image'),
+                        src: dataUrl,
+                        fit: 'stretch',
+                        channel: 'rgb',
+                      },
+                    },
+                  }
+            )
+          );
+          setQuadEditMode(false);
+          setEvalTick((t) => t + 1);
+          flashStatus(`Baked & replaced (${bakeSize}×${bakeSize})`);
+        } else {
+          const created = createTextureNode(
+            'image',
+            { x: node.position.x + 240, y: node.position.y },
+            { src: dataUrl, fit: 'stretch', channel: 'rgb' }
+          );
+          const flowNode: TextureFlowNode = {
+            id: created.id,
+            type: 'textureNode',
+            position: created.position,
+            data: {
+              ...created.data,
+              label: `${baseLabel} (Baked)`,
+            },
+            selected: true,
+          };
+          setNodes((nds) => [...nds.map((n) => ({ ...n, selected: false })), flowNode]);
+          setSelectedNodeId(flowNode.id);
+          if (!previewPinned) {
+            setPreviewNodeId(flowNode.id);
+          }
+          setQuadEditMode(false);
+          setEvalTick((t) => t + 1);
+          flashStatus(`Baked ${bakeSize}×${bakeSize} Image node`);
+        }
+      } catch {
+        flashStatus('Failed to bake Quad Grab');
+      }
+    },
+    [flashStatus, previewPinned]
   );
 
   const openStudioPickerForNode = useCallback(
@@ -1150,6 +1286,10 @@ const TextureMakerInner: React.FC = () => {
       onSplitNodeImage: (nodeId: string, key: string, src: string) => {
         void handleSplitNodeImage(nodeId, key, src);
       },
+      onPickQuad: handlePickQuad,
+      onBakeQuadGrab: (nodeId: string, replace = false) => {
+        void handleBakeQuadGrab(nodeId, replace);
+      },
     }),
     [
       handleParamChange,
@@ -1157,6 +1297,8 @@ const TextureMakerInner: React.FC = () => {
       handleUploadImage,
       openStudioPickerForNode,
       handleSplitNodeImage,
+      handlePickQuad,
+      handleBakeQuadGrab,
     ]
   );
 
@@ -1188,6 +1330,17 @@ const TextureMakerInner: React.FC = () => {
       setCompareNodeId(null);
     }
   }, [compareNodeId, compareNode]);
+
+  useEffect(() => {
+    if (
+      quadEditMode &&
+      (!previewNode ||
+        previewNode.data.nodeType !== 'quad_grab' ||
+        !previewNode.data.params?.src)
+    ) {
+      setQuadEditMode(false);
+    }
+  }, [quadEditMode, previewNode]);
 
   const handleApplyToAsset = useCallback(
     async (target: TextureApplyTarget) => {
@@ -1622,6 +1775,11 @@ const TextureMakerInner: React.FC = () => {
             compareNode={compareNode}
             onSetCompareNodeId={setCompareNodeId}
             nearest={texFilter === 'nearest'}
+            quadEditMode={quadEditMode}
+            quadDrawArmToken={quadDrawArmToken}
+            onToggleQuadEditMode={setQuadEditMode}
+            onUpdateNodeParams={handleBatchParamChange}
+            onBakeQuadGrab={(id, replace = false) => void handleBakeQuadGrab(id, replace)}
           />
         </aside>
 
@@ -1751,11 +1909,14 @@ const TextureMakerInner: React.FC = () => {
             {selectedNode ? (
               <NodeInspectorPanel
                 node={selectedNode}
+                exportRes={exportRes}
                 onChange={(key, val) => handleParamChange(selectedNode.id, key, val)}
                 onBatchChange={(patch) => handleBatchParamChange(selectedNode.id, patch)}
                 onUploadImage={(key, file) => void handleUploadImage(selectedNode.id, key, file)}
                 onOpenStudioPicker={(key) => openStudioPicker({ nodeId: selectedNode.id, key })}
                 onSplitImage={(key, src) => void handleSplitNodeImage(selectedNode.id, key, src)}
+                onPickQuad={(draw) => handlePickQuad(selectedNode.id, draw)}
+                onBakeQuadGrab={(replace) => void handleBakeQuadGrab(selectedNode.id, replace)}
               />
             ) : (
               <div className="empty">
@@ -1890,6 +2051,10 @@ const TextureMakerInner: React.FC = () => {
           ctxNode.data.nodeType === 'image' && ctxNode.data.params?.src
             ? String(ctxNode.data.params.src)
             : '';
+        const quadSrc =
+          ctxNode.data.nodeType === 'quad_grab' && ctxNode.data.params?.src
+            ? String(ctxNode.data.params.src)
+            : '';
 
         return (
           <div
@@ -1991,6 +2156,55 @@ const TextureMakerInner: React.FC = () => {
               >
                 <span className="tex-ctx-item-lbl">Split Spritesheet…</span>
               </button>
+            )}
+
+            {Boolean(quadSrc) && (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="tex-ctx-item"
+                  onClick={() => {
+                    setNodeCtxMenu(null);
+                    handlePickQuad(ctxNode.id, false);
+                  }}
+                >
+                  <span className="tex-ctx-item-lbl">Pick Quad in Preview</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="tex-ctx-item"
+                  onClick={() => {
+                    setNodeCtxMenu(null);
+                    handlePickQuad(ctxNode.id, true);
+                  }}
+                >
+                  <span className="tex-ctx-item-lbl">Draw 4 Points</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="tex-ctx-item"
+                  onClick={() => {
+                    setNodeCtxMenu(null);
+                    void handleBakeQuadGrab(ctxNode.id, false);
+                  }}
+                >
+                  <span className="tex-ctx-item-lbl">Bake to Image Node</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="tex-ctx-item"
+                  onClick={() => {
+                    setNodeCtxMenu(null);
+                    void handleBakeQuadGrab(ctxNode.id, true);
+                  }}
+                >
+                  <span className="tex-ctx-item-lbl">Bake &amp; Replace with Image</span>
+                </button>
+              </>
             )}
 
             <div className="tex-menu-sep" />
@@ -2315,26 +2529,33 @@ const ImageCropOverlay: React.FC<ImageCropOverlayProps> = ({
 
 interface NodeInspectorPanelProps {
   node: TextureFlowNode;
+  exportRes: number;
   onChange: (key: string, value: number | string) => void;
   onBatchChange: (patch: Record<string, number | string>) => void;
   onUploadImage: (key: string, file: File) => void;
   onOpenStudioPicker: (key: string) => void;
   onSplitImage: (key: string, src: string) => void;
+  onPickQuad: (draw?: boolean) => void;
+  onBakeQuadGrab: (replace?: boolean) => void;
 }
 
 const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
   node,
+  exportRes,
   onChange,
   onBatchChange,
   onUploadImage,
   onOpenStudioPicker,
   onSplitImage,
+  onPickQuad,
+  onBakeQuadGrab,
 }) => {
   const def = NODE_DEFS[node.data.nodeType];
   if (!def) return null;
 
   const isImageNode = node.data.nodeType === 'image';
-  const imgSrc = isImageNode ? String(node.data.params?.src ?? '') : '';
+  const isQuadGrabNode = node.data.nodeType === 'quad_grab';
+  const imgSrc = isImageNode || isQuadGrabNode ? String(node.data.params?.src ?? '') : '';
   const hasImgSrc = Boolean(imgSrc);
   const rawCx = Number(node.data.params?.cropX ?? 0);
   const rawCy = Number(node.data.params?.cropY ?? 0);
@@ -2344,6 +2565,7 @@ const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
   const cropY = clamp(Number.isFinite(rawCy) ? rawCy : 0, 0, 0.95);
   const cropW = clamp(Number.isFinite(rawCw) ? rawCw : 1, 0.05, 1 - cropX);
   const cropH = clamp(Number.isFinite(rawCh) ? rawCh : 1, 0.05, 1 - cropY);
+  const bakeSize = Math.max(64, exportRes);
 
   return (
     <div className="tex-insp-body">
@@ -2366,7 +2588,7 @@ const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 onChange={(v) => onChange(p.key, v)}
                 onUploadImage={(file) => onUploadImage(p.key, file)}
                 onOpenStudioPicker={() => onOpenStudioPicker(p.key)}
-                onSplitImage={(src) => onSplitImage(p.key, src)}
+                onSplitImage={isImageNode ? (src) => onSplitImage(p.key, src) : undefined}
               />
               {isImageNode && p.key === 'src' && hasImgSrc && (
                 <>
@@ -2388,6 +2610,51 @@ const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                     onChangeCrop={(patch) => onBatchChange(patch)}
                   />
                 </>
+              )}
+              {isQuadGrabNode && p.key === 'src' && hasImgSrc && (
+                <div className="tex-insp-quad-actions">
+                  <div className="tex-insp-img-row">
+                    <button
+                      type="button"
+                      className="btn sm accent"
+                      onClick={() => onPickQuad(false)}
+                    >
+                      Pick Quad in Preview
+                    </button>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      onClick={() => onPickQuad(true)}
+                    >
+                      Draw 4 Points
+                    </button>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      onClick={() => onBatchChange({ ...DEFAULT_QUAD_PARAMS })}
+                    >
+                      Reset Quad
+                    </button>
+                  </div>
+                  <div className="tex-insp-img-row">
+                    <button
+                      type="button"
+                      className="btn sm"
+                      title={`Bake grabbed texture to a new ${bakeSize}×${bakeSize} Image node`}
+                      onClick={() => onBakeQuadGrab(false)}
+                    >
+                      Bake → Image ({bakeSize}px)
+                    </button>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      title={`Replace this node with a baked ${bakeSize}×${bakeSize} Image node`}
+                      onClick={() => onBakeQuadGrab(true)}
+                    >
+                      Bake &amp; Replace
+                    </button>
+                  </div>
+                </div>
               )}
             </React.Fragment>
           ))}
@@ -2537,14 +2804,16 @@ const TextureParamControl: React.FC<TextureParamControlProps> = ({
           </button>
           {hasSrc && (
             <>
-              <button
-                type="button"
-                className="btn sm"
-                title="Split spritesheet into individual pieces like Studio"
-                onClick={() => onSplitImage?.(strSrc)}
-              >
-                Split
-              </button>
+              {onSplitImage && (
+                <button
+                  type="button"
+                  className="btn sm"
+                  title="Split spritesheet into individual pieces like Studio"
+                  onClick={() => onSplitImage(strSrc)}
+                >
+                  Split
+                </button>
+              )}
               <button
                 type="button"
                 className="btn sm"

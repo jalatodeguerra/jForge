@@ -2,7 +2,17 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { TextureEvalResult, TextureOutputChannel } from '../engine/types';
-import { NODE_DEFS } from '../engine/textureGraph';
+import {
+  DEFAULT_QUAD_PARAMS,
+  NODE_DEFS,
+  computeQuadHomography,
+  mapQuadPoint,
+  orderQuadPoints,
+  quadCornersToParams,
+  readQuadCorners,
+  type QuadCorners,
+  type QuadPoint,
+} from '../engine/textureGraph';
 import { CATEGORY_COLORS, type TextureFlowNode } from './TextureNode';
 
 type PreviewTab = '3d' | '2d';
@@ -95,6 +105,11 @@ export interface TexturePreview3DProps {
   onSetCompareNodeId?: (id: string | null) => void;
   /** Nearest (pixelated) sampling instead of smooth filtering. */
   nearest?: boolean;
+  quadEditMode?: boolean;
+  quadDrawArmToken?: number;
+  onToggleQuadEditMode?: (next: boolean) => void;
+  onUpdateNodeParams?: (nodeId: string, patch: Record<string, number | string>) => void;
+  onBakeQuadGrab?: (nodeId: string, replace?: boolean) => void;
 }
 
 const filterTex = (tex: THREE.Texture, nearest: boolean) => {
@@ -260,6 +275,24 @@ function get2dLayout(stageW: number, stageH: number, zoom: number, pan: { x: num
   return { baseSize, drawSize, drawX, drawY };
 }
 
+function getQuad2dLayout(
+  stageW: number,
+  stageH: number,
+  imgW: number,
+  imgH: number,
+  zoom: number,
+  pan: { x: number; y: number }
+) {
+  const safeW = Math.max(1, imgW);
+  const safeH = Math.max(1, imgH);
+  const fitScale = Math.min(stageW / safeW, stageH / safeH);
+  const drawW = safeW * fitScale * zoom;
+  const drawH = safeH * fitScale * zoom;
+  const drawX = stageW * 0.5 - drawW * 0.5 + pan.x;
+  const drawY = stageH * 0.5 - drawH * 0.5 + pan.y;
+  return { drawW, drawH, drawX, drawY, fitW: safeW * fitScale, fitH: safeH * fitScale };
+}
+
 export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
   evalResult,
   selectedNode,
@@ -269,6 +302,11 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
   compareNode = null,
   onSetCompareNodeId,
   nearest = false,
+  quadEditMode = false,
+  quadDrawArmToken = 0,
+  onToggleQuadEditMode,
+  onUpdateNodeParams,
+  onBakeQuadGrab,
 }) => {
   const [tab, setTab] = useState<PreviewTab>('3d');
   const [shape, setShape] = useState<PreviewShape>('sphere');
@@ -284,6 +322,11 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
   const [splitRatio, setSplitRatio] = useState(0.5);
   const [hoverInfo, setHoverInfo] = useState<HoverPixelInfo | null>(null);
   const [stage2dSize, setStage2dSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+
+  const [quadImage, setQuadImage] = useState<{ img: HTMLImageElement; w: number; h: number } | null>(null);
+  const [localCorners, setLocalCorners] = useState<QuadCorners | null>(null);
+  const [drawPoints, setDrawPoints] = useState<QuadPoint[] | null>(null);
+  const [hoverImgPt, setHoverImgPt] = useState<QuadPoint | null>(null);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -304,6 +347,8 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
   panRef.current = pan;
   const isPanningRef = useRef(false);
   const isDraggingSplitRef = useRef(false);
+  const isDraggingQuadRef = useRef(false);
+  const lastDrawTokenRef = useRef(quadDrawArmToken);
 
   // Initialize Three.js scene once
   useEffect(() => {
@@ -520,6 +565,98 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
     ? 'PBR Output'
     : compareNode?.data.label || compareDef?.label || 'Node';
   const isComparing = Boolean(compareNode);
+
+  const isQuadGrabNode = selectedNodeType === 'quad_grab';
+  const quadSrc = isQuadGrabNode ? String(selectedNode?.data.params?.src ?? '') : '';
+  const canQuadEdit = isQuadGrabNode && Boolean(quadSrc);
+  const activeQuadEdit = Boolean(quadEditMode && canQuadEdit);
+  const activeQuadEditRef = useRef(activeQuadEdit);
+  activeQuadEditRef.current = activeQuadEdit;
+  const quadImageRef = useRef(quadImage);
+  quadImageRef.current = quadImage;
+  const drawPointsRef = useRef(drawPoints);
+  drawPointsRef.current = drawPoints;
+
+  const propCorners = useMemo(
+    () => (isQuadGrabNode ? readQuadCorners(selectedNode?.data.params) : null),
+    [isQuadGrabNode, selectedNode?.data.params]
+  );
+  const corners = localCorners ?? propCorners;
+  const cornersRef = useRef(corners);
+  cornersRef.current = corners;
+
+  // Decode source image for interactive Quad Grab preview
+  useEffect(() => {
+    if (!quadSrc) {
+      setQuadImage(null);
+      return;
+    }
+    let cancelled = false;
+    const img = new Image();
+    img.onload = () => {
+      if (cancelled) return;
+      setQuadImage({
+        img,
+        w: Math.max(1, img.naturalWidth || img.width || 1),
+        h: Math.max(1, img.naturalHeight || img.height || 1),
+      });
+    };
+    img.onerror = () => {
+      if (!cancelled) setQuadImage(null);
+    };
+    img.src = quadSrc;
+    return () => {
+      cancelled = true;
+    };
+  }, [quadSrc]);
+
+  // Clear local drag/draw state when node or source image changes
+  useEffect(() => {
+    setLocalCorners(null);
+    setHoverImgPt(null);
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    if (lastDrawTokenRef.current === quadDrawArmToken) {
+      setDrawPoints(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedNodeId, quadSrc]);
+
+  // Switch to 2D stage & exit A/B compare whenever quad edit mode activates
+  useEffect(() => {
+    if (!activeQuadEdit) return;
+    setTab('2d');
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    if (isComparing && onSetCompareNodeId) {
+      onSetCompareNodeId(null);
+    }
+  }, [activeQuadEdit, isComparing, onSetCompareNodeId]);
+
+  // Arm click-to-place 4-point mode when parent increments quadDrawArmToken
+  useEffect(() => {
+    if (quadDrawArmToken <= 0 || quadDrawArmToken === lastDrawTokenRef.current) return;
+    lastDrawTokenRef.current = quadDrawArmToken;
+    if (canQuadEdit) {
+      setTab('2d');
+      setDrawPoints([]);
+      setHoverImgPt(null);
+    }
+  }, [quadDrawArmToken, canQuadEdit]);
+
+  // Escape cancels click-to-place 4-point draw mode
+  useEffect(() => {
+    if (drawPoints === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setDrawPoints(null);
+        setHoverImgPt(null);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [drawPoints]);
 
   // Apply evaluated PBR channels or selected node canvas to Three.js material
   useEffect(() => {
@@ -747,6 +884,22 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
+    if (activeQuadEdit) {
+      if (quadImage) {
+        const { drawW, drawH, drawX, drawY } = getQuad2dLayout(
+          w,
+          h,
+          quadImage.w,
+          quadImage.h,
+          zoom,
+          pan
+        );
+        ctx.imageSmoothingEnabled = zoom < 4;
+        ctx.drawImage(quadImage.img, drawX, drawY, drawW, drawH);
+      }
+      return;
+    }
+
     const { drawSize, drawX, drawY } = get2dLayout(w, h, zoom, pan);
     const tileSize = drawSize / tileRepeat;
     ctx.imageSmoothingEnabled = !nearest && zoom < 3;
@@ -790,6 +943,8 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
     filteredCanvasA,
     filteredCanvasB,
     nearest,
+    activeQuadEdit,
+    quadImage,
   ]);
 
   // Non-passive wheel zoom on 2D stage
@@ -809,7 +964,8 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
       const prevZoom = zoomRef.current;
       const prevPan = panRef.current;
       const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
-      const nextZoom = clampVal(prevZoom * factor, 1, 8);
+      const maxZoom = activeQuadEditRef.current ? 12 : 8;
+      const nextZoom = clampVal(prevZoom * factor, 1, maxZoom);
 
       if (nextZoom <= 1.005) {
         setZoom(1);
@@ -820,9 +976,18 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
       const k = nextZoom / prevZoom;
       const relX = mx - (w * 0.5 + prevPan.x);
       const relY = my - (h * 0.5 + prevPan.y);
-      const baseSize = Math.min(w, h);
-      const maxPanX = Math.max(0, (baseSize * nextZoom - w) * 0.5 + baseSize * 0.35);
-      const maxPanY = Math.max(0, (baseSize * nextZoom - h) * 0.5 + baseSize * 0.35);
+      const qImg = quadImageRef.current;
+      let maxPanX: number;
+      let maxPanY: number;
+      if (activeQuadEditRef.current && qImg) {
+        const lay = getQuad2dLayout(w, h, qImg.w, qImg.h, nextZoom, { x: 0, y: 0 });
+        maxPanX = Math.max(0, (lay.drawW - w) * 0.5 + lay.fitW * 0.35);
+        maxPanY = Math.max(0, (lay.drawH - h) * 0.5 + lay.fitH * 0.35);
+      } else {
+        const baseSize = Math.min(w, h);
+        maxPanX = Math.max(0, (baseSize * nextZoom - w) * 0.5 + baseSize * 0.35);
+        maxPanY = Math.max(0, (baseSize * nextZoom - h) * 0.5 + baseSize * 0.35);
+      }
 
       const nextPanX = clampVal(mx - w * 0.5 - relX * k, -maxPanX, maxPanX);
       const nextPanY = clampVal(my - h * 0.5 - relY * k, -maxPanY, maxPanY);
@@ -884,7 +1049,12 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
 
   const handle2dPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (e.button !== 0 || isDraggingSplitRef.current) return;
+      if (isDraggingSplitRef.current || isDraggingQuadRef.current) return;
+      const isAltOrMiddle = e.button === 1 || (e.button === 0 && e.altKey);
+      if (activeQuadEditRef.current && drawPointsRef.current !== null && !isAltOrMiddle) {
+        return;
+      }
+      if (e.button !== 0 && !isAltOrMiddle) return;
       e.preventDefault();
       isPanningRef.current = true;
       const startX = e.clientX;
@@ -898,10 +1068,19 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
         const rect = stage2dRef.current.getBoundingClientRect();
         const w = Math.max(1, rect.width);
         const h = Math.max(1, rect.height);
-        const baseSize = Math.min(w, h);
         const z = zoomRef.current;
-        const maxPanX = Math.max(baseSize * 0.25, (baseSize * z - w) * 0.5 + baseSize * 0.35);
-        const maxPanY = Math.max(baseSize * 0.25, (baseSize * z - h) * 0.5 + baseSize * 0.35);
+        const qImg = quadImageRef.current;
+        let maxPanX: number;
+        let maxPanY: number;
+        if (activeQuadEditRef.current && qImg) {
+          const lay = getQuad2dLayout(w, h, qImg.w, qImg.h, z, { x: 0, y: 0 });
+          maxPanX = Math.max(lay.fitW * 0.25, (lay.drawW - w) * 0.5 + lay.fitW * 0.35);
+          maxPanY = Math.max(lay.fitH * 0.25, (lay.drawH - h) * 0.5 + lay.fitH * 0.35);
+        } else {
+          const baseSize = Math.min(w, h);
+          maxPanX = Math.max(baseSize * 0.25, (baseSize * z - w) * 0.5 + baseSize * 0.35);
+          maxPanY = Math.max(baseSize * 0.25, (baseSize * z - h) * 0.5 + baseSize * 0.35);
+        }
         setPan({
           x: clampVal(startPan.x + (ev.clientX - startX), -maxPanX, maxPanX),
           y: clampVal(startPan.y + (ev.clientY - startY), -maxPanY, maxPanY),
@@ -922,6 +1101,147 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
     },
     []
   );
+
+  const clientToQuadImagePt = useCallback((clientX: number, clientY: number): QuadPoint | null => {
+    const el = stage2dRef.current;
+    const qImg = quadImageRef.current;
+    if (!el || !qImg) return null;
+    const rect = el.getBoundingClientRect();
+    const w = Math.max(1, rect.width);
+    const h = Math.max(1, rect.height);
+    const lay = getQuad2dLayout(w, h, qImg.w, qImg.h, zoomRef.current, panRef.current);
+    return {
+      x: clampVal((clientX - rect.left - lay.drawX) / Math.max(1, lay.drawW), 0, 1),
+      y: clampVal((clientY - rect.top - lay.drawY) / Math.max(1, lay.drawH), 0, 1),
+    };
+  }, []);
+
+  const handleQuadHandleDown = useCallback(
+    (cornerIdx: 0 | 1 | 2 | 3, e: React.PointerEvent<SVGElement>) => {
+      if (e.button !== 0 || e.altKey || !selectedNodeId || !onUpdateNodeParams) return;
+      e.stopPropagation();
+      e.preventDefault();
+      const base = cornersRef.current;
+      if (!base) return;
+      isDraggingQuadRef.current = true;
+      const nodeId = selectedNodeId;
+
+      const onMove = (ev: PointerEvent) => {
+        const pt = clientToQuadImagePt(ev.clientX, ev.clientY);
+        if (!pt) return;
+        const cur = cornersRef.current ?? base;
+        const next: QuadCorners = [
+          { ...cur[0] },
+          { ...cur[1] },
+          { ...cur[2] },
+          { ...cur[3] },
+        ];
+        next[cornerIdx] = pt;
+        setLocalCorners(next);
+        onUpdateNodeParams(nodeId, quadCornersToParams(next));
+      };
+
+      const onUp = () => {
+        isDraggingQuadRef.current = false;
+        setLocalCorners(null);
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    },
+    [selectedNodeId, onUpdateNodeParams, clientToQuadImagePt]
+  );
+
+  const handleQuadInteriorDown = useCallback(
+    (e: React.PointerEvent<SVGPolygonElement>) => {
+      if (e.button !== 0 || e.altKey || !selectedNodeId || !onUpdateNodeParams) return;
+      e.stopPropagation();
+      e.preventDefault();
+      const startCorners = cornersRef.current;
+      const startPt = clientToQuadImagePt(e.clientX, e.clientY);
+      if (!startCorners || !startPt) return;
+      isDraggingQuadRef.current = true;
+      const nodeId = selectedNodeId;
+      const snapshot: QuadCorners = [
+        { ...startCorners[0] },
+        { ...startCorners[1] },
+        { ...startCorners[2] },
+        { ...startCorners[3] },
+      ];
+      const minX = Math.min(snapshot[0].x, snapshot[1].x, snapshot[2].x, snapshot[3].x);
+      const maxX = Math.max(snapshot[0].x, snapshot[1].x, snapshot[2].x, snapshot[3].x);
+      const minY = Math.min(snapshot[0].y, snapshot[1].y, snapshot[2].y, snapshot[3].y);
+      const maxY = Math.max(snapshot[0].y, snapshot[1].y, snapshot[2].y, snapshot[3].y);
+
+      const onMove = (ev: PointerEvent) => {
+        const pt = clientToQuadImagePt(ev.clientX, ev.clientY);
+        if (!pt) return;
+        const dx = clampVal(pt.x - startPt.x, -minX, 1 - maxX);
+        const dy = clampVal(pt.y - startPt.y, -minY, 1 - maxY);
+        const next: QuadCorners = [
+          { x: snapshot[0].x + dx, y: snapshot[0].y + dy },
+          { x: snapshot[1].x + dx, y: snapshot[1].y + dy },
+          { x: snapshot[2].x + dx, y: snapshot[2].y + dy },
+          { x: snapshot[3].x + dx, y: snapshot[3].y + dy },
+        ];
+        setLocalCorners(next);
+        onUpdateNodeParams(nodeId, quadCornersToParams(next));
+      };
+
+      const onUp = () => {
+        isDraggingQuadRef.current = false;
+        setLocalCorners(null);
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    },
+    [selectedNodeId, onUpdateNodeParams, clientToQuadImagePt]
+  );
+
+  const handleQuadDrawPointerDown = useCallback(
+    (e: React.PointerEvent<SVGSVGElement>) => {
+      if (e.button !== 0 || e.altKey || !selectedNodeId || !onUpdateNodeParams) return;
+      e.stopPropagation();
+      e.preventDefault();
+      const pt = clientToQuadImagePt(e.clientX, e.clientY);
+      if (!pt) return;
+      setDrawPoints((prev) => {
+        const list = prev ? [...prev, pt] : [pt];
+        if (list.length >= 4) {
+          const ordered = orderQuadPoints([list[0], list[1], list[2], list[3]]);
+          onUpdateNodeParams(selectedNodeId, quadCornersToParams(ordered));
+          setHoverImgPt(null);
+          return null;
+        }
+        return list;
+      });
+    },
+    [selectedNodeId, onUpdateNodeParams, clientToQuadImagePt]
+  );
+
+  const handleQuadRotate90 = useCallback(() => {
+    if (!selectedNodeId || !onUpdateNodeParams) return;
+    const cur = String(selectedNode?.data.params?.rotate ?? '0');
+    const next = cur === '0' ? '90' : cur === '90' ? '180' : cur === '180' ? '270' : '0';
+    onUpdateNodeParams(selectedNodeId, { rotate: next });
+  }, [selectedNodeId, selectedNode?.data.params?.rotate, onUpdateNodeParams]);
+
+  const handleQuadReset = useCallback(() => {
+    if (!selectedNodeId || !onUpdateNodeParams) return;
+    setLocalCorners(null);
+    setDrawPoints(null);
+    setHoverImgPt(null);
+    onUpdateNodeParams(selectedNodeId, { ...DEFAULT_QUAD_PARAMS });
+  }, [selectedNodeId, onUpdateNodeParams]);
 
   const handleSplitDragStart = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
@@ -959,13 +1279,16 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
       onSetCompareNodeId(null);
       return;
     }
+    if (activeQuadEdit) {
+      onToggleQuadEditMode?.(false);
+    }
     const outputNode = allNodes?.find((n) => n.data.nodeType === 'output') ?? null;
     const nextCompareId = isOutputPreview
       ? selectedNode?.id ?? outputNode?.id ?? 'output'
       : outputNode?.id ?? 'output';
     onSetCompareNodeId(nextCompareId);
     setTab('2d');
-  }, [onSetCompareNodeId, isComparing, allNodes, isOutputPreview, selectedNode]);
+  }, [onSetCompareNodeId, isComparing, activeQuadEdit, onToggleQuadEditMode, allNodes, isOutputPreview, selectedNode]);
 
   const handleSetAsA = useCallback(() => {
     if (!onSetCompareNodeId) return;
@@ -976,6 +1299,43 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
   const hasTransform2d = zoom > 1.001 || Math.abs(pan.x) > 0.5 || Math.abs(pan.y) > 0.5;
   const showChannelTabs = isOutputPreview || (isComparing && compareIsOutput);
 
+  const quadOverlayGeom = (() => {
+    if (!activeQuadEdit || !quadImage || !corners || stage2dSize.w <= 0 || stage2dSize.h <= 0) {
+      return null;
+    }
+    const { w, h } = stage2dSize;
+    const lay = getQuad2dLayout(w, h, quadImage.w, quadImage.h, zoom, pan);
+    const toStage = (p: QuadPoint) => ({
+      x: lay.drawX + p.x * lay.drawW,
+      y: lay.drawY + p.y * lay.drawH,
+    });
+    const pts = corners.map(toStage) as [
+      { x: number; y: number },
+      { x: number; y: number },
+      { x: number; y: number },
+      { x: number; y: number },
+    ];
+    const polyStr = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+    const maskPath = `M 0 0 H ${w} V ${h} H 0 Z M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)} L ${pts[1].x.toFixed(1)} ${pts[1].y.toFixed(1)} L ${pts[2].x.toFixed(1)} ${pts[2].y.toFixed(1)} L ${pts[3].x.toFixed(1)} ${pts[3].y.toFixed(1)} Z`;
+
+    const H = computeQuadHomography(corners);
+    const gridLines: { x1: number; y1: number; x2: number; y2: number }[] = [];
+    for (const frac of [0.25, 0.5, 0.75]) {
+      const a = toStage(mapQuadPoint(H, frac, 0));
+      const b = toStage(mapQuadPoint(H, frac, 1));
+      gridLines.push({ x1: a.x, y1: a.y, x2: b.x, y2: b.y });
+      const c = toStage(mapQuadPoint(H, 0, frac));
+      const d = toStage(mapQuadPoint(H, 1, frac));
+      gridLines.push({ x1: c.x, y1: c.y, x2: d.x, y2: d.y });
+    }
+
+    const drawStagePts = drawPoints ? drawPoints.map(toStage) : [];
+    const hoverStagePt = hoverImgPt ? toStage(hoverImgPt) : null;
+    return { w, h, pts, polyStr, maskPath, gridLines, drawStagePts, hoverStagePt };
+  })();
+
+  const cornerLabels = ['TL', 'TR', 'BR', 'BL'] as const;
+
   return (
     <div className="tex-preview-card">
       <div className="tex-preview-bar">
@@ -985,7 +1345,10 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
             role="tab"
             aria-selected={tab === '3d'}
             className={tab === '3d' ? 'on' : ''}
-            onClick={() => setTab('3d')}
+            onClick={() => {
+              if (activeQuadEdit) onToggleQuadEditMode?.(false);
+              setTab('3d');
+            }}
           >
             3D
           </button>
@@ -1001,9 +1364,24 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
         </div>
 
         <div className="tex-preview-row">
+          {canQuadEdit && (
+            <button
+              type="button"
+              className={`tex-preview-icon-btn${activeQuadEdit ? ' on' : ''}`}
+              aria-pressed={activeQuadEdit}
+              title={activeQuadEdit ? 'Exit quad picker and view straightened output' : 'Pick 4 corners on source image'}
+              onClick={() => onToggleQuadEditMode?.(!activeQuadEdit)}
+            >
+              Pick Quad
+            </button>
+          )}
           {tab === '2d' && (
             <span className="tex-preview-res mono">
-              {evalResult ? `${evalResult.size}×${evalResult.size}` : '—'}
+              {activeQuadEdit && quadImage
+                ? `${quadImage.w}×${quadImage.h}`
+                : evalResult
+                  ? `${evalResult.size}×${evalResult.size}`
+                  : '—'}
             </span>
           )}
           <button
@@ -1101,6 +1479,70 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
             <span className="tex-preview-relief-val mono">{relief.toFixed(2)}</span>
           </div>
         </>
+      ) : activeQuadEdit ? (
+        <div className="tex-preview-subbar tex-quad-toolbar">
+          <button
+            type="button"
+            className={`tex-preview-icon-btn${drawPoints !== null ? ' on' : ''}`}
+            aria-pressed={drawPoints !== null}
+            title="Click 4 corners on the image to place the quad"
+            onClick={() => {
+              setHoverImgPt(null);
+              setDrawPoints((prev) => (prev !== null ? null : []));
+            }}
+          >
+            {drawPoints !== null ? `Cancel (${drawPoints.length}/4)` : 'Draw 4 Pts'}
+          </button>
+
+          <button
+            type="button"
+            className="tex-preview-icon-btn"
+            title="Reset corners to default inset rectangle"
+            onClick={handleQuadReset}
+          >
+            Reset
+          </button>
+
+          <button
+            type="button"
+            className="tex-preview-icon-btn"
+            title="Rotate grabbed texture 90° clockwise"
+            onClick={handleQuadRotate90}
+          >
+            ↻ 90°
+          </button>
+
+          <button
+            type="button"
+            className="tex-preview-icon-btn"
+            title="View straightened output texture"
+            onClick={() => onToggleQuadEditMode?.(false)}
+          >
+            View Result
+          </button>
+
+          {selectedNodeId && onBakeQuadGrab && (
+            <button
+              type="button"
+              className="tex-preview-icon-btn"
+              title="Bake grabbed texture to an Image node"
+              onClick={() => onBakeQuadGrab(selectedNodeId, false)}
+            >
+              Bake
+            </button>
+          )}
+
+          {hasTransform2d && (
+            <button
+              type="button"
+              className="tex-preview-icon-btn"
+              title="Reset 2D zoom & pan"
+              onClick={handleResetView2d}
+            >
+              Reset Zoom ({zoom.toFixed(1)}×)
+            </button>
+          )}
+        </div>
       ) : (
         <div className="tex-preview-subbar">
           <div className="seg sm" role="group" aria-label="Texture tiling repeat">
@@ -1145,7 +1587,11 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
       <div className="tex-preview-target">
         <span className="dot" style={{ background: targetColor }} />
         <span className="tex-preview-target-lbl">
-          {isComparing ? `A: ${compareLabel} • B: ${previewLabel}` : `Preview: ${previewLabel}`}
+          {activeQuadEdit
+            ? `Quad Picker: ${previewLabel}`
+            : isComparing
+              ? `A: ${compareLabel} • B: ${previewLabel}`
+              : `Preview: ${previewLabel}`}
         </span>
         {isComparing && onSetCompareNodeId && (
           <button
@@ -1172,16 +1618,135 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
             className="tex-preview-2d"
             onPointerDown={handle2dPointerDown}
             onPointerMove={(e) => {
-              if (!isPanningRef.current && !isDraggingSplitRef.current) {
+              if (activeQuadEdit && drawPoints !== null) {
+                setHoverImgPt(clientToQuadImagePt(e.clientX, e.clientY));
+                return;
+              }
+              if (!activeQuadEdit && !isPanningRef.current && !isDraggingSplitRef.current) {
                 updateHoverFromClient(e.clientX, e.clientY);
               }
             }}
-            onPointerLeave={() => setHoverInfo(null)}
+            onPointerLeave={() => {
+              setHoverInfo(null);
+              if (activeQuadEdit) setHoverImgPt(null);
+            }}
             onDoubleClick={handleResetView2d}
           >
             <canvas ref={canvas2dRef} className="tex-preview-2d-canvas" />
 
-            {!sourceCanvasB && <div className="tex-preview-empty">Evaluating…</div>}
+            {activeQuadEdit && !quadImage && (
+              <div className="tex-preview-empty">Loading source image…</div>
+            )}
+
+            {!activeQuadEdit && !sourceCanvasB && (
+              <div className="tex-preview-empty">Evaluating…</div>
+            )}
+
+            {quadOverlayGeom && drawPoints === null && (
+              <svg
+                className="tex-quad-svg"
+                viewBox={`0 0 ${quadOverlayGeom.w} ${quadOverlayGeom.h}`}
+                width={quadOverlayGeom.w}
+                height={quadOverlayGeom.h}
+                aria-label="Quad corner editor"
+              >
+                <path
+                  className="tex-quad-mask"
+                  d={quadOverlayGeom.maskPath}
+                  fillRule="evenodd"
+                />
+                {quadOverlayGeom.gridLines.map((ln, idx) => (
+                  <line
+                    key={idx}
+                    className="tex-quad-grid"
+                    x1={ln.x1}
+                    y1={ln.y1}
+                    x2={ln.x2}
+                    y2={ln.y2}
+                  />
+                ))}
+                <polygon
+                  className="tex-quad-poly"
+                  points={quadOverlayGeom.polyStr}
+                  onPointerDown={handleQuadInteriorDown}
+                />
+                <line
+                  className="tex-quad-top-edge"
+                  x1={quadOverlayGeom.pts[0].x}
+                  y1={quadOverlayGeom.pts[0].y}
+                  x2={quadOverlayGeom.pts[1].x}
+                  y2={quadOverlayGeom.pts[1].y}
+                />
+                {quadOverlayGeom.pts.map((pt, i) => (
+                  <g
+                    key={cornerLabels[i]}
+                    className={`tex-quad-handle-group${i === 0 ? ' tl' : ''}`}
+                    transform={`translate(${pt.x}, ${pt.y})`}
+                    onPointerDown={(e) => handleQuadHandleDown(i as 0 | 1 | 2 | 3, e)}
+                  >
+                    <circle className="tex-quad-handle-hit" r={14} />
+                    <circle className={`tex-quad-handle${i === 0 ? ' tl' : ''}`} r={6} />
+                    <text
+                      className="tex-quad-handle-lbl"
+                      x={0}
+                      y={-11}
+                      textAnchor="middle"
+                    >
+                      {cornerLabels[i]}
+                    </text>
+                  </g>
+                ))}
+              </svg>
+            )}
+
+            {quadOverlayGeom && drawPoints !== null && (
+              <svg
+                className="tex-quad-svg tex-quad-draw-overlay"
+                viewBox={`0 0 ${quadOverlayGeom.w} ${quadOverlayGeom.h}`}
+                width={quadOverlayGeom.w}
+                height={quadOverlayGeom.h}
+                aria-label="Click 4 corners on image"
+                onPointerDown={handleQuadDrawPointerDown}
+                onPointerMove={(e) => setHoverImgPt(clientToQuadImagePt(e.clientX, e.clientY))}
+              >
+                {quadOverlayGeom.drawStagePts.length > 1 && (
+                  <polyline
+                    className="tex-quad-draw-line"
+                    points={quadOverlayGeom.drawStagePts
+                      .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+                      .join(' ')}
+                  />
+                )}
+                {quadOverlayGeom.drawStagePts.length > 0 && quadOverlayGeom.hoverStagePt && (
+                  <>
+                    <line
+                      className="tex-quad-draw-rubber"
+                      x1={quadOverlayGeom.drawStagePts[quadOverlayGeom.drawStagePts.length - 1].x}
+                      y1={quadOverlayGeom.drawStagePts[quadOverlayGeom.drawStagePts.length - 1].y}
+                      x2={quadOverlayGeom.hoverStagePt.x}
+                      y2={quadOverlayGeom.hoverStagePt.y}
+                    />
+                    {quadOverlayGeom.drawStagePts.length === 3 && (
+                      <line
+                        className="tex-quad-draw-rubber"
+                        x1={quadOverlayGeom.hoverStagePt.x}
+                        y1={quadOverlayGeom.hoverStagePt.y}
+                        x2={quadOverlayGeom.drawStagePts[0].x}
+                        y2={quadOverlayGeom.drawStagePts[0].y}
+                      />
+                    )}
+                  </>
+                )}
+                {quadOverlayGeom.drawStagePts.map((pt, i) => (
+                  <g key={i} transform={`translate(${pt.x}, ${pt.y})`}>
+                    <circle className={`tex-quad-handle${i === 0 ? ' tl' : ''}`} r={6} />
+                    <text className="tex-quad-handle-lbl" x={0} y={-11} textAnchor="middle">
+                      {i + 1}
+                    </text>
+                  </g>
+                ))}
+              </svg>
+            )}
 
             {isComparing && compareNode && (
               <>
@@ -1204,12 +1769,20 @@ export const TexturePreview3D: React.FC<TexturePreview3DProps> = ({
       {tab === '2d' && (
         <>
           <div className="tex-preview-pixel-bar mono">
-            {hoverInfo
-              ? `UV ${hoverInfo.u.toFixed(2)}, ${hoverInfo.v.toFixed(2)} • RGBA ${hoverInfo.r}, ${hoverInfo.g}, ${hoverInfo.b}, ${hoverInfo.a}`
-              : 'UV —, — • RGBA —, —, —, —'}
+            {activeQuadEdit
+              ? drawPoints !== null
+                ? `Click 4 corners on image (${drawPoints.length}/4) • Esc to cancel • Scroll to zoom`
+                : 'Drag corners or quad • Scroll to zoom • Drag outside to pan'
+              : hoverInfo
+                ? `UV ${hoverInfo.u.toFixed(2)}, ${hoverInfo.v.toFixed(2)} • RGBA ${hoverInfo.r}, ${hoverInfo.g}, ${hoverInfo.b}, ${hoverInfo.a}`
+                : 'UV —, — • RGBA —, —, —, —'}
           </div>
 
-          {showChannelTabs ? (
+          {activeQuadEdit ? (
+            <div className="tex-preview-node-note">
+              Quad Grab • Source image ({quadImage ? `${quadImage.w}×${quadImage.h}` : '…'})
+            </div>
+          ) : showChannelTabs ? (
             <div className="tex-ch-tabs" role="tablist" aria-label="2D output channel">
               {CHANNELS.map((ch) => (
                 <button

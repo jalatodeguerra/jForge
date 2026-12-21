@@ -18,6 +18,8 @@ export const TextureNodeActionsContext = React.createContext<{
   onUploadImage?: (nodeId: string, key: string, file: File) => void;
   onOpenStudioImagePicker?: (nodeId: string, key: string) => void;
   onSplitNodeImage?: (nodeId: string, key: string, src: string) => void;
+  onPickQuad?: (nodeId: string, draw?: boolean) => void;
+  onBakeQuadGrab?: (nodeId: string, replace?: boolean) => void;
 } | null>(null);
 
 /** Picker for a Saved Texture node: every texture in this project except the one being edited. */
@@ -308,14 +310,16 @@ export const TextureNode: React.FC<NodeProps<TextureFlowNode>> = memo(
               </button>
               {hasSrc && (
                 <>
-                  <button
-                    type="button"
-                    className="tex-node-img-btn nodrag nopan"
-                    title="Split spritesheet into individual pieces like Studio"
-                    onClick={() => actions?.onSplitNodeImage?.(id, p.key, strSrc)}
-                  >
-                    Split
-                  </button>
+                  {data.nodeType === 'image' && (
+                    <button
+                      type="button"
+                      className="tex-node-img-btn nodrag nopan"
+                      title="Split spritesheet into individual pieces like Studio"
+                      onClick={() => actions?.onSplitNodeImage?.(id, p.key, strSrc)}
+                    >
+                      Split
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="tex-node-img-btn clear nodrag nopan"
@@ -338,6 +342,26 @@ export const TextureNode: React.FC<NodeProps<TextureFlowNode>> = memo(
                 cropH={cropH}
                 onBatchParamChange={actions?.onBatchParamChange}
               />
+            )}
+            {data.nodeType === 'quad_grab' && p.key === 'src' && hasSrc && (
+              <div className="tex-node-quad-row nodrag nopan">
+                <button
+                  type="button"
+                  className="tex-node-img-btn nodrag nopan"
+                  title="Open source image in preview panel to drag or draw 4 corners"
+                  onClick={() => actions?.onPickQuad?.(id, false)}
+                >
+                  Pick Quad
+                </button>
+                <button
+                  type="button"
+                  className="tex-node-img-btn nodrag nopan"
+                  title="Bake grabbed texture to an Image node"
+                  onClick={() => actions?.onBakeQuadGrab?.(id, false)}
+                >
+                  Bake
+                </button>
+              </div>
             )}
           </React.Fragment>
         );
