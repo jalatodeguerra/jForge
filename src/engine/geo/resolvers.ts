@@ -11,6 +11,19 @@ export interface GeoTreeBuildOpts {
   leafSize?: number;
   leafColor?: string;
   age?: number;
+  gnarl?: number;
+  trunkGnarl?: number;
+  angle?: number;
+  upPull?: number;
+  taper?: number;
+  flare?: number;
+  branchCount?: number;
+  lenRatio?: number;
+  droop?: number;
+  trunks?: number;
+  roots?: number;
+  shape?: 'spherical' | 'conical' | 'flame' | 'inverse' | 'uniform' | 'custom';
+  phyllo?: 'spiral' | 'alternate' | 'opposite' | 'whorled';
 }
 
 export interface GeoTreeResult {
@@ -26,6 +39,14 @@ export interface GeoTreeBarkOpts {
   barkStyle?: string;
   barkTint?: string;
   material?: GeoMaterialSpec;
+  radial?: number;
+  segs?: number;
+  barkU?: number;
+  barkV?: number;
+  flutes?: number;
+  fluteDepth?: number;
+  buttress?: number;
+  twist?: number;
 }
 
 export interface GeoTreeCanopyOpts {
@@ -35,6 +56,19 @@ export interface GeoTreeCanopyOpts {
   leafColor?: string;
   leafColor2?: string;
   material?: GeoMaterialSpec;
+  canopy?: 'auto' | 'blobs' | 'hull' | 'cones' | 'skirts' | 'pads';
+  blobs?: number;
+  blobSize?: number;
+  blobLump?: number;
+  leafDensity?: number;
+  leafCount?: number;
+  leafVar?: number;
+  leafAngle?: number;
+  snow?: number;
+  fruit?: number;
+  fruitKind?: 'fruit' | 'blossom';
+  fruitColor?: string;
+  season?: 'summer' | 'autumn' | 'winter';
 }
 
 export interface GeoRockBuildOpts {
@@ -54,6 +88,19 @@ export interface GeoRockShapeOpts {
   lod?: number;
   size?: number;
   color?: string;
+  kind?: 'faceted' | 'columns';
+  scaleX?: number;
+  scaleY?: number;
+  scaleZ?: number;
+  planes?: number;
+  depth?: number;
+  chips?: number;
+  bevel?: number;
+  cracks?: number;
+  strata?: number;
+  warp?: number;
+  count?: number;
+  pileR?: number;
 }
 
 export interface GeoRockSurfaceOpts {
@@ -62,6 +109,10 @@ export interface GeoRockSurfaceOpts {
   mossHeight?: number;
   snow?: number;
   material?: GeoMaterialSpec;
+  topColor?: string;
+  topAmt?: number;
+  edgeWear?: number;
+  roughness?: number;
 }
 
 export interface GeoGrassBuildOpts {
@@ -72,7 +123,12 @@ export interface GeoGrassBuildOpts {
   count?: number;
   height?: number;
   color?: string;
+  color2?: string;
   material?: GeoMaterialSpec;
+  radius?: number;
+  width?: number;
+  lean?: number;
+  bend?: number;
 }
 
 export interface GeoBushBuildOpts {
@@ -83,7 +139,13 @@ export interface GeoBushBuildOpts {
   size?: number;
   density?: number;
   color?: string;
+  color2?: string;
   material?: GeoMaterialSpec;
+  blobs?: number;
+  leafSize?: number;
+  shell?: number;
+  snow?: number;
+  fruit?: number;
 }
 
 export interface GeoResolvedTexture {

@@ -1,5 +1,6 @@
+import type { ForgeParams } from '../types';
 import { createGeoNode } from './nodes';
-import type { GeoGraphData, GeoGraphEdge } from './types';
+import type { GeoGraphData, GeoGraphEdge, GeoPinnedParam } from './types';
 
 let _mEdgeSeq = 1;
 const medge = (
@@ -15,11 +16,33 @@ const medge = (
   targetHandle,
 });
 
+const pin = (nodeId: string, paramKey: string, section: string, label?: string): GeoPinnedParam => ({
+  id: `pin_${nodeId}_${paramKey}`,
+  nodeId,
+  paramKey,
+  section,
+  ...(label ? { label } : {}),
+});
+
+function pickOverrides(
+  overrides: Partial<ForgeParams> | undefined,
+  mapping: Record<string, keyof ForgeParams>
+): Record<string, any> {
+  if (!overrides) return {};
+  const out: Record<string, any> = {};
+  for (const [nodeKey, forgeKey] of Object.entries(mapping)) {
+    const val = overrides[forgeKey];
+    if (val !== undefined && val !== '') out[nodeKey] = val;
+  }
+  return out;
+}
+
 export interface ModularTreeOpts {
   preset?: string;
   style?: 'cards' | 'lowpoly' | 'stylized';
   seed?: number;
   withProceduralBark?: boolean;
+  overrides?: Partial<ForgeParams>;
 }
 
 export function buildModularTreeGraph(opts: ModularTreeOpts = {}): GeoGraphData {
@@ -27,19 +50,71 @@ export function buildModularTreeGraph(opts: ModularTreeOpts = {}): GeoGraphData 
   const style = opts.style || 'lowpoly';
   const seed = Math.floor(opts.seed ?? 1);
   const withTex = Boolean(opts.withProceduralBark);
+  const ov = opts.overrides;
+
+  const skelOverrides = pickOverrides(ov, {
+    levels: 'tLevels',
+    shape: 'tShape',
+    phyllo: 'tPhyllo',
+    gnarl: 'tGnarl',
+    trunkGnarl: 'tTrunkGnarl',
+    angle: 'tAngle',
+    upPull: 'tUpPull',
+    taper: 'tTaper',
+    flare: 'tFlare',
+    branchCount: 'tC1',
+    lenRatio: 'tLenRatio',
+    droop: 'tTwigDroop',
+    trunks: 'tTrunks',
+    roots: 'tRoots',
+  });
+  const barkOverrides = pickOverrides(ov, {
+    barkStyle: 'tBarkStyle',
+    barkTint: 'tBarkTint',
+    radial: 'tRadial',
+    segs: 'tSegs',
+    barkU: 'tBarkU',
+    barkV: 'tBarkV',
+    flutes: 'tFlutes',
+    fluteDepth: 'tFluteDepth',
+    buttress: 'tButtress',
+    twist: 'tTwist',
+  });
+  const canopyOverrides = pickOverrides(ov, {
+    canopy: 'tCanopy',
+    blobs: 'tBlobs',
+    blobSize: 'tBlobSize',
+    blobLump: 'tBlobLump',
+    leafDensity: 'tLeafDensity',
+    leafCount: 'tLeaves',
+    leafVar: 'tLeafVar',
+    leafAngle: 'tLeafAngle',
+    leafColor: 'tLeafColor',
+    leafColor2: 'tLeafColor2',
+    snow: 'tSnow',
+    fruit: 'tFruit',
+    fruitKind: 'tFruitKind',
+    fruitColor: 'tFruitColor',
+    season: 'tSeason',
+  });
+
+  const trunkLen = ov?.tTrunkLen ?? 3.4;
+  const trunkRad = ov?.tTrunkRad ?? 0.18;
+  const leafSize = ov?.tLeafSize ?? 0.65;
+  const age = ov?.tAge ?? 1;
 
   const gi = createGeoNode('group_input', { x: -320, y: 120 }, { id: 'gi' });
   const skel = createGeoNode('tree_skeleton', { x: -20, y: 120 }, {
     id: 'skel',
-    params: { preset, levels: 2, trunkLen: 3.4, trunkRad: 0.18, age: 1, seed },
+    params: { preset, levels: 2, trunkLen, trunkRad, age, seed, ...skelOverrides },
   });
   const bark = createGeoNode('tree_bark', { x: 300, y: 0 }, {
     id: 'bark',
-    params: { barkStyle: 'brown', barkTint: '' },
+    params: { barkStyle: 'brown', barkTint: '', ...barkOverrides },
   });
   const canopy = createGeoNode('tree_canopy', { x: 300, y: 240 }, {
     id: 'canopy',
-    params: { style, leafSize: 0.65, leafColor: '', leafColor2: '' },
+    params: { style, leafSize, leafColor: '', leafColor2: '', ...canopyOverrides },
   });
   const join = createGeoNode('join_geometry', { x: 600, y: 120 }, { id: 'join' });
   const out = createGeoNode('group_output', { x: 840, y: 120 }, { id: 'out' });
@@ -55,6 +130,27 @@ export function buildModularTreeGraph(opts: ModularTreeOpts = {}): GeoGraphData 
     medge('bark', 'geometry', 'join', 'geometry'),
     medge('canopy', 'geometry', 'join', 'geometry'),
     medge('join', 'geometry', 'out', 'geometry'),
+  ];
+
+  const pinnedParams: GeoPinnedParam[] = [
+    pin('skel', 'preset', 'Species & Trunk'),
+    pin('skel', 'levels', 'Species & Trunk'),
+    pin('skel', 'shape', 'Species & Trunk'),
+    pin('skel', 'gnarl', 'Species & Trunk'),
+    pin('skel', 'angle', 'Species & Trunk'),
+    pin('skel', 'roots', 'Species & Trunk'),
+    pin('bark', 'barkStyle', 'Bark'),
+    pin('bark', 'barkTint', 'Bark'),
+    pin('bark', 'radial', 'Bark'),
+    pin('bark', 'flutes', 'Bark'),
+    pin('canopy', 'style', 'Canopy & Seasons'),
+    pin('canopy', 'canopy', 'Canopy & Seasons'),
+    pin('canopy', 'leafColor', 'Canopy & Seasons'),
+    pin('canopy', 'leafColor2', 'Canopy & Seasons'),
+    pin('canopy', 'leafDensity', 'Canopy & Seasons'),
+    pin('canopy', 'snow', 'Canopy & Seasons'),
+    pin('canopy', 'fruit', 'Canopy & Seasons'),
+    pin('canopy', 'season', 'Canopy & Seasons'),
   ];
 
   if (withTex) {
@@ -103,15 +199,22 @@ export function buildModularTreeGraph(opts: ModularTreeOpts = {}): GeoGraphData 
       medge('tnorm', 'out', 'bmat', 'normal'),
       medge('bmat', 'material', 'bark', 'material')
     );
+    pinnedParams.push(
+      pin('tbark', 'barkType', 'Bark', 'Bark Type'),
+      pin('tbark', 'cols', 'Bark', 'Furrow Columns'),
+      pin('tbark', 'lichen', 'Bark', 'Lichen'),
+      pin('tnorm', 'strength', 'Bark', 'Normal Strength')
+    );
   }
 
   return {
     exposedInputs: [
-      { id: 'trunk_len', label: 'Trunk Length', type: 'float', default: 3.4, min: 0.8, max: 10, step: 0.1 },
-      { id: 'trunk_rad', label: 'Trunk Radius', type: 'float', default: 0.18, min: 0.04, max: 0.8, step: 0.01 },
-      { id: 'leaf_size', label: 'Leaf Size', type: 'float', default: 0.65, min: 0.15, max: 2.0, step: 0.05 },
-      { id: 'age', label: 'Age', type: 'float', default: 1, min: 0.15, max: 1, step: 0.05 },
+      { id: 'trunk_len', label: 'Trunk Length', type: 'float', default: trunkLen, min: 0.8, max: 10, step: 0.1 },
+      { id: 'trunk_rad', label: 'Trunk Radius', type: 'float', default: trunkRad, min: 0.04, max: 0.8, step: 0.01 },
+      { id: 'leaf_size', label: 'Leaf Size', type: 'float', default: leafSize, min: 0.15, max: 2.0, step: 0.05 },
+      { id: 'age', label: 'Age', type: 'float', default: age, min: 0.15, max: 1, step: 0.05 },
     ],
+    pinnedParams,
     nodes,
     edges,
   };
@@ -122,6 +225,7 @@ export interface ModularRockOpts {
   style?: 'cards' | 'lowpoly' | 'stylized';
   seed?: number;
   withProceduralTex?: boolean;
+  overrides?: Partial<ForgeParams>;
 }
 
 export function buildModularRockGraph(opts: ModularRockOpts = {}): GeoGraphData {
@@ -129,15 +233,44 @@ export function buildModularRockGraph(opts: ModularRockOpts = {}): GeoGraphData 
   const style = opts.style || 'lowpoly';
   const seed = Math.floor(opts.seed ?? 1);
   const withTex = Boolean(opts.withProceduralTex);
+  const ov = opts.overrides;
+
+  const shapeOverrides = pickOverrides(ov, {
+    kind: 'rKind',
+    scaleX: 'rSX',
+    scaleY: 'rSY',
+    scaleZ: 'rSZ',
+    planes: 'rPlanes',
+    depth: 'rDepth',
+    chips: 'rChips',
+    bevel: 'rBevel',
+    cracks: 'rCracks',
+    strata: 'rStrata',
+    warp: 'rWarp',
+    count: 'rCount',
+    pileR: 'rPileR',
+    color: 'rColor',
+  });
+  const surfOverrides = pickOverrides(ov, {
+    mossColor: 'rMossColor',
+    mossHeight: 'rMossHeight',
+    topColor: 'rTopColor',
+    topAmt: 'rTop',
+    edgeWear: 'rEdge',
+  });
+
+  const rockSize = ov?.rSize ?? 1.6;
+  const moss = ov?.rMoss ?? 0.3;
+  const snow = ov?.tSnow ?? 0;
 
   const gi = createGeoNode('group_input', { x: -300, y: 120 }, { id: 'gi' });
   const shape = createGeoNode('rock_shape', { x: -10, y: 120 }, {
     id: 'rshape',
-    params: { preset, style, size: 1.6, seed, color: '' },
+    params: { preset, style, size: rockSize, seed, color: '', ...shapeOverrides },
   });
   const surf = createGeoNode('rock_surface', { x: 300, y: 120 }, {
     id: 'rsurf',
-    params: { moss: 0.3, snow: 0, mossColor: '#5c7c32', mossHeight: 0.45 },
+    params: { moss, snow, mossColor: '#5c7c32', mossHeight: 0.45, ...surfOverrides },
   });
   const out = createGeoNode('group_output', { x: 600, y: 120 }, { id: 'out' });
 
@@ -148,6 +281,21 @@ export function buildModularRockGraph(opts: ModularRockOpts = {}): GeoGraphData 
     medge('gi', 'snow', 'rsurf', 'snow'),
     medge('rshape', 'geometry', 'rsurf', 'geometry'),
     medge('rsurf', 'geometry', 'out', 'geometry'),
+  ];
+
+  const pinnedParams: GeoPinnedParam[] = [
+    pin('rshape', 'preset', 'Shape'),
+    pin('rshape', 'style', 'Shape'),
+    pin('rshape', 'kind', 'Shape'),
+    pin('rshape', 'planes', 'Shape'),
+    pin('rshape', 'cracks', 'Shape'),
+    pin('rshape', 'strata', 'Shape'),
+    pin('rshape', 'count', 'Shape'),
+    pin('rsurf', 'mossColor', 'Surface'),
+    pin('rsurf', 'mossHeight', 'Surface'),
+    pin('rsurf', 'topColor', 'Surface'),
+    pin('rsurf', 'topAmt', 'Surface'),
+    pin('rsurf', 'edgeWear', 'Surface'),
   ];
 
   if (withTex) {
@@ -182,14 +330,20 @@ export function buildModularRockGraph(opts: ModularRockOpts = {}): GeoGraphData 
       medge('tnorm', 'out', 'rmat', 'normal'),
       medge('rmat', 'material', 'rsurf', 'material')
     );
+    pinnedParams.push(
+      pin('tnoise', 'scale', 'Surface', 'Noise Scale'),
+      pin('tramp', 'ramp', 'Surface', 'Stone Ramp'),
+      pin('tnorm', 'strength', 'Surface', 'Normal Strength')
+    );
   }
 
   return {
     exposedInputs: [
-      { id: 'rock_size', label: 'Size', type: 'float', default: 1.6, min: 0.3, max: 6, step: 0.1 },
-      { id: 'moss', label: 'Moss', type: 'float', default: 0.3, min: 0, max: 1, step: 0.05 },
-      { id: 'snow', label: 'Snow', type: 'float', default: 0, min: 0, max: 1, step: 0.05 },
+      { id: 'rock_size', label: 'Size', type: 'float', default: rockSize, min: 0.3, max: 6, step: 0.1 },
+      { id: 'moss', label: 'Moss', type: 'float', default: moss, min: 0, max: 1, step: 0.05 },
+      { id: 'snow', label: 'Snow', type: 'float', default: snow, min: 0, max: 1, step: 0.05 },
     ],
+    pinnedParams,
     nodes,
     edges,
   };
@@ -199,24 +353,48 @@ export interface ModularSimpleOpts {
   preset?: string;
   style?: 'cards' | 'lowpoly' | 'stylized';
   seed?: number;
+  overrides?: Partial<ForgeParams>;
 }
 
 export function buildModularBushGraph(opts: ModularSimpleOpts = {}): GeoGraphData {
   const preset = opts.preset || 'Rounded';
   const style = opts.style || 'lowpoly';
   const seed = Math.floor(opts.seed ?? 1);
+  const ov = opts.overrides;
+
+  const bushOverrides = pickOverrides(ov, {
+    color: 'tLeafColor',
+    color2: 'tLeafColor2',
+    blobs: 'tBlobs',
+    leafSize: 'bSize',
+    shell: 'bShell',
+    snow: 'tSnow',
+    fruit: 'tFruit',
+  });
+  const size = ov?.bRxz ? Number((ov.bRxz / 0.72).toFixed(2)) : 0.9;
+  const density = ov?.bDensity ?? 1.0;
 
   const gi = createGeoNode('group_input', { x: -240, y: 80 }, { id: 'gi' });
   const bush = createGeoNode('jforge_bush', { x: 60, y: 80 }, {
     id: 'bush',
-    params: { preset, style, size: 0.9, density: 1.0, seed, color: '' },
+    params: { preset, style, size, density, seed, color: '', ...bushOverrides },
   });
   const out = createGeoNode('group_output', { x: 360, y: 80 }, { id: 'out' });
 
   return {
     exposedInputs: [
-      { id: 'size', label: 'Size', type: 'float', default: 0.9, min: 0.25, max: 3, step: 0.05 },
-      { id: 'density', label: 'Density', type: 'float', default: 1.0, min: 0.2, max: 3, step: 0.05 },
+      { id: 'size', label: 'Size', type: 'float', default: size, min: 0.25, max: 3, step: 0.05 },
+      { id: 'density', label: 'Density', type: 'float', default: density, min: 0.2, max: 3, step: 0.05 },
+    ],
+    pinnedParams: [
+      pin('bush', 'preset', 'Shape'),
+      pin('bush', 'style', 'Shape'),
+      pin('bush', 'shell', 'Shape'),
+      pin('bush', 'blobs', 'Shape'),
+      pin('bush', 'color', 'Foliage'),
+      pin('bush', 'color2', 'Foliage'),
+      pin('bush', 'snow', 'Foliage'),
+      pin('bush', 'fruit', 'Foliage'),
     ],
     nodes: [gi, bush, out],
     edges: [
@@ -231,18 +409,40 @@ export function buildModularGrassGraph(opts: ModularSimpleOpts = {}): GeoGraphDa
   const preset = opts.preset || 'Meadow';
   const style = opts.style || 'lowpoly';
   const seed = Math.floor(opts.seed ?? 1);
+  const ov = opts.overrides;
+
+  const grassOverrides = pickOverrides(ov, {
+    color: 'gColor',
+    color2: 'gColor2',
+    radius: 'gRadius',
+    width: 'gWidth',
+    lean: 'gLean',
+    bend: 'gBend',
+  });
+  const blades = ov?.gCount ?? 28;
+  const height = ov?.gHMax ? Number((ov.gHMax / 1.15).toFixed(2)) : 0.45;
 
   const gi = createGeoNode('group_input', { x: -240, y: 80 }, { id: 'gi' });
   const grass = createGeoNode('jforge_grass', { x: 60, y: 80 }, {
     id: 'grass',
-    params: { preset, style, count: 28, height: 0.45, seed, color: '' },
+    params: { preset, style, count: blades, height, seed, color: '', ...grassOverrides },
   });
   const out = createGeoNode('group_output', { x: 360, y: 80 }, { id: 'out' });
 
   return {
     exposedInputs: [
-      { id: 'blades', label: 'Blades', type: 'int', default: 28, min: 4, max: 120, step: 1 },
-      { id: 'height', label: 'Height', type: 'float', default: 0.45, min: 0.1, max: 2, step: 0.02 },
+      { id: 'blades', label: 'Blades', type: 'int', default: blades, min: 4, max: 120, step: 1 },
+      { id: 'height', label: 'Height', type: 'float', default: height, min: 0.1, max: 2, step: 0.02 },
+    ],
+    pinnedParams: [
+      pin('grass', 'preset', 'Blades'),
+      pin('grass', 'style', 'Blades'),
+      pin('grass', 'radius', 'Blades'),
+      pin('grass', 'width', 'Blades'),
+      pin('grass', 'lean', 'Blades'),
+      pin('grass', 'bend', 'Blades'),
+      pin('grass', 'color', 'Color'),
+      pin('grass', 'color2', 'Color'),
     ],
     nodes: [gi, grass, out],
     edges: [
@@ -255,7 +455,7 @@ export function buildModularGrassGraph(opts: ModularSimpleOpts = {}): GeoGraphDa
 
 export function buildModularGraphForMode(
   mode: 'tree' | 'rock' | 'bush' | 'grass',
-  opts: { preset?: string; style?: 'cards' | 'lowpoly' | 'stylized'; seed?: number } = {}
+  opts: { preset?: string; style?: 'cards' | 'lowpoly' | 'stylized'; seed?: number; overrides?: Partial<ForgeParams> } = {}
 ): GeoGraphData {
   if (mode === 'tree') return buildModularTreeGraph(opts);
   if (mode === 'rock') return buildModularRockGraph(opts);

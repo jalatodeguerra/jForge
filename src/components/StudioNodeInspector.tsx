@@ -2,10 +2,13 @@ import React, { useState } from 'react';
 import {
   GEO_CATEGORY_COLORS,
   getGeoNodeDef,
+  getPresetAwareDefault,
+  isPresetInheritedNode,
   type GeoExposedInput,
   type GeoGraphData,
   type GeoGraphNode,
   type GeoParamDef,
+  type GeoPinnedParam,
   type Vec3,
 } from '../engine/geo';
 import {
@@ -24,6 +27,445 @@ const decOf = (step = 0.01) => {
   const dot = s.indexOf('.');
   return dot >= 0 ? s.length - dot - 1 : 0;
 };
+
+const PinIcon: React.FC<{ pinned: boolean }> = ({ pinned }) => (
+  <svg width="11" height="11" viewBox="0 0 16 16" fill={pinned ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+    <path d="M9.5 2.5 13.5 6.5l-2 2-1.5-.5-2.5 2.5.5 2-1.5 1.5-2.5-2.5L2 14l2.5-2.5-2.5-2.5L3.5 7.5l2 .5L8 5.5 7.5 4l2-1.5Z" />
+  </svg>
+);
+
+const ChevronSvg: React.FC = () => (
+  <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+    <path d="M2.5 4.5 L6 8 L9.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+interface ControlMeta {
+  min?: number;
+  max?: number;
+  step?: number;
+  default?: any;
+  options?: { value: string; label: string }[];
+}
+
+function getParamMetaAndValue(graph: GeoGraphData, node: GeoGraphNode, key: string): {
+  type: GeoParamDef['type'];
+  label: string;
+  meta: ControlMeta;
+  val: any;
+  hasOverride: boolean;
+} | null {
+  const def = getGeoNodeDef(node.data);
+  if (!def) return null;
+  const pDef = def.params.find((p) => p.key === key);
+  if (pDef) {
+    const raw = node.data.params?.[key];
+    const hasOverride = raw !== undefined && raw !== '';
+    const val = hasOverride ? raw : getPresetAwareDefault(node, key, graph);
+    return { type: pDef.type, label: pDef.label, meta: pDef, val, hasOverride };
+  }
+  const inp = def.inputs.find((i) => i.id === key);
+  if (inp && inp.default !== undefined) {
+    const type: GeoParamDef['type'] =
+      inp.type === 'int'
+        ? 'int'
+        : inp.type === 'bool'
+          ? 'bool'
+          : inp.type === 'color'
+            ? 'color'
+            : inp.type === 'vector'
+              ? 'vec3'
+              : 'range';
+    const raw = node.data.params?.[key];
+    const hasOverride = raw !== undefined && raw !== '';
+    const val = hasOverride ? raw : getPresetAwareDefault(node, key, graph);
+    return { type, label: inp.label, meta: inp, val, hasOverride };
+  }
+  return null;
+}
+
+export function updateGraphNodeParam(
+  graph: GeoGraphData,
+  nodeId: string,
+  key: string,
+  value: any
+): void {
+  const next: GeoGraphData = {
+    ...graph,
+    nodes: graph.nodes.map((n) => {
+      if (n.id !== nodeId) return n;
+      const nextParams = { ...(n.data.params || {}) };
+      if (value === undefined) {
+        delete nextParams[key];
+      } else {
+        nextParams[key] = value;
+      }
+      return { ...n, data: { ...n.data, params: nextParams } };
+    }),
+  };
+  setGeoGraph(next, { record: true, rebuild: true, external: true });
+}
+
+export function togglePinnedParam(
+  graph: GeoGraphData,
+  node: GeoGraphNode,
+  paramKey: string
+): void {
+  const def = getGeoNodeDef(node.data);
+  const existing = graph.pinnedParams || [];
+  const idx = existing.findIndex((p) => p.nodeId === node.id && p.paramKey === paramKey);
+  const nextPins: GeoPinnedParam[] =
+    idx >= 0
+      ? existing.filter((_, i) => i !== idx)
+      : [
+          ...existing,
+          {
+            id: `pin_${node.id}_${paramKey}`,
+            nodeId: node.id,
+            paramKey,
+            section: node.data.label || def?.label || 'Controls',
+          },
+        ];
+  setGeoGraph({ ...graph, pinnedParams: nextPins }, { record: true, rebuild: false, external: true });
+}
+
+interface RenderControlOpts {
+  graph: GeoGraphData;
+  node: GeoGraphNode;
+  paramKey: string;
+  labelOverride?: string;
+  showPin?: boolean;
+  isPinned?: boolean;
+  onTogglePin?: () => void;
+}
+
+const GeoParamControlRow: React.FC<RenderControlOpts> = ({
+  graph,
+  node,
+  paramKey,
+  labelOverride,
+  showPin,
+  isPinned,
+  onTogglePin,
+}) => {
+  const info = getParamMetaAndValue(graph, node, paramKey);
+  if (!info) return null;
+  const { type, meta, val, hasOverride } = info;
+  const label = labelOverride || info.label;
+  const canReset = hasOverride && isPresetInheritedNode(node.data.nodeType) && paramKey !== 'preset' && paramKey !== 'style';
+
+  const projectTextures =
+    type === 'texture'
+      ? [...lib.textures.values()]
+          .filter((t) => (t.projectId || 'default') === (lib.projectId || 'default'))
+          .sort((a, b) => a.name.localeCompare(b.name))
+      : [];
+
+  const actions = (
+    <span className="insp-row-actions">
+      {canReset && (
+        <button
+          type="button"
+          className="insp-reset-btn"
+          title="Reset to preset default"
+          aria-label={`Reset ${label}`}
+          onClick={() => updateGraphNodeParam(graph, node.id, paramKey, undefined)}
+        >
+          ↺
+        </button>
+      )}
+      {showPin && onTogglePin && (
+        <button
+          type="button"
+          className={`insp-pin-btn${isPinned ? ' on' : ''}`}
+          title={isPinned ? 'Unpin from Asset Inspector' : 'Pin to Asset Inspector'}
+          aria-label={isPinned ? `Unpin ${label}` : `Pin ${label}`}
+          aria-pressed={Boolean(isPinned)}
+          onClick={onTogglePin}
+        >
+          <PinIcon pinned={Boolean(isPinned)} />
+        </button>
+      )}
+    </span>
+  );
+
+  if (type === 'curve' || type === 'gradient') {
+    const W = type === 'curve' ? TexCurveWidget : TexGradientWidget;
+    return (
+      <div className="insp-node-block">
+        <div className="geo-studio-inp-hdr">
+          <span>{label}</span>
+          {actions}
+        </div>
+        <W
+          label={label}
+          value={String(val ?? '')}
+          onChange={(v) => updateGraphNodeParam(graph, node.id, paramKey, v)}
+        />
+      </div>
+    );
+  }
+
+  if (type === 'bool') {
+    return (
+      <div className="geo-insp-row">
+        <label style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}>
+          <input
+            type="checkbox"
+            checked={Boolean(val)}
+            onChange={(e) => updateGraphNodeParam(graph, node.id, paramKey, e.target.checked)}
+          />
+          <span>{label}</span>
+        </label>
+        {actions}
+      </div>
+    );
+  }
+
+  if (type === 'select') {
+    return (
+      <div className="geo-insp-row">
+        <span>{label}</span>
+        <div className="insp-ctrl-right">
+          <select
+            className="tex-node-select"
+            style={{ width: 124 }}
+            value={String(val ?? meta.default ?? '')}
+            onChange={(e) => updateGraphNodeParam(graph, node.id, paramKey, e.target.value)}
+          >
+            {(meta.options || []).map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+          {actions}
+        </div>
+      </div>
+    );
+  }
+
+  if (type === 'color') {
+    const hex = typeof val === 'string' && /^#[0-9a-f]{6}$/i.test(val) ? val : '#7a8a78';
+    return (
+      <div className="geo-insp-row">
+        <span>{label}</span>
+        <div className="insp-ctrl-right">
+          <input
+            type="color"
+            value={hex}
+            onChange={(e) => updateGraphNodeParam(graph, node.id, paramKey, e.target.value)}
+          />
+          {actions}
+        </div>
+      </div>
+    );
+  }
+
+  if (type === 'string') {
+    return (
+      <div className="geo-insp-row">
+        <span>{label}</span>
+        <div className="insp-ctrl-right">
+          <input
+            type="text"
+            className="insp-node-text"
+            style={{ width: 120 }}
+            value={String(val ?? '')}
+            onChange={(e) => updateGraphNodeParam(graph, node.id, paramKey, e.target.value)}
+          />
+          {actions}
+        </div>
+      </div>
+    );
+  }
+
+  if (type === 'asset') {
+    return (
+      <div className="geo-insp-row">
+        <span>{label}</span>
+        <div className="insp-ctrl-right">
+          <TexAssetSelect
+            className="tex-node-select"
+            label={label}
+            value={String(val || '')}
+            onChange={(v) => updateGraphNodeParam(graph, node.id, paramKey, v)}
+          />
+          {actions}
+        </div>
+      </div>
+    );
+  }
+
+  if (type === 'texture') {
+    return (
+      <div className="geo-insp-row">
+        <span>{label}</span>
+        <div className="insp-ctrl-right">
+          <select
+            className="tex-node-select"
+            style={{ width: 124 }}
+            value={String(val || '')}
+            onChange={(e) => updateGraphNodeParam(graph, node.id, paramKey, e.target.value)}
+          >
+            <option value="">Pick texture…</option>
+            {projectTextures.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+          {actions}
+        </div>
+      </div>
+    );
+  }
+
+  if (type === 'vec3') {
+    const vec: Vec3 =
+      Array.isArray(val) && val.length >= 3
+        ? [Number(val[0]) || 0, Number(val[1]) || 0, Number(val[2]) || 0]
+        : [0, 0, 0];
+    return (
+      <div className="insp-node-block">
+        <div className="geo-studio-inp-hdr">
+          <span>{label}</span>
+          {actions}
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
+          {(['X', 'Y', 'Z'] as const).map((axis, i) => (
+            <input
+              key={axis}
+              type="number"
+              step={0.1}
+              className="insp-node-num"
+              aria-label={`${label} ${axis}`}
+              value={vec[i]}
+              onChange={(e) => {
+                const next: Vec3 = [...vec] as Vec3;
+                next[i] = Number(e.target.value) || 0;
+                updateGraphNodeParam(graph, node.id, paramKey, next);
+              }}
+            />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // range | int
+  const min = meta.min ?? 0;
+  const max = meta.max ?? 10;
+  const step = meta.step ?? (type === 'int' ? 1 : 0.05);
+  const num = Number(val ?? meta.default ?? 0);
+  const safe = Number.isFinite(num) ? num : 0;
+  return (
+    <div className="geo-studio-inp">
+      <div className="geo-studio-inp-hdr">
+        <span>{label}</span>
+        <span className="insp-ctrl-right">
+          <span className="mono">
+            {type === 'int' ? Math.round(safe) : safe.toFixed(Math.min(3, decOf(step)))}
+          </span>
+          {actions}
+        </span>
+      </div>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={Math.max(min, Math.min(max, safe))}
+        onChange={(e) => {
+          const v = Number(e.target.value);
+          updateGraphNodeParam(graph, node.id, paramKey, type === 'int' ? Math.round(v) : v);
+        }}
+      />
+    </div>
+  );
+};
+
+/* ----------------------------------------------------- Pinned Asset Sections */
+
+export const StudioPinnedSections: React.FC<{ graph: GeoGraphData }> = ({ graph }) => {
+  useForgeStore((s) => s.version);
+  const setSelectedGeoNodeId = useForgeStore((s) => s.setSelectedGeoNodeId);
+  const setStudioViewLayout = useForgeStore((s) => s.setStudioViewLayout);
+  const [closedMap, setClosedMap] = useState<Record<string, boolean>>({});
+
+  const pins = graph.pinnedParams || [];
+  if (pins.length === 0) return null;
+
+  const nodeMap = new Map(graph.nodes.map((n) => [n.id, n]));
+  const sections: { name: string; items: { pin: GeoPinnedParam; node: GeoGraphNode }[] }[] = [];
+  const secIdx = new Map<string, number>();
+
+  for (const pin of pins) {
+    const node = nodeMap.get(pin.nodeId);
+    if (!node) continue;
+    const secName = pin.section?.trim() || 'Controls';
+    let idx = secIdx.get(secName);
+    if (idx === undefined) {
+      idx = sections.length;
+      secIdx.set(secName, idx);
+      sections.push({ name: secName, items: [] });
+    }
+    sections[idx].items.push({ pin, node });
+  }
+
+  if (sections.length === 0) return null;
+
+  return (
+    <div className="insp-pinned-wrap">
+      {sections.map((sec) => {
+        const isOpen = !closedMap[sec.name];
+        return (
+          <div key={sec.name} className={`sec insp-pinned-sec${isOpen ? ' open' : ''}`}>
+            <button
+              type="button"
+              className="sh"
+              aria-expanded={isOpen}
+              onClick={() =>
+                setClosedMap((prev) => ({ ...prev, [sec.name]: !prev[sec.name] }))
+              }
+            >
+              <span>{sec.name}</span>
+              <span className="chev">
+                <ChevronSvg />
+              </span>
+            </button>
+            <div className="sb insp-pinned-body">
+              {sec.items.map(({ pin, node }) => (
+                <div key={pin.id} className="insp-pinned-item">
+                  <GeoParamControlRow
+                    graph={graph}
+                    node={node}
+                    paramKey={pin.paramKey}
+                    labelOverride={pin.label}
+                    showPin={false}
+                  />
+                  <button
+                    type="button"
+                    className="insp-focus-node-btn"
+                    title={`Select ${node.data.label || node.data.nodeType} in node graph`}
+                    onClick={() => {
+                      setSelectedGeoNodeId(node.id);
+                      setStudioViewLayout('split');
+                    }}
+                  >
+                    {node.data.label || node.data.nodeType}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+/* ----------------------------------------------------- Selected Node Tab */
 
 interface NodeTabProps {
   graph: GeoGraphData;
@@ -48,19 +490,10 @@ export const StudioSelectedNodeTab: React.FC<NodeTabProps> = ({ graph, node }) =
   const connected = new Set(
     graph.edges.filter((e) => e.target === node.id && e.targetHandle).map((e) => e.targetHandle!)
   );
+  const pinnedKeys = new Set(
+    (graph.pinnedParams || []).filter((p) => p.nodeId === node.id).map((p) => p.paramKey)
+  );
   const isPreviewed = getGeoPreviewNodeId() === node.id;
-
-  const updateParam = (key: string, value: any) => {
-    const next: GeoGraphData = {
-      ...graph,
-      nodes: graph.nodes.map((n) =>
-        n.id === node.id
-          ? { ...n, data: { ...n.data, params: { ...(n.data.params || {}), [key]: value } } }
-          : n
-      ),
-    };
-    setGeoGraph(next, { record: true, rebuild: true, external: true });
-  };
 
   const toggleMute = () => {
     const next: GeoGraphData = {
@@ -79,190 +512,6 @@ export const StudioSelectedNodeTab: React.FC<NodeTabProps> = ({ graph, node }) =
       o.type === 'image' ||
       o.type === 'material'
   );
-
-  const projectTextures = [...lib.textures.values()]
-    .filter((t) => (t.projectId || 'default') === (lib.projectId || 'default'))
-    .sort((a, b) => a.name.localeCompare(b.name));
-
-  const renderField = (
-    key: string,
-    label: string,
-    type: GeoParamDef['type'],
-    val: any,
-    meta: { min?: number; max?: number; step?: number; default?: any; options?: { value: string; label: string }[] }
-  ) => {
-    if (type === 'curve' || type === 'gradient') {
-      const W = type === 'curve' ? TexCurveWidget : TexGradientWidget;
-      return (
-        <div key={key} className="insp-node-block">
-          <W
-            label={label}
-            value={String(val ?? '')}
-            onChange={(v) => updateParam(key, v)}
-          />
-        </div>
-      );
-    }
-    if (type === 'bool') {
-      return (
-        <label key={key} className="geo-insp-row">
-          <span>{label}</span>
-          <input
-            type="checkbox"
-            checked={Boolean(val)}
-            onChange={(e) => updateParam(key, e.target.checked)}
-          />
-        </label>
-      );
-    }
-    if (type === 'select') {
-      return (
-        <div key={key} className="geo-insp-row">
-          <span>{label}</span>
-          <select
-            className="tex-node-select"
-            style={{ width: 140 }}
-            value={String(val ?? meta.default ?? '')}
-            onChange={(e) => updateParam(key, e.target.value)}
-          >
-            {(meta.options || []).map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </div>
-      );
-    }
-    if (type === 'color') {
-      const hex = typeof val === 'string' && /^#[0-9a-f]{6}$/i.test(val) ? val : '#7a8a78';
-      return (
-        <div key={key} className="geo-insp-row">
-          <span>{label}</span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <input
-              type="color"
-              value={hex}
-              onChange={(e) => updateParam(key, e.target.value)}
-            />
-            {val && (
-              <button
-                type="button"
-                className="btn sm ghost"
-                style={{ padding: '1px 5px' }}
-                title="Reset color"
-                onClick={() => updateParam(key, '')}
-              >
-                ×
-              </button>
-            )}
-          </div>
-        </div>
-      );
-    }
-    if (type === 'string') {
-      return (
-        <div key={key} className="geo-insp-row">
-          <span>{label}</span>
-          <input
-            type="text"
-            className="insp-node-text"
-            value={String(val ?? '')}
-            onChange={(e) => updateParam(key, e.target.value)}
-          />
-        </div>
-      );
-    }
-    if (type === 'asset') {
-      return (
-        <div key={key} className="geo-insp-row">
-          <span>{label}</span>
-          <TexAssetSelect
-            className="tex-node-select"
-            label={label}
-            value={String(val || '')}
-            onChange={(v) => updateParam(key, v)}
-          />
-        </div>
-      );
-    }
-    if (type === 'texture') {
-      return (
-        <div key={key} className="geo-insp-row">
-          <span>{label}</span>
-          <select
-            className="tex-node-select"
-            style={{ width: 140 }}
-            value={String(val || '')}
-            onChange={(e) => updateParam(key, e.target.value)}
-          >
-            <option value="">Pick texture…</option>
-            {projectTextures.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      );
-    }
-    if (type === 'vec3') {
-      const vec: Vec3 = Array.isArray(val) && val.length >= 3
-        ? [Number(val[0]) || 0, Number(val[1]) || 0, Number(val[2]) || 0]
-        : [0, 0, 0];
-      return (
-        <div key={key} className="insp-node-block">
-          <div className="geo-studio-inp-hdr">
-            <span>{label}</span>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
-            {(['X', 'Y', 'Z'] as const).map((axis, i) => (
-              <input
-                key={axis}
-                type="number"
-                step={0.1}
-                className="insp-node-num"
-                aria-label={`${label} ${axis}`}
-                value={vec[i]}
-                onChange={(e) => {
-                  const next: Vec3 = [...vec] as Vec3;
-                  next[i] = Number(e.target.value) || 0;
-                  updateParam(key, next);
-                }}
-              />
-            ))}
-          </div>
-        </div>
-      );
-    }
-    // range | int
-    const min = meta.min ?? 0;
-    const max = meta.max ?? 10;
-    const step = meta.step ?? (type === 'int' ? 1 : 0.05);
-    const num = Number(val ?? meta.default ?? 0);
-    const safe = Number.isFinite(num) ? num : 0;
-    return (
-      <div key={key} className="geo-studio-inp">
-        <div className="geo-studio-inp-hdr">
-          <span>{label}</span>
-          <span className="mono">
-            {type === 'int' ? Math.round(safe) : safe.toFixed(Math.min(3, decOf(step)))}
-          </span>
-        </div>
-        <input
-          type="range"
-          min={min}
-          max={max}
-          step={step}
-          value={Math.max(min, Math.min(max, safe))}
-          onChange={(e) => {
-            const v = Number(e.target.value);
-            updateParam(key, type === 'int' ? Math.round(v) : v);
-          }}
-        />
-      </div>
-    );
-  };
 
   return (
     <div className="insp-node-pane">
@@ -298,9 +547,17 @@ export const StudioSelectedNodeTab: React.FC<NodeTabProps> = ({ graph, node }) =
       {def.params.length > 0 && (
         <div className="insp-node-section">
           <div className="insp-node-sec-title">Parameters</div>
-          {def.params.map((p) =>
-            renderField(p.key, p.label, p.type, node.data.params?.[p.key] ?? p.default, p)
-          )}
+          {def.params.map((p) => (
+            <GeoParamControlRow
+              key={p.key}
+              graph={graph}
+              node={node}
+              paramKey={p.key}
+              showPin
+              isPinned={pinnedKeys.has(p.key)}
+              onTogglePin={() => togglePinnedParam(graph, node, p.key)}
+            />
+          ))}
         </div>
       )}
 
@@ -309,36 +566,43 @@ export const StudioSelectedNodeTab: React.FC<NodeTabProps> = ({ graph, node }) =
           <div className="insp-node-sec-title">Input Defaults</div>
           {def.inputs
             .filter((inp) => !connected.has(inp.id) && inp.default !== undefined)
-            .map((inp) => {
-              const t: GeoParamDef['type'] =
-                inp.type === 'int'
-                  ? 'int'
-                  : inp.type === 'bool'
-                    ? 'bool'
-                    : inp.type === 'color'
-                      ? 'color'
-                      : inp.type === 'vector'
-                        ? 'vec3'
-                        : 'range';
-              return renderField(inp.id, inp.label, t, node.data.params?.[inp.id] ?? inp.default, inp);
-            })}
+            .map((inp) => (
+              <GeoParamControlRow
+                key={inp.id}
+                graph={graph}
+                node={node}
+                paramKey={inp.id}
+                showPin
+                isPinned={pinnedKeys.has(inp.id)}
+                onTogglePin={() => togglePinnedParam(graph, node, inp.id)}
+              />
+            ))}
         </div>
       )}
     </div>
   );
 };
 
+/* ----------------------------------------------------- Inputs & Pins Tab */
+
 interface InputsTabProps {
   graph: GeoGraphData;
 }
 
 export const StudioGraphInputsTab: React.FC<InputsTabProps> = ({ graph }) => {
+  const setSelectedGeoNodeId = useForgeStore((s) => s.setSelectedGeoNodeId);
   const [newLabel, setNewLabel] = useState('');
   const [newType, setNewType] = useState<GeoExposedInput['type']>('float');
   const exposed = graph.exposedInputs || [];
+  const pins = graph.pinnedParams || [];
+  const nodeMap = new Map(graph.nodes.map((n) => [n.id, n]));
 
   const updateExposed = (nextExp: GeoExposedInput[]) => {
     setGeoGraph({ ...graph, exposedInputs: nextExp }, { record: true, rebuild: true, external: true });
+  };
+
+  const updatePins = (nextPins: GeoPinnedParam[]) => {
+    setGeoGraph({ ...graph, pinnedParams: nextPins }, { record: true, rebuild: false, external: true });
   };
 
   const addInput = () => {
@@ -370,10 +634,73 @@ export const StudioGraphInputsTab: React.FC<InputsTabProps> = ({ graph }) => {
 
   return (
     <div className="insp-node-pane">
+      <div className="insp-node-section" style={{ borderTop: 0, paddingTop: 0 }}>
+        <div className="insp-node-sec-title">Pinned Asset Controls</div>
+        {pins.length === 0 ? (
+          <div className="insp-node-empty">
+            Click the pin icon on any parameter in the Node tab to promote it to the Asset Inspector.
+          </div>
+        ) : (
+          pins.map((pin) => {
+            const node = nodeMap.get(pin.nodeId);
+            const nodeLabel = node?.data.label || node?.data.nodeType || pin.nodeId;
+            return (
+              <div key={pin.id} className="insp-pin-row">
+                <div className="geo-insp-row">
+                  <button
+                    type="button"
+                    className="insp-pin-link"
+                    onClick={() => setSelectedGeoNodeId(pin.nodeId)}
+                    title="Select source node"
+                  >
+                    {nodeLabel} · <code>{pin.paramKey}</code>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn sm ghost"
+                    style={{ padding: '1px 5px' }}
+                    onClick={() => updatePins(pins.filter((p) => p.id !== pin.id))}
+                    title="Unpin"
+                  >
+                    ×
+                  </button>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
+                  <input
+                    type="text"
+                    className="insp-node-text"
+                    aria-label="Pinned section"
+                    placeholder="Section"
+                    value={pin.section}
+                    onChange={(e) =>
+                      updatePins(
+                        pins.map((p) => (p.id === pin.id ? { ...p, section: e.target.value } : p))
+                      )
+                    }
+                  />
+                  <input
+                    type="text"
+                    className="insp-node-text"
+                    aria-label="Pinned label"
+                    placeholder="Label (auto)"
+                    value={pin.label || ''}
+                    onChange={(e) =>
+                      updatePins(
+                        pins.map((p) => (p.id === pin.id ? { ...p, label: e.target.value || undefined } : p))
+                      )
+                    }
+                  />
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
       <div className="insp-node-section">
-        <div className="insp-node-sec-title">Exposed Asset Inputs</div>
+        <div className="insp-node-sec-title">Exposed Group Inputs</div>
         {exposed.length === 0 ? (
-          <div className="insp-node-empty">No exposed inputs yet. Add one below to pin controls to the Asset tab.</div>
+          <div className="insp-node-empty">No exposed inputs yet. Add one below to wire via Group Input.</div>
         ) : (
           exposed.map((inp) => {
             const raw = P.geoInputs?.[inp.id] !== undefined ? P.geoInputs[inp.id] : inp.default;
@@ -431,7 +758,7 @@ export const StudioGraphInputsTab: React.FC<InputsTabProps> = ({ graph }) => {
       </div>
 
       <div className="insp-node-section">
-        <div className="insp-node-sec-title">Add Input</div>
+        <div className="insp-node-sec-title">Add Group Input</div>
         <div style={{ display: 'flex', gap: 6 }}>
           <input
             type="text"
