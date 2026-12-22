@@ -32,8 +32,10 @@ import {
   GEO_TEMPLATES,
   getGeoNodeDef,
   loadGeoGroupLibrary,
+  removeGeoGroupFromLibrary,
   saveGeoGroupToLibrary,
   SOCKET_COLORS,
+  ungroupGeoNode,
   type GeoExposedInput,
   type GeoGraphData,
   type GeoGraphEdge,
@@ -49,6 +51,7 @@ import {
   getGeoGraphRev,
   getGeoPreviewNodeId,
   getLastGeoEval,
+  lib,
   P,
   promoteActiveAssetToModularGraph,
   setGeoGraph,
@@ -159,6 +162,71 @@ interface PendingConn {
   socketType: GeoSocketType;
 }
 
+interface GroupEditFrame {
+  groupNodeId: string;
+  group: GeoGroupDef;
+  parentNodes: GeoFlowNode[];
+  parentEdges: Edge[];
+  parentExposed: GeoExposedInput[];
+  parentPinned: GeoPinnedParam[];
+}
+
+const SUB_IN_ID = '__sub_in';
+const SUB_OUT_ID = '__sub_out';
+
+function buildSubgraphCanvas(grp: GeoGroupDef): { nodes: GeoFlowNode[]; edges: Edge[] } {
+  const innerNodes = fromGraphNodes(grp.nodes || []);
+  let minX = 0;
+  let maxX = 240;
+  let avgY = 120;
+  if (innerNodes.length > 0) {
+    minX = Math.min(...innerNodes.map((n) => n.position.x));
+    maxX = Math.max(...innerNodes.map((n) => n.position.x));
+    avgY = innerNodes.reduce((s, n) => s + n.position.y, 0) / innerNodes.length;
+  }
+  const clonedGrp: GeoGroupDef = JSON.parse(JSON.stringify(grp));
+  const boundaryNodes: GeoFlowNode[] = [];
+  const boundaryEdges: Edge[] = [];
+  if (grp.inputs.length > 0) {
+    boundaryNodes.push({
+      id: SUB_IN_ID,
+      type: 'geoNode',
+      position: { x: minX - 250, y: avgY },
+      data: { nodeType: 'subgraph_in', label: 'Group Inputs', params: {}, group: clonedGrp },
+    });
+    for (const gi of grp.inputs) {
+      boundaryEdges.push({
+        id: `__sin_${gi.id}`,
+        source: SUB_IN_ID,
+        sourceHandle: gi.id,
+        target: gi.nodeId,
+        targetHandle: gi.port,
+      });
+    }
+  }
+  if (grp.outputs.length > 0) {
+    boundaryNodes.push({
+      id: SUB_OUT_ID,
+      type: 'geoNode',
+      position: { x: maxX + 280, y: avgY },
+      data: { nodeType: 'subgraph_out', label: 'Group Outputs', params: {}, group: clonedGrp },
+    });
+    for (const go of grp.outputs) {
+      boundaryEdges.push({
+        id: `__sout_${go.id}`,
+        source: go.nodeId,
+        sourceHandle: go.port,
+        target: SUB_OUT_ID,
+        targetHandle: go.id,
+      });
+    }
+  }
+  const allNodes = [...boundaryNodes, ...innerNodes];
+  const innerEdges = (grp.edges || []).map((e) => ({ ...e }));
+  const allEdges = styleEdges([...boundaryEdges, ...innerEdges], allNodes, []);
+  return { nodes: allNodes, edges: allEdges };
+}
+
 function getCurrentPresetName(): string {
   if (P.mode === 'rock') return uiState.rockPreset;
   if (P.mode === 'bush') return uiState.bushPreset;
@@ -195,7 +263,8 @@ const StudioNodeGraphInner: React.FC = () => {
   const isPreviewMode = P.mode !== 'nodes';
   const presetName = getCurrentPresetName();
   const geoRev = getGeoGraphRev();
-  const syncKey = `${ed.id || 'draft'}:${P.mode}:${geoRev}:${isPreviewMode ? `${presetName}:${P.style}` : ''}`;
+  const assetKey = `${ed.id || 'draft'}:${P.mode}`;
+  const syncKey = `${assetKey}:${geoRev}:${isPreviewMode ? `${presetName}:${P.style}` : ''}`;
 
   const [nodes, setNodes] = useState<GeoFlowNode[]>(() => {
     const snap = resolveGraphSnapshot();
@@ -217,7 +286,11 @@ const StudioNodeGraphInner: React.FC = () => {
     const snap = resolveGraphSnapshot();
     return JSON.parse(JSON.stringify(snap.pinnedParams || []));
   });
-  const [groupLib, setGroupLib] = useState<GeoGroupDef[]>(() => loadGeoGroupLibrary());
+  const [groupLib, setGroupLib] = useState<GeoGroupDef[]>(() =>
+    loadGeoGroupLibrary(lib.projectId || 'default')
+  );
+  const [groupEditStack, setGroupEditStack] = useState<GroupEditFrame[]>([]);
+  const [groupPrompt, setGroupPrompt] = useState<{ name: string; selectedIds: string[] } | null>(null);
 
   const [addMenu, setAddMenu] = useState<{
     x: number;
@@ -234,12 +307,23 @@ const StudioNodeGraphInner: React.FC = () => {
   const edgesRef = useRef<Edge[]>(edges);
   const exposedRef = useRef<GeoExposedInput[]>(exposedInputs);
   const pinnedRef = useRef<GeoPinnedParam[]>(pinnedParams);
+  const groupEditStackRef = useRef<GroupEditFrame[]>(groupEditStack);
+  const lastAssetKeyRef = useRef<string>(assetKey);
   const graphKindRef = useRef<GeoGraphData['kind']>(resolveGraphSnapshot().kind);
   const lastSyncKeyRef = useRef<string>(syncKey);
   nodesRef.current = nodes;
   edgesRef.current = edges;
   exposedRef.current = exposedInputs;
   pinnedRef.current = pinnedParams;
+  groupEditStackRef.current = groupEditStack;
+
+  // Keep project-scoped Node Group library synced
+  useEffect(() => {
+    const refresh = () => setGroupLib(loadGeoGroupLibrary(lib.projectId || 'default'));
+    refresh();
+    window.addEventListener('jforge:geo-groups-changed', refresh);
+    return () => window.removeEventListener('jforge:geo-groups-changed', refresh);
+  }, [version]);
 
   useEffect(() => {
     setAddFocusIdx(0);
@@ -249,6 +333,17 @@ const StudioNodeGraphInner: React.FC = () => {
   useEffect(() => {
     if (syncKey === lastSyncKeyRef.current) return;
     lastSyncKeyRef.current = syncKey;
+    const assetChanged = assetKey !== lastAssetKeyRef.current;
+    lastAssetKeyRef.current = assetKey;
+    if (!assetChanged) {
+      if (groupEditStackRef.current.length > 0) {
+        return;
+      }
+    } else if (groupEditStackRef.current.length > 0) {
+      groupEditStackRef.current = [];
+      setGroupEditStack([]);
+      setGroupPrompt(null);
+    }
     const snap = resolveGraphSnapshot();
     graphKindRef.current = snap.kind;
     const prevIds = nodesRef.current.map((n) => n.id).sort().join(',');
@@ -273,7 +368,7 @@ const StudioNodeGraphInner: React.FC = () => {
         }
       });
     }
-  }, [syncKey, rf]);
+  }, [syncKey, assetKey, rf]);
 
   // Fit view nicely on first mount
   useEffect(() => {
@@ -313,6 +408,94 @@ const StudioNodeGraphInner: React.FC = () => {
     };
   }, [addMenu, ctxMenu]);
 
+  const spliceSubgraphToRoot = useCallback(
+    (
+      nextNodes: GeoFlowNode[],
+      nextEdges: Edge[],
+      overrideName?: string
+    ): { rootData: GeoGraphData; updatedGroup: GeoGroupDef; nextStack: GroupEditFrame[] } | null => {
+      const curStack = groupEditStackRef.current;
+      if (curStack.length === 0) return null;
+      const top = curStack[curStack.length - 1];
+      const innerNodes = nextNodes.filter((n) => n.id !== SUB_IN_ID && n.id !== SUB_OUT_ID);
+      const innerEdges = nextEdges.filter((e) => e.source !== SUB_IN_ID && e.target !== SUB_OUT_ID);
+      const aliveIds = new Set(innerNodes.map((n) => n.id));
+
+      const nextInputs = top.group.inputs.map((gi) => {
+        const edge = nextEdges.find(
+          (e) => e.source === SUB_IN_ID && e.sourceHandle === gi.id && aliveIds.has(e.target)
+        );
+        if (edge) return { ...gi, nodeId: edge.target, port: edge.targetHandle || gi.port };
+        return gi;
+      });
+      const nextOutputs = top.group.outputs.map((go) => {
+        const edge = nextEdges.find(
+          (e) => e.target === SUB_OUT_ID && e.targetHandle === go.id && aliveIds.has(e.source)
+        );
+        if (edge) return { ...go, nodeId: edge.source, port: edge.sourceHandle || go.port };
+        return go;
+      });
+
+      const updatedGroup: GeoGroupDef = {
+        ...top.group,
+        name: overrideName !== undefined ? overrideName : top.group.name,
+        nodes: toGraphNodes(innerNodes),
+        edges: toGraphEdges(innerEdges),
+        inputs: nextInputs,
+        outputs: nextOutputs,
+      };
+
+      const nextStack = curStack.map((f) => ({ ...f }));
+      let childGroup: GeoGroupDef = updatedGroup;
+      let childNodeId = top.groupNodeId;
+
+      for (let i = nextStack.length - 1; i >= 0; i--) {
+        const frame = nextStack[i];
+        const updatedParents = frame.parentNodes.map((n) => {
+          if (n.id === childNodeId || (n.data.nodeType === 'geo_group' && n.data.group?.id === childGroup.id)) {
+            return {
+              ...n,
+              data: {
+                ...n.data,
+                label: childGroup.name,
+                group: JSON.parse(JSON.stringify(childGroup)),
+              },
+            };
+          }
+          return n;
+        });
+        frame.parentNodes = updatedParents;
+        if (i === nextStack.length - 1) {
+          frame.group = updatedGroup;
+        }
+        if (i > 0) {
+          const prevFrame = nextStack[i - 1];
+          const prevInner = updatedParents.filter((n) => n.id !== SUB_IN_ID && n.id !== SUB_OUT_ID);
+          childGroup = {
+            ...frame.group,
+            nodes: toGraphNodes(prevInner),
+          };
+          childNodeId = prevFrame.groupNodeId;
+        }
+      }
+
+      groupEditStackRef.current = nextStack;
+      setGroupEditStack(nextStack);
+
+      const rootFrame = nextStack[0];
+      const styledRootEdges = styleEdges(rootFrame.parentEdges, rootFrame.parentNodes, rootFrame.parentExposed);
+      const rootData: GeoGraphData = {
+        ...(graphKindRef.current ? { kind: graphKindRef.current } : {}),
+        nodes: toGraphNodes(rootFrame.parentNodes),
+        edges: toGraphEdges(styledRootEdges),
+        exposedInputs: rootFrame.parentExposed,
+        pinnedParams: rootFrame.parentPinned,
+      };
+      return { rootData, updatedGroup, nextStack };
+    },
+    []
+  );
+
   const commitGraph = useCallback(
     (
       nextNodes: GeoFlowNode[],
@@ -323,6 +506,28 @@ const StudioNodeGraphInner: React.FC = () => {
       const styled = styleEdges(nextEdges, nextNodes, nextExp);
       setNodes(nextNodes);
       setEdges(styled);
+
+      if (groupEditStackRef.current.length > 0) {
+        const spliced = spliceSubgraphToRoot(nextNodes, styled);
+        if (!spliced) return;
+        const { rootData, updatedGroup } = spliced;
+        const pushSub = () => {
+          saveGeoGroupToLibrary(updatedGroup);
+          if (P.mode !== 'nodes' || opts.forcePromote) {
+            promoteActiveAssetToModularGraph(rootData);
+          } else {
+            setGeoGraph(rootData, { record: true, rebuild: true });
+          }
+        };
+        window.clearTimeout(commitTimerRef.current);
+        if (opts.debounce && P.mode === 'nodes' && !opts.forcePromote) {
+          commitTimerRef.current = window.setTimeout(pushSub, 60);
+        } else {
+          pushSub();
+        }
+        return;
+      }
+
       setExposedInputs(nextExp);
 
       const aliveNodeIds = new Set(nextNodes.map((n) => n.id));
@@ -352,7 +557,7 @@ const StudioNodeGraphInner: React.FC = () => {
         push();
       }
     },
-    []
+    [spliceSubgraphToRoot]
   );
 
   // Sync Shift+A shortcut to open Add Node menu at pointer (or center of graph pane)
@@ -399,7 +604,14 @@ const StudioNodeGraphInner: React.FC = () => {
   const onNodesChange: OnNodesChange<GeoFlowNode> = useCallback(
     (changes) => {
       const protectedIds = new Set(
-        nodesRef.current.filter((n) => n.data.nodeType === 'group_output').map((n) => n.id)
+        nodesRef.current
+          .filter(
+            (n) =>
+              n.data.nodeType === 'group_output' ||
+              n.data.nodeType === 'subgraph_in' ||
+              n.data.nodeType === 'subgraph_out'
+          )
+          .map((n) => n.id)
       );
       for (const id of protectedIds) {
         const nc = changes.getForNode(id);
@@ -419,16 +631,24 @@ const StudioNodeGraphInner: React.FC = () => {
       } else {
         setNodes(next);
         if (dragEnded && P.mode === 'nodes') {
-          setGeoGraph(
-            {
-              ...(graphKindRef.current ? { kind: graphKindRef.current } : {}),
-              nodes: toGraphNodes(next),
-              edges: toGraphEdges(edgesRef.current),
-              exposedInputs: exposedRef.current,
-              pinnedParams: pinnedRef.current,
-            },
-            { record: false, rebuild: false, silent: true }
-          );
+          if (groupEditStackRef.current.length > 0) {
+            const spliced = spliceSubgraphToRoot(next, edgesRef.current);
+            if (spliced) {
+              saveGeoGroupToLibrary(spliced.updatedGroup);
+              setGeoGraph(spliced.rootData, { record: false, rebuild: false, silent: true });
+            }
+          } else {
+            setGeoGraph(
+              {
+                ...(graphKindRef.current ? { kind: graphKindRef.current } : {}),
+                nodes: toGraphNodes(next),
+                edges: toGraphEdges(edgesRef.current),
+                exposedInputs: exposedRef.current,
+                pinnedParams: pinnedRef.current,
+              },
+              { record: false, rebuild: false, silent: true }
+            );
+          }
         }
       }
       const selChange = changes.getByType('select').find((c) => c.selected);
@@ -436,7 +656,7 @@ const StudioNodeGraphInner: React.FC = () => {
         setSelectedGeoNodeId(selChange.id);
       }
     },
-    [commitGraph, setSelectedGeoNodeId]
+    [commitGraph, setSelectedGeoNodeId, spliceSubgraphToRoot]
   );
 
   const onEdgesChange: OnEdgesChange<Edge> = useCallback(
@@ -454,7 +674,12 @@ const StudioNodeGraphInner: React.FC = () => {
 
   const onBeforeDelete: OnBeforeDelete<GeoFlowNode, Edge> = useCallback(async ({ nodes: delNodes, edges: delEdges }) => {
     return {
-      nodes: delNodes.filter((n) => n.data.nodeType !== 'group_output'),
+      nodes: delNodes.filter(
+        (n) =>
+          n.data.nodeType !== 'group_output' &&
+          n.data.nodeType !== 'subgraph_in' &&
+          n.data.nodeType !== 'subgraph_out'
+      ),
       edges: delEdges,
     };
   }, []);
@@ -610,6 +835,81 @@ const StudioNodeGraphInner: React.FC = () => {
     [addMenu, commitGraph, rf, setSelectedGeoNodeId]
   );
 
+  const handleEnterGroup = useCallback(
+    (nodeId: string) => {
+      const target = nodesRef.current.find((n) => n.id === nodeId);
+      if (!target || target.data.nodeType !== 'geo_group' || !target.data.group) return;
+      const clonedGrp: GeoGroupDef = JSON.parse(JSON.stringify(target.data.group));
+      const frame: GroupEditFrame = {
+        groupNodeId: nodeId,
+        group: clonedGrp,
+        parentNodes: nodesRef.current,
+        parentEdges: edgesRef.current,
+        parentExposed: exposedRef.current,
+        parentPinned: pinnedRef.current,
+      };
+      const nextStack = [...groupEditStackRef.current, frame];
+      groupEditStackRef.current = nextStack;
+      setGroupEditStack(nextStack);
+      setGroupPrompt(null);
+      setCtxMenu(null);
+      setAddMenu(null);
+      setSelectedGeoNodeId(null);
+      const sub = buildSubgraphCanvas(clonedGrp);
+      setNodes(sub.nodes);
+      setEdges(sub.edges);
+      window.requestAnimationFrame(() => {
+        try {
+          void rf.fitView({ padding: 0.22, duration: 180 });
+        } catch {
+          /* ignore */
+        }
+      });
+    },
+    [rf, setSelectedGeoNodeId]
+  );
+
+  const handleExitToLevel = useCallback(
+    (level: number) => {
+      const stack = groupEditStackRef.current;
+      if (stack.length === 0) return;
+      const safeLevel = Math.max(0, Math.min(stack.length - 1, level));
+      const targetFrame = stack[safeLevel];
+      const nextStack = stack.slice(0, safeLevel);
+      groupEditStackRef.current = nextStack;
+      setGroupEditStack(nextStack);
+      setGroupPrompt(null);
+      setCtxMenu(null);
+      setAddMenu(null);
+      setSelectedGeoNodeId(null);
+      setNodes(targetFrame.parentNodes);
+      setEdges(styleEdges(targetFrame.parentEdges, targetFrame.parentNodes, targetFrame.parentExposed));
+      if (safeLevel === 0) {
+        setExposedInputs(targetFrame.parentExposed);
+        setPinnedParams(targetFrame.parentPinned);
+      }
+      window.requestAnimationFrame(() => {
+        try {
+          void rf.fitView({ padding: 0.2, duration: 180 });
+        } catch {
+          /* ignore */
+        }
+      });
+    },
+    [rf, setSelectedGeoNodeId]
+  );
+
+  const handleRenameActiveGroup = useCallback(
+    (nextName: string) => {
+      if (groupEditStackRef.current.length === 0) return;
+      const spliced = spliceSubgraphToRoot(nodesRef.current, edgesRef.current, nextName);
+      if (!spliced) return;
+      saveGeoGroupToLibrary(spliced.updatedGroup);
+      setGeoGraph(spliced.rootData, { record: false, rebuild: false, silent: true });
+    },
+    [spliceSubgraphToRoot]
+  );
+
   const nodeActions = useMemo(
     () => ({
       onParamChange(nodeId: string, key: string, value: any) {
@@ -621,6 +921,7 @@ const StudioNodeGraphInner: React.FC = () => {
         commitGraph(nextNodes, edgesRef.current, exposedRef.current, { debounce: true });
       },
       onPreviewNode(nodeId: string) {
+        if (groupEditStackRef.current.length > 0) return;
         const cur = getGeoPreviewNodeId();
         if (P.mode !== 'nodes') {
           promoteActiveAssetToModularGraph({
@@ -638,9 +939,40 @@ const StudioNodeGraphInner: React.FC = () => {
         );
         commitGraph(nextNodes, edgesRef.current);
       },
+      onEnterGroup(nodeId: string) {
+        handleEnterGroup(nodeId);
+      },
     }),
-    [commitGraph]
+    [commitGraph, handleEnterGroup]
   );
+
+  // Listen for "+ Add" clicks from StudioSidebar Node Groups section
+  useEffect(() => {
+    const onInsertGroup = (e: Event) => {
+      const grpId = (e as CustomEvent<{ groupId?: string }>).detail?.groupId;
+      if (!grpId) return;
+      const grp = loadGeoGroupLibrary(lib.projectId || 'default').find((g) => g.id === grpId);
+      if (!grp) return;
+      const wrap = wrapRef.current;
+      const rect = wrap?.getBoundingClientRect();
+      const flowPos =
+        rect && rect.width > 10 && rect.height > 10
+          ? rf.screenToFlowPosition({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
+          : { x: 140, y: 120 };
+      const created = createGeoNode('geo_group', flowPos, { group: grp, label: grp.name });
+      const fn: GeoFlowNode = {
+        id: created.id,
+        type: 'geoNode',
+        position: created.position,
+        data: { ...created.data },
+        selected: true,
+      };
+      setSelectedGeoNodeId(fn.id);
+      commitGraph([...nodesRef.current.map((n) => ({ ...n, selected: false })), fn], edgesRef.current);
+    };
+    window.addEventListener('jforge:insert-geo-group', onInsertGroup);
+    return () => window.removeEventListener('jforge:insert-geo-group', onInsertGroup);
+  }, [commitGraph, rf, setSelectedGeoNodeId]);
 
   const handleAutoLayout = useCallback(() => {
     const laidOut = autoLayoutGeoGraph(
@@ -657,31 +989,75 @@ const StudioNodeGraphInner: React.FC = () => {
   }, [commitGraph, rf]);
 
   const handleGroupSelected = useCallback(() => {
-    const selectedIds = new Set(nodesRef.current.filter((n) => n.selected).map((n) => n.id));
-    if (selectedIds.size === 0) {
+    const selectedIds = nodesRef.current
+      .filter(
+        (n) =>
+          n.selected &&
+          n.data.nodeType !== 'group_output' &&
+          n.data.nodeType !== 'group_input' &&
+          n.data.nodeType !== 'subgraph_in' &&
+          n.data.nodeType !== 'subgraph_out'
+      )
+      .map((n) => n.id);
+    if (selectedIds.length === 0) {
       showInfo('Select one or more nodes to group.', 2000);
       return;
     }
+    const existing = loadGeoGroupLibrary(lib.projectId || 'default');
+    setGroupPrompt({ name: `Group ${existing.length + 1}`, selectedIds });
+  }, []);
+
+  const handleConfirmGroup = useCallback(() => {
+    if (!groupPrompt) return;
+    const cleanName = groupPrompt.name.trim() || 'Node Group';
     const res = buildGeoGroupFromSelection(
-      'Node Group',
+      cleanName,
       toGraphNodes(nodesRef.current),
       toGraphEdges(edgesRef.current),
-      selectedIds
+      new Set(groupPrompt.selectedIds),
+      lib.projectId || 'default'
     );
+    setGroupPrompt(null);
     if (!res) return;
     if (res.groupNode.data.group) {
       saveGeoGroupToLibrary(res.groupNode.data.group);
-      setGroupLib(loadGeoGroupLibrary());
+      setGroupLib(loadGeoGroupLibrary(lib.projectId || 'default'));
     }
-    const nextNodes = fromGraphNodes(res.nextNodes);
+    const nextNodes = fromGraphNodes(res.nextNodes).map((n) => ({
+      ...n,
+      selected: n.id === res.groupNode.id,
+    }));
     const nextEdges = res.nextEdges.map((e) => ({ ...e }));
+    setSelectedGeoNodeId(res.groupNode.id);
     commitGraph(nextNodes, nextEdges);
-  }, [commitGraph]);
+  }, [commitGraph, groupPrompt, setSelectedGeoNodeId]);
+
+  const handleUngroupNode = useCallback(
+    (nodeId: string) => {
+      const res = ungroupGeoNode(
+        nodeId,
+        toGraphNodes(nodesRef.current),
+        toGraphEdges(edgesRef.current)
+      );
+      setCtxMenu(null);
+      if (!res) return;
+      if (selectedGeoNodeId === nodeId) setSelectedGeoNodeId(null);
+      commitGraph(fromGraphNodes(res.nextNodes), res.nextEdges.map((e) => ({ ...e })));
+    },
+    [commitGraph, selectedGeoNodeId, setSelectedGeoNodeId]
+  );
 
   const handleDuplicateNode = useCallback(
     (nodeId: string) => {
       const orig = nodesRef.current.find((n) => n.id === nodeId);
-      if (!orig || orig.data.nodeType === 'group_output') return;
+      if (
+        !orig ||
+        orig.data.nodeType === 'group_output' ||
+        orig.data.nodeType === 'subgraph_in' ||
+        orig.data.nodeType === 'subgraph_out'
+      ) {
+        return;
+      }
       const dup = createGeoNode(
         orig.data.nodeType,
         { x: orig.position.x + 36, y: orig.position.y + 36 },
@@ -708,7 +1084,14 @@ const StudioNodeGraphInner: React.FC = () => {
   const handleDeleteNode = useCallback(
     (nodeId: string) => {
       const target = nodesRef.current.find((n) => n.id === nodeId);
-      if (!target || target.data.nodeType === 'group_output') return;
+      if (
+        !target ||
+        target.data.nodeType === 'group_output' ||
+        target.data.nodeType === 'subgraph_in' ||
+        target.data.nodeType === 'subgraph_out'
+      ) {
+        return;
+      }
       const nextNodes = nodesRef.current.filter((n) => n.id !== nodeId);
       const nextEdges = edgesRef.current.filter((e) => e.source !== nodeId && e.target !== nodeId);
       if (selectedGeoNodeId === nodeId) setSelectedGeoNodeId(null);
@@ -824,6 +1207,10 @@ const StudioNodeGraphInner: React.FC = () => {
           onChange={(e) => {
             const v = e.target.value;
             if (!v) return;
+            if (groupEditStackRef.current.length > 0) {
+              groupEditStackRef.current = [];
+              setGroupEditStack([]);
+            }
             if (P.mode !== 'nodes') {
               const fn = GEO_TEMPLATES[v];
               if (fn) promoteActiveAssetToModularGraph(fn(), v);
@@ -843,9 +1230,36 @@ const StudioNodeGraphInner: React.FC = () => {
         <button type="button" className="btn sm ghost" onClick={handleAutoLayout} title="Auto-arrange nodes">
           Layout
         </button>
-        <button type="button" className="btn sm ghost" onClick={handleGroupSelected} title="Group selected nodes">
-          Group
-        </button>
+        {groupPrompt ? (
+          <div className="studio-group-prompt">
+            <input
+              type="text"
+              autoFocus
+              aria-label="Node group name"
+              value={groupPrompt.name}
+              onChange={(e) => setGroupPrompt((prev) => (prev ? { ...prev, name: e.target.value } : null))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleConfirmGroup();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setGroupPrompt(null);
+                }
+              }}
+            />
+            <button type="button" className="btn sm accent" onClick={handleConfirmGroup}>
+              Create
+            </button>
+            <button type="button" className="btn sm ghost" onClick={() => setGroupPrompt(null)}>
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <button type="button" className="btn sm ghost" onClick={handleGroupSelected} title="Group selected nodes">
+            Group
+          </button>
+        )}
         <button
           type="button"
           className="btn sm ghost"
@@ -855,7 +1269,7 @@ const StudioNodeGraphInner: React.FC = () => {
           Fit
         </button>
 
-        {activePreviewId && (
+        {activePreviewId && groupEditStack.length === 0 && (
           <button
             type="button"
             className="btn sm"
@@ -893,7 +1307,91 @@ const StudioNodeGraphInner: React.FC = () => {
         )}
       </div>
 
-      <div className="studio-node-canvas">
+      {groupEditStack.length > 0 && (
+        <div className="studio-node-crumbs" role="navigation" aria-label="Subgraph breadcrumb">
+          <button type="button" className="studio-crumb-btn" onClick={() => handleExitToLevel(0)}>
+            Root
+          </button>
+          {groupEditStack.map((frame, i) => {
+            const isLast = i === groupEditStack.length - 1;
+            return (
+              <React.Fragment key={`${frame.groupNodeId}_${i}`}>
+                <span className="studio-crumb-sep">›</span>
+                {isLast ? (
+                  <input
+                    type="text"
+                    className="studio-crumb-name"
+                    aria-label="Edit active group name"
+                    value={frame.group.name}
+                    onChange={(e) => handleRenameActiveGroup(e.target.value)}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    className="studio-crumb-btn"
+                    onClick={() => handleExitToLevel(i + 1)}
+                  >
+                    {frame.group.name}
+                  </button>
+                )}
+              </React.Fragment>
+            );
+          })}
+          <div className="grow" />
+          <button
+            type="button"
+            className="btn sm"
+            onClick={() => handleExitToLevel(groupEditStack.length - 1)}
+          >
+            ← Done
+          </button>
+        </div>
+      )}
+
+      <div
+        className="studio-node-canvas"
+        onDragOver={(e) => {
+          if (
+            e.dataTransfer.types.includes('application/x-jforge-group') ||
+            e.dataTransfer.types.includes('application/x-jforge-asset')
+          ) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'copy';
+          }
+        }}
+        onDrop={(e) => {
+          const grpId = e.dataTransfer.getData('application/x-jforge-group');
+          const assetId = e.dataTransfer.getData('application/x-jforge-asset');
+          if (!grpId && !assetId) return;
+          e.preventDefault();
+          const flowPos = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+          if (grpId) {
+            const grp = loadGeoGroupLibrary(lib.projectId || 'default').find((g) => g.id === grpId);
+            if (!grp) return;
+            const created = createGeoNode('geo_group', flowPos, { group: grp, label: grp.name });
+            const fn: GeoFlowNode = {
+              id: created.id,
+              type: 'geoNode',
+              position: created.position,
+              data: { ...created.data },
+              selected: true,
+            };
+            setSelectedGeoNodeId(fn.id);
+            commitGraph([...nodesRef.current.map((n) => ({ ...n, selected: false })), fn], edgesRef.current);
+          } else if (assetId) {
+            const created = createGeoNode('library_asset', flowPos, { params: { assetId } });
+            const fn: GeoFlowNode = {
+              id: created.id,
+              type: 'geoNode',
+              position: created.position,
+              data: { ...created.data },
+              selected: true,
+            };
+            setSelectedGeoNodeId(fn.id);
+            commitGraph([...nodesRef.current.map((n) => ({ ...n, selected: false })), fn], edgesRef.current);
+          }
+        }}
+      >
         <GeoNodeActionsContext.Provider value={nodeActions}>
           <ReactFlow
             nodes={displayNodes}
@@ -907,6 +1405,9 @@ const StudioNodeGraphInner: React.FC = () => {
             onConnectEnd={onConnectEnd}
             isValidConnection={isValidConnection}
             onNodeClick={(_evt, node) => setSelectedGeoNodeId(node.id)}
+            onNodeDoubleClick={(_evt, node) => {
+              if (node.data.nodeType === 'geo_group') handleEnterGroup(node.id);
+            }}
             onPaneClick={() => setSelectedGeoNodeId(null)}
             onPaneContextMenu={(evt) => {
               evt.preventDefault();
@@ -925,7 +1426,7 @@ const StudioNodeGraphInner: React.FC = () => {
               setSelectedGeoNodeId(node.id);
               setCtxMenu({
                 x: Math.min(window.innerWidth - 180, evt.clientX),
-                y: Math.min(window.innerHeight - 160, evt.clientY),
+                y: Math.min(window.innerHeight - 180, evt.clientY),
                 nodeId: node.id,
               });
             }}
@@ -933,6 +1434,7 @@ const StudioNodeGraphInner: React.FC = () => {
             minZoom={0.18}
             maxZoom={2.2}
             proOptions={{ hideAttribution: true }}
+            multiSelectionKeyCode={['Shift', 'Meta', 'Control']}
             deleteKeyCode={['Backspace', 'Delete']}
           >
             <Background variant={BackgroundVariant.Dots} gap={18} size={1.2} color="#2c3138" />
@@ -1045,34 +1547,48 @@ const StudioNodeGraphInner: React.FC = () => {
         );
       })()}
 
-      {ctxMenu && (
-        <div className="menu geo-ctx-menu" style={{ position: 'fixed', left: ctxMenu.x, top: ctxMenu.y }}>
-          <button
-            type="button"
-            onClick={() => {
-              nodeActions.onPreviewNode(ctxMenu.nodeId);
-              setCtxMenu(null);
-            }}
-          >
-            {activePreviewId === ctxMenu.nodeId ? 'Stop previewing' : 'Preview in Viewport'}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              nodeActions.onToggleMute(ctxMenu.nodeId);
-              setCtxMenu(null);
-            }}
-          >
-            Mute / Unmute
-          </button>
-          <button type="button" onClick={() => handleDuplicateNode(ctxMenu.nodeId)}>
-            Duplicate
-          </button>
-          <button type="button" className="danger" onClick={() => handleDeleteNode(ctxMenu.nodeId)}>
-            Delete
-          </button>
-        </div>
-      )}
+      {ctxMenu && (() => {
+        const ctxNode = nodesRef.current.find((n) => n.id === ctxMenu.nodeId);
+        const isGroupNode = ctxNode?.data.nodeType === 'geo_group';
+        return (
+          <div className="menu geo-ctx-menu" style={{ position: 'fixed', left: ctxMenu.x, top: ctxMenu.y }}>
+            {isGroupNode && (
+              <>
+                <button type="button" onClick={() => handleEnterGroup(ctxMenu.nodeId)}>
+                  Edit Group Inside
+                </button>
+                <button type="button" onClick={() => handleUngroupNode(ctxMenu.nodeId)}>
+                  Ungroup
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                nodeActions.onPreviewNode(ctxMenu.nodeId);
+                setCtxMenu(null);
+              }}
+            >
+              {activePreviewId === ctxMenu.nodeId ? 'Stop previewing' : 'Preview in Viewport'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                nodeActions.onToggleMute(ctxMenu.nodeId);
+                setCtxMenu(null);
+              }}
+            >
+              Mute / Unmute
+            </button>
+            <button type="button" onClick={() => handleDuplicateNode(ctxMenu.nodeId)}>
+              Duplicate
+            </button>
+            <button type="button" className="danger" onClick={() => handleDeleteNode(ctxMenu.nodeId)}>
+              Delete
+            </button>
+          </div>
+        );
+      })()}
     </div>
   );
 };

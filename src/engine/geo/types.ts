@@ -234,6 +234,7 @@ export interface GeoExposedInput {
 export interface GeoGroupDef {
   id: string;
   name: string;
+  projectId?: string;
   nodes: GeoGraphNode[];
   edges: GeoGraphEdge[];
   inputs: { id: string; label: string; type: GeoSocketType; nodeId: string; port: string; default?: any }[];

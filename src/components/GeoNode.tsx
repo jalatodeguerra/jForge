@@ -30,6 +30,7 @@ export interface GeoNodeActions {
   onParamChange: (nodeId: string, key: string, value: any) => void;
   onPreviewNode: (nodeId: string) => void;
   onToggleMute: (nodeId: string) => void;
+  onEnterGroup?: (nodeId: string) => void;
 }
 
 export const GeoNodeActionsContext = React.createContext<GeoNodeActions | null>(null);
@@ -109,6 +110,7 @@ export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selec
 
   const isOutput = data.nodeType === 'group_output';
   const isGroupInput = data.nodeType === 'group_input';
+  const isSubBoundary = data.nodeType === 'subgraph_in' || data.nodeType === 'subgraph_out';
   const accent = GEO_CATEGORY_COLORS[def.category] || '#00D6A3';
   const title = data.label || def.label;
   const connectedSet = new Set(data.connectedInputs || []);
@@ -123,13 +125,15 @@ export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selec
     : def.outputs;
 
   const canPreview =
-    outputs.some(
+    !isSubBoundary &&
+    (outputs.some(
       (o) =>
         o.type === 'geometry' ||
         o.type === 'skeleton' ||
         o.type === 'image' ||
         o.type === 'material'
-    ) || data.nodeType === 'viewer';
+    ) ||
+      data.nodeType === 'viewer');
 
   const setActiveNodeEditor = useForgeStore((s) => s.setActiveNodeEditor);
 
@@ -420,7 +424,7 @@ export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selec
             </svg>
           </button>
         )}
-        {!isOutput && !isGroupInput && (
+        {!isOutput && !isGroupInput && !isSubBoundary && (
           <button
             type="button"
             className={`geo-node-iconbtn nodrag nopan${data.muted ? ' muted' : ''}`}
@@ -437,12 +441,12 @@ export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selec
         <button
           type="button"
           className="tex-node-del nodrag nopan"
-          disabled={isOutput}
-          title={isOutput ? 'Output node cannot be deleted' : 'Delete node'}
+          disabled={isOutput || isSubBoundary}
+          title={isOutput || isSubBoundary ? 'Boundary node cannot be deleted' : 'Delete node'}
           aria-label="Delete node"
           onClick={(e) => {
             e.stopPropagation();
-            if (!isOutput) void deleteElements({ nodes: [{ id }] });
+            if (!isOutput && !isSubBoundary) void deleteElements({ nodes: [{ id }] });
           }}
         >
           ×
@@ -508,6 +512,23 @@ export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selec
             </button>
             <span className="geo-node-badge-sm">
               {data.params?.maskDataUrl ? 'Painted' : 'Empty'}
+            </span>
+          </div>
+        )}
+        {data.nodeType === 'geo_group' && (
+          <div className="geo-node-action-row nodrag nopan">
+            <button
+              type="button"
+              className="geo-node-action-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                actions?.onEnterGroup?.(id);
+              }}
+            >
+              Edit Group
+            </button>
+            <span className="geo-node-badge-sm">
+              {data.group?.nodes?.length ?? 0} nodes
             </span>
           </div>
         )}

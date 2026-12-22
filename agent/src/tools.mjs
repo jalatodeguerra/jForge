@@ -73,7 +73,7 @@ export const TOOLS = [
   {
     name: 'jforge_list_library',
     description:
-      'List projects, saved assets (without thumbnails), groups, and Texture Maker graphs in the jForge library.',
+      'List projects, saved assets (including node graph kind, without thumbnails), groups, Texture Maker graphs, and reusable nodeGroups in the jForge library.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -144,7 +144,7 @@ export const TOOLS = [
   {
     name: 'jforge_set_geo_graph',
     description:
-      'Switch to Geometry Nodes mode and apply a template, a full GeoGraphData JSON graph, and/or exposed input values. Returns evaluation errors/warnings and stats.',
+      'Switch to node-graph mode and apply a template, full GeoGraphData JSON, and/or node-first patches (kind, nodeParams, addNodes, addEdges, removeNodeIds, pinParams, groupSelection). Returns evaluation errors, node list, pinned params, and PBR channels.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -154,9 +154,44 @@ export const TOOLS = [
           description: 'Full GeoGraphData object ({ nodes, edges, ... }).',
           additionalProperties: true,
         },
+        kind: {
+          type: 'string',
+          enum: ['asset', 'scene', 'texture'],
+          description: 'Optional graph kind override.',
+        },
         inputs: {
           type: 'object',
           description: 'Map of exposed Geometry Nodes input IDs to values.',
+          additionalProperties: true,
+        },
+        nodeParams: {
+          type: 'object',
+          description: 'Map of nodeId (or nodeType) to partial param overrides to merge into matching nodes.',
+          additionalProperties: true,
+        },
+        addNodes: {
+          type: 'array',
+          description: 'Nodes to append ({ id?, nodeType, label?, position?, params?, groupId? }).',
+          items: { type: 'object', additionalProperties: true },
+        },
+        addEdges: {
+          type: 'array',
+          description: 'Edges to append ({ source, sourceHandle?, target, targetHandle? }).',
+          items: { type: 'object', additionalProperties: true },
+        },
+        removeNodeIds: {
+          type: 'array',
+          description: 'Node IDs to delete (group_output is protected).',
+          items: { type: 'string' },
+        },
+        pinParams: {
+          type: 'array',
+          description: 'Inspector pinned params to add/update ({ nodeId, paramKey, section?, label? }).',
+          items: { type: 'object', additionalProperties: true },
+        },
+        groupSelection: {
+          type: 'object',
+          description: 'Collapse selected nodeIds into a reusable geo_group node ({ name?, nodeIds, saveToLibrary? }).',
           additionalProperties: true,
         },
         name: { type: 'string' },
@@ -187,12 +222,16 @@ export const TOOLS = [
   },
   {
     name: 'jforge_create_biome',
-    description: 'Create a matching biome group of assets with scatter settings.',
+    description: 'Create a matching biome group of assets with scatter settings, or a node-first Scene graph asset with linked Library Asset nodes.',
     inputSchema: {
       type: 'object',
       properties: {
         key: { type: 'string', description: 'Biome key from jforge_catalog(section="biomes").' },
         open: { type: 'boolean', description: 'Open the created group in Studio (default false).' },
+        asSceneGraph: {
+          type: 'boolean',
+          description: 'Create a node-first Scene graph asset with linked Library Asset nodes instead of a legacy group (default false).',
+        },
       },
       required: ['key'],
       additionalProperties: false,
@@ -222,7 +261,7 @@ export const TOOLS = [
   {
     name: 'jforge_export',
     description:
-      'Export the current asset, group, or texture directly to disk as GLB, LOD bundle zip, Godot zip, skinned GLB, sprite sheet, PBR texture pack zip, or Godot material zip.',
+      'Export the current asset, group, or texture directly to disk as GLB, LOD bundle zip, Godot zip, skinned GLB, sprite sheet, PBR texture pack zip (also exports PBR channels directly from the active Studio node graph when textureId is omitted), or Godot material zip.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -240,7 +279,7 @@ export const TOOLS = [
           enum: ['none', 'trunk', 'limbs'],
           description: 'Optional Godot collision mode override.',
         },
-        textureId: { type: 'string', description: 'Texture ID for texture_pack / godot_material exports.' },
+        textureId: { type: 'string', description: 'Texture ID for texture_pack / godot_material exports (optional for Studio PBR node graphs).' },
         textureSize: { type: 'number', description: 'Output resolution for texture exports (default 1024).' },
       },
       required: ['format', 'outPath'],

@@ -12,10 +12,12 @@ import {
   bridgeInputsForGroup,
   buildLODBundleZip,
   buildSkinnedGLB,
+  buildStudioTexturePackZip,
   BUSH_PRESETS,
   CLUMP_KEYS,
   CLUMP_PRESETS,
   createBiomeGroup,
+  createBiomeSceneAsset,
   createTexture,
   ed,
   encodePNG,
@@ -32,6 +34,8 @@ import {
   GRASS_PRESETS,
   groupMode,
   isPs1Look,
+  isSceneAsset,
+  isTextureAsset,
   lib,
   loadAsset,
   makeZip,
@@ -63,7 +67,16 @@ import {
   type TextureApplyTarget,
   type ViewMode,
 } from '../engine/forgeEngine';
-import { GEO_NODE_LIST, GEO_TEMPLATE_NAMES, GEO_TEMPLATES } from '../engine/geo';
+import {
+  buildGeoGroupFromSelection,
+  createGeoNode,
+  GEO_NODE_LIST,
+  GEO_TEMPLATE_NAMES,
+  GEO_TEMPLATES,
+  loadGeoGroupLibrary,
+  saveGeoGroupToLibrary,
+  type GeoPinnedParam,
+} from '../engine/geo';
 import { godotZipFiles, loadGodotSettings, pingGodot, sendToGodot } from '../engine/godotExport';
 import { BRIDGES, loadBridgeSettings, pingBridge, sendToBridge, type BridgeId } from '../engine/bridges';
 import type { CollisionMode } from '../engine/colliders';
@@ -104,6 +117,7 @@ function assetSummary() {
     id: ed.id,
     name: P.name,
     mode: P.mode,
+    graphKind: P.mode === 'nodes' ? (P.geoGraph?.kind || 'asset') : null,
     style: P.style,
     ps1: isPs1Look(),
     seed: P.seed,
@@ -215,11 +229,20 @@ function compactGeoEval() {
   const errEntries = Object.entries(errMap);
   return {
     ok: errEntries.length === 0,
+    kind: graph?.kind || 'asset',
     errors: errMap,
     warnings: [] as string[],
     nodeCount: graph?.nodes?.length ?? 0,
     edgeCount: graph?.edges?.length ?? 0,
+    nodes: (graph?.nodes || []).map((n) => ({
+      id: n.id,
+      nodeType: n.data.nodeType,
+      label: n.data.label,
+      params: n.data.params,
+    })),
     inputs: graph?.exposedInputs || [],
+    pinnedParams: graph?.pinnedParams || [],
+    pbrChannels: Object.keys(ev?.pbrSources || {}),
   };
 }
 
@@ -320,6 +343,11 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
             items: b.items.map((it) => `${it.mode}:${it.preset} (${it.name})`),
           })),
           geoTemplates: GEO_TEMPLATE_NAMES,
+          nodeGroups: loadGeoGroupLibrary().map((g) => ({
+            id: g.id,
+            name: g.name,
+            nodeCount: g.nodes.length,
+          })),
           textureTemplates: Object.keys(TEXTURE_TEMPLATES),
         };
       }
@@ -339,6 +367,14 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
       if (section === 'geo') {
         return {
           templates: GEO_TEMPLATE_NAMES,
+          groups: loadGeoGroupLibrary().map((g) => ({
+            id: g.id,
+            name: g.name,
+            projectId: g.projectId || null,
+            nodeCount: g.nodes.length,
+            inputs: g.inputs.map((i) => ({ id: i.id, label: i.label, type: i.type })),
+            outputs: g.outputs.map((o) => ({ id: o.id, label: o.label, type: o.type })),
+          })),
           nodes: GEO_NODE_LIST.map((n: any) => ({
             type: n.type,
             label: n.label,
@@ -402,6 +438,7 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
           id: ed.id,
           name: P.name,
           mode: P.mode,
+          graphKind: P.mode === 'nodes' ? (P.geoGraph?.kind || 'asset') : null,
           style: P.style,
           ps1: isPs1Look(),
           seed: P.seed,
@@ -410,6 +447,8 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
         },
         stats: getStatsSnapshot(),
         geoInputs: P.geoInputs || {},
+        pinnedParams: P.mode === 'nodes' ? (P.geoGraph?.pinnedParams || []) : [],
+        pbrChannels: P.mode === 'nodes' ? Object.keys(getLastGeoEval()?.pbrSources || {}) : [],
         texLinks: getTexLinks(),
         group: groupMode
           ? {
@@ -446,6 +485,14 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
           projectId: a.projectId,
           name: a.name,
           mode: a.mode,
+          kind:
+            a.mode === 'nodes'
+              ? isSceneAsset(a)
+                ? 'scene'
+                : isTextureAsset(a)
+                  ? 'texture'
+                  : 'asset'
+              : null,
           style: a.style,
           seed: a.params?.seed,
           draft: !!a.draft,
@@ -469,12 +516,21 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
           updated: t.updated,
           nodeCount: t.nodes?.length ?? 0,
         }));
+      const nodeGroups = loadGeoGroupLibrary(filterPid).map((g) => ({
+        id: g.id,
+        name: g.name,
+        projectId: g.projectId || null,
+        nodeCount: g.nodes.length,
+        inputs: g.inputs.length,
+        outputs: g.outputs.length,
+      }));
       return {
         currentProjectId: lib.projectId,
         projects,
         assets,
         groups,
         textures,
+        nodeGroups,
       };
     }
 
@@ -527,6 +583,120 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
       if (params?.graph !== undefined) {
         setGeoGraph(params.graph, { rebuild: false });
       }
+      const hasPatch =
+        params?.kind !== undefined ||
+        Array.isArray(params?.removeNodeIds) ||
+        Array.isArray(params?.addNodes) ||
+        Array.isArray(params?.addEdges) ||
+        (params?.nodeParams && typeof params.nodeParams === 'object') ||
+        Array.isArray(params?.pinParams) ||
+        (params?.groupSelection && typeof params.groupSelection === 'object');
+      if (hasPatch && P.geoGraph) {
+        const graph = JSON.parse(JSON.stringify(P.geoGraph));
+        if (params?.kind === 'asset' || params?.kind === 'scene' || params?.kind === 'texture') {
+          graph.kind = params.kind;
+        }
+        if (Array.isArray(params?.removeNodeIds) && params.removeNodeIds.length > 0) {
+          const drop = new Set(
+            params.removeNodeIds
+              .map(String)
+              .filter((id: string) => {
+                const n = graph.nodes.find((x: any) => x.id === id);
+                return n && n.data.nodeType !== 'group_output';
+              })
+          );
+          graph.nodes = graph.nodes.filter((n: any) => !drop.has(n.id));
+          graph.edges = graph.edges.filter((e: any) => !drop.has(e.source) && !drop.has(e.target));
+          if (Array.isArray(graph.pinnedParams)) {
+            graph.pinnedParams = graph.pinnedParams.filter((p: GeoPinnedParam) => !drop.has(p.nodeId));
+          }
+        }
+        if (Array.isArray(params?.addNodes)) {
+          for (const spec of params.addNodes) {
+            if (!spec || !spec.nodeType) continue;
+            const pos =
+              spec.position && typeof spec.position.x === 'number' && typeof spec.position.y === 'number'
+                ? spec.position
+                : { x: 160, y: 120 };
+            let resolvedGroup;
+            if (spec.groupId || spec.nodeType === 'geo_group') {
+              const gid = spec.groupId ? String(spec.groupId) : '';
+              resolvedGroup = gid ? loadGeoGroupLibrary().find((g) => g.id === gid) : undefined;
+              if (gid && !resolvedGroup) throw new Error(`Node group id not found: ${gid}`);
+            }
+            const created = createGeoNode(String(spec.nodeType), pos, {
+              ...(spec.id ? { id: String(spec.id) } : {}),
+              ...(spec.label ? { label: String(spec.label) } : {}),
+              ...(spec.params && typeof spec.params === 'object' ? { params: spec.params } : {}),
+              ...(resolvedGroup ? { group: resolvedGroup, label: spec.label || resolvedGroup.name } : {}),
+            });
+            graph.nodes.push(created);
+          }
+        }
+        if (Array.isArray(params?.addEdges)) {
+          for (let i = 0; i < params.addEdges.length; i++) {
+            const e = params.addEdges[i];
+            if (!e || !e.source || !e.target) continue;
+            graph.edges.push({
+              id: `ae_${Date.now().toString(36)}_${i}`,
+              source: String(e.source),
+              sourceHandle: e.sourceHandle ?? null,
+              target: String(e.target),
+              targetHandle: e.targetHandle ?? null,
+            });
+          }
+        }
+        if (params?.nodeParams && typeof params.nodeParams === 'object') {
+          for (const [targetKey, patch] of Object.entries(params.nodeParams)) {
+            if (!patch || typeof patch !== 'object') continue;
+            const node =
+              graph.nodes.find((n: any) => n.id === targetKey) ||
+              graph.nodes.find((n: any) => n.data.nodeType === targetKey);
+            if (!node) {
+              throw new Error(`Node not found for nodeParams key "${targetKey}".`);
+            }
+            node.data.params = { ...(node.data.params || {}), ...(patch as Record<string, any>) };
+          }
+        }
+        if (Array.isArray(params?.pinParams)) {
+          const existing: GeoPinnedParam[] = Array.isArray(graph.pinnedParams) ? [...graph.pinnedParams] : [];
+          for (const pin of params.pinParams) {
+            if (!pin || !pin.nodeId || !pin.paramKey) continue;
+            const id = `${pin.nodeId}:${pin.paramKey}`;
+            const idx = existing.findIndex((p) => p.id === id);
+            const entry: GeoPinnedParam = {
+              id,
+              nodeId: String(pin.nodeId),
+              paramKey: String(pin.paramKey),
+              section: pin.section ? String(pin.section) : 'Parameters',
+              ...(pin.label ? { label: String(pin.label) } : {}),
+            };
+            if (idx >= 0) existing[idx] = entry;
+            else existing.push(entry);
+          }
+          graph.pinnedParams = existing;
+        }
+        if (params?.groupSelection && typeof params.groupSelection === 'object') {
+          const gs = params.groupSelection;
+          const ids = Array.isArray(gs.nodeIds) ? gs.nodeIds.map(String) : [];
+          const res = buildGeoGroupFromSelection(
+            String(gs.name || 'Node Group'),
+            graph.nodes,
+            graph.edges,
+            new Set(ids),
+            lib.projectId || 'default'
+          );
+          if (!res) {
+            throw new Error('groupSelection did not match any groupable nodes.');
+          }
+          graph.nodes = res.nextNodes;
+          graph.edges = res.nextEdges;
+          if (gs.saveToLibrary !== false && res.groupNode.data.group) {
+            saveGeoGroupToLibrary(res.groupNode.data.group);
+          }
+        }
+        setGeoGraph(graph, { rebuild: false });
+      }
       if (params?.inputs && typeof params.inputs === 'object') {
         P.geoInputs = { ...(P.geoInputs || {}), ...params.inputs };
       }
@@ -571,6 +741,18 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
       const key = String(params?.key || '');
       if (!BIOMES.some((b) => b.key === key)) {
         throw new Error(`Unknown biome key "${key}". Valid keys: ${BIOMES.map((b) => b.key).join(', ')}`);
+      }
+      if (params?.asSceneGraph === true) {
+        ensureStudioScreen();
+        const assetId = await createBiomeSceneAsset(key);
+        if (!assetId) throw new Error(`Failed to create biome scene "${key}".`);
+        await lib.pending;
+        return {
+          assetId,
+          kind: 'scene',
+          ...assetSummary(),
+          geoEval: compactGeoEval(),
+        };
       }
       const gid = await createBiomeGroup(key);
       if (!gid) throw new Error(`Failed to create biome "${key}".`);
@@ -716,6 +898,19 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
       }
 
       if (format === 'texture_pack' || format === 'godot_material') {
+        const size = Math.max(16, Math.min(4096, Math.round(Number(params?.textureSize) || 1024)));
+        if (format === 'texture_pack' && !params?.textureId && P.mode === 'nodes' && P.geoGraph) {
+          const pack = await buildStudioTexturePackZip(size);
+          if (pack) {
+            return {
+              filename: pack.filename,
+              mimeType: 'application/zip',
+              byteLength: pack.bytes.byteLength,
+              base64: bytesToBase64(pack.bytes),
+              meta: { assetId: ed.id, assetName: P.name, channels: pack.channels, size: pack.size },
+            };
+          }
+        }
         let rec = params?.textureId ? lib.textures.get(String(params.textureId)) : undefined;
         if (!rec && !params?.textureId) {
           rec = [...lib.textures.values()].sort((a, b) => (b.updated || 0) - (a.updated || 0))[0];
@@ -723,7 +918,6 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
         if (!rec) {
           throw new Error(params?.textureId ? `Texture id not found: ${params.textureId}` : 'No textures in the library.');
         }
-        const size = Math.max(16, Math.min(4096, Math.round(Number(params?.textureSize) || 1024)));
         const blob = format === 'texture_pack' ? await exportTexturePack(rec, size) : await exportGodotMaterial(rec, size);
         const bytes = new Uint8Array(await blob.arrayBuffer());
         const suffix = format === 'texture_pack' ? 'textures' : 'godot_material';
