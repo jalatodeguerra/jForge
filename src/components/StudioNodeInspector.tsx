@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  defaultValueForSocketType,
   GEO_CATEGORY_COLORS,
   getGeoNodeDef,
   getPresetAwareDefault,
@@ -9,6 +10,7 @@ import {
   type GeoGraphNode,
   type GeoParamDef,
   type GeoPinnedParam,
+  type GeoSocketType,
   type Vec3,
 } from '../engine/geo';
 import {
@@ -21,6 +23,8 @@ import {
 } from '../engine/forgeEngine';
 import { useForgeStore } from '../store/useForgeStore';
 import { TexAssetSelect, TexCurveWidget, TexGradientWidget } from './TexWidgets';
+
+const EDITABLE_GROUP_INPUT_TYPES = new Set<GeoSocketType>(['float', 'int', 'bool', 'color', 'vector']);
 
 const decOf = (step = 0.01) => {
   const s = String(step);
@@ -65,7 +69,11 @@ function getParamMetaAndValue(graph: GeoGraphData, node: GeoGraphNode, key: stri
     return { type: pDef.type, label: pDef.label, meta: pDef, val, hasOverride };
   }
   const inp = def.inputs.find((i) => i.id === key);
-  if (inp && inp.default !== undefined) {
+  const canEditInput =
+    Boolean(inp) &&
+    (inp!.default !== undefined ||
+      (node.data.nodeType === 'geo_group' && EDITABLE_GROUP_INPUT_TYPES.has(inp!.type)));
+  if (inp && canEditInput) {
     const type: GeoParamDef['type'] =
       inp.type === 'int'
         ? 'int'
@@ -76,10 +84,12 @@ function getParamMetaAndValue(graph: GeoGraphData, node: GeoGraphNode, key: stri
             : inp.type === 'vector'
               ? 'vec3'
               : 'range';
+    const fallbackDef = inp.default !== undefined ? inp.default : defaultValueForSocketType(inp.type);
     const raw = node.data.params?.[key];
     const hasOverride = raw !== undefined && raw !== '';
-    const val = hasOverride ? raw : getPresetAwareDefault(node, key, graph);
-    return { type, label: inp.label, meta: inp, val, hasOverride };
+    const resolvedDefault = getPresetAwareDefault(node, key, graph);
+    const val = hasOverride ? raw : (resolvedDefault !== undefined ? resolvedDefault : fallbackDef);
+    return { type, label: inp.label, meta: { ...inp, default: fallbackDef }, val, hasOverride };
   }
   return null;
 }
@@ -152,7 +162,10 @@ const GeoParamControlRow: React.FC<RenderControlOpts> = ({
   if (!info) return null;
   const { type, meta, val, hasOverride } = info;
   const label = labelOverride || info.label;
-  const canReset = hasOverride && isPresetInheritedNode(node.data.nodeType) && paramKey !== 'preset' && paramKey !== 'style';
+  const isGroupNode = node.data.nodeType === 'geo_group';
+  const canReset =
+    hasOverride &&
+    (isGroupNode || (isPresetInheritedNode(node.data.nodeType) && paramKey !== 'preset' && paramKey !== 'style'));
 
   const projectTextures =
     type === 'texture'
@@ -167,7 +180,7 @@ const GeoParamControlRow: React.FC<RenderControlOpts> = ({
         <button
           type="button"
           className="insp-reset-btn"
-          title="Reset to preset default"
+          title={isGroupNode ? 'Reset to group default' : 'Reset to preset default'}
           aria-label={`Reset ${label}`}
           onClick={() => updateGraphNodeParam(graph, node.id, paramKey, undefined)}
         >
@@ -393,11 +406,11 @@ const GeoParamControlRow: React.FC<RenderControlOpts> = ({
   }
 
   // range | int
-  const min = meta.min ?? 0;
-  const max = meta.max ?? 10;
-  const step = meta.step ?? (type === 'int' ? 1 : 0.05);
   const num = Number(val ?? meta.default ?? 0);
   const safe = Number.isFinite(num) ? num : 0;
+  const min = meta.min ?? (safe < 0 ? Math.floor(safe) - 2 : 0);
+  const max = meta.max ?? Math.max(10, Math.ceil(safe) + 5);
+  const step = meta.step ?? (type === 'int' ? 1 : 0.05);
   return (
     <div className="geo-studio-inp">
       <div className="geo-studio-inp-hdr">
@@ -534,6 +547,12 @@ export const StudioSelectedNodeTab: React.FC<NodeTabProps> = ({ graph, node }) =
     (graph.pinnedParams || []).filter((p) => p.nodeId === node.id).map((p) => p.paramKey)
   );
   const isPreviewed = getGeoPreviewNodeId() === node.id;
+  const isGroupNode = node.data.nodeType === 'geo_group';
+  const editableInputs = def.inputs.filter(
+    (inp) =>
+      !connected.has(inp.id) &&
+      (inp.default !== undefined || (isGroupNode && EDITABLE_GROUP_INPUT_TYPES.has(inp.type)))
+  );
 
   const toggleMute = () => {
     const next: GeoGraphData = {
@@ -614,6 +633,20 @@ export const StudioSelectedNodeTab: React.FC<NodeTabProps> = ({ graph, node }) =
           Paint Mask…
         </button>
       )}
+      {isGroupNode && (
+        <button
+          type="button"
+          className="btn sm accent"
+          style={{ width: '100%' }}
+          onClick={() =>
+            window.dispatchEvent(
+              new CustomEvent('jforge:enter-geo-group', { detail: { nodeId: node.id } })
+            )
+          }
+        >
+          Edit Group Inside ({node.data.group?.nodes?.length ?? 0} nodes)
+        </button>
+      )}
 
       {def.params.length > 0 && (
         <div className="insp-node-section">
@@ -632,12 +665,17 @@ export const StudioSelectedNodeTab: React.FC<NodeTabProps> = ({ graph, node }) =
         </div>
       )}
 
-      {def.inputs.some((inp) => !connected.has(inp.id) && inp.default !== undefined) && (
+      {(editableInputs.length > 0 || isGroupNode) && (
         <div className="insp-node-section">
-          <div className="insp-node-sec-title">Input Defaults</div>
-          {def.inputs
-            .filter((inp) => !connected.has(inp.id) && inp.default !== undefined)
-            .map((inp) => (
+          <div className="insp-node-sec-title">
+            {isGroupNode ? 'Group Input Defaults' : 'Input Defaults'}
+          </div>
+          {editableInputs.length === 0 ? (
+            <div className="insp-node-empty">
+              No editable unconnected inputs. Click Edit Group → Ports to expose float, int, bool, color, or vector inputs.
+            </div>
+          ) : (
+            editableInputs.map((inp) => (
               <GeoParamControlRow
                 key={inp.id}
                 graph={graph}
@@ -647,7 +685,8 @@ export const StudioSelectedNodeTab: React.FC<NodeTabProps> = ({ graph, node }) =
                 isPinned={pinnedKeys.has(inp.id)}
                 onTogglePin={() => togglePinnedParam(graph, node, inp.id)}
               />
-            ))}
+            ))
+          )}
         </div>
       )}
     </div>
@@ -715,6 +754,11 @@ export const StudioGraphInputsTab: React.FC<InputsTabProps> = ({ graph }) => {
           pins.map((pin) => {
             const node = nodeMap.get(pin.nodeId);
             const nodeLabel = node?.data.label || node?.data.nodeType || pin.nodeId;
+            const nodeDef = node ? getGeoNodeDef(node.data) : undefined;
+            const paramLabel =
+              nodeDef?.params.find((p) => p.key === pin.paramKey)?.label ||
+              nodeDef?.inputs.find((i) => i.id === pin.paramKey)?.label ||
+              pin.paramKey;
             return (
               <div key={pin.id} className="insp-pin-row">
                 <div className="geo-insp-row">
@@ -724,7 +768,7 @@ export const StudioGraphInputsTab: React.FC<InputsTabProps> = ({ graph }) => {
                     onClick={() => setSelectedGeoNodeId(pin.nodeId)}
                     title="Select source node"
                   >
-                    {nodeLabel} · <code>{pin.paramKey}</code>
+                    {nodeLabel} · <code>{paramLabel}</code>
                   </button>
                   <button
                     type="button"
