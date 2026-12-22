@@ -321,6 +321,45 @@ const GeoParamControlRow: React.FC<RenderControlOpts> = ({
     );
   }
 
+  if (type === 'image_file') {
+    const hasImg = typeof val === 'string' && val.length > 0;
+    return (
+      <div className="geo-insp-row">
+        <span>{label}</span>
+        <div className="insp-ctrl-right">
+          <label className="btn sm ghost" style={{ padding: '2px 8px', fontSize: 11, cursor: 'pointer' }}>
+            {hasImg ? 'Replace…' : 'Load…'}
+            <input
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (!f) return;
+                const reader = new FileReader();
+                reader.onload = () => updateGraphNodeParam(graph, node.id, paramKey, String(reader.result || ''));
+                reader.readAsDataURL(f);
+              }}
+            />
+          </label>
+          {hasImg && (
+            <button
+              type="button"
+              className="btn sm ghost"
+              style={{ padding: '2px 5px', fontSize: 11 }}
+              title="Clear image"
+              onClick={() => updateGraphNodeParam(graph, node.id, paramKey, '')}
+            >
+              ×
+            </button>
+          )}
+          {actions}
+        </div>
+      </div>
+    );
+  }
+
   if (type === 'vec3') {
     const vec: Vec3 =
       Array.isArray(val) && val.length >= 3
@@ -474,6 +513,7 @@ interface NodeTabProps {
 
 export const StudioSelectedNodeTab: React.FC<NodeTabProps> = ({ graph, node }) => {
   useForgeStore((s) => s.version);
+  const setActiveNodeEditor = useForgeStore((s) => s.setActiveNodeEditor);
   if (!node) {
     return (
       <div className="insp-node-empty">
@@ -543,6 +583,27 @@ export const StudioSelectedNodeTab: React.FC<NodeTabProps> = ({ graph, node }) =
         </div>
       </div>
       {def.description && <p className="insp-node-desc">{def.description}</p>}
+
+      {node.data.nodeType === 'branch_sketch' && (
+        <button
+          type="button"
+          className="btn sm accent"
+          style={{ width: '100%' }}
+          onClick={() => setActiveNodeEditor({ nodeId: node.id, kind: 'sketch' })}
+        >
+          Draw Branches…
+        </button>
+      )}
+      {node.data.nodeType === 'draw_leaf' && (
+        <button
+          type="button"
+          className="btn sm accent"
+          style={{ width: '100%' }}
+          onClick={() => setActiveNodeEditor({ nodeId: node.id, kind: 'leaf' })}
+        >
+          Draw Leaf…
+        </button>
+      )}
 
       {def.params.length > 0 && (
         <div className="insp-node-section">

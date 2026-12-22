@@ -453,6 +453,105 @@ export function buildModularGrassGraph(opts: ModularSimpleOpts = {}): GeoGraphDa
   };
 }
 
+export function buildCustomLeafTreeGraph(opts: ModularTreeOpts = {}): GeoGraphData {
+  const preset = opts.preset || 'Oak';
+  const style = opts.style || 'cards';
+  const seed = Math.floor(opts.seed ?? 1);
+
+  const gi = createGeoNode('group_input', { x: -380, y: 120 }, { id: 'gi' });
+  const sketch = createGeoNode('branch_sketch', { x: -80, y: 120 }, {
+    id: 'bsketch',
+    label: 'Branch Sketch',
+    params: { preset, levels: 2, depthSwing: 0.5, strokesJson: '[]', trunkRad: 0.18, age: 1, seed },
+  });
+  const texBark = createGeoNode('tex_bark', { x: -380, y: -240 }, {
+    id: 'tbark',
+    label: 'Bark Texture',
+    params: {
+      barkType: 'furrowed',
+      cols: 6,
+      rows: 2,
+      depth: 0.6,
+      detail: 0.55,
+      warp: 0.35,
+      colorA: '#241810',
+      colorB: '#59402d',
+      colorC: '#8b6f54',
+      variation: 0.45,
+      lichen: 0.1,
+      lichenColor: '#6f8a3a',
+      seed,
+    },
+  });
+  const barkNorm = createGeoNode('tex_normal', { x: -80, y: -140 }, {
+    id: 'tnorm',
+    label: 'Bark Normal',
+    params: { strength: 5.0, invertY: 'no' },
+  });
+  const barkMat = createGeoNode('pbr_material', { x: 220, y: -220 }, {
+    id: 'bmat',
+    label: 'Bark PBR',
+    params: { res: '256', filter: 'linear', roughnessVal: 0.88, metalness: 0 },
+  });
+  const bark = createGeoNode('tree_bark', { x: 520, y: -20 }, {
+    id: 'bark',
+    params: { barkStyle: 'brown', barkTint: '' },
+  });
+  const clump = createGeoNode('tex_leaf_clump', { x: -80, y: 400 }, {
+    id: 'tclump',
+    label: 'Leaf Clump',
+    params: { seed },
+  });
+  const atlas = createGeoNode('sprite_atlas', { x: 220, y: 400 }, {
+    id: 'atlas',
+    label: 'Sprite Atlas',
+    params: { src: '', alphaCut: 0.45, doubleSide: true, filter: 'linear', res: '256' },
+  });
+  const canopy = createGeoNode('tree_canopy', { x: 520, y: 240 }, {
+    id: 'canopy',
+    params: { style, leafSize: 0.72, leafColor: '', leafColor2: '' },
+  });
+  const join = createGeoNode('join_geometry', { x: 800, y: 120 }, { id: 'join' });
+  const out = createGeoNode('group_output', { x: 1040, y: 120 }, { id: 'out' });
+
+  return {
+    exposedInputs: [
+      { id: 'trunk_rad', label: 'Trunk Radius', type: 'float', default: 0.18, min: 0.04, max: 0.8, step: 0.01 },
+      { id: 'leaf_size', label: 'Leaf Size', type: 'float', default: 0.72, min: 0.15, max: 2.0, step: 0.05 },
+      { id: 'age', label: 'Age', type: 'float', default: 1, min: 0.15, max: 1, step: 0.05 },
+    ],
+    pinnedParams: [
+      pin('bsketch', 'preset', 'Sketch & Trunk'),
+      pin('bsketch', 'levels', 'Sketch & Trunk'),
+      pin('bsketch', 'depthSwing', 'Sketch & Trunk'),
+      pin('tbark', 'barkType', 'Bark'),
+      pin('tnorm', 'strength', 'Bark', 'Normal Strength'),
+      pin('atlas', 'alphaCut', 'Foliage'),
+      pin('atlas', 'filter', 'Foliage'),
+      pin('canopy', 'style', 'Foliage'),
+      pin('canopy', 'snow', 'Foliage'),
+      pin('canopy', 'season', 'Foliage'),
+    ],
+    nodes: [gi, sketch, texBark, barkNorm, barkMat, bark, clump, atlas, canopy, join, out],
+    edges: [
+      medge('gi', 'trunk_rad', 'bsketch', 'trunkRad'),
+      medge('gi', 'age', 'bsketch', 'age'),
+      medge('gi', 'leaf_size', 'canopy', 'leafSize'),
+      medge('tbark', 'out', 'bmat', 'albedo'),
+      medge('tbark', 'height', 'tnorm', 'in'),
+      medge('tnorm', 'out', 'bmat', 'normal'),
+      medge('bmat', 'material', 'bark', 'material'),
+      medge('bsketch', 'skeleton', 'bark', 'skeleton'),
+      medge('bsketch', 'skeleton', 'canopy', 'skeleton'),
+      medge('tclump', 'out', 'atlas', 'in'),
+      medge('atlas', 'material', 'canopy', 'material'),
+      medge('bark', 'geometry', 'join', 'geometry'),
+      medge('canopy', 'geometry', 'join', 'geometry'),
+      medge('join', 'geometry', 'out', 'geometry'),
+    ],
+  };
+}
+
 export function buildModularGraphForMode(
   mode: 'tree' | 'rock' | 'bush' | 'grass',
   opts: { preset?: string; style?: 'cards' | 'lowpoly' | 'stylized'; seed?: number; overrides?: Partial<ForgeParams> } = {}

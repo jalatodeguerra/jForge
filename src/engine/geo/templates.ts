@@ -1,4 +1,5 @@
 import {
+  buildCustomLeafTreeGraph,
   buildModularBushGraph,
   buildModularGrassGraph,
   buildModularRockGraph,
@@ -24,6 +25,7 @@ const edge = (
 export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
   'Modular Tree': () => buildModularTreeGraph({ preset: 'Oak', style: 'lowpoly', seed: 1 }),
   'Textured Tree': () => buildModularTreeGraph({ preset: 'Oak', style: 'lowpoly', seed: 1, withProceduralBark: true }),
+  'Custom Leaf Tree': () => buildCustomLeafTreeGraph({ preset: 'Oak', style: 'cards', seed: 1 }),
   'Modular Rock': () => buildModularRockGraph({ preset: 'Boulder', style: 'lowpoly', seed: 3, withProceduralTex: true }),
   'Modular Bush': () => buildModularBushGraph({ preset: 'Rounded', style: 'lowpoly', seed: 2 }),
   'Modular Grass': () => buildModularGrassGraph({ preset: 'Meadow', style: 'lowpoly', seed: 5 }),

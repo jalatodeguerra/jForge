@@ -12,9 +12,18 @@ const W = 520;
 const H = 560;
 const GROUND = H - 24;
 
-export function SketchDialog({ onClose }: { onClose: () => void }) {
+export interface SketchDialogProps {
+  onClose: () => void;
+  initialStrokes?: number[][];
+  onCommitStrokes?: (strokes: number[][]) => void;
+  title?: string;
+}
+
+export function SketchDialog({ onClose, initialStrokes, onCommitStrokes, title }: SketchDialogProps) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const [strokes, setStrokes] = useState<number[][]>(() => (P.tSketch || []).map((f) => f.slice()));
+  const [strokes, setStrokes] = useState<number[][]>(() =>
+    ((onCommitStrokes ? initialStrokes : P.tSketch) || []).map((f) => f.slice())
+  );
   const [cur, setCur] = useState<Pt[] | null>(null);
   // The stroke being drawn, kept in a ref so fast pointer events never see a stale copy
   const live = useRef<Pt[] | null>(null);
@@ -81,7 +90,11 @@ export function SketchDialog({ onClose }: { onClose: () => void }) {
   };
   const commit = (next: number[][]) => {
     setStrokes(next);
-    setSketch(next);
+    if (onCommitStrokes) {
+      onCommitStrokes(next.map((f) => f.map((v) => Math.round(v * 1000) / 1000)));
+    } else {
+      setSketch(next);
+    }
     setRev((v) => v + 1);
   };
   // Ctrl/Cmd+Z here undoes the last stroke (instead of the app's undo, which would leave this canvas out of date)
@@ -110,10 +123,10 @@ export function SketchDialog({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="tex-studio-modal-backdrop" role="dialog" aria-modal="true" aria-label="Draw branches" onClick={onClose}>
+    <div className="tex-studio-modal-backdrop" role="dialog" aria-modal="true" aria-label={title || 'Draw branches'} onClick={onClose}>
       <div className="tex-studio-modal" style={{ maxWidth: 840 }} onClick={(e) => e.stopPropagation()}>
         <div className="tex-studio-modal-hdr">
-          <span>Draw branches</span>
+          <span>{title || 'Draw branches'}</span>
           <button type="button" className="btn sm" onClick={onClose}>
             Done
           </button>

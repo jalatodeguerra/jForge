@@ -24,6 +24,8 @@ export interface GeoTreeBuildOpts {
   roots?: number;
   shape?: 'spherical' | 'conical' | 'flame' | 'inverse' | 'uniform' | 'custom';
   phyllo?: 'spiral' | 'alternate' | 'opposite' | 'whorled';
+  sketch?: number[][];
+  sketchDepth?: number;
 }
 
 export interface GeoTreeResult {

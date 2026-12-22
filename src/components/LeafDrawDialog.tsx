@@ -109,7 +109,12 @@ function paint(pts: Pt[], look: Look, H = 1024): HTMLCanvasElement {
   return c;
 }
 
-export function LeafDrawDialog({ onClose }: { onClose: () => void }) {
+export interface LeafDrawDialogProps {
+  onClose: () => void;
+  onCommitImage?: (dataUrl: string) => void;
+}
+
+export function LeafDrawDialog({ onClose, onCommitImage }: LeafDrawDialogProps) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [stroke, setStroke] = useState<Pt[]>([]);
   const [mirror, setMirror] = useState(true);
@@ -171,7 +176,23 @@ export function LeafDrawDialog({ onClose }: { onClose: () => void }) {
     if (!pts) return;
     setBusy(true);
     try {
-      await setDrawnSheet(paint(pts, look).toDataURL('image/png'));
+      if (onCommitImage) {
+        const leafCv = paint(pts, look, 512);
+        // Center into a square transparent canvas for clean UV cards and thumbnails
+        const sq = document.createElement('canvas');
+        sq.width = 512;
+        sq.height = 512;
+        const sctx = sq.getContext('2d');
+        if (sctx) {
+          const s = Math.min(480 / leafCv.width, 480 / leafCv.height);
+          const w = leafCv.width * s;
+          const h = leafCv.height * s;
+          sctx.drawImage(leafCv, (512 - w) / 2, (512 - h) / 2, w, h);
+        }
+        onCommitImage(sq.toDataURL('image/png'));
+      } else {
+        await setDrawnSheet(paint(pts, look).toDataURL('image/png'));
+      }
       onClose();
     } finally {
       setBusy(false);
@@ -258,9 +279,9 @@ export function LeafDrawDialog({ onClose }: { onClose: () => void }) {
             </label>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button type="button" className="btn accent" disabled={!pts || busy} onClick={() => void useTexture()}>
-                Use as leaf texture
+                {onCommitImage ? 'Save to node' : 'Use as leaf texture'}
               </button>
-              {!grass && !palm && (
+              {!onCommitImage && !grass && !palm && (
                 <button type="button" className="btn" disabled={!pts || busy} onClick={() => void use3D()}>
                   Use as 3D leaf
                 </button>

@@ -30,15 +30,22 @@ export type Screen = ScreenName;
 
 export type StudioViewLayout = 'viewport' | 'split' | 'graph';
 
+export interface ActiveNodeEditor {
+  nodeId: string;
+  kind: 'sketch' | 'leaf';
+}
+
 export interface ForgeStoreState {
   screen: ScreenName;
   version: number;
   activeTextureId: string | null;
   studioViewLayout: StudioViewLayout;
   selectedGeoNodeId: string | null;
+  activeNodeEditor: ActiveNodeEditor | null;
   setScreen: (s: ScreenName) => void;
   setStudioViewLayout: (layout: StudioViewLayout) => void;
   setSelectedGeoNodeId: (nodeId: string | null) => void;
+  setActiveNodeEditor: (editor: ActiveNodeEditor | null) => void;
   openProjectView: (projectId: string) => void;
   openAssetInStudio: (assetId: string) => Promise<boolean>;
   openNewAssetInStudio: () => void;
@@ -56,9 +63,11 @@ export const useForgeStore = create<ForgeStoreState>((set) => ({
   activeTextureId: null,
   studioViewLayout: 'viewport',
   selectedGeoNodeId: null,
+  activeNodeEditor: null,
   setScreen: (s) => set({ screen: s }),
   setStudioViewLayout: (layout) => set({ studioViewLayout: layout }),
   setSelectedGeoNodeId: (nodeId) => set({ selectedGeoNodeId: nodeId }),
+  setActiveNodeEditor: (editor) => set({ activeNodeEditor: editor }),
   openProjectView: (projectId) => {
     selectProject(projectId);
     set({ screen: 'project' });

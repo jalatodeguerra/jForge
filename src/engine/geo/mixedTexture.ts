@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import { evaluateTextureGraph, NODE_DEFS } from '../textureGraph';
+import {
+  evaluateTextureGraph,
+  getDefaultParams,
+  NODE_DEFS,
+  withDefaults,
+} from '../textureGraph';
 import type {
   TextureGraphEdge,
   TextureGraphNode,
@@ -9,36 +14,15 @@ import type {
 import type {
   GeoImageValue,
   GeoMaterialSpec,
+  GeoNodeCategory,
   GeoNodeDef,
   GeoParamDef,
   GeoParamType,
 } from './types';
 
-/* ----------------------------------------------------- Curated Texture Nodes */
+/* ----------------------------------------------------- All Texture Maker Nodes */
 
-const CURATED_TEXTURE_TYPES: TextureNodeType[] = [
-  // Generators
-  'simplex',
-  'voronoi',
-  'bark',
-  'fibers',
-  'brick',
-  'gradient',
-  'solid_color',
-  'leaf',
-  // Filters
-  'color_ramp',
-  'levels',
-  'blend',
-  'blur',
-  'warp',
-  'hsl',
-  'pixelate',
-  // PBR maps
-  'normal',
-  'ao',
-  'moss_dirt',
-];
+const SKIPPED_TEXTURE_TYPES = new Set<TextureNodeType>(['output', 'group']);
 
 const TEX_PREFIX = 'tex_';
 
@@ -60,8 +44,16 @@ function convertTexParam(p: TextureNodeDef['params'][number]): GeoParamDef | nul
     case 'gradient':
       type = 'gradient';
       break;
+    case 'image':
+      type = 'image_file';
+      break;
+    case 'texture':
+      type = 'texture';
+      break;
+    case 'asset':
+      type = 'asset';
+      break;
     default:
-      // Skip 'image' | 'texture' | 'asset' params in inline mixed-canvas mode for v1
       return null;
   }
   return {
@@ -77,6 +69,13 @@ function convertTexParam(p: TextureNodeDef['params'][number]): GeoParamDef | nul
   };
 }
 
+function categoryOfTexDef(texDef: TextureNodeDef): GeoNodeCategory {
+  if (texDef.category === 'Filter' || texDef.category === 'Tiling') {
+    return 'Tex Filter';
+  }
+  return 'Texture';
+}
+
 function convertTexDefToGeo(texDef: TextureNodeDef): GeoNodeDef {
   const params: GeoParamDef[] = [];
   for (const p of texDef.params) {
@@ -86,7 +85,7 @@ function convertTexDefToGeo(texDef: TextureNodeDef): GeoNodeDef {
   return {
     type: `${TEX_PREFIX}${texDef.type}`,
     label: texDef.label,
-    category: 'Texture',
+    category: categoryOfTexDef(texDef),
     description: `${texDef.category} 2D texture node (${texDef.label})`,
     inputs: texDef.inputs.map((inp) => ({
       id: inp.id,
@@ -104,9 +103,8 @@ function convertTexDefToGeo(texDef: TextureNodeDef): GeoNodeDef {
 
 export const MIXED_TEXTURE_NODE_DEFS: Record<string, GeoNodeDef> = {};
 
-for (const rawType of CURATED_TEXTURE_TYPES) {
-  const texDef = NODE_DEFS[rawType];
-  if (!texDef) continue;
+for (const texDef of Object.values(NODE_DEFS)) {
+  if (!texDef || SKIPPED_TEXTURE_TYPES.has(texDef.type)) continue;
   const geoDef = convertTexDefToGeo(texDef);
   MIXED_TEXTURE_NODE_DEFS[geoDef.type] = geoDef;
 }
@@ -154,6 +152,7 @@ MIXED_TEXTURE_NODE_DEFS.pbr_material = {
       ],
       default: 'linear',
     },
+    { key: 'alphaCut', label: 'Alpha Cut', type: 'range', min: 0, max: 0.95, step: 0.02, default: 0 },
     { key: 'doubleSide', label: 'Double Side', type: 'bool', default: false },
     { key: 'flatShading', label: 'Flat Shading', type: 'bool', default: false },
   ],
@@ -201,7 +200,14 @@ export function isGeoImageValue(v: any): v is GeoImageValue {
   return Boolean(v && typeof v === 'object' && v.__image === true && typeof v.targetId === 'string');
 }
 
-/* ----------------------------------------------------- Helpers & Hashing */
+/* ----------------------------------------------------- Helpers & Async Ready */
+
+let onImageReadyHook: (() => void) | null = null;
+let imgReadyTimer = 0;
+
+export function setMixedTextureOnImageReady(cb: (() => void) | null): void {
+  onImageReadyHook = cb;
+}
 
 function hashStr(s: string): string {
   let h = 2166136261;
@@ -233,7 +239,7 @@ function sanitizeTexParams(rawType: TextureNodeType, params: Record<string, any>
 
 /**
  * Composes a lazy, self-contained TextureGraph DAG for a single inline `tex_*` node
- * and a specific output port (handling multi-output nodes like `tex_bark` via `portParams`).
+ * and a specific output port (handling both `portParams` and `portTypes` multi-output nodes).
  * Shared upstream nodes are deduplicated by ID so diamond graphs evaluate once.
  */
 export function composeMixedImage(
@@ -248,8 +254,22 @@ export function composeMixedImage(
   const upstreamSigParts: string[] = [];
 
   const def = NODE_DEFS[rawTexType];
-  const cleanParams = sanitizeTexParams(rawTexType, params);
-  if (def?.portParams && outputPort && def.portParams[outputPort]) {
+  let selfNodeType: TextureNodeType = rawTexType;
+  let cleanParams = sanitizeTexParams(rawTexType, params);
+  let isMultiPort = false;
+
+  const pt = def?.portTypes?.[outputPort];
+  if (pt) {
+    isMultiPort = true;
+    selfNodeType = pt.type;
+    const own = withDefaults(rawTexType, cleanParams);
+    const mapped: Record<string, number | string> = {};
+    for (const [from, to] of Object.entries(pt.map || {})) {
+      if (own[from] !== undefined) mapped[to] = own[from];
+    }
+    cleanParams = { ...getDefaultParams(pt.type), ...(pt.params || {}), ...mapped };
+  } else if (def?.portParams && outputPort && def.portParams[outputPort]) {
+    isMultiPort = true;
     Object.assign(cleanParams, def.portParams[outputPort]);
   }
 
@@ -277,11 +297,8 @@ export function composeMixedImage(
     }
   }
 
-  // Use a unique node ID per output port for multi-output nodes so upstream ports don't collide
-  const isMultiPort = Boolean(def?.portParams && outputPort && def.portParams[outputPort]);
   const targetId = isMultiPort ? `${nodeId}__${outputPort}` : nodeId;
 
-  // Redirect incoming edges to targetId if this is a multi-port clone
   const finalEdges: TextureGraphEdge[] = [];
   for (const e of edgeById.values()) {
     if (isMultiPort && e.target === nodeId) {
@@ -296,14 +313,14 @@ export function composeMixedImage(
     type: 'texNode',
     position: { x: 0, y: 0 },
     data: {
-      nodeType: rawTexType,
+      nodeType: selfNodeType,
       params: cleanParams,
     },
   };
   nodeById.set(targetId, selfNode);
 
   const hash = hashStr(
-    `${rawTexType}|${outputPort}|${JSON.stringify(cleanParams)}|${upstreamSigParts.join(',')}`
+    `${selfNodeType}|${rawTexType}|${outputPort}|${JSON.stringify(cleanParams)}|${upstreamSigParts.join(',')}`
   );
 
   return {
@@ -387,12 +404,24 @@ export function evalMixedImage(img: GeoImageValue, size = 256): EvalMixedImageRe
   const hit = lruGet(imageCache, key);
   if (hit) return hit;
 
+  let loadedAsync = false;
+  const onReady = () => {
+    loadedAsync = true;
+    imageCache.delete(key);
+    if (onImageReadyHook) {
+      window.clearTimeout(imgReadyTimer);
+      imgReadyTimer = window.setTimeout(() => {
+        onImageReadyHook?.();
+      }, 40);
+    }
+  };
+
   try {
     const res = evaluateTextureGraph(
       img.nodes as TextureGraphNode[],
       img.edges as TextureGraphEdge[],
       clampedSize,
-      { thumbs: false, targetNodeId: img.targetId }
+      { thumbs: false, targetNodeId: img.targetId, onImageReady: onReady }
     );
     const srcCanvas = res.nodeCanvases[img.targetId];
     if (!srcCanvas) return null;
@@ -409,11 +438,13 @@ export function evalMixedImage(img: GeoImageValue, size = 256): EvalMixedImageRe
       canvas,
       dataUrl,
     };
-    if (imageCache.size >= MAX_IMAGE_CACHE) {
-      const oldest = imageCache.keys().next().value;
-      if (oldest !== undefined) imageCache.delete(oldest);
+    if (!loadedAsync) {
+      if (imageCache.size >= MAX_IMAGE_CACHE) {
+        const oldest = imageCache.keys().next().value;
+        if (oldest !== undefined) imageCache.delete(oldest);
+      }
+      imageCache.set(key, entry);
     }
-    imageCache.set(key, entry);
     return entry;
   } catch {
     return null;
@@ -440,6 +471,9 @@ export function buildPbrMaterialNode(
   const filter: 'linear' | 'nearest' = params.filter === 'nearest' ? 'nearest' : 'linear';
   const doubleSide = Boolean(params.doubleSide);
   const flatShading = Boolean(params.flatShading);
+  const alphaCut = Number.isFinite(Number(params.alphaCut))
+    ? Math.max(0, Math.min(0.95, Number(params.alphaCut)))
+    : 0;
   const tint = typeof inputs.color === 'string' && /^#[0-9a-f]{6}$/i.test(inputs.color)
     ? inputs.color
     : '#ffffff';
@@ -462,6 +496,7 @@ export function buildPbrMaterialNode(
       metalVal,
       res,
       filter,
+      alphaCut,
       doubleSide,
       flatShading,
     })
@@ -506,6 +541,8 @@ export function buildPbrMaterialNode(
     aoMap: aoTex,
     roughness: roughTex ? 1 : roughVal,
     metalness: metalVal,
+    alphaTest: alphaCut > 0 ? alphaCut : 0,
+    transparent: false,
     side: doubleSide ? THREE.DoubleSide : THREE.FrontSide,
     flatShading,
   });
@@ -517,6 +554,7 @@ export function buildPbrMaterialNode(
     color: tint,
     roughness: roughTex ? 1 : roughVal,
     metalness: metalVal,
+    alphaTest: alphaCut > 0 ? alphaCut : undefined,
     doubleSide,
     flatShading,
     threeMaterial: threeMat,
@@ -542,4 +580,27 @@ export function buildPbrMaterialNode(
   matCache.set(key, { result, textures, threeMat });
 
   return result;
+}
+
+export function buildImageMaterial(
+  nodeId: string,
+  img: GeoImageValue | null | undefined,
+  opts: {
+    alphaCut?: number;
+    doubleSide?: boolean;
+    filter?: 'linear' | 'nearest';
+    res?: number;
+  } = {}
+): PbrMaterialNodeResult {
+  return buildPbrMaterialNode(
+    nodeId,
+    { albedo: img || null, color: '#ffffff', roughnessVal: 0.72, metalness: 0 },
+    {
+      res: String(opts.res ?? 256),
+      filter: opts.filter || 'linear',
+      alphaCut: opts.alphaCut ?? 0.45,
+      doubleSide: opts.doubleSide ?? true,
+      flatShading: false,
+    }
+  );
 }

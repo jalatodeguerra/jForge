@@ -4917,3 +4917,38 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
   text-decoration: underline;
 }
 
+/* Interactive payload node action buttons & file pickers */
+.geo-node-action-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 2px 8px 6px;
+}
+.geo-node-action-btn {
+  flex: 1 1 auto;
+  padding: 4px 8px;
+  border-radius: 5px;
+  border: 1px solid rgba(182, 243, 107, .45);
+  background: rgba(182, 243, 107, .12);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.geo-node-action-btn:hover {
+  background: rgba(182, 243, 107, .22);
+}
+.geo-node-badge-sm {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.geo-img-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+

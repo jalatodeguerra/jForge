@@ -63,6 +63,7 @@ import {
   GEO_TEMPLATES,
   setGeoResolvers,
   setMaterialGeoSet,
+  setMixedTextureOnImageReady,
   threeObjectToGeoSet,
   type GeoEvalResult,
   type GeoGraphData,
@@ -9246,6 +9247,11 @@ export const lib: LibraryState = {
   pending: Promise.resolve(),
 };
 setTextureResolver((id) => lib.textures.get(id));
+setMixedTextureOnImageReady(() => {
+  clearGeoEvalCache();
+  schedule();
+  notify();
+});
 // Texture Maker "Bake from Mesh": '' = the object open in the Studio, else a library asset
 const strHash = (t: string) => {
   let h = 2166136261;
@@ -9401,6 +9407,10 @@ setGeoResolvers({
     if (opts.droop !== undefined) patch.tTwigDroop = opts.droop;
     if (opts.trunks !== undefined) patch.tTrunks = Math.max(1, Math.round(opts.trunks));
     if (opts.roots !== undefined) patch.tRoots = Math.max(0, Math.round(opts.roots));
+    if (opts.sketch && opts.sketch.length > 0) {
+      patch.tSketch = opts.sketch;
+      patch.tSketchDepth = opts.sketchDepth ?? 0.5;
+    }
 
     return withTempForgeParams(patch, () => {
       const rng = new RNG(P.seed);
