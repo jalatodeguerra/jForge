@@ -2007,6 +2007,48 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
     outputs: [],
     params: [],
   },
+  export_glb: {
+    type: 'export_glb',
+    label: 'Export GLB',
+    category: 'Output',
+    description: 'Download what is connected here as GLB, one file per LOD',
+    inputs: [{ id: 'geometry', label: 'Geometry', type: 'geometry' }],
+    outputs: [],
+    params: [],
+  },
+  export_godot: {
+    type: 'export_godot',
+    label: 'Export Godot',
+    category: 'Output',
+    description: 'Download what is connected here as a Godot zip (scene, LODs, wind shader)',
+    inputs: [{ id: 'geometry', label: 'Geometry', type: 'geometry' }],
+    outputs: [],
+    params: [],
+  },
+  export_sprites: {
+    type: 'export_sprites',
+    label: 'Export Sprite Sheet',
+    category: 'Output',
+    description: '2D sprite sheet of what is connected here',
+    inputs: [{ id: 'geometry', label: 'Geometry', type: 'geometry' }],
+    outputs: [],
+    params: [
+      { key: 'views', label: 'Views', type: 'select', options: ['1', '4', '8', '16'].map((v) => ({ value: v, label: v })), default: '8' },
+      { key: 'size', label: 'Frame px', type: 'int', default: 256, min: 16, max: 1024, step: 1 },
+      { key: 'pixel', label: 'Pixel art', type: 'bool', default: false },
+    ],
+  },
+  export_pbr: {
+    type: 'export_pbr',
+    label: 'Export PBR Maps',
+    category: 'Output',
+    description: 'Download the connected material as PNG maps',
+    inputs: [{ id: 'material', label: 'Material', type: 'material' }],
+    outputs: [],
+    params: [
+      { key: 'size', label: 'Map px', type: 'select', options: ['256', '512', '1024'].map((v) => ({ value: v, label: v })), default: '1024' },
+    ],
+  },
   geo_group: {
     type: 'geo_group',
     label: 'Node Group',
@@ -2359,6 +2401,7 @@ export function buildGeoGroupFromSelection(
       selectedIds.has(n.id) &&
       n.data.nodeType !== 'group_output' &&
       n.data.nodeType !== 'group_input' &&
+      !n.data.nodeType.startsWith('export_') &&
       n.data.nodeType !== 'subgraph_in' &&
       n.data.nodeType !== 'subgraph_out'
   );

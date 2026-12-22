@@ -12,7 +12,7 @@ import {
   type GeoPortDef,
   type Vec3,
 } from '../engine/geo';
-import { lib } from '../engine/forgeEngine';
+import { exportFromNode, lib } from '../engine/forgeEngine';
 import { useForgeStore } from '../store/useForgeStore';
 import { TexAssetSelect, TexCurveWidget, TexGradientWidget } from './TexWidgets';
 
@@ -525,6 +525,21 @@ export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selec
             <span className="geo-node-badge-sm">
               {data.params?.maskDataUrl ? 'Painted' : 'Empty'}
             </span>
+          </div>
+        )}
+        {data.nodeType.startsWith('export_') && (
+          <div className="geo-node-action-row nodrag nopan">
+            <button
+              type="button"
+              className="geo-node-action-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                window.dispatchEvent(new CustomEvent('jforge:flush-graph'));
+                void exportFromNode(id);
+              }}
+            >
+              Export
+            </button>
           </div>
         )}
         {data.nodeType === 'geo_group' && (
