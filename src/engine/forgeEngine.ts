@@ -9889,14 +9889,14 @@ setGeoResolvers({
     });
   },
 
-  buildLibraryAsset(assetId, lod, visitedIds) {
+  buildLibraryAsset(assetId, lod, visitedIds, overrides) {
     const a = lib.assets.get(assetId);
     if (!a) return null;
     if (a.mode === 'nodes' && a.params?.geoGraph) {
       const res = evaluateGeoGraph(a.params.geoGraph, {
-        seed: Number(a.params.seed ?? 1),
+        seed: Number(overrides?.seed ?? a.params.seed ?? 1),
         lod,
-        exposedInputs: a.params.geoInputs || {},
+        exposedInputs: { ...(a.params.geoInputs || {}), ...(overrides?.inputs || {}) },
         activeAssetId: a.id,
         visitedAssets: visitedIds,
       });

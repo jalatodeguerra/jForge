@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { GraphFrames } from './GraphFrames';
+import type { GeoFrame } from '../engine/geo/types';
 import {
   Background,
   BackgroundVariant,
@@ -361,6 +363,9 @@ const StudioNodeGraphInner: React.FC = () => {
   const lastAssetKeyRef = useRef<string>(assetKey);
   const graphKindRef = useRef<GeoGraphData['kind']>(resolveGraphSnapshot().kind);
   const lastSyncKeyRef = useRef<string>(syncKey);
+  const [frames, setFrames] = useState<GeoFrame[]>(() => resolveGraphSnapshot().frames || []);
+  const framesRef = useRef(frames);
+  framesRef.current = frames;
   nodesRef.current = nodes;
   edgesRef.current = edges;
   exposedRef.current = exposedInputs;
@@ -415,6 +420,8 @@ const StudioNodeGraphInner: React.FC = () => {
     setEdges(view.edges);
     setExposedInputs(exp);
     setPinnedParams(pins);
+    setFrames(snap.frames || []);
+    framesRef.current = snap.frames || [];
     if (prevIds !== nextIds) {
       window.requestAnimationFrame(() => {
         try {
@@ -615,6 +622,7 @@ const StudioNodeGraphInner: React.FC = () => {
       const styledRootEdges = styleEdges(rootFrame.parentEdges, rootFrame.parentNodes, rootFrame.parentExposed);
       const rootData: GeoGraphData = {
         ...(graphKindRef.current ? { kind: graphKindRef.current } : {}),
+        ...(framesRef.current.length ? { frames: framesRef.current } : {}),
         nodes: toGraphNodes(rootFrame.parentNodes),
         edges: toGraphEdges(styledRootEdges),
         exposedInputs: rootFrame.parentExposed,
@@ -670,6 +678,7 @@ const StudioNodeGraphInner: React.FC = () => {
 
       const data: GeoGraphData = {
         ...(graphKindRef.current ? { kind: graphKindRef.current } : {}),
+        ...(framesRef.current.length ? { frames: framesRef.current } : {}),
         nodes: toGraphNodes(nextNodes),
         edges: toGraphEdges(styled),
         exposedInputs: nextExp,
@@ -746,6 +755,41 @@ const StudioNodeGraphInner: React.FC = () => {
     },
     [spliceSubgraphToRoot]
   );
+
+  const saveFrames = (next: GeoFrame[]) => {
+    framesRef.current = next;
+    setFrames(next);
+    commitGraph(nodesRef.current, edgesRef.current);
+  };
+  const frameSelected = () => {
+    const nodeIds = nodesRef.current.filter((n) => n.selected).map((n) => n.id);
+    if (nodeIds.length === 0) {
+      showInfo('Select one or more nodes to frame.', 2000);
+      return;
+    }
+    saveFrames([...framesRef.current, { id: `frame_${Date.now().toString(36)}`, label: 'Frame', nodeIds }]);
+  };
+
+  // V shows the selected node in the viewport, M mutes it
+  const nodeKeysRef = useRef<{ onPreviewNode(id: string): void; onToggleMute(id: string): void } | null>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase();
+      if ((key !== 'v' && key !== 'm') || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat) return;
+      const t = e.target as HTMLElement;
+      if (t !== document.body && !(wrapRef.current?.contains(t) && !t.closest('input, textarea, select, button'))) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
+      const sel = nodesRef.current.filter((n) => n.selected);
+      if (sel.length !== 1) return;
+      e.preventDefault();
+      if (key === 'v') nodeKeysRef.current?.onPreviewNode(sel[0].id);
+      else if (!['group_input', 'group_output', 'subgraph_in', 'subgraph_out'].includes(sel[0].data.nodeType)) {
+        nodeKeysRef.current?.onToggleMute(sel[0].id);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   // Sync Shift+A shortcut to open Add Node menu at pointer (or center of graph pane)
   useEffect(() => {
@@ -886,6 +930,7 @@ const StudioNodeGraphInner: React.FC = () => {
             setGeoGraph(
               {
                 ...(graphKindRef.current ? { kind: graphKindRef.current } : {}),
+                ...(framesRef.current.length ? { frames: framesRef.current } : {}),
                 nodes: toGraphNodes(next),
                 edges: toGraphEdges(edgesRef.current),
                 exposedInputs: exposedRef.current,
@@ -1687,9 +1732,16 @@ const StudioNodeGraphInner: React.FC = () => {
             </button>
           </div>
         ) : (
+          <>
+          {groupEditStack.length === 0 && (
+            <button type="button" className="btn sm ghost" onClick={frameSelected} title="Draw a labelled box around the selected nodes">
+              Frame
+            </button>
+          )}
           <button type="button" className="btn sm ghost" onClick={handleGroupSelected} title="Group selected nodes">
             Group
           </button>
+          </>
         )}
         <button
           type="button"
@@ -2024,7 +2076,7 @@ const StudioNodeGraphInner: React.FC = () => {
           }
         }}
       >
-        <GeoNodeActionsContext.Provider value={nodeActions}>
+        <GeoNodeActionsContext.Provider value={(nodeKeysRef.current = nodeActions)}>
           <ReactFlow
             nodes={displayNodes}
             edges={edges}
@@ -2042,6 +2094,9 @@ const StudioNodeGraphInner: React.FC = () => {
               else if (node.data.nodeType === 'jforge_asset') {
                 const id = String(node.data.params?.assetId || '');
                 if (id) void useForgeStore.getState().openChildAsset(id);
+              } else if (node.data.nodeType === 'jforge_texture') {
+                const id = String(node.data.params?.textureId || '');
+                if (id) useForgeStore.getState().openChildTexture(id);
               }
             }}
             onPaneClick={() => setSelectedGeoNodeId(null)}
@@ -2075,6 +2130,14 @@ const StudioNodeGraphInner: React.FC = () => {
             deleteKeyCode={['Backspace', 'Delete']}
           >
             <Background variant={BackgroundVariant.Dots} gap={18} size={1.2} color="#2c3138" />
+            {groupEditStack.length === 0 && (
+              <GraphFrames
+                frames={frames}
+                nodes={nodes}
+                onRename={(id, label) => saveFrames(framesRef.current.map((f) => (f.id === id ? { ...f, label } : f)))}
+                onRemove={(id) => saveFrames(framesRef.current.filter((f) => f.id !== id))}
+              />
+            )}
             <Controls showInteractive={false} />
             <MiniMap
               pannable
