@@ -381,7 +381,7 @@ function evaluateNode(
   const fieldIn = (id: string, fallback: any) => (isConnected(id) ? getInput(id) : p[id] ?? fallback);
 
   // Mute passthrough
-  if (node.data.muted && t !== 'group_output' && t !== 'group_input' && t !== 'viewer') {
+  if (node.data.muted && t !== 'group_output' && t !== 'group_input' && t !== 'viewer' && !t.startsWith('export_')) {
     const def = getGeoNodeDef(node.data);
     if (def) {
       const firstGeoIn = def.inputs.find((i) => i.type === 'geometry');
@@ -2211,6 +2211,9 @@ export function evaluateGeoGraph(graph: GeoGraphData, opts: GeoEvalOptions = {})
   }
 
   return {
+    previewPbrSources: opts.previewNodeId
+      ? (values.get(opts.previewNodeId)?.__pbrSources as Record<string, GeoImageValue> | undefined)
+      : undefined,
     output,
     preview,
     previewNodeId,

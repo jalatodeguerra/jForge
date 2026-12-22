@@ -1412,6 +1412,7 @@ const StudioNodeGraphInner: React.FC = () => {
           n.selected &&
           n.data.nodeType !== 'group_output' &&
           n.data.nodeType !== 'group_input' &&
+          !n.data.nodeType.startsWith('export_') &&
           n.data.nodeType !== 'subgraph_in' &&
           n.data.nodeType !== 'subgraph_out'
       )

@@ -7380,8 +7380,6 @@ export function getLastGeoEval(): GeoEvalResult | null {
 
 let geoPreviewNodeId: string | null = null;
 let geoIgnorePreview = 0;
-/** Set while an export node runs: builds then use that node's input instead of the group output. */
-let geoExportNodeId: string | null = null;
 let geoGraphRev = 0;
 
 export function getGeoPreviewNodeId(): string | null {
@@ -7508,17 +7506,18 @@ export function fitTriTarget(pieceOverride: number | null = null): TriFit {
   return res;
 }
 
-export function buildObject(lod: number, pieceOverride: number | null = null) {
+/** fromNode: build what is wired into that export node instead of the group output. */
+export function buildObject(lod: number, pieceOverride: number | null = null, fromNode: string | null = null) {
   const prevK = detailK;
   detailK = fitTriTarget(pieceOverride).k;
   try {
-    return buildObjectRaw(lod, pieceOverride);
+    return buildObjectRaw(lod, pieceOverride, fromNode);
   } finally {
     detailK = prevK;
   }
 }
 
-function buildObjectRaw(lod: number, pieceOverride: number | null = null) {
+function buildObjectRaw(lod: number, pieceOverride: number | null = null, fromNode: string | null = null) {
   const rng = new RNG(P.seed);
   const pieces = pieceList(pieceOverride);
   const g = new THREE.Group();
@@ -7532,14 +7531,15 @@ function buildObjectRaw(lod: number, pieceOverride: number | null = null) {
       seed: P.seed,
       lod,
       exposedInputs: P.geoInputs || {},
-      previewNodeId: geoExportNodeId ?? (geoIgnorePreview > 0 ? null : geoPreviewNodeId),
+      previewNodeId: fromNode ?? (geoIgnorePreview > 0 ? null : geoPreviewNodeId),
       activeAssetId: ed.id || undefined,
     });
-    if (geoIgnorePreview === 0 && !geoExportNodeId) lastGeoEval = res;
-    const displaySet = (geoExportNodeId || geoIgnorePreview === 0) && res.preview ? res.preview : res.output;
+    if (geoIgnorePreview === 0 && !fromNode) lastGeoEval = res;
+    if (fromNode && !res.preview) throw new Error('Nothing to export from this node.');
+    const displaySet = (fromNode || geoIgnorePreview === 0) && res.preview ? res.preview : res.output;
     if (displaySet.skeleton && Array.isArray(displaySet.skeleton)) {
       skeletonOf.set(g, displaySet.skeleton);
-    } else if (res.output.skeleton && Array.isArray(res.output.skeleton)) {
+    } else if (!fromNode && res.output.skeleton && Array.isArray(res.output.skeleton)) {
       skeletonOf.set(g, res.output.skeleton);
     }
     const built = geoSetToThreeGroup(displaySet, { gpuInstancing: geoIgnorePreview === 0 });
@@ -8863,13 +8863,13 @@ export function mergeForExport(o: THREE.Object3D): THREE.Object3D {
   return mesh;
 }
 
-export async function exportFiles(pieceOverride: number | null = null, suffix = '', meta?: { height: number; tris: number[]; width?: number }, wind = false, merge = false) {
+export async function exportFiles(pieceOverride: number | null = null, suffix = '', meta?: { height: number; tris: number[]; width?: number }, wind = false, merge = false, fromNode: string | null = null) {
   geoIgnorePreview++;
   try {
     syncMaterials(false);
     const files: { name: string; data: Uint8Array }[] = [];
     for (let l = 0; l < P.lodCount; l++) {
-      let o: THREE.Object3D = buildObject(l, pieceOverride);
+      let o: THREE.Object3D = buildObject(l, pieceOverride, fromNode);
       if (wind && P.mode !== 'rock') addWindData(o, skeletonOf.get(o));
       o.name = safeName(P.name) + suffix + (P.lodCount > 1 ? '_LOD' + l : '');
       if (merge) o = mergeForExport(o);
@@ -8900,11 +8900,11 @@ function deliver(files: { name: string; data: Uint8Array }[], zipName: string) {
 }
 
 /* ---- Godot ---- */
-export async function godotInputForCurrent(collisionOverride?: CollisionMode): Promise<GodotAssetInput> {
+export async function godotInputForCurrent(collisionOverride?: CollisionMode, fromNode: string | null = null): Promise<GodotAssetInput> {
   const meta = { height: 1, tris: [] as number[], width: 0 };
-  const files = await exportFiles(null, '', meta, true);
+  const files = await exportFiles(null, '', meta, true, false, fromNode);
   const out: GodotAssetInput = { name: P.name, lods: files, height: meta.height, wind: P.mode !== 'rock', tris: meta.tris, nearest: nearestOn() };
-  if (P.impOn && exportsWholeAsset()) {
+  if (P.impOn && exportsWholeAsset(fromNode)) {
     if (!swappedAsset && ed.id) flushSave();
     const a = swappedAsset || (ed.id ? lib.assets.get(ed.id) : undefined);
     const bake = a ? impostorBakeFor(a, { ...P } as ForgeParams) : null;
@@ -8922,7 +8922,7 @@ export async function godotInputForCurrent(collisionOverride?: CollisionMode): P
   // Godot's Camera3D defaults to a 75° vertical field of view. Size by the larger of height and width,
   // so low, wide assets (grass patches, rocks) do not switch at arm's length.
   if (meta.tris.length > 1) out.lodDistances = lodSwitches(Math.max(meta.height, meta.width || 0), meta.tris, 75, out.impostor?.begin ?? Infinity).metres;
-  out.colliders = collidersForCurrent(collisionOverride ?? loadGodotSettings().collision);
+  out.colliders = collidersForCurrent(collisionOverride ?? loadGodotSettings().collision, fromNode);
   return out;
 }
 
@@ -8972,10 +8972,10 @@ export async function exportBridge(id: BridgeId, wholeGroup = false) {
 }
 
 /** target: 'zip' downloads a zip, 'plugin' sends to the Godot editor plugin. */
-export async function exportGodot(target: 'zip' | 'plugin', wholeGroup = false) {
+export async function exportGodot(target: 'zip' | 'plugin', wholeGroup = false, fromNode: string | null = null) {
   busy(true);
   try {
-    const inputs = wholeGroup ? await godotInputsForGroup() : [await godotInputForCurrent()];
+    const inputs = wholeGroup ? await godotInputsForGroup() : [await godotInputForCurrent(undefined, fromNode)];
     if (!inputs.length) return;
     if (target === 'zip') {
       const label = wholeGroup && groupMode ? groupMode.group.name : P.name;
@@ -9014,10 +9014,10 @@ export function lodSwitches(height: number, tris: number[], fovDeg = 60, maxMetr
 }
 
 /** Current asset's collision shapes, or null. Trees: capsules. Rocks: a convex hull from the lowest LOD. */
-export function collidersForCurrent(mode: CollisionMode) {
+export function collidersForCurrent(mode: CollisionMode, fromNode: string | null = null) {
   if (mode === 'none') return null;
   if (P.mode === 'rock' || P.mode === 'nodes') {
-    const o = buildObject(Math.max(0, P.lodCount - 1));
+    const o = buildObject(Math.max(0, P.lodCount - 1), null, fromNode);
     const hull = hullPoints(o, 64);
     o.traverse((x: any) => x.geometry && x.geometry.dispose());
     return hull.length ? { version: 1 as const, units: 'metres' as const, up: 'Y' as const, hull } : null;
@@ -9160,7 +9160,7 @@ export async function exportSkinned() {
  * 2D sprite sheet of the current asset (PNG, plus JSON when it has several frames or views).
  * Trees can animate: the wind loop comes from the same rig as the skinned export.
  */
-export function spriteSheetForCurrent(over: Partial<ForgeParams> = {}): SpriteSheet {
+export function spriteSheetForCurrent(over: Partial<ForgeParams> = {}, fromNode: string | null = null): SpriteSheet {
   const o = { ...P, ...over } as ForgeParams;
   syncMaterials(false);
   const fx = [scWindU.uWind.value, scWindU.uSeason.value];
@@ -9169,7 +9169,7 @@ export function spriteSheetForCurrent(over: Partial<ForgeParams> = {}): SpriteSh
   let mixer: THREE.AnimationMixer | null = null;
   geoIgnorePreview++;
   try {
-    let obj: THREE.Object3D = buildObject(0);
+    let obj: THREE.Object3D = buildObject(0, null, fromNode);
     made.push(obj);
     let pose: ((t: number) => void) | undefined;
     if (o.spFrames > 1 && P.mode === 'tree') {
@@ -9207,11 +9207,11 @@ export function spriteSheetForCurrent(over: Partial<ForgeParams> = {}): SpriteSh
   }
 }
 
-export async function exportSprites(over: Partial<ForgeParams> = {}) {
+export async function exportSprites(over: Partial<ForgeParams> = {}, fromNode: string | null = null) {
   busy(true);
   try {
     await new Promise((r) => setTimeout(r, 20));
-    const sh = spriteSheetForCurrent(over);
+    const sh = spriteSheetForCurrent(over, fromNode);
     const W = sh.canvas.width;
     const H = sh.canvas.height;
     // Spread edge colours into the transparent pixels, so engines that filter the sheet get no dark halos
@@ -9240,10 +9240,10 @@ export async function exportSprites(over: Partial<ForgeParams> = {}) {
   }
 }
 
-export async function exportGLB() {
+export async function exportGLB(fromNode: string | null = null) {
   busy(true);
   try {
-    deliver(await exportFiles(), safeName(P.name) + '_LODs.zip');
+    deliver(await exportFiles(null, '', undefined, false, false, fromNode), safeName(P.name) + '_LODs.zip');
   } catch (err: any) {
     note('Export failed: ' + err.message);
   } finally {
@@ -16073,7 +16073,7 @@ export async function buildStudioTexturePackZip(
           previewNodeId: materialNodeId,
           activeAssetId: ed.id || undefined,
         });
-  const sources = res.pbrSources || {};
+  const sources = (materialNodeId ? res.previewPbrSources : res.pbrSources) || {};
   const entries = Object.entries(sources);
   if (entries.length === 0) return null;
   const base = safeName(P.name || 'material');
@@ -16122,11 +16122,11 @@ export async function exportStudioTexturePack(size = 1024): Promise<boolean> {
   }
 }
 
-function exportsWholeAsset(): boolean {
-  if (!geoExportNodeId || !P.geoGraph) return true;
+function exportsWholeAsset(fromNode: string | null): boolean {
+  if (!fromNode || !P.geoGraph) return true;
   const sourceOf = (id?: string) => P.geoGraph!.edges.find((e) => e.target === id)?.source;
   const out = P.geoGraph.nodes.find((n) => n.data.nodeType === 'group_output');
-  return sourceOf(geoExportNodeId) === sourceOf(out?.id);
+  return sourceOf(fromNode) === sourceOf(out?.id);
 }
 
 /** Runs an export node: exports what is wired into it, not the asset's group output. */
@@ -16149,7 +16149,7 @@ export async function exportFromNode(nodeId: string): Promise<void> {
     try {
       const pack = await buildStudioTexturePackZip(Number(params.size ?? 1024), edge.source);
       if (pack) download(new Blob([pack.bytes as BlobPart], { type: 'application/zip' }), pack.filename);
-      else note('The connected material has no maps to export.');
+      else note('No maps to export. Connect the material output of a PBR Material node.');
     } catch (err: any) {
       note('Export failed: ' + (err?.message || err));
     } finally {
@@ -16157,21 +16157,17 @@ export async function exportFromNode(nodeId: string): Promise<void> {
     }
     return;
   }
-  if (geoExportNodeId) return;
-  geoExportNodeId = nodeId;
-  try {
-    if (kind === 'export_glb') await exportGLB();
-    else if (kind === 'export_godot') await exportGodot('zip');
-    else if (kind === 'export_sprites') {
-      await exportSprites({
+  if (kind === 'export_glb') await exportGLB(nodeId);
+  else if (kind === 'export_godot') await exportGodot('zip', false, nodeId);
+  else if (kind === 'export_sprites') {
+    await exportSprites(
+      {
         spViews: Number(params.views ?? 8),
         spSize: Math.max(16, Math.min(1024, Number(params.size ?? 256))),
         spPixel: Boolean(params.pixel),
-      });
-    }
-  } finally {
-    geoExportNodeId = null;
-    schedule();
+      },
+      nodeId
+    );
   }
 }
 

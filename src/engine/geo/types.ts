@@ -358,6 +358,8 @@ export interface GeoEvalResult {
   previewImage?: string | null;
   pbrChannels?: GeoPbrChannels | null;
   pbrSources?: Record<string, GeoImageValue>;
+  /** Maps of the preview node itself only, with no fallback to other materials. */
+  previewPbrSources?: Record<string, GeoImageValue>;
   nodeThumbs?: Record<string, string>;
   nodeStats: Record<string, GeoNodeStats>;
   errors: Record<string, string>;
