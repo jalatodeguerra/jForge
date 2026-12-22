@@ -311,7 +311,7 @@ export const Inspector: React.FC = () => {
           <div className="sub">
             <span id="subTxt">
               {P.mode === 'nodes'
-                ? `${P.geoGraph?.kind === 'scene' ? 'Scene' : 'Nodes'} · ${presetInfo.currentPreset}`
+                ? `${P.geoGraph?.kind === 'scene' ? 'Scene' : 'Nodes'} · ${uiState.geoPreset || P.name || presetInfo.currentPreset}`
                 : `${NAMES[P.mode]} · ${STYLE_LABEL[P.style]} · ${presetInfo.currentPreset}`}
             </span>
             <span

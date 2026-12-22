@@ -188,6 +188,7 @@ const StudioNodeGraphInner: React.FC = () => {
   const setSelectedGeoNodeId = useForgeStore((s) => s.setSelectedGeoNodeId);
   const rf = useReactFlow<GeoFlowNode, Edge>();
   const wrapRef = useRef<HTMLDivElement>(null);
+  const pointerRef = useRef<{ x: number; y: number } | null>(null);
   const pendingConnRef = useRef<PendingConn | null>(null);
   const commitTimerRef = useRef<number>(0);
 
@@ -226,23 +227,30 @@ const StudioNodeGraphInner: React.FC = () => {
   } | null>(null);
   const [addSearch, setAddSearch] = useState('');
   const [addCat, setAddCat] = useState<GeoNodeCategory | 'All'>('All');
+  const [addFocusIdx, setAddFocusIdx] = useState(0);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; nodeId: string } | null>(null);
 
   const nodesRef = useRef<GeoFlowNode[]>(nodes);
   const edgesRef = useRef<Edge[]>(edges);
   const exposedRef = useRef<GeoExposedInput[]>(exposedInputs);
   const pinnedRef = useRef<GeoPinnedParam[]>(pinnedParams);
+  const graphKindRef = useRef<GeoGraphData['kind']>(resolveGraphSnapshot().kind);
   const lastSyncKeyRef = useRef<string>(syncKey);
   nodesRef.current = nodes;
   edgesRef.current = edges;
   exposedRef.current = exposedInputs;
   pinnedRef.current = pinnedParams;
 
+  useEffect(() => {
+    setAddFocusIdx(0);
+  }, [addSearch, addCat, addMenu]);
+
   // Re-hydrate ONLY on external changes (asset load, template switch, undo/redo, mode change, Inspector edits)
   useEffect(() => {
     if (syncKey === lastSyncKeyRef.current) return;
     lastSyncKeyRef.current = syncKey;
     const snap = resolveGraphSnapshot();
+    graphKindRef.current = snap.kind;
     const prevIds = nodesRef.current.map((n) => n.id).sort().join(',');
     const nextIds = (snap.nodes || []).map((n) => n.id).sort().join(',');
     const selId = useForgeStore.getState().selectedGeoNodeId;
@@ -322,6 +330,7 @@ const StudioNodeGraphInner: React.FC = () => {
       setPinnedParams(nextPins);
 
       const data: GeoGraphData = {
+        ...(graphKindRef.current ? { kind: graphKindRef.current } : {}),
         nodes: toGraphNodes(nextNodes),
         edges: toGraphEdges(styled),
         exposedInputs: nextExp,
@@ -346,7 +355,7 @@ const StudioNodeGraphInner: React.FC = () => {
     []
   );
 
-  // Sync Shift+A shortcut to open Add Node menu at center of graph pane
+  // Sync Shift+A shortcut to open Add Node menu at pointer (or center of graph pane)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.shiftKey && e.key.toLowerCase() === 'a') {
@@ -362,15 +371,21 @@ const StudioNodeGraphInner: React.FC = () => {
         const rect = wrap.getBoundingClientRect();
         if (rect.width < 10 || rect.height < 10) return;
         e.preventDefault();
+        const ptr = pointerRef.current;
+        const inside =
+          ptr &&
+          ptr.x >= rect.left &&
+          ptr.x <= rect.right &&
+          ptr.y >= rect.top &&
+          ptr.y <= rect.bottom;
+        const clientX = inside ? ptr.x : rect.left + rect.width / 2;
+        const clientY = inside ? ptr.y : rect.top + rect.height / 2;
         setAddSearch('');
         setAddCat('All');
         setAddMenu({
-          x: rect.left + rect.width / 2 - 120,
-          y: Math.max(12, rect.top + rect.height / 2 - 150),
-          flowPos: rf.screenToFlowPosition({
-            x: rect.left + rect.width / 2,
-            y: rect.top + rect.height / 2,
-          }),
+          x: Math.min(window.innerWidth - 276, Math.max(8, inside ? clientX : clientX - 120)),
+          y: Math.min(window.innerHeight - 360, Math.max(8, inside ? clientY : clientY - 150)),
+          flowPos: rf.screenToFlowPosition({ x: clientX, y: clientY }),
         });
       }
     };
@@ -406,6 +421,7 @@ const StudioNodeGraphInner: React.FC = () => {
         if (dragEnded && P.mode === 'nodes') {
           setGeoGraph(
             {
+              ...(graphKindRef.current ? { kind: graphKindRef.current } : {}),
               nodes: toGraphNodes(next),
               edges: toGraphEdges(edgesRef.current),
               exposedInputs: exposedRef.current,
@@ -769,7 +785,13 @@ const StudioNodeGraphInner: React.FC = () => {
   }, [groupLib, addSearch, addCat, addMenu]);
 
   return (
-    <div className="studio-node-dock" ref={wrapRef}>
+    <div
+      className="studio-node-dock"
+      ref={wrapRef}
+      onPointerMove={(e) => {
+        pointerRef.current = { x: e.clientX, y: e.clientY };
+      }}
+    >
       <div className="studio-node-bar">
         <button
           type="button"
@@ -886,8 +908,20 @@ const StudioNodeGraphInner: React.FC = () => {
             isValidConnection={isValidConnection}
             onNodeClick={(_evt, node) => setSelectedGeoNodeId(node.id)}
             onPaneClick={() => setSelectedGeoNodeId(null)}
+            onPaneContextMenu={(evt) => {
+              evt.preventDefault();
+              setCtxMenu(null);
+              setAddSearch('');
+              setAddCat('All');
+              setAddMenu({
+                x: Math.min(window.innerWidth - 276, Math.max(8, evt.clientX)),
+                y: Math.min(window.innerHeight - 360, Math.max(8, evt.clientY)),
+                flowPos: rf.screenToFlowPosition({ x: evt.clientX, y: evt.clientY }),
+              });
+            }}
             onNodeContextMenu={(evt, node) => {
               evt.preventDefault();
+              setAddMenu(null);
               setSelectedGeoNodeId(node.id);
               setCtxMenu({
                 x: Math.min(window.innerWidth - 180, evt.clientX),
@@ -916,67 +950,100 @@ const StudioNodeGraphInner: React.FC = () => {
         </GeoNodeActionsContext.Provider>
       </div>
 
-      {addMenu && (
-        <div
-          className="geo-add-menu"
-          style={{ left: addMenu.x, top: Math.max(8, Math.min(window.innerHeight - 360, addMenu.y)) }}
-        >
-          <input
-            type="text"
-            autoFocus
-            placeholder="Search nodes (Tree, Bark, Simplex, PBR…)"
-            value={addSearch}
-            onChange={(e) => setAddSearch(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && filteredAddNodes[0]) {
-                handleAddNode(filteredAddNodes[0].type);
-              }
-            }}
-          />
-          <div className="geo-add-cats">
-            {(['All', ...GEO_CATEGORIES] as (GeoNodeCategory | 'All')[]).map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                className={addCat === cat ? 'on' : ''}
-                onClick={() => setAddCat(cat)}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
-          <div className="geo-add-list">
-            {filteredAddNodes.map((def) => (
-              <button
-                key={def.type}
-                type="button"
-                onClick={() => handleAddNode(def.type)}
-              >
+      {addMenu && (() => {
+        const totalOptions = filteredAddNodes.length + filteredGroups.length;
+        const safeIdx = totalOptions > 0 ? Math.min(addFocusIdx, totalOptions - 1) : 0;
+        return (
+          <div
+            className="geo-add-menu"
+            style={{ left: addMenu.x, top: Math.max(8, Math.min(window.innerHeight - 360, addMenu.y)) }}
+          >
+            {addMenu.pendingConn && (
+              <div className="geo-add-pending">
                 <span
                   className="dot"
-                  style={{ background: GEO_CATEGORY_COLORS[def.category] || '#5FD38D' }}
+                  style={{ background: SOCKET_COLORS[addMenu.pendingConn.socketType] || '#a1a1aa' }}
                 />
-                <span className="lbl">{def.label}</span>
-                <span className="cat">{def.category}</span>
-              </button>
-            ))}
-            {filteredGroups.map((grp) => (
-              <button
-                key={grp.id}
-                type="button"
-                onClick={() => handleAddNode('geo_group', grp)}
-              >
-                <span className="dot" style={{ background: GEO_CATEGORY_COLORS.Output }} />
-                <span className="lbl">{grp.name}</span>
-                <span className="cat">Group</span>
-              </button>
-            ))}
-            {filteredAddNodes.length === 0 && filteredGroups.length === 0 && (
-              <div className="geo-add-empty">No matching nodes</div>
+                <span>Connect {addMenu.pendingConn.socketType}</span>
+                <small>{addMenu.pendingConn.handleType === 'source' ? 'Input' : 'Output'} filter</small>
+              </div>
             )}
+            <input
+              type="text"
+              autoFocus
+              placeholder="Search nodes (Tree, Bark, Terrain, PBR…)"
+              value={addSearch}
+              onChange={(e) => setAddSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  if (totalOptions > 0) setAddFocusIdx((i) => (i + 1) % totalOptions);
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  if (totalOptions > 0) setAddFocusIdx((i) => (i - 1 + totalOptions) % totalOptions);
+                } else if (e.key === 'Enter' && totalOptions > 0) {
+                  e.preventDefault();
+                  if (safeIdx < filteredAddNodes.length) {
+                    handleAddNode(filteredAddNodes[safeIdx].type);
+                  } else {
+                    const grp = filteredGroups[safeIdx - filteredAddNodes.length];
+                    if (grp) handleAddNode('geo_group', grp);
+                  }
+                }
+              }}
+            />
+            <div className="geo-add-cats">
+              {(['All', ...GEO_CATEGORIES] as (GeoNodeCategory | 'All')[]).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  className={addCat === cat ? 'on' : ''}
+                  onClick={() => setAddCat(cat)}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+            <div className="geo-add-list">
+              {filteredAddNodes.map((def, idx) => (
+                <button
+                  key={def.type}
+                  type="button"
+                  className={idx === safeIdx ? 'on' : ''}
+                  onMouseEnter={() => setAddFocusIdx(idx)}
+                  onClick={() => handleAddNode(def.type)}
+                >
+                  <span
+                    className="dot"
+                    style={{ background: GEO_CATEGORY_COLORS[def.category] || '#5FD38D' }}
+                  />
+                  <span className="lbl">{def.label}</span>
+                  <span className="cat">{def.category}</span>
+                </button>
+              ))}
+              {filteredGroups.map((grp, gIdx) => {
+                const idx = filteredAddNodes.length + gIdx;
+                return (
+                  <button
+                    key={grp.id}
+                    type="button"
+                    className={idx === safeIdx ? 'on' : ''}
+                    onMouseEnter={() => setAddFocusIdx(idx)}
+                    onClick={() => handleAddNode('geo_group', grp)}
+                  >
+                    <span className="dot" style={{ background: GEO_CATEGORY_COLORS.Output }} />
+                    <span className="lbl">{grp.name}</span>
+                    <span className="cat">Group</span>
+                  </button>
+                );
+              })}
+              {totalOptions === 0 && (
+                <div className="geo-add-empty">No matching nodes</div>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {ctxMenu && (
         <div className="menu geo-ctx-menu" style={{ position: 'fixed', left: ctxMenu.x, top: ctxMenu.y }}>

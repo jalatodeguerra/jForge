@@ -483,6 +483,20 @@ export const StudioView: React.FC = () => {
                   ['grass', 'Grass', 'Modular Grass'],
                   ['scene', 'Scene', 'Forest Scene'],
                 ];
+                const defaultStarterNames = new Set([
+                  '',
+                  'Tree',
+                  'Rock',
+                  'Bush',
+                  'Grass',
+                  'Scene',
+                  'Forest Scene',
+                  'Geo Nodes',
+                  'Modular Tree',
+                  'Modular Rock',
+                  'Modular Bush',
+                  'Modular Grass',
+                ]);
                 return starters.map(([id, label, tpl]) => (
                   <button
                     key={id}
@@ -492,6 +506,14 @@ export const StudioView: React.FC = () => {
                     title={`Switch to ${tpl} node graph`}
                     onClick={() => {
                       applyGeoTemplate(tpl);
+                      if (defaultStarterNames.has((P.name || '').trim())) {
+                        P.name = id === 'scene' ? 'Forest Scene' : label;
+                        if (ed.id) {
+                          const rec = lib.assets.get(ed.id);
+                          if (rec) rec.name = P.name;
+                        }
+                        notify();
+                      }
                     }}
                   >
                     {label}

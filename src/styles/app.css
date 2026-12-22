@@ -3691,6 +3691,11 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
   flex-direction: column;
   gap: 2px;
 }
+.geo-add-list button.on {
+  background: rgba(182, 243, 107, 0.14);
+  border-color: rgba(182, 243, 107, 0.35);
+  color: var(--text);
+}
 .geo-add-sep {
   margin-top: 6px;
   padding: 3px 6px;
