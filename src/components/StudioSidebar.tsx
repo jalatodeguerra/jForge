@@ -34,6 +34,7 @@ import {
   STYLE_LABEL,
 } from '../engine/forgeEngine';
 import type { AssetRecord, GroupRecord, TextureApplyTarget, TextureGraphRecord } from '../engine/types';
+import { loadGeoGroupLibrary, removeGeoGroupFromLibrary } from '../engine/geo';
 import { useForgeStore } from '../store/useForgeStore';
 
 export type SidebarTab = 'all' | 'scenes' | 'assets' | 'textures' | 'drafts';
@@ -164,6 +165,8 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
   const openNewSceneInStudio = useForgeStore((s) => s.openNewSceneInStudio);
   const openNewTextureInStudio = useForgeStore((s) => s.openNewTextureInStudio);
   const openGroupAsSceneGraph = useForgeStore((s) => s.openGroupAsSceneGraph);
+  const studioViewLayout = useForgeStore((s) => s.studioViewLayout);
+  const setStudioViewLayout = useForgeStore((s) => s.setStudioViewLayout);
 
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<SidebarTab>('all');
@@ -172,7 +175,14 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
   const [groupMenu, setGroupMenu] = useState<GroupMenuState | null>(null);
   const [assetMenu, setAssetMenu] = useState<AssetMenuState | null>(null);
   const [menuPos, setMenuPos] = useState<{ left: number; top: number } | null>(null);
+  const [groupLibRev, setGroupLibRev] = useState(0);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onGroups = () => setGroupLibRev((r) => r + 1);
+    window.addEventListener('jforge:geo-groups-changed', onGroups);
+    return () => window.removeEventListener('jforge:geo-groups-changed', onGroups);
+  }, []);
 
   useLayoutEffect(() => {
     const coords = groupMenu ?? assetMenu;
@@ -1511,6 +1521,70 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
           )}
         </section>
       )}
+
+      {(() => {
+        void groupLibRev;
+        const savedNodeGroups = loadGeoGroupLibrary(projectId).filter(
+          (g) => !q || g.name.toLowerCase().includes(q)
+        );
+        if (savedNodeGroups.length === 0) return null;
+        if (effectiveTab !== 'all' && effectiveTab !== 'assets') return null;
+        return (
+          <section className="lib-sec" aria-label="Reusable node groups">
+            <div className="sechd">
+              <span>Node Groups ({savedNodeGroups.length})</span>
+            </div>
+            <div className="sb-nodegroup-list">
+              {savedNodeGroups.map((grp) => (
+                <div
+                  key={grp.id}
+                  className="sb-nodegroup-row"
+                  draggable
+                  title="Drag into node graph or click + Add"
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData('application/x-jforge-group', grp.id);
+                    e.dataTransfer.effectAllowed = 'copy';
+                  }}
+                >
+                  <span className="sb-nodegroup-dot" />
+                  <div className="sb-nodegroup-meta">
+                    <strong>{grp.name}</strong>
+                    <small>
+                      {grp.nodes.length} nodes · {grp.inputs.length}→{grp.outputs.length}
+                    </small>
+                  </div>
+                  <div className="sb-nodegroup-acts">
+                    <button
+                      type="button"
+                      className="btn sm"
+                      title={`Insert "${grp.name}" into active graph`}
+                      onClick={() => {
+                        if (studioViewLayout === 'viewport') setStudioViewLayout('split');
+                        window.setTimeout(() => {
+                          window.dispatchEvent(
+                            new CustomEvent('jforge:insert-geo-group', { detail: { groupId: grp.id } })
+                          );
+                        }, 40);
+                      }}
+                    >
+                      + Add
+                    </button>
+                    <button
+                      type="button"
+                      className="btn sm ghost"
+                      title={`Remove "${grp.name}" from project library`}
+                      aria-label={`Remove ${grp.name}`}
+                      onClick={() => removeGeoGroupFromLibrary(grp.id)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Floating Group Context Menu */}
       {groupMenu && menuGroup && (

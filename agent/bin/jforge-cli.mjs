@@ -12,9 +12,9 @@ Commands:
   create [--mode <m>] [--style <s>] [--preset <p>] [--name <n>] [--seed <num>] [--params <json>] [--no-save]
   load (--id <id> | --name <name>)
   set [--mode <m>] [--style <s>] [--preset <p>] [--name <n>] [--seed <num>] [--params <json>] [--no-save]
-  geo [--template <name>] [--file <graph.json>] [--graph <json>] [--inputs <json>] [--name <n>] [--no-save]
+  geo [--template <name>] [--file <graph.json>] [--graph <json>] [--kind asset|scene|texture] [--inputs <json>] [--node-params <json>] [--group-selection <json>] [--name <n>] [--no-save]
   texture [--template <name>] [--name <n>] [--file <spec.json>] [--apply-to bark|leaf|grass|rock|ground]
-  biome --key <key> [--open]
+  biome --key <key> [--open] [--scene-graph]
   preview [--angle 3/4|front|side|top|back] [--view-mode shaded|wireframe|overdraw|uv] [--lod <n>] [--size <px>] [--bg <hex>] [--out <path>]
   export --format glb|lod_bundle|godot_zip|skinned_glb|sprites|texture_pack|godot_material --out <path> [--group] [--collision none|trunk|limbs] [--texture-id <id>] [--texture-size <px>]
   send --target godot|blender|unity|unreal [--group] [--port <p>] [--token <t>]
@@ -180,7 +180,10 @@ async function main() {
           cleanDefined({
             template: flags.template,
             graph: parseJsonFlag(flags.graph, '--graph') || graphFromFile,
+            kind: flags.kind,
             inputs: parseJsonFlag(flags.inputs, '--inputs'),
+            nodeParams: parseJsonFlag(flags['node-params'], '--node-params'),
+            groupSelection: parseJsonFlag(flags['group-selection'], '--group-selection'),
             name: flags.name,
             save: flags.save,
           })
@@ -202,7 +205,14 @@ async function main() {
       }
       case 'biome':
         if (!flags.key) throw new Error('biome requires --key <key>');
-        out = await client.callTool('jforge_create_biome', cleanDefined({ key: flags.key, open: flags.open === true ? true : undefined }));
+        out = await client.callTool(
+          'jforge_create_biome',
+          cleanDefined({
+            key: flags.key,
+            open: flags.open === true ? true : undefined,
+            asSceneGraph: flags['scene-graph'] === true ? true : undefined,
+          })
+        );
         break;
       case 'preview': {
         const res = await client.callTool(

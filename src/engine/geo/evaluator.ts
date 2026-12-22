@@ -1879,22 +1879,36 @@ function evaluateNode(
         }
       }
       const order = topoSort(subNodes, subEdges);
+      let lastThumb: string | undefined;
       for (const sn of order) {
         const sInEdges = subEdges.filter((e) => e.target === sn.id);
         const sGetIn = (pid: string) => {
-          const e = sInEdges.find((x) => x.targetHandle === pid) || sInEdges[0];
+          const e = sInEdges.find((x) => x.targetHandle === pid);
           if (!e) return undefined;
-          return subVals.get(e.source)?.[e.sourceHandle || 'geometry'];
+          const src = subVals.get(e.source);
+          if (!src) return undefined;
+          return e.sourceHandle && e.sourceHandle in src ? src[e.sourceHandle] : Object.values(src)[0];
         };
         const sGetMulti = (pid: string) =>
-          sInEdges.filter((x) => x.targetHandle === pid).map((e) => subVals.get(e.source)?.[e.sourceHandle || 'geometry']);
+          sInEdges
+            .filter((x) => x.targetHandle === pid)
+            .map((e) => {
+              const src = subVals.get(e.source);
+              if (!src) return undefined;
+              return e.sourceHandle && e.sourceHandle in src ? src[e.sourceHandle] : Object.values(src)[0];
+            });
         const sIsConn = (pid: string) => sInEdges.some((x) => x.targetHandle === pid);
-        subVals.set(sn.id, evaluateNode(sn, sGetIn, sGetMulti, sIsConn, graph, opts));
+        const res = evaluateNode(sn, sGetIn, sGetMulti, sIsConn, graph, opts);
+        if (res?.__thumbUrl) lastThumb = res.__thumbUrl;
+        subVals.set(sn.id, res);
       }
       const out: Record<string, any> = {};
       for (const go of grp.outputs) {
-        out[go.id] = subVals.get(go.nodeId)?.[go.port];
+        const src = subVals.get(go.nodeId);
+        out[go.id] = src?.[go.port];
+        if (!out.__thumbUrl && src?.__thumbUrl) out.__thumbUrl = src.__thumbUrl;
       }
+      if (!out.__thumbUrl && lastThumb) out.__thumbUrl = lastThumb;
       return out;
     }
     default: {
@@ -1977,7 +1991,7 @@ export function evaluateGeoGraph(graph: GeoGraphData, opts: GeoEvalOptions = {})
       node.data.nodeType === 'group_input'
         ? stableHash(opts.exposedInputs || {}) + stableHash(graph.exposedInputs || []) + exposedMatStamps
         : '';
-    const cacheKey = `${node.data.nodeType}|${node.data.muted ? 1 : 0}|${opts.seed ?? 0}|${opts.lod ?? 0}|${extStamp}|${stableHash(node.data.params || {})}|${exposedSig}|${node.data.group ? node.data.group.id : ''}|${inKey}`;
+    const cacheKey = `${node.data.nodeType}|${node.data.muted ? 1 : 0}|${opts.seed ?? 0}|${opts.lod ?? 0}|${extStamp}|${stableHash(node.data.params || {})}|${exposedSig}|${node.data.group ? stableHash(node.data.group) : ''}|${inKey}`;
     keys.set(node.id, `${node.id}:${cacheKey.length}:${hashString(cacheKey)}`);
 
     const fullKey = `${node.id}::${cacheKey}`;

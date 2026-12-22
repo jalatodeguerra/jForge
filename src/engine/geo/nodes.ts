@@ -2040,8 +2040,40 @@ export function geoGroupNodeDef(group?: GeoGroupDef): GeoNodeDef {
   };
 }
 
+export function subgraphInNodeDef(group?: GeoGroupDef): GeoNodeDef {
+  return {
+    type: 'subgraph_in',
+    label: 'Group Inputs',
+    category: 'Output',
+    inputs: [],
+    outputs: (group?.inputs || []).map((i) => ({
+      id: i.id,
+      label: i.label,
+      type: i.type,
+    })),
+    params: [],
+  };
+}
+
+export function subgraphOutNodeDef(group?: GeoGroupDef): GeoNodeDef {
+  return {
+    type: 'subgraph_out',
+    label: 'Group Outputs',
+    category: 'Output',
+    inputs: (group?.outputs || []).map((o) => ({
+      id: o.id,
+      label: o.label,
+      type: o.type,
+    })),
+    outputs: [],
+    params: [],
+  };
+}
+
 export function getGeoNodeDef(data: { nodeType: string; group?: GeoGroupDef }): GeoNodeDef | undefined {
   if (data.nodeType === 'geo_group') return geoGroupNodeDef(data.group);
+  if (data.nodeType === 'subgraph_in') return subgraphInNodeDef(data.group);
+  if (data.nodeType === 'subgraph_out') return subgraphOutNodeDef(data.group);
   return GEO_NODE_DEFS[data.nodeType];
 }
 
@@ -2235,12 +2267,20 @@ export function createGeoNode(
 
 const GEO_GROUP_LIB_KEY = 'jforge.geoGroups.v1';
 
-export function loadGeoGroupLibrary(): GeoGroupDef[] {
+function emitGeoGroupsChanged(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('jforge:geo-groups-changed'));
+  }
+}
+
+export function loadGeoGroupLibrary(projectId?: string): GeoGroupDef[] {
   try {
     const raw = localStorage.getItem(GEO_GROUP_LIB_KEY);
     if (!raw) return [];
     const arr = JSON.parse(raw);
-    return Array.isArray(arr) ? arr : [];
+    if (!Array.isArray(arr)) return [];
+    if (!projectId) return arr;
+    return arr.filter((g: GeoGroupDef) => !g.projectId || g.projectId === projectId);
   } catch {
     return [];
   }
@@ -2254,6 +2294,7 @@ export function saveGeoGroupToLibrary(group: GeoGroupDef): void {
   } catch {
     /* ignore quota errors */
   }
+  emitGeoGroupsChanged();
 }
 
 export function removeGeoGroupFromLibrary(groupId: string): void {
@@ -2263,16 +2304,23 @@ export function removeGeoGroupFromLibrary(groupId: string): void {
   } catch {
     /* ignore */
   }
+  emitGeoGroupsChanged();
 }
 
 export function buildGeoGroupFromSelection(
   name: string,
   allNodes: GeoGraphNode[],
   allEdges: GeoGraphEdge[],
-  selectedIds: Set<string>
+  selectedIds: Set<string>,
+  projectId?: string
 ): { groupNode: GeoGraphNode; nextNodes: GeoGraphNode[]; nextEdges: GeoGraphEdge[] } | null {
   const innerNodes = allNodes.filter(
-    (n) => selectedIds.has(n.id) && n.data.nodeType !== 'group_output' && n.data.nodeType !== 'group_input'
+    (n) =>
+      selectedIds.has(n.id) &&
+      n.data.nodeType !== 'group_output' &&
+      n.data.nodeType !== 'group_input' &&
+      n.data.nodeType !== 'subgraph_in' &&
+      n.data.nodeType !== 'subgraph_out'
   );
   if (innerNodes.length === 0) return null;
   const innerSet = new Set(innerNodes.map((n) => n.id));
@@ -2345,6 +2393,7 @@ export function buildGeoGroupFromSelection(
   const groupDef: GeoGroupDef = {
     id: groupId,
     name: name.trim() || 'Node Group',
+    ...(projectId ? { projectId } : {}),
     nodes: JSON.parse(JSON.stringify(innerNodes)),
     edges: JSON.parse(JSON.stringify(innerEdges)),
     inputs: groupInputs,
@@ -2366,5 +2415,84 @@ export function buildGeoGroupFromSelection(
     groupNode,
     nextNodes: [...remainingNodes, groupNode],
     nextEdges: [...remainingEdges, ...outerIncoming, ...outerOutgoing],
+  };
+}
+
+export function ungroupGeoNode(
+  groupNodeId: string,
+  allNodes: GeoGraphNode[],
+  allEdges: GeoGraphEdge[]
+): { nextNodes: GeoGraphNode[]; nextEdges: GeoGraphEdge[] } | null {
+  const gNode = allNodes.find((n) => n.id === groupNodeId && n.data.nodeType === 'geo_group');
+  const grp = gNode?.data.group;
+  if (!gNode || !grp || grp.nodes.length === 0) return null;
+
+  const cx = grp.nodes.reduce((s, n) => s + n.position.x, 0) / grp.nodes.length;
+  const cy = grp.nodes.reduce((s, n) => s + n.position.y, 0) / grp.nodes.length;
+  const dx = gNode.position.x - cx;
+  const dy = gNode.position.y - cy;
+
+  const idMap = new Map<string, string>();
+  const unpackedNodes: GeoGraphNode[] = grp.nodes.map((n, idx) => {
+    const newId = `${groupNodeId}_${idx}_${n.id}`;
+    idMap.set(n.id, newId);
+    return {
+      ...JSON.parse(JSON.stringify(n)),
+      id: newId,
+      position: { x: n.position.x + dx, y: n.position.y + dy },
+    };
+  });
+
+  const unpackedEdges: GeoGraphEdge[] = [];
+  let eSeq = 0;
+  for (const e of grp.edges) {
+    const source = idMap.get(e.source);
+    const target = idMap.get(e.target);
+    if (!source || !target) continue;
+    unpackedEdges.push({
+      id: `${groupNodeId}_ue_${eSeq++}`,
+      source,
+      sourceHandle: e.sourceHandle ?? null,
+      target,
+      targetHandle: e.targetHandle ?? null,
+    });
+  }
+
+  const nextEdges: GeoGraphEdge[] = [];
+  for (const e of allEdges) {
+    if (e.target === groupNodeId && e.source === groupNodeId) continue;
+    if (e.target === groupNodeId) {
+      const gi = grp.inputs.find((i) => i.id === e.targetHandle);
+      const target = gi ? idMap.get(gi.nodeId) : undefined;
+      if (gi && target) {
+        nextEdges.push({
+          ...e,
+          id: `${groupNodeId}_ui_${eSeq++}`,
+          target,
+          targetHandle: gi.port,
+        });
+      }
+      continue;
+    }
+    if (e.source === groupNodeId) {
+      const go = grp.outputs.find((o) => o.id === e.sourceHandle);
+      const source = go ? idMap.get(go.nodeId) : undefined;
+      if (go && source) {
+        nextEdges.push({
+          ...e,
+          id: `${groupNodeId}_uo_${eSeq++}`,
+          source,
+          sourceHandle: go.port,
+        });
+      }
+      continue;
+    }
+    nextEdges.push(e);
+  }
+
+  const remainingNodes = allNodes.filter((n) => n.id !== groupNodeId);
+  return {
+    nextNodes: [...remainingNodes, ...unpackedNodes],
+    nextEdges: [...nextEdges, ...unpackedEdges],
   };
 }

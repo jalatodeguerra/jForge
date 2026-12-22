@@ -15962,9 +15962,11 @@ export function isTextureAsset(a?: AssetRecord | null): boolean {
   return Boolean(a && a.mode === 'nodes' && a.params?.geoGraph?.kind === 'texture');
 }
 
-/** Exports all connected PBR channels from the active Studio node graph as a zip pack of PNGs. */
-export async function exportStudioTexturePack(size = 1024): Promise<boolean> {
-  if (P.mode !== 'nodes' || !P.geoGraph) return false;
+/** Renders and zips all connected PBR channels from the active Studio node graph. */
+export async function buildStudioTexturePackZip(
+  size = 1024
+): Promise<{ filename: string; bytes: Uint8Array; channels: string[]; size: number } | null> {
+  if (P.mode !== 'nodes' || !P.geoGraph) return null;
   const res =
     lastGeoEval?.pbrSources && Object.keys(lastGeoEval.pbrSources).length > 0
       ? lastGeoEval
@@ -15976,33 +15978,47 @@ export async function exportStudioTexturePack(size = 1024): Promise<boolean> {
         });
   const sources = res.pbrSources || {};
   const entries = Object.entries(sources);
-  if (entries.length === 0) {
-    note('No PBR Material channels connected to export.');
-    return false;
-  }
+  if (entries.length === 0) return null;
   const base = safeName(P.name || 'material');
   const clamped = Math.max(64, Math.min(1024, Math.round(size)));
+  const files: { name: string; data: Uint8Array }[] = [];
+  const channels: string[] = [];
+  for (const [ch, imgVal] of entries) {
+    const ev = evalMixedImage(imgVal, clamped);
+    if (!ev) continue;
+    const blob: Blob | null = await new Promise((resolve) =>
+      ev.canvas.toBlob((b) => resolve(b), 'image/png')
+    );
+    if (!blob) continue;
+    files.push({
+      name: `${base}_${ch}.png`,
+      data: new Uint8Array(await blob.arrayBuffer()),
+    });
+    channels.push(ch);
+  }
+  if (files.length === 0) return null;
+  const zip = makeZip(files);
+  return {
+    filename: `${base}_PBR_${clamped}.zip`,
+    bytes: new Uint8Array(await zip.arrayBuffer()),
+    channels,
+    size: clamped,
+  };
+}
+
+/** Exports all connected PBR channels from the active Studio node graph as a zip pack of PNGs. */
+export async function exportStudioTexturePack(size = 1024): Promise<boolean> {
+  if (P.mode !== 'nodes' || !P.geoGraph) return false;
   busy(true);
   try {
-    const files: { name: string; data: Uint8Array }[] = [];
-    for (const [ch, imgVal] of entries) {
-      const ev = evalMixedImage(imgVal, clamped);
-      if (!ev) continue;
-      const blob: Blob | null = await new Promise((resolve) =>
-        ev.canvas.toBlob((b) => resolve(b), 'image/png')
-      );
-      if (!blob) continue;
-      files.push({
-        name: `${base}_${ch}.png`,
-        data: new Uint8Array(await blob.arrayBuffer()),
-      });
-    }
-    if (files.length === 0) {
-      note('Failed to render PBR channels for export.');
+    const pack = await buildStudioTexturePackZip(size);
+    if (!pack) {
+      note('No PBR Material channels connected to export.');
       return false;
     }
-    download(makeZip(files), `${base}_PBR_${clamped}.zip`);
-    showInfo(`<b>Exported PBR texture pack (${clamped}px · ${files.length} maps)</b>`, 2600);
+    const blob = new Blob([pack.bytes as BlobPart], { type: 'application/zip' });
+    download(blob, pack.filename);
+    showInfo(`<b>Exported PBR texture pack (${pack.size}px · ${pack.channels.length} maps)</b>`, 2600);
     return true;
   } finally {
     busy(false);

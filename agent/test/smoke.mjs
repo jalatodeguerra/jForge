@@ -156,6 +156,48 @@ async function testHeadlessBackend() {
     });
     assert.equal(texRes.mimeType, 'application/zip');
     assertMagic(fs.readFileSync(texZipPath), ZIP_MAGIC, 'texture_pack.zip');
+
+    // Slice 8: node-first biome scene graph
+    const biomeScene = await client.callTool('jforge_create_biome', { key: 'forest', asSceneGraph: true });
+    assert.equal(biomeScene.kind, 'scene');
+    assert.equal(biomeScene.geoEval.ok, true, `biomeScene errors: ${JSON.stringify(biomeScene.geoEval.errors)}`);
+    assert.ok(biomeScene.stats.tris > 0, `Expected biome scene tris > 0, got ${biomeScene.stats.tris}`);
+
+    // Slice 8: unified Studio PBR texture graph, node param patch, and direct PBR zip export
+    const pbrGraph = await client.callTool('jforge_set_geo_graph', {
+      template: 'Oak Bark Material',
+      nodeParams: { material_preview: { shape: 'plane' } },
+    });
+    assert.equal(pbrGraph.geoEval.ok, true, `pbrGraph errors: ${JSON.stringify(pbrGraph.geoEval.errors)}`);
+    assert.equal(pbrGraph.geoEval.kind, 'texture');
+    assert.ok(pbrGraph.geoEval.pbrChannels.includes('albedo'), 'Expected albedo channel in pbrChannels');
+
+    const studioTexZipPath = path.join(tmpDir, 'studio_pbr.zip');
+    const studioTexRes = await client.callTool('jforge_export', {
+      format: 'texture_pack',
+      textureSize: 128,
+      outPath: studioTexZipPath,
+    });
+    assert.equal(studioTexRes.mimeType, 'application/zip');
+    assert.ok(Array.isArray(studioTexRes.meta?.channels) && studioTexRes.meta.channels.includes('albedo'));
+    assertMagic(fs.readFileSync(studioTexZipPath), ZIP_MAGIC, 'studio_pbr.zip');
+
+    // Slice 8: subgraph grouping & library discovery
+    const barkIds = pbrGraph.geoEval.nodes
+      .filter((n) => n.nodeType === 'tex_bark' || n.nodeType === 'tex_color_ramp')
+      .map((n) => n.id);
+    assert.ok(barkIds.length >= 2, `Expected bark generator + ramp nodes, got ${JSON.stringify(barkIds)}`);
+    const grouped = await client.callTool('jforge_set_geo_graph', {
+      groupSelection: { name: 'Bark Subgraph', nodeIds: barkIds },
+    });
+    assert.equal(grouped.geoEval.ok, true, `grouped errors: ${JSON.stringify(grouped.geoEval.errors)}`);
+    assert.ok(grouped.geoEval.nodes.some((n) => n.nodeType === 'geo_group' && n.label === 'Bark Subgraph'));
+
+    const libList = await client.callTool('jforge_list_library', {});
+    assert.ok(
+      Array.isArray(libList.nodeGroups) && libList.nodeGroups.some((g) => g.name === 'Bark Subgraph'),
+      'Expected Bark Subgraph in list_library.nodeGroups'
+    );
   } finally {
     await client.close();
   }
