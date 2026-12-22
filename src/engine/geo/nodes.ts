@@ -539,7 +539,34 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
       { key: 'clumpScale', label: 'Clump Scale', type: 'range', min: 1, max: 30, step: 0.5, default: 8, inspectorOnly: true },
       { key: 'minHeight', label: 'Min Height', type: 'range', min: -20, max: 20, step: 0.25, default: -10, inspectorOnly: true },
       { key: 'maxHeight', label: 'Max Height', type: 'range', min: -20, max: 30, step: 0.25, default: 20, inspectorOnly: true },
-      { key: 'maxCount', label: 'Max Count', type: 'int', min: 1, max: 250, step: 1, default: 40, inspectorOnly: true },
+      { key: 'maxCount', label: 'Max Count', type: 'int', min: 1, max: 600, step: 1, default: 60, inspectorOnly: true },
+    ],
+  },
+  scene_mask_paint: {
+    type: 'scene_mask_paint',
+    label: 'Paint Mask / Path',
+    category: 'Scene',
+    description: 'Paint density masks, clearings, or winding paths over terrain for Scatter Layer selection',
+    inputs: [
+      { id: 'size', label: 'Terrain Size', type: 'float', default: 24, min: 4, max: 80, step: 2 },
+    ],
+    outputs: [
+      { id: 'selection', label: 'Selection', type: 'bool', field: true },
+      { id: 'density', label: 'Mask', type: 'float', field: true },
+    ],
+    params: [
+      {
+        key: 'mode',
+        label: 'Mode',
+        type: 'select',
+        options: [
+          { value: 'exclude', label: 'Clear painted (path)' },
+          { value: 'include', label: 'Keep painted' },
+        ],
+        default: 'exclude',
+      },
+      { key: 'threshold', label: 'Threshold', type: 'range', min: 0.05, max: 0.95, step: 0.05, default: 0.35 },
+      { key: 'maskDataUrl', label: 'Mask Image', type: 'string', default: '', inspectorOnly: true },
     ],
   },
   scene_season: {

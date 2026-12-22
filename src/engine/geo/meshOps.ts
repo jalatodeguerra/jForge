@@ -549,11 +549,113 @@ function mergeSameMaterialMeshes(meshes: GeoMesh[]): GeoMesh[] {
 
 export function geoSetToThreeGroup(
   geo: GeoSet,
-  opts: { includeDebugCurvesAndPoints?: boolean } = {}
+  opts: { includeDebugCurvesAndPoints?: boolean; gpuInstancing?: boolean } = {}
 ): THREE.Group {
   const group = new THREE.Group();
   group.name = 'GeoNodesOutput';
   const matCache = new Map<string, THREE.Material>();
+
+  if (opts.gpuInstancing) {
+    const directMeshes = mergeSameMaterialMeshes(geo.meshes);
+    for (const m of directMeshes) {
+      if (m.positions.length === 0 || m.indices.length === 0) continue;
+      group.add(geoMeshToThreeMesh(m, matCache));
+    }
+
+    const protoMap = new Map<GeoSet, THREE.Matrix4[]>();
+    const e = new THREE.Euler();
+    const q = new THREE.Quaternion();
+    const tv = new THREE.Vector3();
+    const sv = new THREE.Vector3();
+    const identity = new THREE.Matrix4();
+
+    const collect = (list: GeoInstanceItem[], parentMat: THREE.Matrix4, depth: number) => {
+      if (depth > 8) return;
+      for (const it of list) {
+        e.set(it.rotation[0], it.rotation[1], it.rotation[2], 'XYZ');
+        q.setFromEuler(e);
+        tv.set(it.position[0], it.position[1], it.position[2]);
+        sv.set(it.scale[0], it.scale[1], it.scale[2]);
+        const local = new THREE.Matrix4().compose(tv, q, sv);
+        local.premultiply(parentMat);
+        if (it.geo.meshes.length > 0) {
+          let arr = protoMap.get(it.geo);
+          if (!arr) {
+            arr = [];
+            protoMap.set(it.geo, arr);
+          }
+          arr.push(local);
+        }
+        if (it.geo.instances.length > 0) {
+          collect(it.geo.instances, local, depth + 1);
+        }
+      }
+    };
+
+    if (geo.instances.length > 0) {
+      collect(geo.instances, identity, 0);
+    }
+
+    for (const [proto, matrices] of protoMap) {
+      const compactMeshes = mergeSameMaterialMeshes(proto.meshes);
+      for (const m of compactMeshes) {
+        if (m.positions.length === 0 || m.indices.length === 0) continue;
+        const tmpMesh = geoMeshToThreeMesh(m, matCache);
+        const inst = new THREE.InstancedMesh(tmpMesh.geometry, tmpMesh.material, matrices.length);
+        inst.name = tmpMesh.name || 'GeoInstancedMesh';
+        inst.castShadow = true;
+        inst.receiveShadow = true;
+        for (let i = 0; i < matrices.length; i++) {
+          inst.setMatrixAt(i, matrices[i]);
+        }
+        inst.instanceMatrix.needsUpdate = true;
+        inst.computeBoundingBox();
+        inst.computeBoundingSphere();
+        group.add(inst);
+      }
+    }
+
+    if (opts.includeDebugCurvesAndPoints) {
+      if (geo.curves && geo.curves.splines.length > 0) {
+        const verts: number[] = [];
+        for (const s of geo.curves.splines) {
+          const n = s.points.length / 3;
+          for (let i = 0; i < n - 1; i++) {
+            verts.push(
+              s.points[i * 3], s.points[i * 3 + 1], s.points[i * 3 + 2],
+              s.points[(i + 1) * 3], s.points[(i + 1) * 3 + 1], s.points[(i + 1) * 3 + 2]
+            );
+          }
+          if (s.closed && n > 2) {
+            verts.push(
+              s.points[(n - 1) * 3], s.points[(n - 1) * 3 + 1], s.points[(n - 1) * 3 + 2],
+              s.points[0], s.points[1], s.points[2]
+            );
+          }
+        }
+        if (verts.length > 0) {
+          const lg = new THREE.BufferGeometry();
+          lg.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+          const lm = new THREE.LineBasicMaterial({ color: 0x00d6a3 });
+          lm.userData = { own: true };
+          const lines = new THREE.LineSegments(lg, lm);
+          lines.name = 'CurvesDebug';
+          group.add(lines);
+        }
+      }
+      if (geo.points && geo.points.positions.length > 0) {
+        const pg = new THREE.BufferGeometry();
+        pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(geo.points.positions), 3));
+        const pm = new THREE.PointsMaterial({ color: 0xf59e42, size: 0.08, sizeAttenuation: true });
+        pm.userData = { own: true };
+        const pts = new THREE.Points(pg, pm);
+        pts.name = 'PointsDebug';
+        group.add(pts);
+      }
+    }
+
+    return group;
+  }
 
   const realized = realizeInstances(geo);
   const compactMeshes = mergeSameMaterialMeshes(realized.meshes);
@@ -2782,7 +2884,7 @@ export function scatterOnSurface(
 ): { geometry: GeoSet; points: GeoSet } {
   const enabled = opts.enabled !== false;
   const density = Math.max(0, opts.density ?? 1.2);
-  const maxCount = Math.max(1, Math.min(250, Math.round(opts.maxCount ?? 40)));
+  const maxCount = Math.max(1, Math.min(800, Math.round(opts.maxCount ?? 60)));
   const hasAsset = asset.meshes.length > 0 || asset.instances.length > 0;
   if (!enabled || terrain.meshes.length === 0 || !hasAsset || density <= 0) {
     return { geometry: emptyGeoSet(), points: emptyGeoSet() };

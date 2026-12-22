@@ -494,6 +494,23 @@ export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selec
             </button>
           </div>
         )}
+        {data.nodeType === 'scene_mask_paint' && (
+          <div className="geo-node-action-row nodrag nopan">
+            <button
+              type="button"
+              className="geo-node-action-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveNodeEditor({ nodeId: id, kind: 'mask' });
+              }}
+            >
+              Paint Mask…
+            </button>
+            <span className="geo-node-badge-sm">
+              {data.params?.maskDataUrl ? 'Painted' : 'Empty'}
+            </span>
+          </div>
+        )}
         {outputs.length > 0 && (
           <div className="geo-node-outputs">
             {outputs.map((port) => {

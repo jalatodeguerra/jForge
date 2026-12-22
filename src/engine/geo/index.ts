@@ -5,6 +5,7 @@ export * from './spatial';
 export * from './sdfOps';
 export * from './modelingOps';
 export * from './layout';
+export * from './maskCache';
 export * from './resolvers';
 export * from './mixedTexture';
 export * from './nodes';

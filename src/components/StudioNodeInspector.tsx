@@ -604,6 +604,16 @@ export const StudioSelectedNodeTab: React.FC<NodeTabProps> = ({ graph, node }) =
           Draw Leaf…
         </button>
       )}
+      {node.data.nodeType === 'scene_mask_paint' && (
+        <button
+          type="button"
+          className="btn sm accent"
+          style={{ width: '100%' }}
+          onClick={() => setActiveNodeEditor({ nodeId: node.id, kind: 'mask' })}
+        >
+          Paint Mask…
+        </button>
+      )}
 
       {def.params.length > 0 && (
         <div className="insp-node-section">

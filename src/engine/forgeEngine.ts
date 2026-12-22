@@ -64,6 +64,7 @@ import {
   geoSetToThreeGroup,
   GEO_TEMPLATES,
   setGeoResolvers,
+  setMaskOnReady,
   setMaterialGeoSet,
   setMixedTextureOnImageReady,
   threeObjectToGeoSet,
@@ -7501,13 +7502,14 @@ function buildObjectRaw(lod: number, pieceOverride: number | null = null) {
     } else if (res.output.skeleton && Array.isArray(res.output.skeleton)) {
       skeletonOf.set(g, res.output.skeleton);
     }
-    const built = geoSetToThreeGroup(displaySet);
+    const built = geoSetToThreeGroup(displaySet, { gpuInstancing: geoIgnorePreview === 0 });
     const children = [...built.children];
     for (const ch of children) {
       if ((ch as any).isMesh) {
         const m = ch as THREE.Mesh;
         applyNormals(m);
-        if (!partsOf.has(m)) partsOf.set(m, { leaves: trisOf(m.geometry) });
+        const instMul = (m as any).isInstancedMesh ? Math.max(0, (m as any).count || 0) : 1;
+        if (!partsOf.has(m)) partsOf.set(m, { leaves: trisOf(m.geometry) * instMul });
         m.geometry.name = P.name + '_' + (m.name || 'GeoMesh');
         m.castShadow = m.receiveShadow = true;
         g.add(m);
@@ -7646,8 +7648,9 @@ export function stats(obj: THREE.Object3D) {
   let verts = 0;
   obj.traverse((o: any) => {
     if (o.isMesh) {
-      tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
-      verts += o.geometry.attributes.position.count;
+      const mul = o.isInstancedMesh ? (o.count || 0) : 1;
+      tris += ((o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3) * mul;
+      verts += o.geometry.attributes.position.count * mul;
     }
   });
   return { tris, verts };
@@ -7657,6 +7660,7 @@ export function disposeObj(o: THREE.Object3D | null) {
   if (!o) return;
   o.traverse((x: any) => {
     if (x.geometry) x.geometry.dispose();
+    if (x.isInstancedMesh) x.dispose();
     if (x.isMesh) {
       for (const m of [x.material, x.userData.origMat]) {
         if (m && m.userData && (m.userData.own || m.userData.preview)) m.dispose();
@@ -7860,17 +7864,22 @@ export function applyViewMode(root: THREE.Object3D | null, mode: ViewMode = view
   root.traverse((o: any) => {
     if (o.isMesh) meshes.push(o);
   });
-  const cache = new Map<any, any>();
+  const cache = new Map<string, any>();
   for (const m of meshes) {
     const o = m.material;
+    const isInst = Boolean((m as any).isInstancedMesh);
+    const cacheKey = `${(o as any)?.uuid || 'mat'}_${isInst ? 'inst' : 'mesh'}`;
     m.userData.origMat = o;
-    let pm = cache.get(o);
+    let pm = cache.get(cacheKey);
     if (!pm) {
       pm = makePreviewMat(o, mode);
-      cache.set(o, pm);
+      if (mode === 'wireframe' && isInst) {
+        (pm as any).wireframe = true;
+      }
+      cache.set(cacheKey, pm);
     }
     m.material = pm;
-    if (mode === 'wireframe') {
+    if (mode === 'wireframe' && !isInst) {
       const w = new THREE.LineSegments(new THREE.WireframeGeometry(m.geometry), wireLineMat);
       w.userData.previewLine = true;
       w.raycast = () => {};
@@ -9250,6 +9259,11 @@ export const lib: LibraryState = {
 };
 setTextureResolver((id) => lib.textures.get(id));
 setMixedTextureOnImageReady(() => {
+  clearGeoEvalCache();
+  schedule();
+  notify();
+});
+setMaskOnReady(() => {
   clearGeoEvalCache();
   schedule();
   notify();
