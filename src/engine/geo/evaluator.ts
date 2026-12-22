@@ -97,6 +97,7 @@ import {
   defaultMaterialInputValue,
   emptyGeoSet,
   type FieldContext,
+  type GeoCanopyHint,
   type GeoEvalOptions,
   type GeoEvalResult,
   type GeoGraphData,
@@ -286,6 +287,75 @@ function topoSort(nodes: GeoGraphNode[], edges: GeoGraphEdge[]): GeoGraphNode[] 
   return order;
 }
 
+/* A Tree Bark node meshes the trunk its canopy needs (facets and hidden twigs differ by style), but the
+ * style is a setting of the Tree Canopy. So look up the canopy each skeleton feeds, in and out of groups. */
+interface HintScope {
+  nodes: GeoGraphNode[];
+  edges: GeoGraphEdge[];
+  path: string;
+  parent?: { scope: HintScope; node: GeoGraphNode };
+}
+
+const groupTargets = (gi: GeoGroupDef['inputs'][number]) =>
+  gi.targets?.length ? gi.targets : gi.nodeId ? [{ nodeId: gi.nodeId, port: gi.port }] : [];
+
+function canopiesFedBy(scope: HintScope, nodeId: string, port: string, out: GeoGraphNode[]): void {
+  const reach = (sc: HintScope, targetId: string, targetPort: string) => {
+    const n = sc.nodes.find((x) => x.id === targetId);
+    if (!n) return;
+    if (n.data.nodeType === 'tree_canopy' && targetPort === 'skeleton') out.push(n);
+    else if (n.data.nodeType === 'geo_group' && n.data.group) {
+      const g = n.data.group;
+      const inner: HintScope = { nodes: g.nodes, edges: g.edges, path: `${sc.path}${n.id}/`, parent: { scope: sc, node: n } };
+      for (const gi of g.inputs) {
+        if (gi.id === targetPort) for (const tgt of groupTargets(gi)) reach(inner, tgt.nodeId, tgt.port);
+      }
+    }
+  };
+  for (const e of scope.edges) {
+    if (e.source === nodeId && (e.sourceHandle || port) === port) reach(scope, e.target, e.targetHandle || '');
+  }
+  const up = scope.parent;
+  for (const go of up?.node.data.group?.outputs || []) {
+    if (go.nodeId === nodeId && go.port === port) canopiesFedBy(up!.scope, up!.node.id, go.id, out);
+  }
+}
+
+function collectCanopyHints(scope: HintScope, out = new Map<string, GeoCanopyHint>(), depth = 0): Map<string, GeoCanopyHint> {
+  for (const n of scope.nodes) {
+    if (n.data.nodeType === 'tree_skeleton' || n.data.nodeType === 'branch_sketch') {
+      const fed: GeoGraphNode[] = [];
+      canopiesFedBy(scope, n.id, 'skeleton', fed);
+      const c = fed.find((x) => !x.data.muted) || fed[0];
+      if (!c) continue;
+      const cp = c.data.params || {};
+      const leafCount = Number(cp.leafCount);
+      out.set(scope.path + n.id, {
+        style: cp.style || 'lowpoly',
+        ...(cp.canopy ? { canopy: String(cp.canopy) } : {}),
+        ...(cp.leafCount !== undefined && cp.leafCount !== '' && Number.isFinite(leafCount) ? { leafCount } : {}),
+        ...(cp.season ? { season: String(cp.season) } : {}),
+      });
+    } else if (n.data.nodeType === 'geo_group' && n.data.group && depth < 8) {
+      const g = n.data.group;
+      collectCanopyHints({ nodes: g.nodes, edges: g.edges, path: `${scope.path}${n.id}/`, parent: { scope, node: n } }, out, depth + 1);
+    }
+  }
+  return out;
+}
+
+/** Cache key part: the canopy hints a skeleton node, or any skeleton inside a group node, depends on. */
+function canopyHintKey(node: GeoGraphNode, hints: Map<string, GeoCanopyHint>): string {
+  if (hints.size === 0) return '';
+  if (node.data.nodeType !== 'geo_group') return hints.has(node.id) ? stableHash(hints.get(node.id)) : '';
+  return [...hints].filter(([k]) => k.startsWith(`${node.id}/`)).map(([k, h]) => k + stableHash(h)).join(',');
+}
+
+function withCanopyHint(skeleton: GeoSkeletonValue, nodeId: string, opts: GeoEvalOptions): GeoSkeletonValue {
+  const canopy = opts.canopyHints?.get(`${opts.groupPath || ''}${nodeId}`);
+  return canopy ? { ...skeleton, canopy } : skeleton;
+}
+
 function evaluateNode(
   node: GeoGraphNode,
   getInput: (portId: string) => any,
@@ -416,6 +486,7 @@ function evaluateNode(
         width: optNum('width'),
         lean: optNum('lean'),
         bend: optNum('bend'),
+        classic: p.classic,
         material: isConnected('material') ? resolveMaterialInput(getInput('material'), 'Grass', resolvers) : undefined,
       });
       return { geometry: res };
@@ -448,6 +519,7 @@ function evaluateNode(
           shell: optNum('shell'),
           snow: optNum('snow'),
           fruit: optNum('fruit'),
+          classic: p.classic,
           material: isConnected('material') ? resolveMaterialInput(getInput('material'), 'Bush', resolvers) : undefined,
         }),
       };
@@ -496,8 +568,9 @@ function evaluateNode(
         droop: optNum('droop'),
         trunks: optNum('trunks'),
         roots: optNum('roots'),
+        classic: p.classic,
       });
-      return { skeleton: res.skeleton, curves: res.curves };
+      return { skeleton: withCanopyHint(res.skeleton, node.id, opts), curves: res.curves };
     }
 
     case 'tree_bark': {
@@ -606,6 +679,7 @@ function evaluateNode(
           warp: optNum('warp'),
           count: optNum('count'),
           pileR: optNum('pileR'),
+          classic: p.classic,
         }),
       };
     }
@@ -673,7 +747,7 @@ function evaluateNode(
         sketch: strokes.length > 0 ? strokes : undefined,
         sketchDepth: Number(p.depthSwing ?? 0.5),
       });
-      return { skeleton: res.skeleton, curves: res.curves };
+      return { skeleton: withCanopyHint(res.skeleton, node.id, opts), curves: res.curves };
     }
 
     case 'draw_leaf': {
@@ -1868,7 +1942,7 @@ function evaluateNode(
       if (!grp) return { geometry: asGeoSet(getInput('geometry')) };
       const depth = opts.groupDepth ?? 0;
       if (depth >= 8) return {};
-      const subOpts: GeoEvalOptions = { ...opts, groupDepth: depth + 1 };
+      const subOpts: GeoEvalOptions = { ...opts, groupDepth: depth + 1, groupPath: `${opts.groupPath || ''}${node.id}/` };
       // Build an inline sub-graph injecting outer inputs (connected wires OR fallback defaults) across all targets
       const subNodes: GeoGraphNode[] = JSON.parse(JSON.stringify(grp.nodes));
       const subEdges: GeoGraphEdge[] = JSON.parse(JSON.stringify(grp.edges));
@@ -1975,6 +2049,8 @@ export function evaluateGeoGraph(graph: GeoGraphData, opts: GeoEvalOptions = {})
   const tStart = performance.now();
   const nodes = graph?.nodes || [];
   const edges = graph?.edges || [];
+  const canopyHints = collectCanopyHints({ nodes, edges, path: '' });
+  opts = { ...opts, canopyHints, groupPath: '' };
   const order = topoSort(nodes, edges);
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const values = new Map<string, Record<string, any>>();
@@ -2023,7 +2099,7 @@ export function evaluateGeoGraph(graph: GeoGraphData, opts: GeoEvalOptions = {})
       node.data.nodeType === 'group_input'
         ? stableHash(opts.exposedInputs || {}) + stableHash(graph.exposedInputs || []) + exposedMatStamps
         : '';
-    const cacheKey = `${node.data.nodeType}|${node.data.muted ? 1 : 0}|${opts.seed ?? 0}|${opts.lod ?? 0}|${extStamp}|${stableHash(node.data.params || {})}|${exposedSig}|${node.data.group ? stableHash(node.data.group) : ''}|${inKey}`;
+    const cacheKey = `${node.data.nodeType}|${node.data.muted ? 1 : 0}|${opts.seed ?? 0}|${opts.lod ?? 0}|${extStamp}|${stableHash(node.data.params || {})}|${exposedSig}|${node.data.group ? stableHash(node.data.group) : ''}|${canopyHintKey(node, canopyHints)}|${inKey}`;
     keys.set(node.id, `${node.id}:${cacheKey.length}:${hashString(cacheKey)}`);
 
     const fullKey = `${node.id}::${cacheKey}`;

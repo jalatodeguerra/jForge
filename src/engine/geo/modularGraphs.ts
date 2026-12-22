@@ -1,4 +1,14 @@
 import { BIOMES } from '../biomes';
+import {
+  BUSH_DEFAULTS,
+  BUSH_PRESETS,
+  GRASS_DEFAULTS,
+  GRASS_PRESETS,
+  PRESETS,
+  ROCK_DEFAULTS,
+  ROCK_PRESETS,
+  TREE_DEFAULTS,
+} from '../presets';
 import type { ForgeParams } from '../types';
 import { buildDefaultPathMaskDataUrl } from './maskCache';
 import { createGeoNode } from './nodes';
@@ -562,6 +572,57 @@ export function buildModularGraphForMode(
   if (mode === 'rock') return buildModularRockGraph(opts);
   if (mode === 'bush') return buildModularBushGraph(opts);
   return buildModularGrassGraph(opts);
+}
+
+/** Values of `now` that differ from what the preset gives; these must survive a conversion to nodes. */
+function changedFrom(
+  stock: Partial<ForgeParams>,
+  now: ForgeParams,
+  always: (keyof ForgeParams)[] = []
+): Record<string, any> {
+  const out: Record<string, any> = {};
+  for (const k of new Set([...Object.keys(stock), ...always]) as Set<keyof ForgeParams>) {
+    if (now[k] === undefined) continue;
+    if (always.includes(k) || JSON.stringify(now[k]) !== JSON.stringify(stock[k])) out[k] = JSON.parse(JSON.stringify(now[k]));
+  }
+  return out;
+}
+
+/**
+ * The node graph of a classic asset, with all of its settings. The common ones become node params; the
+ * rest travel in the main node's `classic` param (see GeoClassicBase).
+ */
+export function buildModularGraphFromAsset(
+  mode: 'tree' | 'rock' | 'bush' | 'grass',
+  preset: string,
+  params: ForgeParams
+): GeoGraphData {
+  const graph = buildModularGraphForMode(mode, { preset, style: params.style, seed: params.seed, overrides: params });
+  const find = (type: string) => graph.nodes.find((n) => n.data.nodeType === type)!.data.params;
+  const [main, defaults, presets, always] = (
+    {
+      tree: ['tree_skeleton', TREE_DEFAULTS, PRESETS, []],
+      rock: ['rock_shape', ROCK_DEFAULTS, ROCK_PRESETS, []],
+      bush: ['jforge_bush', BUSH_DEFAULTS, BUSH_PRESETS, ['bRxz', 'bRy', 'bLift']],
+      grass: ['jforge_grass', GRASS_DEFAULTS, GRASS_PRESETS, ['gHMin', 'gHMax']],
+    } as Record<string, [string, Partial<ForgeParams>, Record<string, Partial<ForgeParams>>, (keyof ForgeParams)[]]>
+  )[mode];
+  const node = find(main);
+  // The evaluator adds the asset's own seed to the node's
+  node.seed = 0;
+  const ref = mode === 'bush' ? node.size : mode === 'grass' ? node.height : undefined;
+  node.classic = {
+    preset,
+    params: changedFrom({ ...defaults, ...(presets[preset] || {}) }, params, always),
+    ...(ref !== undefined ? { ref } : {}),
+  };
+  if (mode === 'tree' && params.style !== 'cards' && !params.tSolidTex) {
+    // Plain-coloured trunks have their own segment count and colour
+    const bark = find('tree_bark');
+    bark.radial = params.style === 'lowpoly' ? params.tRadialLow : params.tRadialSty;
+    bark.barkTint = '';
+  }
+  return graph;
 }
 
 export interface LinkedSceneItem {

@@ -24,7 +24,7 @@ import {
   areSocketTypesCompatible,
   autoLayoutGeoGraph,
   buildGeoGroupFromSelection,
-  buildModularGraphForMode,
+  buildModularGraphFromAsset,
   createGeoNode,
   defaultValueForSocketType,
   GEO_CATEGORIES,
@@ -260,11 +260,36 @@ function resolveGraphSnapshot(): GeoGraphData {
     const tpl = GEO_TEMPLATES[uiState.geoPreset || 'Modular Tree'] || GEO_TEMPLATES['Mossy Rock'];
     return tpl();
   }
-  return buildModularGraphForMode(P.mode, {
-    preset: getCurrentPresetName(),
-    style: P.style,
-    seed: P.seed,
-  });
+  return buildModularGraphFromAsset(P.mode, getCurrentPresetName(), P);
+}
+
+/** Changes when a setting of the classic asset shown in the preview graph changes. */
+function previewSignature(): string {
+  const g = resolveGraphSnapshot();
+  return JSON.stringify([g.nodes.map((n) => n.data.params), g.exposedInputs]);
+}
+
+interface OpenGroups {
+  frames: GroupEditFrame[];
+  nodes: GeoFlowNode[];
+  edges: Edge[];
+}
+
+/** Re-opens the same groups on a root graph that changed underneath; stops at the first one that is gone. */
+function reopenGroups(path: string[], root: GeoGraphData): OpenGroups {
+  const exposed = JSON.parse(JSON.stringify(root.exposedInputs || [])) as GeoExposedInput[];
+  const pinned = JSON.parse(JSON.stringify(root.pinnedParams || [])) as GeoPinnedParam[];
+  const frames: GroupEditFrame[] = [];
+  let nodes = fromGraphNodes(root.nodes || []);
+  let edges = styleEdges((root.edges || []).map((e) => ({ ...e })), nodes, exposed);
+  for (const groupNodeId of path) {
+    const target = nodes.find((n) => n.id === groupNodeId);
+    if (target?.data.nodeType !== 'geo_group' || !target.data.group) break;
+    const group: GeoGroupDef = JSON.parse(JSON.stringify(target.data.group));
+    frames.push({ groupNodeId, group, parentNodes: nodes, parentEdges: edges, parentExposed: exposed, parentPinned: pinned });
+    ({ nodes, edges } = buildSubgraphCanvas(group));
+  }
+  return { frames, nodes, edges };
 }
 
 const StudioNodeGraphInner: React.FC = () => {
@@ -281,7 +306,12 @@ const StudioNodeGraphInner: React.FC = () => {
   const presetName = getCurrentPresetName();
   const geoRev = getGeoGraphRev();
   const assetKey = `${ed.id || 'draft'}:${P.mode}`;
-  const syncKey = `${assetKey}:${geoRev}:${isPreviewMode ? `${presetName}:${P.style}` : ''}`;
+  const previewSig = useMemo(
+    () => (isPreviewMode ? previewSignature() : ''),
+    // P is mutated in place; `version` is bumped on every change to it
+    [isPreviewMode, version, assetKey, presetName]
+  );
+  const syncKey = `${assetKey}:${geoRev}:${previewSig}`;
 
   const [nodes, setNodes] = useState<GeoFlowNode[]>(() => {
     const snap = resolveGraphSnapshot();
@@ -353,29 +383,33 @@ const StudioNodeGraphInner: React.FC = () => {
     lastSyncKeyRef.current = syncKey;
     const assetChanged = assetKey !== lastAssetKeyRef.current;
     lastAssetKeyRef.current = assetKey;
-    if (!assetChanged) {
-      if (groupEditStackRef.current.length > 0) {
-        return;
-      }
-    } else if (groupEditStackRef.current.length > 0) {
-      groupEditStackRef.current = [];
-      setGroupEditStack([]);
-      setGroupPrompt(null);
-      setPortEditorOpen(false);
-    }
+    // A canvas edit still waiting to be committed was made on the graph that has just been replaced
+    window.clearTimeout(commitTimerRef.current);
     const snap = resolveGraphSnapshot();
     graphKindRef.current = snap.kind;
+    const openPath = groupEditStackRef.current.map((f) => f.groupNodeId);
+    const view = reopenGroups(assetChanged ? [] : openPath, snap);
+    if (openPath.length > 0) {
+      groupEditStackRef.current = view.frames;
+      setGroupEditStack(view.frames);
+      if (view.frames.length < openPath.length) {
+        setGroupPrompt(null);
+        setPortEditorOpen(false);
+      }
+      // Group edits are mirrored to the group library, so an undo of one is too
+      for (const f of view.frames) saveGeoGroupToLibrary(f.group);
+    }
     const prevIds = nodesRef.current.map((n) => n.id).sort().join(',');
-    const nextIds = (snap.nodes || []).map((n) => n.id).sort().join(',');
+    const nextIds = view.nodes.map((n) => n.id).sort().join(',');
     const selId = useForgeStore.getState().selectedGeoNodeId;
-    const fn = fromGraphNodes(snap.nodes || []).map((n) => ({
+    const fn = view.nodes.map((n) => ({
       ...n,
       selected: Boolean(selId && n.id === selId),
     }));
     const exp = JSON.parse(JSON.stringify(snap.exposedInputs || [])) as GeoExposedInput[];
     const pins = JSON.parse(JSON.stringify(snap.pinnedParams || [])) as GeoPinnedParam[];
     setNodes(fn);
-    setEdges(styleEdges((snap.edges || []).map((e) => ({ ...e })), fn, exp));
+    setEdges(view.edges);
     setExposedInputs(exp);
     setPinnedParams(pins);
     if (prevIds !== nextIds) {
