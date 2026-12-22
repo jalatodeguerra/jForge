@@ -12,6 +12,7 @@ import {
   uiEvents,
   actions,
   addToGroup,
+  applyGeoTemplate,
   atlasKey,
   BUDGET_KEYS,
   busy,
@@ -64,6 +65,7 @@ import {
   notify,
   onEdited,
   P,
+  promoteActiveAssetToModularGraph,
   removeFromGroup,
   renameGroup,
   saveExplicit,
@@ -458,55 +460,104 @@ export const StudioView: React.FC = () => {
           jForge
         </div>
 
-        <div className="seg" id="segMode" role="group" aria-label="Type" style={{ marginLeft: 16 }}>
-          {MODES.map(([v, label]) => (
-            <button
-              key={v}
-              type="button"
-              data-v={v}
-              className={P.mode === v ? 'on' : ''}
-              onClick={() => setType(v)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
         {P.mode === 'nodes' ? (
-          <button
-            type="button"
-            className="btn sm accent"
-            style={{ marginLeft: 8 }}
-            onClick={() => setStudioViewLayout(studioViewLayout === 'viewport' ? 'split' : 'viewport')}
-          >
-            {studioViewLayout === 'viewport' ? 'Show Node Graph' : 'Hide Node Graph'}
-          </button>
+          <>
+            <div className="seg" id="segMode" role="group" aria-label="Starter graph" style={{ marginLeft: 16 }}>
+              {(() => {
+                const g = P.geoGraph;
+                const nodeTypes = new Set((g?.nodes || []).map((n) => n.data?.nodeType));
+                const activeStarter =
+                  g?.kind === 'scene'
+                    ? 'scene'
+                    : nodeTypes.has('rock_shape') || nodeTypes.has('jforge_rock')
+                      ? 'rock'
+                      : nodeTypes.has('jforge_bush')
+                        ? 'bush'
+                        : nodeTypes.has('jforge_grass')
+                          ? 'grass'
+                          : 'tree';
+                const starters: [string, string, string][] = [
+                  ['tree', 'Tree', 'Modular Tree'],
+                  ['rock', 'Rock', 'Modular Rock'],
+                  ['bush', 'Bush', 'Modular Bush'],
+                  ['grass', 'Grass', 'Modular Grass'],
+                  ['scene', 'Scene', 'Forest Scene'],
+                ];
+                return starters.map(([id, label, tpl]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    data-v={id}
+                    className={activeStarter === id ? 'on' : ''}
+                    title={`Switch to ${tpl} node graph`}
+                    onClick={() => {
+                      applyGeoTemplate(tpl);
+                    }}
+                  >
+                    {label}
+                  </button>
+                ));
+              })()}
+            </div>
+            <button
+              type="button"
+              className="btn sm accent"
+              style={{ marginLeft: 8 }}
+              onClick={() => setStudioViewLayout(studioViewLayout === 'viewport' ? 'split' : 'viewport')}
+            >
+              {studioViewLayout === 'viewport' ? 'Show Node Graph' : 'Hide Node Graph'}
+            </button>
+          </>
         ) : (
-          <div className="style-controls">
-            <div className="seg" id="segStyle" role="group" aria-label="Style">
-              {STYLES.map(([v, label]) => (
+          <>
+            <div className="seg" id="segMode" role="group" aria-label="Type" style={{ marginLeft: 16 }}>
+              {MODES.map(([v, label]) => (
                 <button
                   key={v}
                   type="button"
                   data-v={v}
-                  className={P.style === v ? 'on' : ''}
-                  onClick={() => setStyle(v)}
+                  className={P.mode === v ? 'on' : ''}
+                  onClick={() => setType(v)}
                 >
                   {label}
                 </button>
               ))}
             </div>
+            <div className="style-controls">
+              <div className="seg" id="segStyle" role="group" aria-label="Style">
+                {STYLES.map(([v, label]) => (
+                  <button
+                    key={v}
+                    type="button"
+                    data-v={v}
+                    className={P.style === v ? 'on' : ''}
+                    onClick={() => setStyle(v)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                id="btnPs1"
+                className={`ps1-toggle${isPs1Look() ? ' on' : ''}`}
+                aria-pressed={isPs1Look()}
+                title="Convert active asset to PS1 retro low-poly (64px nearest, binary alpha, hard normals)"
+                onClick={() => togglePs1Look()}
+              >
+                PS1
+              </button>
+            </div>
             <button
               type="button"
-              id="btnPs1"
-              className={`ps1-toggle${isPs1Look() ? ' on' : ''}`}
-              aria-pressed={isPs1Look()}
-              title="Convert active asset to PS1 retro low-poly (64px nearest, binary alpha, hard normals)"
-              onClick={() => togglePs1Look()}
+              className="btn sm accent"
+              style={{ marginLeft: 8 }}
+              title="Upgrade this legacy asset into an editable modular node graph"
+              onClick={() => promoteActiveAssetToModularGraph()}
             >
-              PS1
+              Convert to Nodes
             </button>
-          </div>
+          </>
         )}
 
         {!inScatter && (

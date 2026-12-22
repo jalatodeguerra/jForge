@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import {
   applyGeoTemplate,
   closeGroup,
+  convertGroupToSceneAsset,
+  createBiomeSceneAsset,
   createTexture,
   createTextureFromImage,
   enterScatter,
@@ -48,7 +50,10 @@ export interface ForgeStoreState {
   setActiveNodeEditor: (editor: ActiveNodeEditor | null) => void;
   openProjectView: (projectId: string) => void;
   openAssetInStudio: (assetId: string) => Promise<boolean>;
-  openNewAssetInStudio: () => void;
+  openNewAssetInStudio: (templateKey?: string) => void;
+  openNewSceneInStudio: (templateKey?: string, layout?: StudioViewLayout) => void;
+  openBiomeSceneInStudio: (biomeKey: string) => Promise<boolean>;
+  openGroupAsSceneGraph: (groupId: string, scatter?: boolean) => Promise<boolean>;
   openGroupInStudio: (groupId: string, scatter?: boolean) => Promise<boolean>;
   openTextureMaker: (id: string) => void;
   openNewTextureInMaker: (templateKey?: string) => string;
@@ -56,6 +61,15 @@ export interface ForgeStoreState {
   openGeoNodes: (assetId?: string) => Promise<void>;
   openNewGeoNodes: (templateKey?: string) => void;
 }
+
+const TEMPLATE_DEFAULT_NAME: Record<string, string> = {
+  'Modular Tree': 'Tree',
+  'Textured Tree': 'Tree',
+  'Custom Leaf Tree': 'Tree',
+  'Modular Rock': 'Rock',
+  'Modular Bush': 'Bush',
+  'Modular Grass': 'Grass',
+};
 
 export const useForgeStore = create<ForgeStoreState>((set) => ({
   screen: 'welcome',
@@ -77,10 +91,35 @@ export const useForgeStore = create<ForgeStoreState>((set) => ({
     set({ screen: 'studio', studioViewLayout: 'viewport', selectedGeoNodeId: null });
     return loadAsset(assetId);
   },
-  openNewAssetInStudio: () => {
+  openNewAssetInStudio: (templateKey = 'Modular Tree') => {
     leaveStudioModes();
     newAsset();
+    setType('nodes');
+    applyGeoTemplate(templateKey);
+    P.name = TEMPLATE_DEFAULT_NAME[templateKey] || templateKey;
     set({ screen: 'studio', studioViewLayout: 'viewport', selectedGeoNodeId: null });
+  },
+  openNewSceneInStudio: (templateKey = 'Forest Scene', layout = 'viewport') => {
+    leaveStudioModes();
+    newAsset();
+    setType('nodes');
+    applyGeoTemplate(templateKey);
+    P.name = templateKey;
+    set({ screen: 'studio', studioViewLayout: layout, selectedGeoNodeId: null });
+  },
+  openBiomeSceneInStudio: async (biomeKey) => {
+    leaveStudioModes();
+    const aid = await createBiomeSceneAsset(biomeKey);
+    if (!aid) return false;
+    set({ screen: 'studio', studioViewLayout: 'split', selectedGeoNodeId: null });
+    return loadAsset(aid);
+  },
+  openGroupAsSceneGraph: async (groupId, scatter = false) => {
+    leaveStudioModes();
+    const aid = convertGroupToSceneAsset(groupId, scatter);
+    if (!aid) return false;
+    set({ screen: 'studio', studioViewLayout: 'split', selectedGeoNodeId: null });
+    return loadAsset(aid);
   },
   openGroupInStudio: async (groupId, scatter = false) => {
     leaveStudioModes();
