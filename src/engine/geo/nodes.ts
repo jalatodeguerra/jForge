@@ -2206,38 +2206,49 @@ const NODE_PARAM_TO_FORGE_KEY: Record<string, Record<string, string>> = {
   },
 };
 
+/** Tree Bark's radial segments are separate settings for realistic, low poly and stylized trunks. */
+function forgeKeyOf(node: GeoGraphNode, key: string, graph?: GeoGraphData): string | undefined {
+  if (node.data.nodeType === 'tree_bark' && key === 'radial' && graph) {
+    if (resolvePresetPatchForNode(node, graph).tSolidTex) return 'tRadial';
+    const skelId = graph.edges.find((e) => e.target === node.id && e.targetHandle === 'skeleton')?.source;
+    const canopy = graph.nodes.find(
+      (n) => n.data.nodeType === 'tree_canopy' && graph.edges.some((e) => e.source === skelId && e.target === n.id)
+    );
+    const style = canopy?.data.params?.style;
+    if (style === 'lowpoly') return 'tRadialLow';
+    if (style === 'stylized') return 'tRadialSty';
+  }
+  return NODE_PARAM_TO_FORGE_KEY[node.data.nodeType]?.[key];
+}
+
+/** The node's preset, plus the settings of the classic asset it was converted from. */
+function presetPatchOf(node: GeoGraphNode | undefined, presets: Record<string, any>): Record<string, any> {
+  const p = String(node?.data.params?.preset || '');
+  const classic = node?.data.params?.classic;
+  return {
+    ...(p && presets[p] ? presets[p] : {}),
+    ...(classic && classic.preset === p ? classic.params : {}),
+  };
+}
+
 function resolvePresetPatchForNode(node: GeoGraphNode, graph?: GeoGraphData): Record<string, any> {
   const nt = node.data.nodeType;
-  if (nt === 'tree_skeleton') {
-    const p = String(node.data.params?.preset || '');
-    return p && PRESETS[p] ? PRESETS[p] : {};
-  }
+  if (nt === 'tree_skeleton') return presetPatchOf(node, PRESETS);
   if (nt === 'tree_bark' || nt === 'tree_canopy') {
     if (graph) {
       const skelEdge = graph.edges.find((e) => e.target === node.id && e.targetHandle === 'skeleton');
       if (skelEdge) {
         const skelNode = graph.nodes.find((n) => n.id === skelEdge.source);
-        const p = String(skelNode?.data.params?.preset || '');
-        if (p && PRESETS[p]) return PRESETS[p];
+        const patch = presetPatchOf(skelNode, PRESETS);
+        if (Object.keys(patch).length) return patch;
       }
-      const anySkel = graph.nodes.find((n) => n.data.nodeType === 'tree_skeleton');
-      const p = String(anySkel?.data.params?.preset || '');
-      if (p && PRESETS[p]) return PRESETS[p];
+      return presetPatchOf(graph.nodes.find((n) => n.data.nodeType === 'tree_skeleton'), PRESETS);
     }
     return {};
   }
-  if (nt === 'rock_shape') {
-    const p = String(node.data.params?.preset || '');
-    return p && ROCK_PRESETS[p] ? ROCK_PRESETS[p] : {};
-  }
-  if (nt === 'jforge_grass') {
-    const p = String(node.data.params?.preset || '');
-    return p && GRASS_PRESETS[p] ? GRASS_PRESETS[p] : {};
-  }
-  if (nt === 'jforge_bush') {
-    const p = String(node.data.params?.preset || '');
-    return p && BUSH_PRESETS[p] ? BUSH_PRESETS[p] : {};
-  }
+  if (nt === 'rock_shape') return presetPatchOf(node, ROCK_PRESETS);
+  if (nt === 'jforge_grass') return presetPatchOf(node, GRASS_PRESETS);
+  if (nt === 'jforge_bush') return presetPatchOf(node, BUSH_PRESETS);
   return {};
 }
 
@@ -2246,7 +2257,7 @@ export function getPresetAwareDefault(node: GeoGraphNode, key: string, graph?: G
   const paramDef = def?.params.find((p) => p.key === key);
   const portDef = def?.inputs.find((p) => p.id === key);
   const fallback = paramDef?.default ?? portDef?.default;
-  const forgeKey = NODE_PARAM_TO_FORGE_KEY[node.data.nodeType]?.[key];
+  const forgeKey = forgeKeyOf(node, key, graph);
   if (forgeKey) {
     const patch = resolvePresetPatchForNode(node, graph);
     if (patch[forgeKey] !== undefined) return patch[forgeKey];

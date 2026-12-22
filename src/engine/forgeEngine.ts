@@ -56,6 +56,7 @@ import {
   buildBiomeSceneGraph,
   buildGroupSceneGraph,
   buildModularGraphForMode,
+  buildModularGraphFromAsset,
   clearGeoEvalCache,
   cloneGeoSet,
   defaultMaterial as geoDefaultMaterial,
@@ -71,6 +72,7 @@ import {
   threeObjectToGeoSet,
   type GeoEvalResult,
   type GeoGraphData,
+  type GeoClassicBase,
   type GeoResolvedTexture,
   type GeoSet,
   type GeoSkeletonValue,
@@ -1758,6 +1760,8 @@ export function setTexFilter(t: THREE.Texture | null | undefined, nearest = near
   }
 }
 
+/** The full-size texture behind each export-size preview copy. */
+const lowResSource = new WeakMap<THREE.Texture, THREE.Texture>();
 const lowResCache = new WeakMap<THREE.Texture, { key: string; tex: THREE.Texture }>();
 /** A copy of `src` scaled to the export size of the previewed LOD (the source itself when no scaling is needed). */
 function lowResOf(src: THREE.Texture): THREE.Texture {
@@ -1816,6 +1820,7 @@ function lowResOf(src: THREE.Texture): THREE.Texture {
   t.anisotropy = src.anisotropy;
   t.generateMipmaps = src.generateMipmaps || !!(src as any).mipmaps?.length;
   t.userData.lowResOf = src.uuid;
+  lowResSource.set(t, src);
   t.needsUpdate = true;
   if (hit) hit.tex.dispose();
   lowResCache.set(src, { key, tex: t });
@@ -1883,6 +1888,11 @@ function resizeRGBA(src: Uint8Array, W: number, H: number, w: number, h: number)
 
 export const texReport: string[] = [];
 
+const CARD_MATERIALS = new Set(['LeafCard', 'SnowCard', 'GrassCard']);
+/** Card textures of the GLB being exported, by the id the exporter put in the material's extras. */
+const cardSources = new Map<number, THREE.Texture>();
+let cardSourceSeq = 0;
+
 export async function patchGLB(buf: ArrayBuffer, lod = 0) {
   const dv = new DataView(buf);
   const jl = dv.getUint32(12, true);
@@ -1891,6 +1901,13 @@ export async function patchGLB(buf: ArrayBuffer, lod = 0) {
   const bin = new Uint8Array(buf, 28 + jl, binLen);
   const repl = new Map<number, { bytes: Uint8Array<ArrayBuffer>; mime: string }>();
   for (const m of json.materials || []) {
+    const own = m.extras?.jforgeCard;
+    const ownImg = own ? (cardSources.get(own)?.image as { data?: Uint8Array; width: number; height: number }) : null;
+    if (own) {
+      cardSources.delete(own);
+      delete m.extras.jforgeCard;
+      if (!Object.keys(m.extras).length) delete m.extras;
+    }
     const snow = m.name === 'SnowCard';
     const key = m.name === 'GrassCard' ? 'grass' : m.name === 'LeafCard' || snow ? 'leaf' : null;
     const ti =
@@ -1903,10 +1920,14 @@ export async function patchGLB(buf: ArrayBuffer, lod = 0) {
       json.samplers[json.textures[ti].sampler] = nearestOn()
         ? { magFilter: 9728, minFilter: 9984, wrapS: 33071, wrapT: 33071 }
         : { magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 };
-      const [w, h] = texTarget(a.W, a.H, lod);
-      let px = resizeRGBA(a.flipped, a.W, a.H, w, h);
+      // A node material's own texture already has its season and snow in it
+      const srcPx = ownImg?.data || a.flipped;
+      const W = ownImg?.data ? ownImg.width : a.W;
+      const H = ownImg?.data ? ownImg.height : a.H;
+      const [w, h] = texTarget(W, H, lod);
+      let px = resizeRGBA(srcPx, W, H, w, h);
       // Snow on cards: custom snow texture when set, otherwise white, with the leaf alpha
-      if (snow) {
+      if (snow && !ownImg?.data) {
         if (state.snowTex) {
           const st = snowAtlasTex(a);
           px = resizeRGBA(st.image.data as Uint8Array, a.W, a.H, w, h);
@@ -1915,9 +1936,9 @@ export async function patchGLB(buf: ArrayBuffer, lod = 0) {
           for (let i = 0; i < px.length; i += 4) px[i] = px[i + 1] = px[i + 2] = 255;
         }
       }
-      if (m.name === 'LeafCard' && seasonOn()) px = seasonPixels(px);
+      if (m.name === 'LeafCard' && seasonOn() && !ownImg?.data) px = seasonPixels(px);
       if (P.texAlphaBinary) {
-        if (px === a.flipped) px = px.slice();
+        if (px === srcPx) px = px.slice();
         const cut = P.alphaCut * 255;
         for (let i = 3; i < px.length; i += 4) px[i] = px[i] >= cut ? 255 : 0;
       }
@@ -7147,17 +7168,24 @@ function addHullCanopy(mb: MeshBuilder, t: ReturnType<typeof genTree>, lod: numb
   for (const [a, b, c] of m.faces) mb.tri(o + a, o + b, o + c);
 }
 
-function buildTreeSolid(t: ReturnType<typeof genTree>, lod: number) {
-  const levels = P.tKind === 'palm' ? 0 : P.tLevels;
+/** What the canopy of a low poly or stylized tree leaves visible of its branches. */
+function solidCanopy() {
   // Bare in winter: the whole branch structure shows, and no canopy is built
   const bare = seasonOn() && P.tSeason === 'winter' && P.tWinterKeep < 0.5;
   const canopy = P.tCanopy === 'auto' ? (P.tShape === 'conical' ? 'cones' : 'blobs') : P.tCanopy;
   const trunkOnlyCanopy = !bare && P.tKind !== 'palm' && P.tLeaves > 0 && (canopy === 'cones' || canopy === 'skirts');
+  return { bare, canopy, trunkOnlyCanopy };
+}
+
+/** Trunk and branches of a low poly or stylized tree. */
+function buildTrunkSolid(t: ReturnType<typeof genTree>, lod: number) {
+  const levels = P.tKind === 'palm' ? 0 : P.tLevels;
+  const { bare, trunkOnlyCanopy } = solidCanopy();
   const isDeadOrBare = (b: BranchSpec) => !!(b.bare || b.stub || (b.par && (b.par.bare || b.par.stub)));
   const barkBranches = trunkOnlyCanopy
     ? t.branches.filter((b) => b.level === 0 || isDeadOrBare(b))
     : t.branches;
-  const bark = buildBark(
+  return buildBark(
     [...barkBranches, ...t.roots],
     lod,
     {
@@ -7167,6 +7195,13 @@ function buildTreeSolid(t: ReturnType<typeof genTree>, lod: number) {
       flat: shadeFlat('tTrunkShade', P.style === 'lowpoly'),
     }
   );
+}
+
+/** Low poly / stylized tree meshes: the trunk first, then the canopy unless the tree is bare. */
+function buildTreeSolid(t: ReturnType<typeof genTree>, lod: number) {
+  const levels = P.tKind === 'palm' ? 0 : P.tLevels;
+  const { bare, canopy } = solidCanopy();
+  const bark = buildTrunkSolid(t, lod);
   if (bare) return [bark];
   // A young tree has a smaller canopy
   const ageK = (P.tAge ?? 1) < 1 ? lerp(0.35, 1, clamp(P.tAge, 0.05, 1)) : 1;
@@ -7322,7 +7357,9 @@ export function smoothNormals(g: THREE.BufferGeometry, deg: number, hard: boolea
 }
 
 export function applyNormals(m: THREE.Mesh) {
-  if (P.nMode !== 'default' && m.material !== mats.leaf && m.material !== mats.grass && m.material !== mats.snowCard && (m.material as THREE.Material).name !== 'LeafMesh') {
+  // By name, since meshes from node graphs carry copies of the shared materials
+  const matName = (m.material as THREE.Material).name;
+  if (P.nMode !== 'default' && !CARD_MATERIALS.has(matName) && matName !== 'LeafMesh') {
     const parts = partsOf.get(m);
     const old = m.geometry;
     m.geometry = smoothNormals(old, P.nAngle, P.nMode === 'hard');
@@ -8725,6 +8762,20 @@ function pickImageFile(onPicked: (f: File) => void) {
 
 /* ----------------------------------------------------------- export */
 export const exporter = new GLTFExporter();
+/* A node asset can hold several trees, each with its own leaf atlas, while patchGLB only knows the editor's
+ * current one. So note the texture of every card material that isn't the editor's own; patchGLB picks it up. */
+exporter.register(
+  () =>
+    ({
+      writeMaterialAsync: async (material: THREE.Material, def: any) => {
+        const map = (material as THREE.MeshStandardMaterial).map;
+        if (!map || !CARD_MATERIALS.has(material.name) || (Object.values(mats) as THREE.Material[]).includes(material)) return;
+        const id = ++cardSourceSeq;
+        cardSources.set(id, lowResSource.get(map) || map);
+        def.extras = { ...(def.extras || {}), jforgeCard: id };
+      },
+    }) as any
+);
 export const safeName = (n: string) =>
   String(n)
     .normalize('NFKD')
@@ -9319,6 +9370,10 @@ function withTempForgeParams<T>(patch: Partial<ForgeParams>, fn: () => T): T {
   }
 }
 
+/** Settings a node inherits from the classic asset it was converted from, until its preset is changed. */
+const classicPatch = (opts: { preset?: string; classic?: GeoClassicBase }): Partial<ForgeParams> =>
+  opts.classic && opts.classic.preset === (opts.preset || '') ? opts.classic.params : {};
+
 setGeoResolvers({
   buildTree(opts) {
     const presetPatch = (opts.preset && PRESETS[opts.preset]) || {};
@@ -9364,7 +9419,7 @@ setGeoResolvers({
         applyNormals(m);
         const clone = m.clone();
         fullGrp.add(clone);
-        if (m.name === 'Bark') barkGrp.add(m.clone());
+        if (m.name === 'Bark' || m.name === 'Trunk') barkGrp.add(m.clone());
         else leafGrp.add(m.clone());
       }
       const full = threeObjectToGeoSet(fullGrp);
@@ -9405,6 +9460,7 @@ setGeoResolvers({
       style,
       ...TREE_DEFAULTS,
       ...presetPatch,
+      ...classicPatch(opts),
       seed,
     };
     if (opts.trunkLen !== undefined) patch.tTrunkLen = opts.trunkLen;
@@ -9464,13 +9520,29 @@ setGeoResolvers({
   buildTreeBark(skeleton, opts) {
     const t = skeleton.treeData;
     if (!t) return emptyGeoSet();
+    // The trunk follows the canopy it carries: a low poly or stylized one hides the twigs and has few sides
+    const hint = skeleton.canopy;
     const patch: Partial<ForgeParams> = {
       ...(skeleton.patch || {}),
       mode: 'tree',
+      style: hint?.style || 'cards',
     };
+    if (hint?.canopy) patch.tCanopy = hint.canopy as ForgeParams['tCanopy'];
+    if (hint?.leafCount !== undefined) patch.tLeaves = Math.max(0, Math.round(hint.leafCount));
+    if (hint?.season) patch.tSeason = hint.season as ForgeParams['tSeason'];
+    const plain = patch.style !== 'cards' && !patch.tSolidTex;
     if (opts.barkStyle) patch.tBarkStyle = opts.barkStyle as ForgeParams['tBarkStyle'];
-    if (opts.barkTint) patch.tBarkTint = opts.barkTint;
-    if (opts.radial !== undefined) patch.tRadial = Math.max(3, Math.round(opts.radial));
+    if (opts.barkTint) {
+      patch.tBarkTint = opts.barkTint;
+      // White is "no tint" on the bark texture, so it does not whiten a plain-coloured trunk either
+      if (plain && !/^#f{3}(f{3})?$/i.test(opts.barkTint)) patch.tTrunkColor = opts.barkTint;
+    }
+    if (opts.radial !== undefined) {
+      const radial = Math.max(3, Math.round(opts.radial));
+      if (!plain) patch.tRadial = radial;
+      else if (patch.style === 'lowpoly') patch.tRadialLow = radial;
+      else patch.tRadialSty = radial;
+    }
     if (opts.segs !== undefined) patch.tSegs = Math.max(3, Math.round(opts.segs));
     if (opts.barkU !== undefined) patch.tBarkU = opts.barkU;
     if (opts.barkV !== undefined) patch.tBarkV = opts.barkV;
@@ -9481,7 +9553,7 @@ setGeoResolvers({
 
     return withTempForgeParams(patch, () => {
       const lod = Math.max(0, Math.min(2, opts.lod ?? 0));
-      const barkMesh = buildBark([...t.branches, ...t.roots], lod);
+      const barkMesh = solidStyle() ? buildTrunkSolid(t, lod) : buildBark([...t.branches, ...t.roots], lod);
       if (!barkMesh) return emptyGeoSet();
       applyNormals(barkMesh);
       const grp = new THREE.Group();
@@ -9512,7 +9584,7 @@ setGeoResolvers({
     if (opts.blobSize !== undefined) patch.tBlobSize = opts.blobSize;
     if (opts.blobLump !== undefined) patch.tBlobLump = opts.blobLump;
     if (opts.leafDensity !== undefined) patch.tLeafDensity = opts.leafDensity;
-    if (opts.leafCount !== undefined) patch.tLeaves = Math.max(1, Math.round(opts.leafCount));
+    if (opts.leafCount !== undefined) patch.tLeaves = Math.max(0, Math.round(opts.leafCount));
     if (opts.leafVar !== undefined) patch.tLeafVar = opts.leafVar;
     if (opts.leafAngle !== undefined) patch.tLeafAngle = opts.leafAngle;
     if (opts.snow !== undefined) patch.tSnow = opts.snow;
@@ -9526,28 +9598,34 @@ setGeoResolvers({
       const pieces = pieceList(null);
       let meshes: (THREE.Mesh | null)[];
       if (solidStyle()) {
-        meshes = buildTreeSolid(t, lod);
-        meshes.push(...treeExtras(t, meshes, lod));
+        // The trunk is only needed for the snow lying on it: Tree Bark outputs the trunk itself
+        const all = buildTreeSolid(t, lod);
+        all.push(...treeExtras(t, all, lod));
+        all[0]?.geometry.dispose();
+        meshes = all.slice(1);
       } else {
         if (P.tKind !== 'palm') shellBias(t.cards, t.center, t.radii);
         meshes = [
           ...buildDenseCards(t.cards, t.center, t.radii, lod, pieces, P.tLeafSize),
         ];
         meshes.push(...treeExtras(t, meshes, lod));
+        if (P.tSnow > 0) {
+          const bark = buildBark([...t.branches, ...t.roots], lod);
+          if (bark) {
+            meshes.push(snowOn(bark, 'shell'));
+            bark.geometry.dispose();
+          }
+        }
       }
       const grp = new THREE.Group();
       for (const m of meshes) {
         if (!m) continue;
-        if (m.name === 'Bark') {
-          m.geometry.dispose();
-          continue;
-        }
         applyNormals(m);
         grp.add(m);
       }
       const set = threeObjectToGeoSet(grp);
       for (const m of meshes) {
-        if (m && m.name !== 'Bark') m.geometry.dispose();
+        if (m) m.geometry.dispose();
       }
       const finalSet = opts.material ? setMaterialGeoSet(set, opts.material) : set;
       finalSet.skeleton = t.branches;
@@ -9585,6 +9663,7 @@ setGeoResolvers({
       style: opts.style || 'lowpoly',
       ...ROCK_DEFAULTS,
       ...presetPatch,
+      ...classicPatch(opts),
       rMoss: 0,
       seed: opts.seed ?? 1,
     };
@@ -9713,10 +9792,16 @@ setGeoResolvers({
       style: opts.style || 'lowpoly',
       ...GRASS_DEFAULTS,
       ...presetPatch,
+      ...classicPatch(opts),
       seed: opts.seed ?? 1,
     };
     if (opts.count !== undefined) patch.gCount = opts.count;
-    if (opts.height !== undefined) {
+    const base = classicPatch(opts);
+    if (opts.height !== undefined && opts.classic?.ref && base.gHMin !== undefined && base.gHMax !== undefined) {
+      const k = opts.height / opts.classic.ref;
+      patch.gHMin = base.gHMin * k;
+      patch.gHMax = base.gHMax * k;
+    } else if (opts.height !== undefined) {
       patch.gHMin = Math.max(0.05, opts.height * 0.65);
       patch.gHMax = Math.max(0.08, opts.height * 1.15);
     }
@@ -9754,9 +9839,16 @@ setGeoResolvers({
       style: opts.style || 'lowpoly',
       ...BUSH_DEFAULTS,
       ...presetPatch,
+      ...classicPatch(opts),
       seed: opts.seed ?? 1,
     };
-    if (opts.size !== undefined) {
+    const base = classicPatch(opts);
+    if (opts.size !== undefined && opts.classic?.ref && base.bRxz !== undefined) {
+      const k = opts.size / opts.classic.ref;
+      patch.bRxz = base.bRxz * k;
+      patch.bRy = (base.bRy ?? 0) * k;
+      patch.bLift = (base.bLift ?? 0) * k;
+    } else if (opts.size !== undefined) {
       patch.bRxz = opts.size * 0.72;
       patch.bRy = opts.size * 0.56;
       patch.bLift = opts.size * 0.44;
@@ -13192,7 +13284,7 @@ export function promoteActiveAssetToModularGraph(graphOverride?: GeoGraphData, t
   const nextGraph =
     graphOverride
       ? JSON.parse(JSON.stringify(graphOverride))
-      : buildModularGraphForMode(mode, { preset, style: P.style, seed: P.seed, overrides: P });
+      : buildModularGraphFromAsset(mode, preset, P);
   if (templateName) {
     uiState.geoPreset = templateName;
   } else {

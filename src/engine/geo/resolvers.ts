@@ -1,5 +1,16 @@
 import type { GeoMaterialSpec, GeoSet, GeoSkeletonValue } from './types';
 
+/**
+ * Settings of the classic asset a node was converted from. They sit between the preset and the node's
+ * own params, and stop applying once the node's preset is changed.
+ */
+export interface GeoClassicBase {
+  preset: string;
+  params: Record<string, any>;
+  /** The node's size / height input at conversion time: later changes scale the classic proportions */
+  ref?: number;
+}
+
 export interface GeoTreeBuildOpts {
   preset?: string;
   style?: 'cards' | 'lowpoly' | 'stylized';
@@ -26,6 +37,7 @@ export interface GeoTreeBuildOpts {
   phyllo?: 'spiral' | 'alternate' | 'opposite' | 'whorled';
   sketch?: number[][];
   sketchDepth?: number;
+  classic?: GeoClassicBase;
 }
 
 export interface GeoTreeResult {
@@ -103,6 +115,7 @@ export interface GeoRockShapeOpts {
   warp?: number;
   count?: number;
   pileR?: number;
+  classic?: GeoClassicBase;
 }
 
 export interface GeoRockSurfaceOpts {
@@ -131,6 +144,7 @@ export interface GeoGrassBuildOpts {
   width?: number;
   lean?: number;
   bend?: number;
+  classic?: GeoClassicBase;
 }
 
 export interface GeoBushBuildOpts {
@@ -148,6 +162,7 @@ export interface GeoBushBuildOpts {
   shell?: number;
   snow?: number;
   fruit?: number;
+  classic?: GeoClassicBase;
 }
 
 export interface GeoResolvedTexture {

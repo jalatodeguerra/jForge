@@ -125,6 +125,15 @@ export interface GeoSkeletonValue {
   preset: string;
   seed: number;
   patch: Record<string, any>;
+  /** Settings of the Tree Canopy fed by this skeleton, so Tree Bark can mesh the trunk that goes with it */
+  canopy?: GeoCanopyHint;
+}
+
+export interface GeoCanopyHint {
+  style: 'cards' | 'lowpoly' | 'stylized';
+  canopy?: string;
+  leafCount?: number;
+  season?: string;
 }
 
 export interface GeoImageValue {
@@ -328,6 +337,10 @@ export interface GeoEvalOptions {
   activeAssetId?: string;
   visitedAssets?: Set<string>;
   groupDepth?: number;
+  /** Ids of the open groups, each followed by '/' (set while a group is evaluated) */
+  groupPath?: string;
+  /** Canopy settings per skeleton node path (set by evaluateGeoGraph) */
+  canopyHints?: Map<string, GeoCanopyHint>;
 }
 
 export interface GeoPbrChannels {
