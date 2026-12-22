@@ -137,6 +137,12 @@ export const StudioView: React.FC = () => {
   const setScreen = useForgeStore((s) => s.setScreen);
   const studioViewLayout = useForgeStore((s) => s.studioViewLayout);
   const setStudioViewLayout = useForgeStore((s) => s.setStudioViewLayout);
+  const navStack = useForgeStore((s) => s.navStack);
+  const navigateBack = useForgeStore((s) => s.navigateBack);
+  const [viewToolsOpen, setViewToolsOpen] = useState(false);
+  const [dockViewHeight, setDockViewHeight] = useState<number>(() =>
+    Math.max(200, Math.min(440, Math.round(window.innerHeight * 0.38)))
+  );
   const activeNodeEditor = useForgeStore((s) => s.activeNodeEditor);
   const setActiveNodeEditor = useForgeStore((s) => s.setActiveNodeEditor);
 
@@ -186,6 +192,12 @@ export const StudioView: React.FC = () => {
   useEffect(() => {
     if (!draggingSplit) return;
     const onMove = (e: PointerEvent) => {
+      const main = centerRef.current?.parentElement;
+      if (main?.parentElement?.classList.contains('node-dock')) {
+        const r = main.getBoundingClientRect();
+        setDockViewHeight(Math.max(160, Math.min(Math.round(r.height * 0.75), e.clientY - r.top)));
+        return;
+      }
       const box = centerRef.current?.getBoundingClientRect();
       if (!box) return;
       const next = box.bottom - e.clientY;
@@ -215,7 +227,9 @@ export const StudioView: React.FC = () => {
       if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey && !inField && !scatterMode) {
         e.preventDefault();
         const cur = useForgeStore.getState().studioViewLayout;
-        setStudioViewLayout(cur === 'viewport' ? 'split' : 'viewport');
+        if (P.mode !== 'nodes') setStudioViewLayout(cur === 'viewport' ? 'split' : 'viewport');
+        else if (cur === 'viewport') setStudioViewLayout('split');
+        else window.dispatchEvent(new CustomEvent('jforge:open-add-menu'));
         return;
       }
       if (!(e.ctrlKey || e.metaKey) || e.altKey || inField) return;
@@ -427,6 +441,9 @@ export const StudioView: React.FC = () => {
     : [];
 
   const effectiveLayout: StudioViewLayout = inScatter ? 'viewport' : studioViewLayout;
+  /** Node assets: the graph is the main area, preview and settings share the right column. */
+  const nodeDock = P.mode === 'nodes' && !inScatter && !inGroup && studioViewLayout !== 'viewport';
+  const nodeLayouts = P.mode === 'nodes' && !inGroup;
   const activeGeoPreviewId = P.mode === 'nodes' ? getGeoPreviewNodeId() : null;
   const activeGeoEval = P.mode === 'nodes' ? getLastGeoEval() : null;
   const activeGeoPreviewImage = activeGeoPreviewId ? activeGeoEval?.previewImage || null : null;
@@ -438,7 +455,11 @@ export const StudioView: React.FC = () => {
   })();
 
   return (
-    <div id="app" className={`screen-studio${libCollapsed ? ' lib-collapsed' : ''}`}>
+    <div
+      id="app"
+      className={`screen-studio${libCollapsed ? ' lib-collapsed' : ''}${nodeDock ? ' node-dock' : ''}${viewToolsOpen ? ' view-tools' : ''}`}
+      style={{ '--dock-vp': `${dockViewHeight}px` } as React.CSSProperties}
+    >
       <header id="top">
         <button
           type="button"
@@ -463,82 +484,21 @@ export const StudioView: React.FC = () => {
         </div>
 
         {P.mode === 'nodes' ? (
-          <>
-            <div className="seg" id="segMode" role="group" aria-label="Starter graph" style={{ marginLeft: 16 }}>
-              {(() => {
-                const g = P.geoGraph;
-                const nodeTypes = new Set((g?.nodes || []).map((n) => n.data?.nodeType));
-                const activeStarter =
-                  g?.kind === 'scene'
-                    ? 'scene'
-                    : g?.kind === 'texture'
-                      ? 'texture'
-                      : nodeTypes.has('rock_shape') || nodeTypes.has('jforge_rock')
-                        ? 'rock'
-                        : nodeTypes.has('jforge_bush')
-                          ? 'bush'
-                          : nodeTypes.has('jforge_grass')
-                            ? 'grass'
-                            : 'tree';
-                const starters: [string, string, string][] = [
-                  ['tree', 'Tree', 'Modular Tree'],
-                  ['rock', 'Rock', 'Modular Rock'],
-                  ['bush', 'Bush', 'Modular Bush'],
-                  ['grass', 'Grass', 'Modular Grass'],
-                  ['texture', 'Texture', 'Oak Bark Material'],
-                  ['scene', 'Scene', 'Forest Scene'],
-                ];
-                const defaultStarterNames = new Set([
-                  '',
-                  'Tree',
-                  'Rock',
-                  'Bush',
-                  'Grass',
-                  'Texture',
-                  'Scene',
-                  'Forest Scene',
-                  'Oak Bark Material',
-                  'Mossy Stone Material',
-                  'Forest Floor Material',
-                  'Geo Nodes',
-                  'Modular Tree',
-                  'Modular Rock',
-                  'Modular Bush',
-                  'Modular Grass',
-                ]);
-                return starters.map(([id, label, tpl]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    data-v={id}
-                    className={activeStarter === id ? 'on' : ''}
-                    title={`Switch to ${tpl} node graph`}
-                    onClick={() => {
-                      applyGeoTemplate(tpl);
-                      if (defaultStarterNames.has((P.name || '').trim())) {
-                        P.name = id === 'scene' ? 'Forest Scene' : id === 'texture' ? 'Oak Bark Material' : label;
-                        if (ed.id) {
-                          const rec = lib.assets.get(ed.id);
-                          if (rec) rec.name = P.name;
-                        }
-                        notify();
-                      }
-                    }}
-                  >
-                    {label}
-                  </button>
-                ));
-              })()}
-            </div>
-            <button
-              type="button"
-              className="btn sm accent"
-              style={{ marginLeft: 8 }}
-              onClick={() => setStudioViewLayout(studioViewLayout === 'viewport' ? 'split' : 'viewport')}
-            >
-              {studioViewLayout === 'viewport' ? 'Show Node Graph' : 'Hide Node Graph'}
+          <nav className="asset-crumbs" aria-label="Asset path">
+            <button type="button" className="crumb" onClick={handleBackToProject} title="Open the project">
+              {lib.projects.get(lib.projectId)?.name || 'Project'}
             </button>
-          </>
+            {navStack.map((id, i) => (
+              <React.Fragment key={id + i}>
+                <span aria-hidden="true">›</span>
+                <button type="button" className="crumb" onClick={() => void navigateBack(i)}>
+                  {lib.assets.get(id)?.name || 'Asset'}
+                </button>
+              </React.Fragment>
+            ))}
+            <span aria-hidden="true">›</span>
+            <span className="crumb on" aria-current="page">{P.name}</span>
+          </nav>
         ) : (
           <>
             <div className="seg" id="segMode" role="group" aria-label="Type" style={{ marginLeft: 16 }}>
@@ -593,17 +553,22 @@ export const StudioView: React.FC = () => {
 
         {!inScatter && (
           <div className="seg sm" id="segLayout" role="group" aria-label="Workspace layout" style={{ marginLeft: 6 }}>
-            {([
-              ['viewport', 'Viewport'],
-              ['split', 'Split'],
-              ['graph', 'Graph'],
-            ] as [StudioViewLayout, string][]).map(([v, label]) => (
+            {((nodeLayouts
+              ? [
+                  ['split', 'Graph'],
+                  ['viewport', 'Preview'],
+                ]
+              : [
+                  ['viewport', 'Viewport'],
+                  ['split', 'Split'],
+                  ['graph', 'Graph'],
+                ]) as [StudioViewLayout, string][]).map(([v, label]) => (
               <button
                 key={v}
                 type="button"
                 data-v={v}
-                className={studioViewLayout === v ? 'on' : ''}
-                title={v === 'split' ? 'Toggle Split Node Graph (Tab)' : `${label} view`}
+                className={(nodeLayouts && v === 'split' ? studioViewLayout !== 'viewport' : studioViewLayout === v) ? 'on' : ''}
+                title={`${label} view`}
                 onClick={() => setStudioViewLayout(v)}
               >
                 {label}
@@ -892,6 +857,29 @@ export const StudioView: React.FC = () => {
         <div className="studio-center" ref={centerRef} data-layout={effectiveLayout}>
           <section id="vp" aria-label="Viewport" className={inGroup ? 'group' : undefined}>
             <div id="view" ref={viewRef} />
+
+            {nodeDock && (
+              <div className="dock-vp-tools">
+                <button
+                  type="button"
+                  className={`btn sm glass${viewToolsOpen ? ' on' : ''}`}
+                  aria-pressed={viewToolsOpen}
+                  title="View mode, backdrop, wind, LOD, camera and A/B"
+                  onClick={() => setViewToolsOpen((v) => !v)}
+                >
+                  View
+                </button>
+                <button
+                  type="button"
+                  className="btn sm glass"
+                  aria-label="Expand preview"
+                  title="Expand preview"
+                  onClick={() => setStudioViewLayout('viewport')}
+                >
+                  ⤢
+                </button>
+              </div>
+            )}
 
             {activeGeoPreviewId && (
               <div className="vp-preview-pill glass">
@@ -1606,7 +1594,7 @@ export const StudioView: React.FC = () => {
           </div>
         </section>
 
-        {effectiveLayout === 'split' && (
+        {(effectiveLayout === 'split' || nodeDock) && (
           <div
             className={`studio-split-handle${draggingSplit ? ' dragging' : ''}`}
             role="separator"
@@ -1623,7 +1611,7 @@ export const StudioView: React.FC = () => {
           <div
             className="studio-node-wrap"
             style={
-              effectiveLayout === 'split'
+              effectiveLayout === 'split' && !nodeDock
                 ? { height: graphHeight, flex: `0 0 ${graphHeight}px` }
                 : { flex: '1 1 auto', minHeight: 0 }
             }

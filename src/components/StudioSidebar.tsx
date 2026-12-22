@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { NodePalette } from './NodePalette';
 import {
   addToGroup,
   applyScatterGroundTexture,
@@ -176,6 +177,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
   const [assetMenu, setAssetMenu] = useState<AssetMenuState | null>(null);
   const [menuPos, setMenuPos] = useState<{ left: number; top: number } | null>(null);
   const [groupLibRev, setGroupLibRev] = useState(0);
+  const [libMode, setLibMode] = useState<'project' | 'nodes'>('project');
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -518,8 +520,49 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
   const menuAsset = assetMenu ? lib.assets.get(assetMenu.assetId) : undefined;
   const openGrp = groupMode?.group ?? null;
 
+  const modeTabs = P.mode === 'nodes' && !inScatter && (
+    <div className="seg lib-mode" role="tablist" aria-label="Library">
+      {(
+        [
+          ['project', 'Project'],
+          ['nodes', 'Nodes'],
+        ] as const
+      ).map(([id, label]) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          aria-selected={libMode === id}
+          className={libMode === id ? 'on' : ''}
+          onClick={() => setLibMode(id)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (modeTabs && libMode === 'nodes') {
+    return (
+      <aside id="lib" aria-label="Node library">
+        {modeTabs}
+        <NodePalette
+          onAdd={(type) => {
+            if (studioViewLayout === 'viewport') setStudioViewLayout('split');
+            // The graph may only just be mounting.
+            window.setTimeout(
+              () => window.dispatchEvent(new CustomEvent('jforge:add-geo-node', { detail: { type } })),
+              40
+            );
+          }}
+        />
+      </aside>
+    );
+  }
+
   return (
     <aside id="lib" aria-label="Project browser">
+      {modeTabs}
       {/* Header: Project selector + Collapse */}
       <div className="projbar">
         <div className="sel-wrap" style={{ flex: 1, minWidth: 0 }}>
@@ -974,9 +1017,20 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
                 ? `Drafts (${visibleUngrouped.length})`
                 : `Assets (${allNonSceneAssets.length})`}
             </span>
-            <button type="button" className="lib-add-btn" onClick={() => openNewAssetInStudio('Modular Tree')}>
-              + New Asset
-            </button>
+            <select
+              className="lib-add-btn lib-add-select"
+              aria-label="New asset"
+              value=""
+              onChange={(e) => {
+                if (e.target.value) openNewAssetInStudio(e.target.value);
+              }}
+            >
+              <option value="">+ New Asset</option>
+              <option value="Modular Tree">Tree</option>
+              <option value="Modular Rock">Rock</option>
+              <option value="Modular Bush">Bush</option>
+              <option value="Modular Grass">Grass</option>
+            </select>
           </div>
 
           {allNonSceneAssets.length === 0 ? (
@@ -1006,7 +1060,9 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
                         return;
                       }
                       e.dataTransfer.setData('text/plain', a.id);
-                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('application/x-jforge-asset', a.id);
+                      // "move" drops it into a group, "copy" places it on the node graph.
+                      e.dataTransfer.effectAllowed = 'copyMove';
                     }}
                     onDragEnd={() => setDragOverTarget(null)}
                     onClick={() => {

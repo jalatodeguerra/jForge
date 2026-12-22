@@ -6,8 +6,11 @@ import {
   createBiomeSceneAsset,
   createTexture,
   createTextureFromImage,
+  ed,
   enterScatter,
   exitScatter,
+  flushSave,
+  lib,
   groupMode,
   loadAsset,
   newAsset,
@@ -44,6 +47,10 @@ export interface ForgeStoreState {
   studioViewLayout: StudioViewLayout;
   selectedGeoNodeId: string | null;
   activeNodeEditor: ActiveNodeEditor | null;
+  /** Assets stepped through by opening a library asset from inside another graph (breadcrumb). */
+  navStack: string[];
+  openChildAsset: (assetId: string) => Promise<boolean>;
+  navigateBack: (index: number) => Promise<boolean>;
   setScreen: (s: ScreenName) => void;
   setStudioViewLayout: (layout: StudioViewLayout) => void;
   setSelectedGeoNodeId: (nodeId: string | null) => void;
@@ -75,13 +82,14 @@ const TEMPLATE_DEFAULT_NAME: Record<string, string> = {
   'Forest Floor Material': 'Forest Floor Material',
 };
 
-export const useForgeStore = create<ForgeStoreState>((set) => ({
+export const useForgeStore = create<ForgeStoreState>((set, get) => ({
   screen: 'welcome',
   version: 0,
   activeTextureId: null,
   studioViewLayout: 'viewport',
   selectedGeoNodeId: null,
   activeNodeEditor: null,
+  navStack: [],
   setScreen: (s) => set({ screen: s }),
   setStudioViewLayout: (layout) => set({ studioViewLayout: layout }),
   setSelectedGeoNodeId: (nodeId) => set({ selectedGeoNodeId: nodeId }),
@@ -92,8 +100,28 @@ export const useForgeStore = create<ForgeStoreState>((set) => ({
   },
   openAssetInStudio: async (assetId) => {
     leaveStudioModes();
-    set({ screen: 'studio', studioViewLayout: 'viewport', selectedGeoNodeId: null });
-    return loadAsset(assetId);
+    set({ screen: 'studio', studioViewLayout: 'viewport', selectedGeoNodeId: null, navStack: [] });
+    const ok = await loadAsset(assetId);
+    // Node assets open on their graph; classic assets keep the viewport-first layout.
+    if (P.mode === 'nodes') set({ studioViewLayout: 'split' });
+    return ok;
+  },
+  openChildAsset: async (assetId) => {
+    if (!lib.assets.has(assetId) || assetId === ed.id) return false;
+    const parent = ed.id;
+    flushSave();
+    set({ selectedGeoNodeId: null });
+    const ok = await loadAsset(assetId);
+    if (ok && parent) set({ navStack: [...get().navStack, parent] });
+    return ok;
+  },
+  navigateBack: async (index) => {
+    const stack = get().navStack;
+    const id = stack[index];
+    if (!id) return false;
+    flushSave();
+    set({ selectedGeoNodeId: null, navStack: stack.slice(0, index) });
+    return loadAsset(id);
   },
   openNewAssetInStudio: (templateKey = 'Modular Tree') => {
     leaveStudioModes();
@@ -101,15 +129,15 @@ export const useForgeStore = create<ForgeStoreState>((set) => ({
     setType('nodes');
     applyGeoTemplate(templateKey);
     P.name = TEMPLATE_DEFAULT_NAME[templateKey] || templateKey;
-    set({ screen: 'studio', studioViewLayout: 'viewport', selectedGeoNodeId: null });
+    set({ screen: 'studio', studioViewLayout: 'split', selectedGeoNodeId: null, navStack: [] });
   },
-  openNewSceneInStudio: (templateKey = 'Forest Scene', layout = 'viewport') => {
+  openNewSceneInStudio: (templateKey = 'Forest Scene', layout = 'split') => {
     leaveStudioModes();
     newAsset();
     setType('nodes');
     applyGeoTemplate(templateKey);
     P.name = templateKey;
-    set({ screen: 'studio', studioViewLayout: layout, selectedGeoNodeId: null });
+    set({ screen: 'studio', studioViewLayout: layout, selectedGeoNodeId: null, navStack: [] });
   },
   openNewTextureInStudio: (templateKey = 'Oak Bark Material', layout = 'split') => {
     leaveStudioModes();
@@ -117,25 +145,25 @@ export const useForgeStore = create<ForgeStoreState>((set) => ({
     setType('nodes');
     applyGeoTemplate(templateKey);
     P.name = templateKey;
-    set({ screen: 'studio', studioViewLayout: layout, selectedGeoNodeId: null });
+    set({ screen: 'studio', studioViewLayout: layout, selectedGeoNodeId: null, navStack: [] });
   },
   openBiomeSceneInStudio: async (biomeKey) => {
     leaveStudioModes();
     const aid = await createBiomeSceneAsset(biomeKey);
     if (!aid) return false;
-    set({ screen: 'studio', studioViewLayout: 'split', selectedGeoNodeId: null });
+    set({ screen: 'studio', studioViewLayout: 'split', selectedGeoNodeId: null, navStack: [] });
     return loadAsset(aid);
   },
   openGroupAsSceneGraph: async (groupId, scatter = false) => {
     leaveStudioModes();
     const aid = convertGroupToSceneAsset(groupId, scatter);
     if (!aid) return false;
-    set({ screen: 'studio', studioViewLayout: 'split', selectedGeoNodeId: null });
+    set({ screen: 'studio', studioViewLayout: 'split', selectedGeoNodeId: null, navStack: [] });
     return loadAsset(aid);
   },
   openGroupInStudio: async (groupId, scatter = false) => {
     leaveStudioModes();
-    set({ screen: 'studio', studioViewLayout: 'viewport', selectedGeoNodeId: null });
+    set({ screen: 'studio', studioViewLayout: 'viewport', selectedGeoNodeId: null, navStack: [] });
     const ok = await openGroup(groupId);
     if (!ok) return false;
     if (scatter) return enterScatter(groupId);
@@ -164,14 +192,14 @@ export const useForgeStore = create<ForgeStoreState>((set) => ({
     } else if (!P.geoGraph) {
       applyGeoTemplate('Modular Tree');
     }
-    set({ screen: 'studio', studioViewLayout: 'split', selectedGeoNodeId: null });
+    set({ screen: 'studio', studioViewLayout: 'split', selectedGeoNodeId: null, navStack: [] });
   },
   openNewGeoNodes: (templateKey = 'Modular Tree') => {
     leaveStudioModes();
     newAsset();
     setType('nodes');
     applyGeoTemplate(templateKey);
-    set({ screen: 'studio', studioViewLayout: 'split', selectedGeoNodeId: null });
+    set({ screen: 'studio', studioViewLayout: 'split', selectedGeoNodeId: null, navStack: [] });
   },
 }));
 
