@@ -52,6 +52,7 @@ export interface ForgeStoreState {
   openAssetInStudio: (assetId: string) => Promise<boolean>;
   openNewAssetInStudio: (templateKey?: string) => void;
   openNewSceneInStudio: (templateKey?: string, layout?: StudioViewLayout) => void;
+  openNewTextureInStudio: (templateKey?: string, layout?: StudioViewLayout) => void;
   openBiomeSceneInStudio: (biomeKey: string) => Promise<boolean>;
   openGroupAsSceneGraph: (groupId: string, scatter?: boolean) => Promise<boolean>;
   openGroupInStudio: (groupId: string, scatter?: boolean) => Promise<boolean>;
@@ -69,6 +70,9 @@ const TEMPLATE_DEFAULT_NAME: Record<string, string> = {
   'Modular Rock': 'Rock',
   'Modular Bush': 'Bush',
   'Modular Grass': 'Grass',
+  'Oak Bark Material': 'Oak Bark Material',
+  'Mossy Stone Material': 'Mossy Stone Material',
+  'Forest Floor Material': 'Forest Floor Material',
 };
 
 export const useForgeStore = create<ForgeStoreState>((set) => ({
@@ -100,6 +104,14 @@ export const useForgeStore = create<ForgeStoreState>((set) => ({
     set({ screen: 'studio', studioViewLayout: 'viewport', selectedGeoNodeId: null });
   },
   openNewSceneInStudio: (templateKey = 'Forest Scene', layout = 'viewport') => {
+    leaveStudioModes();
+    newAsset();
+    setType('nodes');
+    applyGeoTemplate(templateKey);
+    P.name = templateKey;
+    set({ screen: 'studio', studioViewLayout: layout, selectedGeoNodeId: null });
+  },
+  openNewTextureInStudio: (templateKey = 'Oak Bark Material', layout = 'split') => {
     leaveStudioModes();
     newAsset();
     setType('nodes');

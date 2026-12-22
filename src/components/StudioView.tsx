@@ -32,6 +32,7 @@ import {
   exportGroup,
   exportGodot,
   exportPiecesSafe,
+  exportStudioTexturePack,
   flushSave,
   fmtK,
   fmtTris,
@@ -470,18 +471,21 @@ export const StudioView: React.FC = () => {
                 const activeStarter =
                   g?.kind === 'scene'
                     ? 'scene'
-                    : nodeTypes.has('rock_shape') || nodeTypes.has('jforge_rock')
-                      ? 'rock'
-                      : nodeTypes.has('jforge_bush')
-                        ? 'bush'
-                        : nodeTypes.has('jforge_grass')
-                          ? 'grass'
-                          : 'tree';
+                    : g?.kind === 'texture'
+                      ? 'texture'
+                      : nodeTypes.has('rock_shape') || nodeTypes.has('jforge_rock')
+                        ? 'rock'
+                        : nodeTypes.has('jforge_bush')
+                          ? 'bush'
+                          : nodeTypes.has('jforge_grass')
+                            ? 'grass'
+                            : 'tree';
                 const starters: [string, string, string][] = [
                   ['tree', 'Tree', 'Modular Tree'],
                   ['rock', 'Rock', 'Modular Rock'],
                   ['bush', 'Bush', 'Modular Bush'],
                   ['grass', 'Grass', 'Modular Grass'],
+                  ['texture', 'Texture', 'Oak Bark Material'],
                   ['scene', 'Scene', 'Forest Scene'],
                 ];
                 const defaultStarterNames = new Set([
@@ -490,8 +494,12 @@ export const StudioView: React.FC = () => {
                   'Rock',
                   'Bush',
                   'Grass',
+                  'Texture',
                   'Scene',
                   'Forest Scene',
+                  'Oak Bark Material',
+                  'Mossy Stone Material',
+                  'Forest Floor Material',
                   'Geo Nodes',
                   'Modular Tree',
                   'Modular Rock',
@@ -508,7 +516,7 @@ export const StudioView: React.FC = () => {
                     onClick={() => {
                       applyGeoTemplate(tpl);
                       if (defaultStarterNames.has((P.name || '').trim())) {
-                        P.name = id === 'scene' ? 'Forest Scene' : label;
+                        P.name = id === 'scene' ? 'Forest Scene' : id === 'texture' ? 'Oak Bark Material' : label;
                         if (ed.id) {
                           const rec = lib.assets.get(ed.id);
                           if (rec) rec.name = P.name;
@@ -650,14 +658,25 @@ export const StudioView: React.FC = () => {
         </button>
 
         <div className="split" ref={exportSplitRef}>
-          <button
-            type="button"
-            className="btn accent"
-            id="btnExport"
-            onClick={() => void exportGLB()}
-          >
-            Export GLB
-          </button>
+          {P.mode === 'nodes' && P.geoGraph?.kind === 'texture' ? (
+            <button
+              type="button"
+              className="btn accent"
+              id="btnExport"
+              onClick={() => void exportStudioTexturePack(1024)}
+            >
+              Export PBR (.zip)
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn accent"
+              id="btnExport"
+              onClick={() => void exportGLB()}
+            >
+              Export GLB
+            </button>
+          )}
           <button
             type="button"
             className="btn accent caret"

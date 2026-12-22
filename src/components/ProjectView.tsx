@@ -12,6 +12,7 @@ import {
   exportProject,
   groupOfAsset,
   isSceneAsset,
+  isTextureAsset,
   keepDraft,
   lib,
   NAMES,
@@ -118,10 +119,10 @@ export const ProjectView: React.FC = () => {
   const openNewAssetInStudio = useForgeStore((s) => s.openNewAssetInStudio);
   const openGroupInStudio = useForgeStore((s) => s.openGroupInStudio);
   const openNewSceneInStudio = useForgeStore((s) => s.openNewSceneInStudio);
+  const openNewTextureInStudio = useForgeStore((s) => s.openNewTextureInStudio);
   const openBiomeSceneInStudio = useForgeStore((s) => s.openBiomeSceneInStudio);
   const openGroupAsSceneGraph = useForgeStore((s) => s.openGroupAsSceneGraph);
   const openTextureMaker = useForgeStore((s) => s.openTextureMaker);
-  const openNewTextureInMaker = useForgeStore((s) => s.openNewTextureInMaker);
   const openGeoNodes = useForgeStore((s) => s.openGeoNodes);
 
   const [biomeMenu, setBiomeMenu] = useState<'biome' | 'export' | null>(null);
@@ -249,7 +250,7 @@ export const ProjectView: React.FC = () => {
   const matchesAsset = (a: AssetRecord) => {
     if (effectiveFilter === 'drafts' && !a.draft) return false;
     if (!q) return true;
-    const kindLbl = isSceneAsset(a) ? 'scene' : a.mode === 'nodes' ? 'nodes' : NAMES[a.mode];
+    const kindLbl = isSceneAsset(a) ? 'scene' : isTextureAsset(a) ? 'texture material' : a.mode === 'nodes' ? 'nodes' : NAMES[a.mode];
     return `${a.name} ${kindLbl} ${NAMES[a.mode]} ${STYLE_LABEL[a.style]}`.toLowerCase().includes(q);
   };
 
@@ -278,7 +279,9 @@ export const ProjectView: React.FC = () => {
 
   const allScenes = allUngrouped.filter((a) => isSceneAsset(a));
   const visibleScenes = allScenes.filter(matchesAsset);
-  const allNonSceneAssets = allUngrouped.filter((a) => !isSceneAsset(a));
+  const allTextureAssets = allUngrouped.filter((a) => isTextureAsset(a));
+  const visibleTextureAssets = allTextureAssets.filter(matchesAsset);
+  const allNonSceneAssets = allUngrouped.filter((a) => !isSceneAsset(a) && !isTextureAsset(a));
   const visibleUngrouped = allNonSceneAssets.filter(matchesAsset);
 
   const allProjectTextures: TextureGraphRecord[] = [...lib.textures.values()]
@@ -406,6 +409,10 @@ export const ProjectView: React.FC = () => {
           <span className="badge scene-badge" title="Scene graph">
             Scene
           </span>
+        ) : isTextureAsset(a) ? (
+          <span className="badge tex-badge" title="Procedural PBR texture graph">
+            Texture
+          </span>
         ) : (
           a.draft && (
             <span className="badge" title="Autosaved draft: Save to library keeps it">
@@ -463,9 +470,11 @@ export const ProjectView: React.FC = () => {
         <div className="sub">
           {isSceneAsset(a)
             ? `Scene · ${a.params?.geoGraph?.nodes?.length || 0} nodes`
-            : a.mode === 'nodes'
-              ? `Nodes · ${a.preset?.geoPreset || `${a.params?.geoGraph?.nodes?.length || 0} nodes`}`
-              : `${NAMES[a.mode]} · ${STYLE_LABEL[a.style]}`}
+            : isTextureAsset(a)
+              ? `Texture · ${a.params?.geoGraph?.nodes?.length || 0} nodes`
+              : a.mode === 'nodes'
+                ? `Nodes · ${a.preset?.geoPreset || `${a.params?.geoGraph?.nodes?.length || 0} nodes`}`
+                : `${NAMES[a.mode]} · ${STYLE_LABEL[a.style]}`}
         </div>
       </div>
     );
@@ -682,7 +691,7 @@ export const ProjectView: React.FC = () => {
           onClick={() => {
             setAssetMenu(null);
             setTextureMenu(null);
-            openNewTextureInMaker('Oak Bark');
+            openNewTextureInStudio('Oak Bark Material', 'split');
           }}
         >
           + New Texture
@@ -912,7 +921,7 @@ export const ProjectView: React.FC = () => {
             <div className="gs-hdr">
               <div className="gs-title">
                 <span>Textures</span>
-                <span className="gs-count">{allProjectTextures.length}</span>
+                <span className="gs-count">{allTextureAssets.length + allProjectTextures.length}</span>
               </div>
               <div className="gs-actions">
                 <button
@@ -921,7 +930,7 @@ export const ProjectView: React.FC = () => {
                   onClick={() => {
                     setAssetMenu(null);
                     setTextureMenu(null);
-                    openNewTextureInMaker('Oak Bark');
+                    openNewTextureInStudio('Oak Bark Material', 'split');
                   }}
                 >
                   + New Texture
@@ -929,14 +938,15 @@ export const ProjectView: React.FC = () => {
               </div>
             </div>
 
-            {allProjectTextures.length === 0 ? (
+            {allTextureAssets.length + allProjectTextures.length === 0 ? (
               <div className="empty">
-                No procedural textures yet. Create a texture to build bark or rock PBR materials.
+                No procedural textures yet. Create a texture to build bark, stone, or floor PBR materials.
               </div>
-            ) : visibleTextures.length === 0 ? (
+            ) : visibleTextureAssets.length + visibleTextures.length === 0 ? (
               <div className="empty">No textures match your current search.</div>
             ) : (
               <div className="asset-grid-lg">
+                {visibleTextureAssets.map((a) => renderAssetCard(a, null))}
                 {visibleTextures.map((tex) => renderTextureCard(tex))}
               </div>
             )}

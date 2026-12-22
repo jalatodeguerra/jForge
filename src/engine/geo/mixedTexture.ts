@@ -18,6 +18,7 @@ import type {
   GeoNodeDef,
   GeoParamDef,
   GeoParamType,
+  GeoPbrChannels,
 } from './types';
 
 /* ----------------------------------------------------- All Texture Maker Nodes */
@@ -352,6 +353,8 @@ export interface PbrMaterialNodeResult {
   width: number;
   height: number;
   previewUrl: string | null;
+  channels: GeoPbrChannels;
+  sources: Record<string, GeoImageValue>;
 }
 
 const MAX_MAT_CACHE = 48;
@@ -560,6 +563,20 @@ export function buildPbrMaterialNode(
     threeMaterial: threeMat,
   };
 
+  const channels: GeoPbrChannels = {};
+  if (albedoEval?.dataUrl) channels.albedo = albedoEval.dataUrl;
+  if (normalEval?.dataUrl) channels.normal = normalEval.dataUrl;
+  if (roughEval?.dataUrl) channels.roughness = roughEval.dataUrl;
+  if (aoEval?.dataUrl) channels.ao = aoEval.dataUrl;
+  if (heightEval?.dataUrl) channels.height = heightEval.dataUrl;
+
+  const sources: Record<string, GeoImageValue> = {};
+  if (inputs.albedo && isGeoImageValue(inputs.albedo)) sources.albedo = inputs.albedo;
+  if (inputs.normal && isGeoImageValue(inputs.normal)) sources.normal = inputs.normal;
+  if (inputs.roughness && isGeoImageValue(inputs.roughness)) sources.roughness = inputs.roughness;
+  if (inputs.ao && isGeoImageValue(inputs.ao)) sources.ao = inputs.ao;
+  if (inputs.height && isGeoImageValue(inputs.height)) sources.height = inputs.height;
+
   const result: PbrMaterialNodeResult = {
     material: spec,
     albedoRgba: albedoEval?.rgba || null,
@@ -567,6 +584,8 @@ export function buildPbrMaterialNode(
     width: albedoEval?.width || heightEval?.width || res,
     height: albedoEval?.height || heightEval?.height || res,
     previewUrl: albedoEval?.dataUrl || normalEval?.dataUrl || heightEval?.dataUrl || null,
+    channels,
+    sources,
   };
 
   if (matCache.size >= MAX_MAT_CACHE) {

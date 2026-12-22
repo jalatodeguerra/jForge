@@ -488,6 +488,30 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
     outputs: [{ id: 'curves', label: 'Vines', type: 'geometry' }],
     params: [{ key: 'step', label: 'Step Size', type: 'range', min: 0.05, max: 0.6, step: 0.01, default: 0.14 }],
   },
+  material_preview: {
+    type: 'material_preview',
+    label: 'Material Preview',
+    category: 'Texture',
+    description: 'Preview any PBR material on a Material Ball, Cube, Tiled Plane, or Cylinder',
+    inputs: [{ id: 'material', label: 'Material', type: 'material' }],
+    outputs: [{ id: 'geometry', label: 'Preview', type: 'geometry' }],
+    params: [
+      {
+        key: 'shape',
+        label: 'Preview Shape',
+        type: 'select',
+        options: [
+          { value: 'sphere', label: 'Material Ball' },
+          { value: 'cube', label: 'Cube' },
+          { value: 'plane', label: 'Tiled Plane' },
+          { value: 'cylinder', label: 'Cylinder' },
+        ],
+        default: 'sphere',
+      },
+      { key: 'tiling', label: 'UV Tiling', type: 'range', min: 1, max: 6, step: 1, default: 2 },
+      { key: 'size', label: 'Size', type: 'range', min: 0.5, max: 4, step: 0.1, default: 1.8, inspectorOnly: true },
+    ],
+  },
 
   /* -------------------------------------------------------------- Scene */
   scene_terrain: {

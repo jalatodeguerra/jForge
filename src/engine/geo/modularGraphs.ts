@@ -815,3 +815,127 @@ export function buildGroupSceneGraph(
     edges,
   };
 }
+
+export type MaterialTexturePreset = 'oak_bark' | 'mossy_stone' | 'forest_floor';
+
+export function buildMaterialTextureGraph(preset: MaterialTexturePreset = 'oak_bark'): GeoGraphData {
+  const isBark = preset === 'oak_bark';
+  const isStone = preset === 'mossy_stone';
+
+  const genNode = isBark
+    ? createGeoNode('tex_bark', { x: -320, y: 120 }, {
+        id: 'gen',
+        label: 'Bark Generator',
+        params: {
+          barkType: 'furrowed',
+          cols: 6,
+          rows: 2,
+          depth: 0.65,
+          detail: 0.55,
+          warp: 0.35,
+          colorA: '#241810',
+          colorB: '#59402d',
+          colorC: '#8b6f54',
+          variation: 0.45,
+          lichen: 0.14,
+          lichenColor: '#6f8a3a',
+          seed: 1,
+        },
+      })
+    : isStone
+      ? createGeoNode('tex_voronoi', { x: -320, y: 120 }, {
+          id: 'gen',
+          label: 'Stone Cells',
+          params: { scale: 6, jitter: 0.85, mode: 'f1', seed: 3 },
+        })
+      : createGeoNode('tex_simplex', { x: -320, y: 120 }, {
+          id: 'gen',
+          label: 'Floor Noise',
+          params: { scale: 5, octaves: 5, persistence: 0.55, lacunarity: 2, seed: 7 },
+        });
+
+  const genOutPort = isBark ? 'height' : 'out';
+
+  const rampStops = isBark
+    ? '[[0,"#24170f"],[0.4,"#563b26"],[0.75,"#836447"],[1,"#a58c6c"]]'
+    : isStone
+      ? '[[0,"#353a3d"],[0.45,"#646c6f"],[0.75,"#838982"],[1,"#5f7f3e"]]'
+      : '[[0,"#2d2116"],[0.4,"#4f3b24"],[0.75,"#596e35"],[1,"#789143"]]';
+
+  const ramp = createGeoNode('tex_color_ramp', { x: -10, y: -120 }, {
+    id: 'ramp',
+    label: 'Albedo Ramp',
+    params: { ramp: rampStops, interpolation: 'smooth' },
+  });
+  const norm = createGeoNode('tex_normal', { x: -10, y: 120 }, {
+    id: 'norm',
+    label: 'Normal Map',
+    params: { strength: isStone ? 6.0 : 5.5, invertY: 'no' },
+  });
+  const ao = createGeoNode('tex_ao', { x: -10, y: 340 }, {
+    id: 'ao',
+    label: 'Ambient Occlusion',
+    params: { radius: 8, strength: isStone ? 1.4 : 1.1 },
+  });
+  const pmat = createGeoNode('pbr_material', { x: 310, y: 100 }, {
+    id: 'pmat',
+    label: 'PBR Material',
+    params: {
+      res: '256',
+      filter: 'linear',
+      roughnessVal: isStone ? 0.82 : 0.9,
+      metalness: 0,
+    },
+  });
+  const preview = createGeoNode('material_preview', { x: 610, y: 120 }, {
+    id: 'preview',
+    label: 'Material Preview',
+    params: { shape: 'sphere', tiling: 2, size: 1.8 },
+  });
+  const out = createGeoNode('group_output', { x: 900, y: 120 }, { id: 'out' });
+
+  const surfacePins: GeoPinnedParam[] = isBark
+    ? [
+        pin('gen', 'barkType', 'Surface', 'Bark Type'),
+        pin('gen', 'cols', 'Surface', 'Furrow Columns'),
+        pin('gen', 'lichen', 'Surface', 'Lichen'),
+        pin('norm', 'strength', 'Surface', 'Normal Strength'),
+      ]
+    : isStone
+      ? [
+          pin('gen', 'scale', 'Surface', 'Cell Scale'),
+          pin('gen', 'jitter', 'Surface', 'Jitter'),
+          pin('norm', 'strength', 'Surface', 'Normal Strength'),
+        ]
+      : [
+          pin('gen', 'scale', 'Surface', 'Noise Scale'),
+          pin('gen', 'octaves', 'Surface', 'Octaves'),
+          pin('norm', 'strength', 'Surface', 'Normal Strength'),
+        ];
+
+  return {
+    kind: 'texture',
+    exposedInputs: [],
+    pinnedParams: [
+      pin('preview', 'shape', 'Preview', 'Preview Shape'),
+      pin('preview', 'tiling', 'Preview', 'UV Tiling'),
+      pin('pmat', 'res', 'Material', 'Resolution'),
+      pin('pmat', 'filter', 'Material', 'Filter'),
+      pin('pmat', 'roughnessVal', 'Material', 'Roughness'),
+      pin('pmat', 'metalness', 'Material', 'Metalness'),
+      ...surfacePins,
+    ],
+    nodes: [genNode, ramp, norm, ao, pmat, preview, out],
+    edges: [
+      medge('gen', genOutPort, 'ramp', 'in'),
+      medge('gen', genOutPort, 'norm', 'in'),
+      medge('gen', genOutPort, 'ao', 'in'),
+      medge('ramp', 'out', 'pmat', 'albedo'),
+      medge('norm', 'out', 'pmat', 'normal'),
+      medge('ao', 'out', 'pmat', 'ao'),
+      medge('gen', genOutPort, 'pmat', 'height'),
+      medge('pmat', 'material', 'preview', 'material'),
+      medge('preview', 'geometry', 'out', 'geometry'),
+    ],
+  };
+}

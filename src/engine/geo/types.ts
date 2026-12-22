@@ -307,11 +307,21 @@ export interface GeoEvalOptions {
   visitedAssets?: Set<string>;
 }
 
+export interface GeoPbrChannels {
+  albedo?: string;
+  normal?: string;
+  roughness?: string;
+  ao?: string;
+  height?: string;
+}
+
 export interface GeoEvalResult {
   output: GeoSet;
   preview: GeoSet | null;
   previewNodeId: string | null;
   previewImage?: string | null;
+  pbrChannels?: GeoPbrChannels | null;
+  pbrSources?: Record<string, GeoImageValue>;
   nodeThumbs?: Record<string, string>;
   nodeStats: Record<string, GeoNodeStats>;
   errors: Record<string, string>;

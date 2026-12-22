@@ -8,6 +8,8 @@ import {
   applyTreePreset,
   BUSH_PRESETS,
   ed,
+  exportStudioTexturePack,
+  getLastGeoEval,
   getSaveState,
   getTexLinks,
   unlinkTexture,
@@ -311,7 +313,7 @@ export const Inspector: React.FC = () => {
           <div className="sub">
             <span id="subTxt">
               {P.mode === 'nodes'
-                ? `${P.geoGraph?.kind === 'scene' ? 'Scene' : 'Nodes'} · ${uiState.geoPreset || P.name || presetInfo.currentPreset}`
+                ? `${P.geoGraph?.kind === 'scene' ? 'Scene' : P.geoGraph?.kind === 'texture' ? 'Texture' : 'Nodes'} · ${uiState.geoPreset || P.name || presetInfo.currentPreset}`
                 : `${NAMES[P.mode]} · ${STYLE_LABEL[P.style]} · ${presetInfo.currentPreset}`}
             </span>
             <span
@@ -374,6 +376,40 @@ export const Inspector: React.FC = () => {
           </button>
         </div>
       )}
+
+      {P.mode === 'nodes' && (() => {
+        const ch = getLastGeoEval()?.pbrChannels;
+        if (!ch) return null;
+        const items: [string, string][] = [];
+        if (ch.albedo) items.push(['Albedo', ch.albedo]);
+        if (ch.normal) items.push(['Normal', ch.normal]);
+        if (ch.roughness) items.push(['Rough', ch.roughness]);
+        if (ch.ao) items.push(['AO', ch.ao]);
+        if (ch.height) items.push(['Height', ch.height]);
+        if (items.length === 0) return null;
+        return (
+          <div className="insp-pbr-box" aria-label="PBR Channels">
+            <div className="insp-pbr-hdr">
+              <span>PBR Channels</span>
+              <button
+                type="button"
+                className="btn sm"
+                onClick={() => void exportStudioTexturePack(1024)}
+              >
+                Export PBR (.zip)
+              </button>
+            </div>
+            <div className="insp-pbr-strip">
+              {items.map(([label, src]) => (
+                <div key={label} className="insp-pbr-item" title={label}>
+                  <img src={src} alt={label} />
+                  <span>{label}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
 
       <PresetBrowser
         mode={P.mode}

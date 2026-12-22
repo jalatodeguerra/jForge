@@ -107,6 +107,7 @@ import {
   type GeoMaterialInputValue,
   type GeoMaterialSpec,
   type GeoNodeStats,
+  type GeoPbrChannels,
   type GeoSet,
   type GeoSkeletonValue,
   type RGBA,
@@ -771,7 +772,45 @@ function evaluateNode(
         color: colorField,
         height: heightField,
         __thumbUrl: built.previewUrl || undefined,
+        __pbrChannels: built.channels,
+        __pbrSources: built.sources,
       };
+    }
+
+    case 'material_preview': {
+      const shape = String(p.shape || 'sphere');
+      const tiling = Math.max(1, Math.min(8, Number(p.tiling ?? 2)));
+      const size = Math.max(0.4, Math.min(5, Number(p.size ?? 1.8)));
+      const base =
+        shape === 'cube'
+          ? makeCubeMesh(size, size, size, 4)
+          : shape === 'plane'
+            ? makeGridMesh(size * 1.4, size * 1.4, 8, 8)
+            : shape === 'cylinder'
+              ? makeCylinderMesh(size * 0.45, size * 0.45, size * 1.15, 32)
+              : makeUVSphereMesh(size * 0.58, 32, 24);
+      if (Math.abs(tiling - 1) > 1e-4) {
+        for (const m of base.meshes) {
+          if (m.uvs) {
+            for (let i = 0; i < m.uvs.length; i++) m.uvs[i] *= tiling;
+          }
+        }
+      }
+      const mat = isConnected('material')
+        ? resolveMaterialInput(getInput('material'), 'Preview', resolvers)
+        : defaultMaterial('Preview', '#9aa3ad', { roughness: 0.72, metalness: 0 });
+      const geo = setMaterialGeoSet(base, mat);
+      // Elevate sphere/cube/cylinder slightly so they rest cleanly on y=0 ground grid
+      if (shape === 'sphere') {
+        return { geometry: transformGeoSet(geo, [0, size * 0.58, 0], [0, 0, 0], [1, 1, 1]) };
+      }
+      if (shape === 'cube') {
+        return { geometry: transformGeoSet(geo, [0, size * 0.5, 0], [0, 0, 0], [1, 1, 1]) };
+      }
+      if (shape === 'cylinder') {
+        return { geometry: transformGeoSet(geo, [0, size * 0.575, 0], [0, 0, 0], [1, 1, 1]) };
+      }
+      return { geometry: transformGeoSet(geo, [0, 0.02, 0], [0, 0, 0], [1, 1, 1]) };
     }
 
     case 'image_sample': {
@@ -2032,11 +2071,27 @@ export function evaluateGeoGraph(graph: GeoGraphData, opts: GeoEvalOptions = {})
     }
   }
 
+  let pbrChannels: GeoPbrChannels | null = null;
+  let pbrSources: Record<string, GeoImageValue> | undefined = undefined;
+  if (opts.previewNodeId && values.get(opts.previewNodeId)?.__pbrChannels) {
+    pbrChannels = values.get(opts.previewNodeId)!.__pbrChannels as GeoPbrChannels;
+    pbrSources = values.get(opts.previewNodeId)!.__pbrSources as Record<string, GeoImageValue>;
+  } else {
+    for (const v of values.values()) {
+      if (v && v.__pbrChannels && Object.keys(v.__pbrChannels).length > 0) {
+        pbrChannels = v.__pbrChannels as GeoPbrChannels;
+        pbrSources = v.__pbrSources as Record<string, GeoImageValue>;
+      }
+    }
+  }
+
   return {
     output,
     preview,
     previewNodeId,
     previewImage,
+    pbrChannels,
+    pbrSources,
     nodeThumbs,
     nodeStats,
     errors,
