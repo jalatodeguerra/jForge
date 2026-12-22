@@ -317,7 +317,7 @@ const StudioNodeGraphInner: React.FC = () => {
     pendingConn?: PendingConn;
   } | null>(null);
   const [addSearch, setAddSearch] = useState('');
-  const [addCat, setAddCat] = useState<GeoNodeCategory | 'All'>('All');
+  const [addMenuCat, setAddMenuCat] = useState<GeoNodeCategory | 'Groups' | null>(null);
   const [addFocusIdx, setAddFocusIdx] = useState(0);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; nodeId: string } | null>(null);
 
@@ -345,7 +345,7 @@ const StudioNodeGraphInner: React.FC = () => {
 
   useEffect(() => {
     setAddFocusIdx(0);
-  }, [addSearch, addCat, addMenu]);
+  }, [addSearch, addMenu]);
 
   // Re-hydrate ONLY on external changes (asset load, template switch, undo/redo, mode change, Inspector edits)
   useEffect(() => {
@@ -515,6 +515,11 @@ const StudioNodeGraphInner: React.FC = () => {
 
         frame.parentNodes = updatedParents;
         frame.parentEdges = prunedParentEdges;
+        if (i === 0 && frame.parentPinned.length > 0) {
+          frame.parentPinned = frame.parentPinned.filter(
+            (pin) => !affectedNodeIds.has(pin.nodeId) || validInIds.has(pin.paramKey)
+          );
+        }
         if (i === nextStack.length - 1) {
           frame.group = updatedGroup;
         }
@@ -721,7 +726,7 @@ const StudioNodeGraphInner: React.FC = () => {
         const clientX = inside ? ptr.x : rect.left + rect.width / 2;
         const clientY = inside ? ptr.y : rect.top + rect.height / 2;
         setAddSearch('');
-        setAddCat('All');
+        setAddMenuCat(null);
         setAddMenu({
           x: Math.min(window.innerWidth - 276, Math.max(8, inside ? clientX : clientX - 120)),
           y: Math.min(window.innerHeight - 360, Math.max(8, inside ? clientY : clientY - 150)),
@@ -973,7 +978,7 @@ const StudioNodeGraphInner: React.FC = () => {
       const e = event as MouseEvent;
       if (typeof e.clientX !== 'number' || typeof e.clientY !== 'number') return;
       setAddSearch('');
-      setAddCat('All');
+      setAddMenuCat(null);
       setAddMenu({
         x: Math.min(window.innerWidth - 260, Math.max(8, e.clientX)),
         y: Math.min(window.innerHeight - 340, Math.max(8, e.clientY)),
@@ -1262,8 +1267,16 @@ const StudioNodeGraphInner: React.FC = () => {
       commitGraph([...nodesRef.current.map((n) => ({ ...n, selected: false })), fn], edgesRef.current);
     };
     window.addEventListener('jforge:insert-geo-group', onInsertGroup);
-    return () => window.removeEventListener('jforge:insert-geo-group', onInsertGroup);
-  }, [commitGraph, rf, setSelectedGeoNodeId]);
+    const onEnterGroupEvt = (e: Event) => {
+      const nodeId = (e as CustomEvent<{ nodeId?: string }>).detail?.nodeId;
+      if (nodeId) handleEnterGroup(nodeId);
+    };
+    window.addEventListener('jforge:enter-geo-group', onEnterGroupEvt);
+    return () => {
+      window.removeEventListener('jforge:insert-geo-group', onInsertGroup);
+      window.removeEventListener('jforge:enter-geo-group', onEnterGroupEvt);
+    };
+  }, [commitGraph, handleEnterGroup, rf, setSelectedGeoNodeId]);
 
   const handleAutoLayout = useCallback(() => {
     const laidOut = autoLayoutGeoGraph(
@@ -1428,7 +1441,6 @@ const StudioNodeGraphInner: React.FC = () => {
     const pending = addMenu?.pendingConn;
     return GEO_NODE_LIST.filter((d) => {
       if (d.type === 'group_output') return false;
-      if (addCat !== 'All' && d.category !== addCat) return false;
       if (pending) {
         const compatible =
           pending.handleType === 'source'
@@ -1439,7 +1451,7 @@ const StudioNodeGraphInner: React.FC = () => {
       if (!q) return true;
       return `${d.label} ${d.category} ${d.type} ${d.description || ''}`.toLowerCase().includes(q);
     });
-  }, [addSearch, addCat, addMenu]);
+  }, [addSearch, addMenu]);
 
   const filteredGroups = useMemo(() => {
     const q = addSearch.trim().toLowerCase();
@@ -1447,7 +1459,6 @@ const StudioNodeGraphInner: React.FC = () => {
     const ancestorIds = new Set(groupEditStack.map((f) => f.group.id));
     return groupLib.filter((g) => {
       if (ancestorIds.has(g.id)) return false;
-      if (addCat !== 'All' && addCat !== 'Output') return false;
       if (pending) {
         const compatible =
           pending.handleType === 'source'
@@ -1458,7 +1469,20 @@ const StudioNodeGraphInner: React.FC = () => {
       if (!q) return true;
       return g.name.toLowerCase().includes(q);
     });
-  }, [groupLib, groupEditStack, addSearch, addCat, addMenu]);
+  }, [groupLib, groupEditStack, addSearch, addMenu]);
+
+  const addNodesByCategory = useMemo(() => {
+    const map = new Map<GeoNodeCategory, typeof filteredAddNodes>();
+    for (const def of filteredAddNodes) {
+      let arr = map.get(def.category);
+      if (!arr) {
+        arr = [];
+        map.set(def.category, arr);
+      }
+      arr.push(def);
+    }
+    return map;
+  }, [filteredAddNodes]);
 
   return (
     <div
@@ -1476,7 +1500,7 @@ const StudioNodeGraphInner: React.FC = () => {
             const rect = e.currentTarget.getBoundingClientRect();
             const wrapRect = wrapRef.current?.getBoundingClientRect();
             setAddSearch('');
-            setAddCat('All');
+            setAddMenuCat(null);
             setAddMenu({
               x: Math.min(window.innerWidth - 270, Math.max(8, rect.left)),
               y: Math.max(8, rect.bottom + 6),
@@ -1896,7 +1920,7 @@ const StudioNodeGraphInner: React.FC = () => {
               evt.preventDefault();
               setCtxMenu(null);
               setAddSearch('');
-              setAddCat('All');
+              setAddMenuCat(null);
               setAddMenu({
                 x: Math.min(window.innerWidth - 276, Math.max(8, evt.clientX)),
                 y: Math.min(window.innerHeight - 360, Math.max(8, evt.clientY)),
@@ -1936,12 +1960,25 @@ const StudioNodeGraphInner: React.FC = () => {
       </div>
 
       {addMenu && (() => {
+        const isSearching = addSearch.trim() !== '';
         const totalOptions = filteredAddNodes.length + filteredGroups.length;
         const safeIdx = totalOptions > 0 ? Math.min(addFocusIdx, totalOptions - 1) : 0;
+        const flipLeft = typeof window !== 'undefined' && addMenu.x + 430 > window.innerWidth;
+        const visibleCats = GEO_CATEGORIES.filter((cat) => (addNodesByCategory.get(cat)?.length ?? 0) > 0);
+        const menuCats: (GeoNodeCategory | 'Groups')[] = [
+          ...visibleCats,
+          ...(filteredGroups.length > 0 ? (['Groups'] as const) : []),
+        ];
         return (
           <div
             className="geo-add-menu"
-            style={{ left: addMenu.x, top: Math.max(8, Math.min(window.innerHeight - 360, addMenu.y)) }}
+            role="menu"
+            aria-label="Add node"
+            style={{
+              left: Math.max(8, Math.min(window.innerWidth - 236, addMenu.x)),
+              top: Math.max(8, Math.min(window.innerHeight - 380, addMenu.y)),
+            }}
+            onContextMenu={(e) => e.preventDefault()}
           >
             {addMenu.pendingConn && (
               <div className="geo-add-pending">
@@ -1955,77 +1992,143 @@ const StudioNodeGraphInner: React.FC = () => {
             )}
             <input
               type="text"
+              className="tex-ctx-search"
               autoFocus
-              placeholder="Search nodes (Tree, Bark, Terrain, PBR…)"
+              placeholder="Search nodes…"
+              aria-label="Search nodes"
               value={addSearch}
-              onChange={(e) => setAddSearch(e.target.value)}
+              onChange={(e) => {
+                setAddSearch(e.target.value);
+                if (e.target.value.trim() !== '') setAddMenuCat(null);
+              }}
               onKeyDown={(e) => {
-                if (e.key === 'ArrowDown') {
-                  e.preventDefault();
-                  if (totalOptions > 0) setAddFocusIdx((i) => (i + 1) % totalOptions);
-                } else if (e.key === 'ArrowUp') {
-                  e.preventDefault();
-                  if (totalOptions > 0) setAddFocusIdx((i) => (i - 1 + totalOptions) % totalOptions);
-                } else if (e.key === 'Enter' && totalOptions > 0) {
-                  e.preventDefault();
-                  if (safeIdx < filteredAddNodes.length) {
-                    handleAddNode(filteredAddNodes[safeIdx].type);
-                  } else {
-                    const grp = filteredGroups[safeIdx - filteredAddNodes.length];
-                    if (grp) handleAddNode('geo_group', grp);
+                if (isSearching) {
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    if (totalOptions > 0) setAddFocusIdx((i) => (i + 1) % totalOptions);
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    if (totalOptions > 0) setAddFocusIdx((i) => (i - 1 + totalOptions) % totalOptions);
+                  } else if (e.key === 'Enter' && totalOptions > 0) {
+                    e.preventDefault();
+                    if (safeIdx < filteredAddNodes.length) {
+                      handleAddNode(filteredAddNodes[safeIdx].type);
+                    } else {
+                      const grp = filteredGroups[safeIdx - filteredAddNodes.length];
+                      if (grp) handleAddNode('geo_group', grp);
+                    }
+                  }
+                } else if (menuCats.length > 0) {
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    const cur = addMenuCat ? menuCats.indexOf(addMenuCat) : -1;
+                    setAddMenuCat(menuCats[(cur + 1) % menuCats.length]);
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    const cur = addMenuCat ? menuCats.indexOf(addMenuCat) : 0;
+                    setAddMenuCat(menuCats[(cur - 1 + menuCats.length) % menuCats.length]);
                   }
                 }
               }}
             />
-            <div className="geo-add-cats">
-              {(['All', ...GEO_CATEGORIES] as (GeoNodeCategory | 'All')[]).map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  className={addCat === cat ? 'on' : ''}
-                  onClick={() => setAddCat(cat)}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
-            <div className="geo-add-list">
-              {filteredAddNodes.map((def, idx) => (
-                <button
-                  key={def.type}
-                  type="button"
-                  className={idx === safeIdx ? 'on' : ''}
-                  onMouseEnter={() => setAddFocusIdx(idx)}
-                  onClick={() => handleAddNode(def.type)}
-                >
-                  <span
-                    className="dot"
-                    style={{ background: GEO_CATEGORY_COLORS[def.category] || '#5FD38D' }}
-                  />
-                  <span className="lbl">{def.label}</span>
-                  <span className="cat">{def.category}</span>
-                </button>
-              ))}
-              {filteredGroups.map((grp, gIdx) => {
-                const idx = filteredAddNodes.length + gIdx;
-                return (
+            {!isSearching ? (
+              <div className="tex-ctx-list">
+                {menuCats.length === 0 ? (
+                  <div className="geo-add-empty">No compatible nodes</div>
+                ) : (
+                  menuCats.map((cat) => {
+                    const isOpen = addMenuCat === cat;
+                    const isGroupsCat = cat === 'Groups';
+                    const catNodes = isGroupsCat ? [] : addNodesByCategory.get(cat) || [];
+                    const dotColor = isGroupsCat ? '#f472b6' : GEO_CATEGORY_COLORS[cat] || '#5FD38D';
+                    const count = isGroupsCat ? filteredGroups.length : catNodes.length;
+                    return (
+                      <div
+                        key={cat}
+                        className={`tex-ctx-cat${isOpen ? ' open' : ''}${flipLeft ? ' flip-left' : ''}`}
+                        onMouseEnter={() => setAddMenuCat(cat)}
+                      >
+                        <button
+                          type="button"
+                          className="tex-ctx-cat-btn"
+                          onClick={() => setAddMenuCat(isOpen ? null : cat)}
+                        >
+                          <span className="geo-add-dot" style={{ background: dotColor }} />
+                          <span className="tex-ctx-cat-lbl">{isGroupsCat ? 'Node Groups' : cat}</span>
+                          <span className="geo-add-cat-count">{count}</span>
+                          <span className="tex-ctx-arrow">›</span>
+                        </button>
+                        {isOpen && (
+                          <div className={`tex-ctx-submenu${flipLeft ? ' flip-left' : ''}`}>
+                            {isGroupsCat
+                              ? filteredGroups.map((grp) => (
+                                  <button
+                                    key={grp.id}
+                                    type="button"
+                                    className="tex-ctx-item"
+                                    onClick={() => handleAddNode('geo_group', grp)}
+                                  >
+                                    <span className="geo-add-dot" style={{ background: '#f472b6' }} />
+                                    <span className="tex-ctx-item-lbl">{grp.name}</span>
+                                  </button>
+                                ))
+                              : catNodes.map((def) => (
+                                  <button
+                                    key={def.type}
+                                    type="button"
+                                    className="tex-ctx-item"
+                                    onClick={() => handleAddNode(def.type)}
+                                  >
+                                    <span className="geo-add-dot" style={{ background: dotColor }} />
+                                    <span className="tex-ctx-item-lbl">{def.label}</span>
+                                  </button>
+                                ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            ) : (
+              <div className="tex-ctx-list tex-ctx-search-list">
+                {filteredAddNodes.map((def, idx) => (
                   <button
-                    key={grp.id}
+                    key={def.type}
                     type="button"
-                    className={idx === safeIdx ? 'on' : ''}
+                    className={`tex-ctx-item${idx === safeIdx ? ' on' : ''}`}
                     onMouseEnter={() => setAddFocusIdx(idx)}
-                    onClick={() => handleAddNode('geo_group', grp)}
+                    onClick={() => handleAddNode(def.type)}
                   >
-                    <span className="dot" style={{ background: GEO_CATEGORY_COLORS.Output }} />
-                    <span className="lbl">{grp.name}</span>
-                    <span className="cat">Group</span>
+                    <span
+                      className="geo-add-dot"
+                      style={{ background: GEO_CATEGORY_COLORS[def.category] || '#5FD38D' }}
+                    />
+                    <span className="tex-ctx-item-lbl">{def.label}</span>
+                    <span className="geo-add-search-cat">{def.category}</span>
                   </button>
-                );
-              })}
-              {totalOptions === 0 && (
-                <div className="geo-add-empty">No matching nodes</div>
-              )}
-            </div>
+                ))}
+                {filteredGroups.map((grp, gIdx) => {
+                  const idx = filteredAddNodes.length + gIdx;
+                  return (
+                    <button
+                      key={grp.id}
+                      type="button"
+                      className={`tex-ctx-item${idx === safeIdx ? ' on' : ''}`}
+                      onMouseEnter={() => setAddFocusIdx(idx)}
+                      onClick={() => handleAddNode('geo_group', grp)}
+                    >
+                      <span className="geo-add-dot" style={{ background: '#f472b6' }} />
+                      <span className="tex-ctx-item-lbl">{grp.name}</span>
+                      <span className="geo-add-search-cat">Group</span>
+                    </button>
+                  );
+                })}
+                {totalOptions === 0 && (
+                  <div className="geo-add-empty">No matching nodes</div>
+                )}
+              </div>
+            )}
           </div>
         );
       })()}
