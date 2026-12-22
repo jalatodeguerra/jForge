@@ -53,6 +53,8 @@ import {
   setMeshBakeResolver,
 } from './textureGraph';
 import {
+  buildBiomeSceneGraph,
+  buildGroupSceneGraph,
   buildModularGraphForMode,
   clearGeoEvalCache,
   cloneGeoSet,
@@ -9791,7 +9793,11 @@ setGeoResolvers({
       return res.output;
     }
     if (!runtimes.has(assetId)) {
-      void ensureRuntime(a).then(() => notify());
+      void ensureRuntime(a).then(() => {
+        clearGeoEvalCache();
+        schedule();
+        notify();
+      });
       return null;
     }
     const obj = buildAssetObject(a, lod);
@@ -15931,6 +15937,97 @@ export async function createBiomeGroup(key: string): Promise<string | null> {
   } finally {
     busy(false);
   }
+}
+
+export function isSceneAsset(a?: AssetRecord | null): boolean {
+  return Boolean(a && a.mode === 'nodes' && a.params?.geoGraph?.kind === 'scene');
+}
+
+/** Creates modular node-graph assets for a biome plus a Scene graph asset referencing them via Library Asset nodes. */
+export async function createBiomeSceneAsset(key: string): Promise<string | null> {
+  const biome = BIOMES.find((b) => b.key === key);
+  if (!biome) return null;
+  if (scatterMode) exitScatter();
+  if (groupMode) closeGroup(true);
+  flushSave();
+  busy(true);
+  try {
+    const made: { assetId: string; name: string; mode: string }[] = [];
+    for (const item of biome.items) {
+      const m = item.mode === 'rock' || item.mode === 'bush' || item.mode === 'grass' ? item.mode : 'tree';
+      newAsset();
+      P.mode = 'nodes';
+      P.style = 'lowpoly';
+      P.name = item.name;
+      P.seed = item.seed ?? 1;
+      P.geoInputs = {};
+      P.geoGraph = buildModularGraphForMode(m, {
+        preset: item.preset,
+        style: 'lowpoly',
+        seed: P.seed,
+        overrides: item.params,
+      });
+      uiState.geoPreset =
+        m === 'rock'
+          ? 'Modular Rock'
+          : m === 'bush'
+            ? 'Modular Bush'
+            : m === 'grass'
+              ? 'Modular Grass'
+              : 'Modular Tree';
+      geoPreviewNodeId = null;
+      geoGraphRev++;
+      clearGeoEvalCache();
+      rebuild(true);
+      const rec = saveExplicit();
+      made.push({ assetId: rec.id, name: item.name, mode: m });
+    }
+    newAsset();
+    P.mode = 'nodes';
+    P.style = 'lowpoly';
+    P.name = `${biome.label} Scene`;
+    P.seed = 1;
+    P.geoInputs = {};
+    P.geoGraph = buildBiomeSceneGraph(biome.key, made);
+    uiState.geoPreset = `${biome.label} Scene`;
+    geoPreviewNodeId = null;
+    geoGraphRev++;
+    clearGeoEvalCache();
+    rebuild(true);
+    const sceneRec = saveExplicit();
+    notify();
+    return sceneRec.id;
+  } finally {
+    busy(false);
+  }
+}
+
+/** Converts a legacy Group into a Scene graph asset referencing its member assets. */
+export function convertGroupToSceneAsset(groupId: string, scatter = false): string | null {
+  const grp = lib.groups.get(groupId);
+  if (!grp) return null;
+  if (scatterMode) exitScatter();
+  if (groupMode) closeGroup(true);
+  flushSave();
+  const members = grp.members
+    .map((m) => lib.assets.get(m.assetId))
+    .filter((a): a is AssetRecord => Boolean(a))
+    .map((a) => ({ assetId: a.id, name: a.name, mode: a.mode }));
+  newAsset();
+  P.mode = 'nodes';
+  P.style = 'lowpoly';
+  P.name = scatter ? `${grp.name} Scene` : `${grp.name} Group`;
+  P.seed = 1;
+  P.geoInputs = {};
+  P.geoGraph = buildGroupSceneGraph(grp.name, members, scatter);
+  uiState.geoPreset = P.name;
+  geoPreviewNodeId = null;
+  geoGraphRev++;
+  clearGeoEvalCache();
+  rebuild(true);
+  const sceneRec = saveExplicit();
+  notify();
+  return sceneRec.id;
 }
 
 /** One zip for the whole current project. 'glb' gives GLBs per LOD in a folder per group, 'godot' gives the Godot zip. */

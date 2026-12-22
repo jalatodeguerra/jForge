@@ -21,6 +21,8 @@ import {
   evalConstantVec3,
 } from './fields';
 import {
+  applySeasonClimate,
+  arrangeGeometryList,
   computeBoundingBox,
   curveToMesh,
   curveToPoints,
@@ -39,10 +41,12 @@ import {
   makeCylinderMesh,
   makeGridMesh,
   makeIcosphereMesh,
+  makeTerrainMesh,
   mergeByDistance,
   meshToPoints,
   realizeInstances,
   resampleCurve,
+  scatterOnSurface,
   setCurveRadius,
   setCurveTilt,
   setMaterialGeoSet,
@@ -813,6 +817,75 @@ function evaluateNode(
       visited.add(assetId);
       const built = resolvers.buildLibraryAsset(assetId, lod, visited);
       return { geometry: built || emptyGeoSet() };
+    }
+
+    /* ------------------------------------------------------------ Scene */
+    case 'scene_terrain': {
+      const geo = makeTerrainMesh({
+        size: numIn('size', 24),
+        height: numIn('height', 2.5),
+        rough: numIn('rough', 0.45),
+        seed: intIn('seed', 1) + globalSeed,
+        res: Number(p.res ?? 44),
+        color: String(p.color || '#4b6333'),
+        color2: String(p.color2 || '#72613b'),
+        variation: Number(p.variation ?? 0.55),
+        edgeFalloff: Number(p.edgeFalloff ?? 0.14),
+        material: isConnected('material')
+          ? resolveMaterialInput(getInput('material'), 'Terrain', resolvers)
+          : undefined,
+      });
+      return { geometry: geo };
+    }
+
+    case 'scene_scatter': {
+      return scatterOnSurface(
+        asGeoSet(getInput('terrain')),
+        asGeoSet(getInput('asset')),
+        {
+          enabled: p.enabled !== false,
+          density: numIn('density', 1.2),
+          seed: intIn('seed', 1) + globalSeed,
+          minScale: Number(p.minScale ?? 0.8),
+          maxScale: Number(p.maxScale ?? 1.25),
+          spacing: Number(p.spacing ?? 1.6),
+          maxSlope: Number(p.maxSlope ?? 35),
+          align: Number(p.align ?? 0.2),
+          sink: Number(p.sink ?? 0.05),
+          clump: Number(p.clump ?? 0.3),
+          clumpScale: Number(p.clumpScale ?? 8),
+          minHeight: Number(p.minHeight ?? -10),
+          maxHeight: Number(p.maxHeight ?? 20),
+          maxCount: Number(p.maxCount ?? 40),
+        },
+        isConnected('selection') ? getInput('selection') : undefined
+      );
+    }
+
+    case 'scene_season': {
+      return {
+        geometry: applySeasonClimate(
+          asGeoSet(getInput('geometry')),
+          numIn('season', 0),
+          numIn('snow', 0),
+          {
+            autumnHue: String(p.autumnHue || '#c86a24'),
+            snowColor: String(p.snowColor || '#eef4fa'),
+            snowSlope: Number(p.snowSlope ?? 0.55),
+          }
+        ),
+      };
+    }
+
+    case 'scene_arrange': {
+      const list = getMultiInput('geometry').map(asGeoSet);
+      return {
+        geometry: arrangeGeometryList(
+          list,
+          (p.layout || 'row') as 'row' | 'grid' | 'ring',
+          numIn('spacing', 3.2)
+        ),
+      };
     }
 
     case 'jforge_texture': {

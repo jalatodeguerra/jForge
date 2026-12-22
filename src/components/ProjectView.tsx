@@ -2,7 +2,6 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   addToGroup,
   BIOMES,
-  createBiomeGroup,
   createGroup,
   deleteAsset,
   deleteGroup,
@@ -12,6 +11,7 @@ import {
   ed,
   exportProject,
   groupOfAsset,
+  isSceneAsset,
   keepDraft,
   lib,
   NAMES,
@@ -117,10 +117,12 @@ export const ProjectView: React.FC = () => {
   const openAssetInStudio = useForgeStore((s) => s.openAssetInStudio);
   const openNewAssetInStudio = useForgeStore((s) => s.openNewAssetInStudio);
   const openGroupInStudio = useForgeStore((s) => s.openGroupInStudio);
+  const openNewSceneInStudio = useForgeStore((s) => s.openNewSceneInStudio);
+  const openBiomeSceneInStudio = useForgeStore((s) => s.openBiomeSceneInStudio);
+  const openGroupAsSceneGraph = useForgeStore((s) => s.openGroupAsSceneGraph);
   const openTextureMaker = useForgeStore((s) => s.openTextureMaker);
   const openNewTextureInMaker = useForgeStore((s) => s.openNewTextureInMaker);
   const openGeoNodes = useForgeStore((s) => s.openGeoNodes);
-  const openNewGeoNodes = useForgeStore((s) => s.openNewGeoNodes);
 
   const [biomeMenu, setBiomeMenu] = useState<'biome' | 'export' | null>(null);
   const [query, setQuery] = useState('');
@@ -247,7 +249,8 @@ export const ProjectView: React.FC = () => {
   const matchesAsset = (a: AssetRecord) => {
     if (effectiveFilter === 'drafts' && !a.draft) return false;
     if (!q) return true;
-    return `${a.name} ${NAMES[a.mode]} ${STYLE_LABEL[a.style]}`.toLowerCase().includes(q);
+    const kindLbl = isSceneAsset(a) ? 'scene' : a.mode === 'nodes' ? 'nodes' : NAMES[a.mode];
+    return `${a.name} ${kindLbl} ${NAMES[a.mode]} ${STYLE_LABEL[a.style]}`.toLowerCase().includes(q);
   };
 
   const groupEntries = projGroups
@@ -273,7 +276,10 @@ export const ProjectView: React.FC = () => {
     .filter((a) => !groupedIds.has(a.id))
     .sort((a, b) => Number(!!a.draft) - Number(!!b.draft) || b.created - a.created);
 
-  const visibleUngrouped = allUngrouped.filter(matchesAsset);
+  const allScenes = allUngrouped.filter((a) => isSceneAsset(a));
+  const visibleScenes = allScenes.filter(matchesAsset);
+  const allNonSceneAssets = allUngrouped.filter((a) => !isSceneAsset(a));
+  const visibleUngrouped = allNonSceneAssets.filter(matchesAsset);
 
   const allProjectTextures: TextureGraphRecord[] = [...lib.textures.values()]
     .filter((t) => (t.projectId || 'default') === projectId)
@@ -396,10 +402,16 @@ export const ProjectView: React.FC = () => {
           )}
         </div>
 
-        {a.draft && (
-          <span className="badge" title="Autosaved draft: Save to library keeps it">
-            Draft
+        {isSceneAsset(a) ? (
+          <span className="badge scene-badge" title="Scene graph">
+            Scene
           </span>
+        ) : (
+          a.draft && (
+            <span className="badge" title="Autosaved draft: Save to library keeps it">
+              Draft
+            </span>
+          )
         )}
 
         {groupId && (
@@ -449,7 +461,11 @@ export const ProjectView: React.FC = () => {
         )}
 
         <div className="sub">
-          {NAMES[a.mode]} · {STYLE_LABEL[a.style]}
+          {isSceneAsset(a)
+            ? `Scene · ${a.params?.geoGraph?.nodes?.length || 0} nodes`
+            : a.mode === 'nodes'
+              ? `Nodes · ${a.preset?.geoPreset || `${a.params?.geoGraph?.nodes?.length || 0} nodes`}`
+              : `${NAMES[a.mode]} · ${STYLE_LABEL[a.style]}`}
         </div>
       </div>
     );
@@ -622,8 +638,7 @@ export const ProjectView: React.FC = () => {
                   data-biome={b.key}
                   onClick={async () => {
                     setBiomeMenu(null);
-                    const gid = await createBiomeGroup(b.key);
-                    if (gid) void openGroupInStudio(gid, true);
+                    await openBiomeSceneInStudio(b.key);
                   }}
                 >
                   <span>
@@ -650,8 +665,16 @@ export const ProjectView: React.FC = () => {
             </div>
           )}
         </div>
-        <button type="button" className="btn sm" onClick={handleNewGroup}>
-          + New Group
+        <button
+          type="button"
+          className="btn sm"
+          onClick={() => {
+            setAssetMenu(null);
+            setTextureMenu(null);
+            openNewSceneInStudio('Forest Scene', 'split');
+          }}
+        >
+          + New Scene
         </button>
         <button
           type="button"
@@ -664,45 +687,46 @@ export const ProjectView: React.FC = () => {
         >
           + New Texture
         </button>
-        <button
-          type="button"
-          className="btn sm"
-          onClick={() => {
-            setAssetMenu(null);
-            setTextureMenu(null);
-            openNewGeoNodes('Mossy Rock');
-          }}
-        >
-          + New Geo Nodes
-        </button>
-        <button type="button" className="btn sm accent" onClick={() => openNewAssetInStudio()}>
+        <button type="button" className="btn sm accent" onClick={() => openNewAssetInStudio('Modular Tree')}>
           + New Asset
         </button>
       </header>
 
       <div className="proj-body">
         <div className="proj-body-inner">
-          {/* Groups */}
-          {groupEntries.length === 0 ? (
-            <section className="group-section">
-              <div className="gs-hdr">
-                <div className="gs-title">
-                  <span>Groups</span>
-                  <span className="gs-count">0</span>
-                </div>
-                <div className="gs-actions">
-                  <button type="button" className="btn sm" onClick={handleNewGroup}>
-                    + New Group
-                  </button>
-                </div>
+          {/* Scenes */}
+          <section className="group-section">
+            <div className="gs-hdr">
+              <div className="gs-title">
+                <span>Scenes</span>
+                <span className="gs-count">{allScenes.length}</span>
               </div>
+              <div className="gs-actions">
+                <button
+                  type="button"
+                  className="btn sm"
+                  onClick={() => openNewSceneInStudio('Forest Scene', 'split')}
+                >
+                  + New Scene
+                </button>
+              </div>
+            </div>
+
+            {allScenes.length === 0 ? (
               <div className="empty">
-                {q || effectiveFilter === 'drafts'
-                  ? 'No groups match your current filter.'
-                  : 'No groups yet. Create a group to compose assets side by side or test them in a scatter scene.'}
+                No scenes yet. Click <b>+ New Scene</b> or <b>+ Biome</b> to compose terrain, scatter layers, and climate as a node graph.
               </div>
-            </section>
-          ) : (
+            ) : visibleScenes.length === 0 ? (
+              <div className="empty">No scenes match your current filter.</div>
+            ) : (
+              <div className="asset-grid-lg">
+                {visibleScenes.map((a) => renderAssetCard(a, null))}
+              </div>
+            )}
+          </section>
+
+          {/* Legacy Groups (shown only when groups exist) */}
+          {projGroups.length > 0 &&
             groupEntries.map(({ group: g, allCount, visibleMembers }) => {
               const isRenamingGroup = renaming?.kind === 'group' && renaming.id === g.id;
               const isConfirmingDelete = confirmDeleteGroupId === g.id;
@@ -752,11 +776,18 @@ export const ProjectView: React.FC = () => {
                         <span>{g.name}</span>
                       )}
                       <span className="gs-count">
-                        {allCount} {allCount === 1 ? 'asset' : 'assets'}
+                        {allCount} {allCount === 1 ? 'asset' : 'assets'} · Legacy Group
                       </span>
                     </div>
 
                     <div className="gs-actions">
+                      <button
+                        type="button"
+                        className="btn sm accent"
+                        onClick={() => void openGroupAsSceneGraph(g.id, false)}
+                      >
+                        Scene Graph
+                      </button>
                       <button
                         type="button"
                         className="btn sm"
@@ -824,10 +855,9 @@ export const ProjectView: React.FC = () => {
                   )}
                 </section>
               );
-            })
-          )}
+            })}
 
-          {/* Ungrouped Assets */}
+          {/* Assets */}
           <section
             className={`group-section${dragOverTarget === '__ungrouped__' ? ' drop-over' : ''}`}
             onDragOver={(e) => {
@@ -854,22 +884,22 @@ export const ProjectView: React.FC = () => {
           >
             <div className="gs-hdr">
               <div className="gs-title">
-                <span>Ungrouped Assets</span>
-                <span className="gs-count">{allUngrouped.length}</span>
+                <span>Assets</span>
+                <span className="gs-count">{allNonSceneAssets.length}</span>
               </div>
               <div className="gs-actions">
-                <button type="button" className="btn sm" onClick={() => openNewAssetInStudio()}>
+                <button type="button" className="btn sm" onClick={() => openNewAssetInStudio('Modular Tree')}>
                   + New Asset
                 </button>
               </div>
             </div>
 
-            {allUngrouped.length === 0 ? (
+            {allNonSceneAssets.length === 0 ? (
               <div className="empty">
-                No ungrouped assets. Create a new asset or drag a grouped asset here.
+                No assets yet. Create a new node-first asset to get started.
               </div>
             ) : visibleUngrouped.length === 0 ? (
-              <div className="empty">No ungrouped assets match your current filter.</div>
+              <div className="empty">No assets match your current filter.</div>
             ) : (
               <div className="asset-grid-lg">
                 {visibleUngrouped.map((a) => renderAssetCard(a, null))}

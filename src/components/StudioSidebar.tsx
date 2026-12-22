@@ -14,12 +14,12 @@ import {
   exitScatter,
   groupMode,
   groupOfAsset,
+  isSceneAsset,
   isSolid,
   keepDraft,
   lib,
   makeThumb,
   NAMES,
-  newAsset,
   openGroup,
   P,
   removeFromGroup,
@@ -35,7 +35,7 @@ import {
 import type { AssetRecord, GroupRecord, TextureApplyTarget, TextureGraphRecord } from '../engine/types';
 import { useForgeStore } from '../store/useForgeStore';
 
-export type SidebarTab = 'all' | 'groups' | 'assets' | 'textures' | 'drafts';
+export type SidebarTab = 'all' | 'scenes' | 'assets' | 'textures' | 'drafts';
 
 export interface StudioSidebarProps {
   collapsed: boolean;
@@ -159,6 +159,9 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
   const openTextureMaker = useForgeStore((s) => s.openTextureMaker);
   const openNewTextureInMaker = useForgeStore((s) => s.openNewTextureInMaker);
   const openNewTextureFromImage = useForgeStore((s) => s.openNewTextureFromImage);
+  const openNewAssetInStudio = useForgeStore((s) => s.openNewAssetInStudio);
+  const openNewSceneInStudio = useForgeStore((s) => s.openNewSceneInStudio);
+  const openGroupAsSceneGraph = useForgeStore((s) => s.openGroupAsSceneGraph);
 
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<SidebarTab>('all');
@@ -244,7 +247,8 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
   const matchesAsset = (a: AssetRecord) => {
     if (effectiveTab === 'drafts' && !a.draft) return false;
     if (!q) return true;
-    return `${a.name} ${NAMES[a.mode]} ${STYLE_LABEL[a.style]}`.toLowerCase().includes(q);
+    const kindLbl = isSceneAsset(a) ? 'scene' : a.mode === 'nodes' ? 'nodes' : NAMES[a.mode];
+    return `${a.name} ${kindLbl} ${NAMES[a.mode]} ${STYLE_LABEL[a.style]}`.toLowerCase().includes(q);
   };
 
   const groupEntries = projGroups
@@ -269,7 +273,10 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
   const allUngrouped = allProjectAssets
     .filter((a) => !groupedIds.has(a.id))
     .sort((a, b) => Number(!!a.draft) - Number(!!b.draft) || b.created - a.created);
-  const visibleUngrouped = allUngrouped.filter(matchesAsset);
+  const allScenes = allUngrouped.filter((a) => isSceneAsset(a));
+  const visibleScenes = allScenes.filter(matchesAsset);
+  const allNonSceneAssets = allUngrouped.filter((a) => !isSceneAsset(a));
+  const visibleUngrouped = allNonSceneAssets.filter(matchesAsset);
 
   const allProjectTextures: TextureGraphRecord[] = [...lib.textures.values()]
     .filter((t) => (t.projectId || 'default') === projectId)
@@ -416,10 +423,10 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
 
         <button
           type="button"
-          className={`lib-rail-btn${effectiveTab === 'groups' ? ' on' : ''}`}
-          aria-label="Show groups"
-          title={`Groups (${projGroups.length})`}
-          onClick={() => handleSelectRailTab('groups')}
+          className={`lib-rail-btn${effectiveTab === 'scenes' ? ' on' : ''}`}
+          aria-label="Show scenes"
+          title={`Scenes (${allScenes.length})`}
+          onClick={() => handleSelectRailTab('scenes')}
         >
           <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
             <path
@@ -436,7 +443,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
           type="button"
           className={`lib-rail-btn${effectiveTab === 'assets' ? ' on' : ''}`}
           aria-label="Show assets"
-          title={`Assets (${allUngrouped.length})`}
+          title={`Assets (${allNonSceneAssets.length})`}
           onClick={() => handleSelectRailTab('assets')}
         >
           <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
@@ -482,10 +489,13 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
     );
   }
 
-  const showGroups =
+  const showScenes =
     effectiveTab === 'all' ||
-    effectiveTab === 'groups' ||
-    (effectiveTab === 'drafts' && groupEntries.length > 0);
+    effectiveTab === 'scenes' ||
+    (effectiveTab === 'drafts' && visibleScenes.length > 0);
+  const showGroups =
+    projGroups.length > 0 &&
+    (effectiveTab === 'all' || (effectiveTab === 'drafts' && groupEntries.length > 0));
   const showAssets =
     effectiveTab === 'all' || effectiveTab === 'assets' || effectiveTab === 'drafts';
   const showTextures = effectiveTab === 'all' || effectiveTab === 'textures';
@@ -573,7 +583,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
         {(
           [
             ['all', 'All'],
-            ['groups', 'Groups'],
+            ['scenes', 'Scenes'],
             ['assets', 'Assets'],
             ['textures', 'Textures'],
           ] as [SidebarTab, string][]
@@ -604,13 +614,73 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
         )}
       </div>
 
-      {/* Groups Section */}
+      {/* Scenes Section */}
+      {showScenes && (
+        <section className="lib-sec" aria-label="Scenes">
+          <div className="sechd">
+            <span>Scenes ({allScenes.length})</span>
+            <button
+              type="button"
+              className="lib-add-btn"
+              onClick={() => openNewSceneInStudio('Forest Scene', 'split')}
+            >
+              + New Scene
+            </button>
+          </div>
+          {allScenes.length === 0 ? (
+            <div className="empty">No scenes yet. Create one to compose terrain and scatter layers.</div>
+          ) : visibleScenes.length === 0 ? (
+            <div className="empty">No scenes match your filter.</div>
+          ) : (
+            <div className="agrid">
+              {visibleScenes.map((a) => {
+                const isSel = ed.id === a.id;
+                return (
+                  <div
+                    key={a.id}
+                    className={`acard${isSel ? ' sel' : ''}`}
+                    role="button"
+                    tabIndex={0}
+                    title={a.name}
+                    onClick={() => {
+                      if (scatterMode) exitScatter();
+                      void clickAsset(a.id);
+                    }}
+                    onKeyDown={(e) => {
+                      if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+                        e.preventDefault();
+                        if (scatterMode) exitScatter();
+                        void clickAsset(a.id);
+                      }
+                    }}
+                  >
+                    <div className="th">
+                      {a.thumb ? (
+                        <img src={a.thumb} alt={a.name} draggable={false} />
+                      ) : (
+                        <span className="ph" aria-hidden="true">
+                          <AssetPlaceholderSvg />
+                        </span>
+                      )}
+                    </div>
+                    <span className="badge scene-badge">Scene</span>
+                    <div className="nm">{a.name}</div>
+                    <div className="sub">Scene · {a.params?.geoGraph?.nodes?.length || 0} nodes</div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Legacy Groups Section (shown only when groups exist) */}
       {showGroups && (
         <section className="lib-sec" aria-label="Groups">
           <div className="sechd">
-            <span>Groups ({projGroups.length})</span>
+            <span>Legacy Groups ({projGroups.length})</span>
             <button type="button" className="lib-add-btn" onClick={handleNewGroup}>
-              + New Group
+              + Group
             </button>
           </div>
 
@@ -703,6 +773,18 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
                       )}
 
                       <span className="ct">{allCount}</span>
+
+                      <button
+                        type="button"
+                        className="lib-scatter-btn"
+                        title="Convert this legacy group into a Scene node graph"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void openGroupAsSceneGraph(g.id, false);
+                        }}
+                      >
+                        → Scene
+                      </button>
 
                       <button
                         type="button"
@@ -876,16 +958,16 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
             <span>
               {effectiveTab === 'drafts'
                 ? `Drafts (${visibleUngrouped.length})`
-                : `Assets (${allUngrouped.length})`}
+                : `Assets (${allNonSceneAssets.length})`}
             </span>
-            <button type="button" className="lib-add-btn" onClick={() => newAsset()}>
+            <button type="button" className="lib-add-btn" onClick={() => openNewAssetInStudio('Modular Tree')}>
               + New Asset
             </button>
           </div>
 
-          {allUngrouped.length === 0 ? (
+          {allNonSceneAssets.length === 0 ? (
             <div className="empty">
-              No ungrouped assets. Click + New Asset or drag a grouped asset here.
+              No assets yet. Click + New Asset to create a modular asset.
             </div>
           ) : visibleUngrouped.length === 0 ? (
             <div className="empty">No assets match your filter.</div>
@@ -988,7 +1070,9 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
                     )}
 
                     <div className="sub">
-                      {NAMES[a.mode]} · {STYLE_LABEL[a.style]}
+                      {a.mode === 'nodes'
+                        ? `Nodes · ${a.preset?.geoPreset || `${a.params?.geoGraph?.nodes?.length || 0} nodes`}`
+                        : `${NAMES[a.mode]} · ${STYLE_LABEL[a.style]}`}
                     </div>
                   </div>
                 );

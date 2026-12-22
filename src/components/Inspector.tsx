@@ -17,6 +17,7 @@ import {
   notify,
   P,
   PRESETS,
+  promoteActiveAssetToModularGraph,
   ROCK_PRESETS,
   scatterMode,
   schedule,
@@ -309,7 +310,9 @@ export const Inspector: React.FC = () => {
           />
           <div className="sub">
             <span id="subTxt">
-              {NAMES[P.mode]} · {STYLE_LABEL[P.style]} · {presetInfo.currentPreset}
+              {P.mode === 'nodes'
+                ? `${P.geoGraph?.kind === 'scene' ? 'Scene' : 'Nodes'} · ${presetInfo.currentPreset}`
+                : `${NAMES[P.mode]} · ${STYLE_LABEL[P.style]} · ${presetInfo.currentPreset}`}
             </span>
             <span
               id="saved"
@@ -357,6 +360,21 @@ export const Inspector: React.FC = () => {
 
       {activeInspTab === 'asset' && (
         <>
+      {P.mode !== 'nodes' && (
+        <div className="legacy-upgrade-banner">
+          <span>
+            Legacy <strong>{NAMES[P.mode]}</strong> asset
+          </span>
+          <button
+            type="button"
+            className="btn sm accent"
+            onClick={() => promoteActiveAssetToModularGraph()}
+          >
+            Convert to Nodes
+          </button>
+        </div>
+      )}
+
       <PresetBrowser
         mode={P.mode}
         currentPreset={presetInfo.currentPreset}

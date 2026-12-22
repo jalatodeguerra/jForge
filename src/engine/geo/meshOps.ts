@@ -4,6 +4,7 @@ import {
   composeEulers,
   constField,
   defaultFieldContext,
+  fbm3D,
   hashFloat1,
   mulberry32,
   noise3D,
@@ -2601,6 +2602,582 @@ export function realizeInstances(geo: GeoSet): GeoSet {
     instances: [],
     skeleton: geo.skeleton,
   };
+}
+
+/* -------------------------------------------------------------- Scene Ops */
+
+function sceneSmooth01(edge0: number, edge1: number, x: number): number {
+  const denom = Math.max(1e-6, edge1 - edge0);
+  const t = Math.max(0, Math.min(1, (x - edge0) / denom));
+  return t * t * (3 - 2 * t);
+}
+
+export interface TerrainMeshOpts {
+  size?: number;
+  height?: number;
+  rough?: number;
+  seed?: number;
+  res?: number;
+  color?: string;
+  color2?: string;
+  variation?: number;
+  edgeFalloff?: number;
+  material?: GeoMaterialSpec;
+}
+
+export function makeTerrainMesh(opts: TerrainMeshOpts = {}): GeoSet {
+  const size = Math.max(4, Math.min(120, opts.size ?? 24));
+  const height = Math.max(0, Math.min(30, opts.height ?? 2.5));
+  const rough = Math.max(0, Math.min(1, opts.rough ?? 0.45));
+  const seed = Math.floor(opts.seed ?? 1);
+  const seg = Math.max(16, Math.min(96, Math.round(opts.res ?? 44)));
+  const variation = Math.max(0, Math.min(1, opts.variation ?? 0.55));
+  const edgeFalloff = Math.max(0, Math.min(0.45, opts.edgeFalloff ?? 0.14));
+
+  const n = seg + 1;
+  const half = size * 0.5;
+  const step = size / seg;
+  const heights = new Float32Array(n * n);
+  const roughness = 0.28 + rough * 0.45;
+  const freq = 1 / Math.max(8, size * 0.55);
+
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const x = -half + i * step;
+      const z = -half + j * step;
+      const fbm = fbm3D(x * freq + 3.1, 0.37, z * freq - 1.7, {
+        octaves: 4,
+        roughness,
+        lacunarity: 2.07,
+        seed: seed * 13 + 5,
+      });
+      const e = Math.min(half - Math.abs(x), half - Math.abs(z));
+      const mask = edgeFalloff > 0.001 ? sceneSmooth01(0, size * edgeFalloff, e) : 1;
+      heights[j * n + i] = (fbm - 0.5) * 2 * height * 1.4 * mask;
+    }
+  }
+
+  const at = (i: number, j: number) =>
+    heights[Math.max(0, Math.min(seg, j)) * n + Math.max(0, Math.min(seg, i))];
+
+  const positions = new Float32Array(n * n * 3);
+  const normals = new Float32Array(n * n * 3);
+  const uvs = new Float32Array(n * n * 2);
+  const colors = new Float32Array(n * n * 3);
+  const indices = new Uint32Array(seg * seg * 6);
+
+  const c1 = new THREE.Color(opts.color || '#4b6333');
+  const c2 = new THREE.Color(opts.color2 || '#72613b');
+  const earth = new THREE.Color('#6f6048');
+  const tmpC = new THREE.Color();
+
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const k = j * n + i;
+      const x = -half + i * step;
+      const z = -half + j * step;
+      const y = heights[k];
+      positions[k * 3] = x;
+      positions[k * 3 + 1] = y;
+      positions[k * 3 + 2] = z;
+
+      const dx = at(i + 1, j) - at(i - 1, j);
+      const dz = at(i, j + 1) - at(i, j - 1);
+      const len = Math.hypot(dx, 2 * step, dz) || 1;
+      const nx = -dx / len;
+      const ny = (2 * step) / len;
+      const nz = -dz / len;
+      normals[k * 3] = nx;
+      normals[k * 3 + 1] = ny;
+      normals[k * 3 + 2] = nz;
+
+      uvs[k * 2] = ((i / seg) * size) / 4;
+      uvs[k * 2 + 1] = ((j / seg) * size) / 4;
+
+      const m = fbm3D(x / Math.max(6, size * 0.45), 0.5, z / Math.max(6, size * 0.45), {
+        octaves: 2,
+        roughness: 0.5,
+        seed: seed * 7 + 91,
+      });
+      const fine = fbm3D(x / 2.3, 0.2, z / 2.3, { octaves: 1, seed: seed * 3 + 17 }) - 0.5;
+      tmpC.copy(c1).lerp(c2, sceneSmooth01(0.25, 0.8, m) * variation);
+      if (ny < 0.82) {
+        tmpC.lerp(earth, sceneSmooth01(0.82, 0.58, ny) * 0.55);
+      }
+      tmpC.multiplyScalar(1 + fine * 0.16);
+      colors[k * 3] = Math.max(0, Math.min(1, tmpC.r));
+      colors[k * 3 + 1] = Math.max(0, Math.min(1, tmpC.g));
+      colors[k * 3 + 2] = Math.max(0, Math.min(1, tmpC.b));
+    }
+  }
+
+  let q = 0;
+  for (let j = 0; j < seg; j++) {
+    for (let i = 0; i < seg; i++) {
+      const a = j * n + i;
+      const b = a + 1;
+      const c = a + n;
+      const d = c + 1;
+      indices[q++] = a;
+      indices[q++] = c;
+      indices[q++] = b;
+      indices[q++] = b;
+      indices[q++] = c;
+      indices[q++] = d;
+    }
+  }
+
+  const baseMat = opts.material
+    ? { ...opts.material }
+    : defaultMaterial('Terrain', '#ffffff', {
+        id: `terrain_${seed}_${opts.color || '#4b6333'}_${opts.color2 || '#72613b'}`,
+        vertexColors: true,
+        roughness: 0.92,
+        metalness: 0,
+      });
+
+  const geo: GeoSet = {
+    meshes: [
+      {
+        positions,
+        normals,
+        uvs,
+        colors,
+        indices,
+        material: baseMat,
+        attributes: {},
+        partName: 'Terrain',
+      },
+    ],
+    curves: null,
+    points: null,
+    instances: [],
+  };
+
+  return opts.material ? setMaterialGeoSet(geo, opts.material) : geo;
+}
+
+export interface ScatterOnSurfaceOpts {
+  enabled?: boolean;
+  density?: number;
+  seed?: number;
+  minScale?: number;
+  maxScale?: number;
+  spacing?: number;
+  maxSlope?: number;
+  align?: number;
+  sink?: number;
+  clump?: number;
+  clumpScale?: number;
+  minHeight?: number;
+  maxHeight?: number;
+  maxCount?: number;
+}
+
+export function scatterOnSurface(
+  terrain: GeoSet,
+  asset: GeoSet,
+  opts: ScatterOnSurfaceOpts = {},
+  selection?: any
+): { geometry: GeoSet; points: GeoSet } {
+  const enabled = opts.enabled !== false;
+  const density = Math.max(0, opts.density ?? 1.2);
+  const maxCount = Math.max(1, Math.min(250, Math.round(opts.maxCount ?? 40)));
+  const hasAsset = asset.meshes.length > 0 || asset.instances.length > 0;
+  if (!enabled || terrain.meshes.length === 0 || !hasAsset || density <= 0) {
+    return { geometry: emptyGeoSet(), points: emptyGeoSet() };
+  }
+
+  const seed = Math.floor(opts.seed ?? 1);
+  const rng = mulberry32(seed * 7919 + 31);
+  const minScale = Math.max(0.05, opts.minScale ?? 0.8);
+  const maxScale = Math.max(minScale, opts.maxScale ?? 1.25);
+  const spacing = Math.max(0, opts.spacing ?? 1.6);
+  const maxSlopeDeg = Math.max(0, Math.min(90, opts.maxSlope ?? 35));
+  const minNy = Math.cos((maxSlopeDeg * Math.PI) / 180);
+  const align = Math.max(0, Math.min(1, opts.align ?? 0.2));
+  const sink = Math.max(0, opts.sink ?? 0.05);
+  const clump = Math.max(0, Math.min(1, opts.clump ?? 0.3));
+  const clumpScale = Math.max(0.5, opts.clumpScale ?? 8);
+  const minHeight = opts.minHeight ?? -100;
+  const maxHeight = opts.maxHeight ?? 100;
+  const selField = selection !== undefined ? toBoolField(selection, true) : null;
+
+  interface TriRef {
+    mesh: GeoMesh;
+    i0: number;
+    i1: number;
+    i2: number;
+    area: number;
+    cumArea: number;
+  }
+
+  const tris: TriRef[] = [];
+  let totalArea = 0;
+
+  for (const m of terrain.meshes) {
+    const pos = m.positions;
+    const idx = m.indices;
+    for (let t = 0; t + 2 < idx.length; t += 3) {
+      const i0 = idx[t];
+      const i1 = idx[t + 1];
+      const i2 = idx[t + 2];
+      const ax = pos[i1 * 3] - pos[i0 * 3];
+      const ay = pos[i1 * 3 + 1] - pos[i0 * 3 + 1];
+      const az = pos[i1 * 3 + 2] - pos[i0 * 3 + 2];
+      const bx = pos[i2 * 3] - pos[i0 * 3];
+      const by = pos[i2 * 3 + 1] - pos[i0 * 3 + 1];
+      const bz = pos[i2 * 3 + 2] - pos[i0 * 3 + 2];
+      const cx = ay * bz - az * by;
+      const cy = az * bx - ax * bz;
+      const cz = ax * by - ay * bx;
+      const area = Math.hypot(cx, cy, cz) * 0.5;
+      if (area <= 1e-8) continue;
+      totalArea += area;
+      tris.push({ mesh: m, i0, i1, i2, area, cumArea: totalArea });
+    }
+  }
+
+  if (tris.length === 0 || totalArea <= 1e-6) {
+    return { geometry: emptyGeoSet(), points: emptyGeoSet() };
+  }
+
+  const targetCount = Math.min(Math.max(1, Math.round((totalArea / 100) * density)), maxCount);
+  const maxDraws = targetCount * 8;
+  const cellSize = spacing > 0.001 ? spacing : 1;
+  const spacingSq = spacing * spacing;
+  const grid = new Map<string, [number, number][]>();
+
+  const instances: GeoInstanceItem[] = [];
+  const pPos: number[] = [];
+  const pNor: number[] = [];
+  const pRot: number[] = [];
+  const pScl: number[] = [];
+  const pRad: number[] = [];
+  const pId: number[] = [];
+
+  for (let draw = 0; draw < maxDraws && instances.length < targetCount; draw++) {
+    const r = rng() * totalArea;
+    let lo = 0;
+    let hi = tris.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (tris[mid].cumArea < r) lo = mid + 1;
+      else hi = mid;
+    }
+    const tr = tris[lo];
+    let r1 = Math.sqrt(rng());
+    let r2 = rng();
+    const w0 = 1 - r1;
+    const w1 = r1 * (1 - r2);
+    const w2 = r1 * r2;
+
+    const pos = tr.mesh.positions;
+    const x = pos[tr.i0 * 3] * w0 + pos[tr.i1 * 3] * w1 + pos[tr.i2 * 3] * w2;
+    const y = pos[tr.i0 * 3 + 1] * w0 + pos[tr.i1 * 3 + 1] * w1 + pos[tr.i2 * 3 + 1] * w2;
+    const z = pos[tr.i0 * 3 + 2] * w0 + pos[tr.i1 * 3 + 2] * w1 + pos[tr.i2 * 3 + 2] * w2;
+
+    if (y < minHeight || y > maxHeight) continue;
+
+    let nx = 0;
+    let ny = 1;
+    let nz = 0;
+    if (tr.mesh.normals) {
+      const nrm = tr.mesh.normals;
+      nx = nrm[tr.i0 * 3] * w0 + nrm[tr.i1 * 3] * w1 + nrm[tr.i2 * 3] * w2;
+      ny = nrm[tr.i0 * 3 + 1] * w0 + nrm[tr.i1 * 3 + 1] * w1 + nrm[tr.i2 * 3 + 1] * w2;
+      nz = nrm[tr.i0 * 3 + 2] * w0 + nrm[tr.i1 * 3 + 2] * w1 + nrm[tr.i2 * 3 + 2] * w2;
+      const nLen = Math.hypot(nx, ny, nz) || 1;
+      nx /= nLen;
+      ny /= nLen;
+      nz /= nLen;
+    } else {
+      const ax = pos[tr.i1 * 3] - pos[tr.i0 * 3];
+      const ay = pos[tr.i1 * 3 + 1] - pos[tr.i0 * 3 + 1];
+      const az = pos[tr.i1 * 3 + 2] - pos[tr.i0 * 3 + 2];
+      const bx = pos[tr.i2 * 3] - pos[tr.i0 * 3];
+      const by = pos[tr.i2 * 3 + 1] - pos[tr.i0 * 3 + 1];
+      const bz = pos[tr.i2 * 3 + 2] - pos[tr.i0 * 3 + 2];
+      nx = ay * bz - az * by;
+      ny = az * bx - ax * bz;
+      nz = ax * by - ay * bx;
+      const nLen = Math.hypot(nx, ny, nz) || 1;
+      nx /= nLen;
+      ny /= nLen;
+      nz /= nLen;
+    }
+
+    if (ny < minNy) continue;
+
+    if (clump > 0.001) {
+      const cv = fbm3D(x / clumpScale, 0.5, z / clumpScale, {
+        octaves: 2,
+        roughness: 0.55,
+        seed: seed + 17,
+      });
+      if (cv < clump * 0.65) continue;
+    }
+
+    if (selField) {
+      const uv = tr.mesh.uvs
+        ? ([
+            tr.mesh.uvs[tr.i0 * 2] * w0 + tr.mesh.uvs[tr.i1 * 2] * w1 + tr.mesh.uvs[tr.i2 * 2] * w2,
+            tr.mesh.uvs[tr.i0 * 2 + 1] * w0 + tr.mesh.uvs[tr.i1 * 2 + 1] * w1 + tr.mesh.uvs[tr.i2 * 2 + 1] * w2,
+          ] as [number, number])
+        : ([0, 0] as [number, number]);
+      if (
+        !selField.eval({
+          index: instances.length,
+          count: targetCount,
+          position: [x, y, z],
+          normal: [nx, ny, nz],
+          uv,
+        })
+      ) {
+        continue;
+      }
+    }
+
+    if (spacing > 0.001) {
+      const gx = Math.floor(x / cellSize);
+      const gz = Math.floor(z / cellSize);
+      let tooClose = false;
+      for (let dz = -1; dz <= 1 && !tooClose; dz++) {
+        for (let dx = -1; dx <= 1 && !tooClose; dx++) {
+          const bucket = grid.get(`${gx + dx},${gz + dz}`);
+          if (!bucket) continue;
+          for (const [px, pz] of bucket) {
+            const ddx = x - px;
+            const ddz = z - pz;
+            if (ddx * ddx + ddz * ddz < spacingSq) {
+              tooClose = true;
+              break;
+            }
+          }
+        }
+      }
+      if (tooClose) continue;
+      const key = `${gx},${gz}`;
+      const bucket = grid.get(key);
+      if (bucket) bucket.push([x, z]);
+      else grid.set(key, [[x, z]]);
+    }
+
+    const s = minScale + rng() * (maxScale - minScale);
+    const yaw = rng() * Math.PI * 2;
+    const alignRot = align > 0.001 ? alignEulerToVector('Y', [nx, ny, nz], 'auto', align) : ([0, 0, 0] as Vec3);
+    const rot = composeEulers(alignRot, [0, yaw, 0]);
+    const id = instances.length;
+
+    instances.push({
+      geo: asset,
+      position: [x, y - sink, z],
+      rotation: rot,
+      scale: [s, s, s],
+      id,
+    });
+
+    pPos.push(x, y, z);
+    pNor.push(nx, ny, nz);
+    pRot.push(rot[0], rot[1], rot[2]);
+    pScl.push(s, s, s);
+    pRad.push(Math.max(0.1, spacing * 0.5));
+    pId.push(id);
+  }
+
+  const geoPoints: GeoPoints = {
+    positions: new Float32Array(pPos),
+    normals: new Float32Array(pNor),
+    rotations: new Float32Array(pRot),
+    scales: new Float32Array(pScl),
+    radii: new Float32Array(pRad),
+    ids: new Int32Array(pId),
+    attributes: {},
+  };
+
+  return {
+    geometry: { meshes: [], curves: null, points: null, instances },
+    points: { meshes: [], curves: null, points: geoPoints, instances: [] },
+  };
+}
+
+export interface SeasonClimateOpts {
+  autumnHue?: string;
+  snowColor?: string;
+  snowSlope?: number;
+}
+
+export function applySeasonClimate(
+  geo: GeoSet,
+  season: number,
+  snow: number,
+  opts: SeasonClimateOpts = {}
+): GeoSet {
+  const sAmt = Math.max(0, Math.min(1, season));
+  const snAmt = Math.max(0, Math.min(1, snow));
+  if (sAmt <= 0.001 && snAmt <= 0.001) return geo;
+
+  const autumnC = new THREE.Color(opts.autumnHue || '#c86a24');
+  const winterC = new THREE.Color('#7f8a90');
+  const snowC = new THREE.Color(opts.snowColor || '#eef4fa');
+  const snowSlope = Math.max(0.05, Math.min(0.95, opts.snowSlope ?? 0.55));
+  const snowEdge = Math.min(0.99, snowSlope + 0.25);
+
+  const memo = new Map<GeoSet, GeoSet>();
+
+  const processSet = (src: GeoSet, depth: number): GeoSet => {
+    if (depth > 8) return src;
+    const cached = memo.get(src);
+    if (cached) return cached;
+
+    const meshes = src.meshes.map((m) => {
+      if (m.material.threeMaterial) return m;
+      const cloned = cloneGeoMesh(m);
+      const vc = cloned.positions.length / 3;
+      const baseC = new THREE.Color(cloned.material.color || '#888888');
+      const cols =
+        cloned.colors && cloned.colors.length === vc * 3
+          ? cloned.colors
+          : new Float32Array(vc * 3);
+      if (!cloned.colors || cloned.colors.length !== vc * 3) {
+        for (let i = 0; i < vc; i++) {
+          cols[i * 3] = baseC.r;
+          cols[i * 3 + 1] = baseC.g;
+          cols[i * 3 + 2] = baseC.b;
+        }
+      }
+      const nrm = cloned.normals;
+      for (let i = 0; i < vc; i++) {
+        let r = cols[i * 3];
+        let g = cols[i * 3 + 1];
+        let b = cols[i * 3 + 2];
+
+        if (sAmt > 0.001 && g > r * 1.04 && g > b * 1.02) {
+          if (sAmt <= 0.5) {
+            const t = sAmt * 2;
+            const lum = 0.35 + (r + g + b) * 0.35;
+            r = r + (autumnC.r * lum - r) * t;
+            g = g + (autumnC.g * lum - g) * t;
+            b = b + (autumnC.b * lum - b) * t;
+          } else {
+            const t = (sAmt - 0.5) * 2;
+            const lum = 0.3 + (r + g + b) * 0.32;
+            const ar = autumnC.r * lum;
+            const ag = autumnC.g * lum;
+            const ab = autumnC.b * lum;
+            r = ar + (winterC.r * lum - ar) * t;
+            g = ag + (winterC.g * lum - ag) * t;
+            b = ab + (winterC.b * lum - ab) * t;
+          }
+        }
+
+        if (snAmt > 0.001) {
+          const ny = nrm ? nrm[i * 3 + 1] : 0;
+          if (ny > snowSlope) {
+            const f = sceneSmooth01(snowSlope, snowEdge, ny) * snAmt;
+            r = r + (snowC.r - r) * f;
+            g = g + (snowC.g - g) * f;
+            b = b + (snowC.b - b) * f;
+          }
+        }
+
+        cols[i * 3] = Math.max(0, Math.min(1, r));
+        cols[i * 3 + 1] = Math.max(0, Math.min(1, g));
+        cols[i * 3 + 2] = Math.max(0, Math.min(1, b));
+      }
+      cloned.colors = cols;
+      cloned.material = {
+        ...cloned.material,
+        color: '#ffffff',
+        vertexColors: true,
+        id: `${cloned.material.id}_sc_${Math.round(sAmt * 100)}_${Math.round(snAmt * 100)}`,
+      };
+      return cloned;
+    });
+
+    const instances = src.instances.map((it) => ({
+      ...it,
+      geo: processSet(it.geo, depth + 1),
+    }));
+
+    const out: GeoSet = {
+      meshes,
+      curves: src.curves,
+      points: src.points,
+      instances,
+      skeleton: src.skeleton,
+    };
+    memo.set(src, out);
+    return out;
+  };
+
+  return processSet(geo, 0);
+}
+
+export function arrangeGeometryList(
+  items: GeoSet[],
+  layout: 'row' | 'grid' | 'ring' = 'row',
+  spacing = 3.2
+): GeoSet {
+  const valid = items.filter((g) => g.meshes.length > 0 || g.instances.length > 0);
+  if (valid.length === 0) return emptyGeoSet();
+  const gap = Math.max(0.25, spacing);
+  const meta = valid.map((geo) => {
+    const bb = computeBoundingBox(geo);
+    const w = Math.max(0.4, bb.max[0] - bb.min[0]);
+    const d = Math.max(0.4, bb.max[2] - bb.min[2]);
+    return { geo, w, d, minY: bb.min[1] };
+  });
+
+  const instances: GeoInstanceItem[] = [];
+  if (layout === 'grid') {
+    const cols = Math.ceil(Math.sqrt(meta.length));
+    const rows = Math.ceil(meta.length / cols);
+    const maxDim = Math.max(...meta.map((m) => Math.max(m.w, m.d)));
+    const cell = maxDim * 0.5 + gap;
+    for (let i = 0; i < meta.length; i++) {
+      const r = Math.floor(i / cols);
+      const c = i % cols;
+      const x = (c - (cols - 1) * 0.5) * cell;
+      const z = (r - (rows - 1) * 0.5) * cell;
+      instances.push({
+        geo: meta[i].geo,
+        position: [x, 0, z],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        id: i,
+      });
+    }
+  } else if (layout === 'ring') {
+    const radius = Math.max(gap, (meta.length * gap) / (Math.PI * 2));
+    for (let i = 0; i < meta.length; i++) {
+      const a = (i / meta.length) * Math.PI * 2;
+      instances.push({
+        geo: meta[i].geo,
+        position: [Math.cos(a) * radius, 0, Math.sin(a) * radius],
+        rotation: [0, -a + Math.PI * 0.5, 0],
+        scale: [1, 1, 1],
+        id: i,
+      });
+    }
+  } else {
+    const totalW =
+      meta.reduce((sum, m) => sum + m.w, 0) + gap * Math.max(0, meta.length - 1);
+    let cursor = -totalW * 0.5;
+    for (let i = 0; i < meta.length; i++) {
+      const x = cursor + meta[i].w * 0.5;
+      cursor += meta[i].w + gap;
+      instances.push({
+        geo: meta[i].geo,
+        position: [x, 0, 0],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        id: i,
+      });
+    }
+  }
+
+  return { meshes: [], curves: null, points: null, instances };
 }
 
 export { cloneGeoCurves, cloneGeoPoints, cloneGeoMesh, defaultFieldContext };

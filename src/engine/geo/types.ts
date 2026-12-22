@@ -137,6 +137,7 @@ export interface GeoImageValue {
 
 export type GeoNodeCategory =
   | 'jForge'
+  | 'Scene'
   | 'Texture'
   | 'Tex Filter'
   | 'Primitive'
@@ -281,6 +282,7 @@ export interface GeoPinnedParam {
 }
 
 export interface GeoGraphData {
+  kind?: 'asset' | 'scene' | 'texture';
   nodes: GeoGraphNode[];
   edges: GeoGraphEdge[];
   exposedInputs?: GeoExposedInput[];

@@ -1,4 +1,5 @@
 import {
+  buildBiomeSceneGraph,
   buildCustomLeafTreeGraph,
   buildModularBushGraph,
   buildModularGrassGraph,
@@ -29,6 +30,11 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
   'Modular Rock': () => buildModularRockGraph({ preset: 'Boulder', style: 'lowpoly', seed: 3, withProceduralTex: true }),
   'Modular Bush': () => buildModularBushGraph({ preset: 'Rounded', style: 'lowpoly', seed: 2 }),
   'Modular Grass': () => buildModularGrassGraph({ preset: 'Meadow', style: 'lowpoly', seed: 5 }),
+  'Forest Scene': () => buildBiomeSceneGraph('forest'),
+  'Alpine Scene': () => buildBiomeSceneGraph('alpine'),
+  'Autumn Scene': () => buildBiomeSceneGraph('autumn'),
+  'Desert Scene': () => buildBiomeSceneGraph('desert'),
+  'Meadow Scene': () => buildBiomeSceneGraph('meadow'),
   'Mossy Rock': () => {
     const inp = createGeoNode('group_input', { x: -160, y: 60 }, { id: 'gi' });
     const rock = createGeoNode('jforge_rock', { x: 100, y: -40 }, {

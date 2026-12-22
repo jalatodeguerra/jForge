@@ -1,3 +1,4 @@
+import { BIOMES } from '../biomes';
 import type { ForgeParams } from '../types';
 import { createGeoNode } from './nodes';
 import type { GeoGraphData, GeoGraphEdge, GeoPinnedParam } from './types';
@@ -560,4 +561,221 @@ export function buildModularGraphForMode(
   if (mode === 'rock') return buildModularRockGraph(opts);
   if (mode === 'bush') return buildModularBushGraph(opts);
   return buildModularGrassGraph(opts);
+}
+
+export interface LinkedSceneItem {
+  assetId: string;
+  name: string;
+  mode: string;
+  density?: number;
+}
+
+const LAYER_DEFAULTS: Record<string, { density: number; spacing: number; maxCount: number; minScale: number; maxScale: number; maxSlope: number; align: number; sink: number }> = {
+  tree: { density: 2.2, spacing: 3.4, maxCount: 12, minScale: 0.78, maxScale: 1.25, maxSlope: 32, align: 0.08, sink: 0.08 },
+  bush: { density: 4.5, spacing: 1.8, maxCount: 18, minScale: 0.75, maxScale: 1.3, maxSlope: 38, align: 0.25, sink: 0.06 },
+  rock: { density: 3.5, spacing: 2.0, maxCount: 14, minScale: 0.65, maxScale: 1.45, maxSlope: 52, align: 0.45, sink: 0.12 },
+  grass: { density: 12, spacing: 0.9, maxCount: 38, minScale: 0.75, maxScale: 1.35, maxSlope: 40, align: 0.55, sink: 0.04 },
+};
+
+export function buildBiomeSceneGraph(
+  biomeKey: string,
+  linkedItems?: LinkedSceneItem[]
+): GeoGraphData {
+  const biome = BIOMES.find((b) => b.key === biomeKey) || BIOMES[0];
+  const terrainHeight = biome.terrain?.height ?? 2.4;
+  const terrainRough = biome.terrain?.rough ?? 0.45;
+  const terrainColor = biome.terrain?.color || '#4b6333';
+  const terrainColor2 = biome.terrain?.color2 || '#72613b';
+  const terrainVariation = biome.terrain?.variation ?? 0.55;
+  const defaultSeason = biome.season ?? 0;
+  const defaultSnow = biome.key.includes('winter') ? 0.65 : 0;
+
+  const gi = createGeoNode('group_input', { x: -420, y: 120 }, { id: 'gi' });
+  const terrain = createGeoNode('scene_terrain', { x: -120, y: -120 }, {
+    id: 'terrain',
+    label: `${biome.label} Terrain`,
+    params: {
+      res: 44,
+      color: terrainColor,
+      color2: terrainColor2,
+      variation: terrainVariation,
+      rough: terrainRough,
+      edgeFalloff: 0.14,
+      seed: 1,
+    },
+  });
+
+  const nodes = [gi, terrain];
+  const edges: GeoGraphEdge[] = [
+    medge('gi', 'terrain_size', 'terrain', 'size'),
+    medge('gi', 'terrain_height', 'terrain', 'height'),
+  ];
+  const pinnedParams: GeoPinnedParam[] = [
+    pin('terrain', 'color', 'Terrain', 'Primary Color'),
+    pin('terrain', 'color2', 'Terrain', 'Secondary Color'),
+    pin('terrain', 'variation', 'Terrain', 'Variation'),
+    pin('terrain', 'res', 'Terrain', 'Resolution'),
+  ];
+
+  const sourceList = linkedItems && linkedItems.length > 0
+    ? linkedItems.slice(0, 6).map((it, idx) => ({
+        isLinked: true as const,
+        assetId: it.assetId,
+        name: it.name,
+        mode: it.mode,
+        preset: '',
+        seed: idx + 1,
+        density: it.density,
+      }))
+    : biome.items.slice(0, 6).map((it, idx) => ({
+        isLinked: false as const,
+        assetId: '',
+        name: it.name,
+        mode: it.mode,
+        preset: it.preset,
+        seed: it.seed ?? idx + 1,
+        density: undefined,
+      }));
+
+  const join = createGeoNode('join_geometry', { x: 640, y: 120 }, { id: 'join' });
+  const climate = createGeoNode('scene_season', { x: 900, y: 120 }, {
+    id: 'climate',
+    label: 'Season / Climate',
+    params: {
+      season: defaultSeason,
+      snow: defaultSnow,
+      autumnHue: '#c86a24',
+      snowColor: '#eef4fa',
+      snowSlope: 0.55,
+    },
+  });
+  const out = createGeoNode('group_output', { x: 1160, y: 120 }, { id: 'out' });
+
+  edges.push(medge('terrain', 'geometry', 'join', 'geometry'));
+
+  sourceList.forEach((item, idx) => {
+    const y = 80 + idx * 175;
+    const srcId = `src_${idx}`;
+    const scId = `sc_${idx}`;
+    const modeKey = item.mode === 'rock' || item.mode === 'bush' || item.mode === 'grass' ? item.mode : 'tree';
+    const d = LAYER_DEFAULTS[modeKey];
+
+    const srcNode = item.isLinked
+      ? createGeoNode('jforge_asset', { x: -120, y }, {
+          id: srcId,
+          label: item.name,
+          params: { assetId: item.assetId },
+        })
+      : createGeoNode(`jforge_${modeKey}`, { x: -120, y }, {
+          id: srcId,
+          label: item.name,
+          params: {
+            preset: item.preset,
+            style: 'lowpoly',
+            seed: item.seed,
+          },
+        });
+
+    const scatter = createGeoNode('scene_scatter', { x: 260, y }, {
+      id: scId,
+      label: `${item.name} Layer`,
+      params: {
+        enabled: true,
+        density: item.density ?? d.density,
+        minScale: d.minScale,
+        maxScale: d.maxScale,
+        spacing: d.spacing,
+        maxSlope: d.maxSlope,
+        align: d.align,
+        sink: d.sink,
+        clump: 0.3,
+        clumpScale: 8,
+        minHeight: -10,
+        maxHeight: 20,
+        maxCount: d.maxCount,
+        seed: item.seed + idx * 13,
+      },
+    });
+
+    nodes.push(srcNode, scatter);
+    edges.push(
+      medge('terrain', 'geometry', scId, 'terrain'),
+      medge(srcId, 'geometry', scId, 'asset'),
+      medge(scId, 'geometry', 'join', 'geometry')
+    );
+
+    pinnedParams.push(
+      pin(scId, 'enabled', 'Layers', item.name),
+      pin(scId, 'maxCount', 'Layers', `${item.name} Count`)
+    );
+  });
+
+  nodes.push(join, climate, out);
+  edges.push(
+    medge('join', 'geometry', 'climate', 'geometry'),
+    medge('gi', 'season', 'climate', 'season'),
+    medge('gi', 'snow', 'climate', 'snow'),
+    medge('climate', 'geometry', 'out', 'geometry')
+  );
+
+  pinnedParams.push(
+    pin('climate', 'snowSlope', 'Climate', 'Snow Slope'),
+    pin('climate', 'autumnHue', 'Climate', 'Autumn Tint')
+  );
+
+  return {
+    kind: 'scene',
+    exposedInputs: [
+      { id: 'terrain_size', label: 'Terrain Size', type: 'float', default: 22, min: 8, max: 64, step: 2 },
+      { id: 'terrain_height', label: 'Terrain Height', type: 'float', default: terrainHeight, min: 0, max: 12, step: 0.25 },
+      { id: 'season', label: 'Season', type: 'float', default: defaultSeason, min: 0, max: 1, step: 0.05 },
+      { id: 'snow', label: 'Snow', type: 'float', default: defaultSnow, min: 0, max: 1, step: 0.05 },
+    ],
+    pinnedParams,
+    nodes,
+    edges,
+  };
+}
+
+export function buildGroupSceneGraph(
+  _groupName: string,
+  members: LinkedSceneItem[],
+  scatter = false
+): GeoGraphData {
+  if (scatter) {
+    return buildBiomeSceneGraph('forest', members);
+  }
+  const nodes = [];
+  const edges: GeoGraphEdge[] = [];
+  const arrange = createGeoNode('scene_arrange', { x: 260, y: 120 }, {
+    id: 'arrange',
+    label: 'Arrange Group',
+    params: { layout: 'row', spacing: 3.0, seed: 1 },
+  });
+  const out = createGeoNode('group_output', { x: 560, y: 120 }, { id: 'out' });
+
+  members.forEach((m, idx) => {
+    const srcId = `src_${idx}`;
+    const node = createGeoNode('jforge_asset', { x: -120, y: idx * 140 }, {
+      id: srcId,
+      label: m.name,
+      params: { assetId: m.assetId },
+    });
+    nodes.push(node);
+    edges.push(medge(srcId, 'geometry', 'arrange', 'geometry'));
+  });
+
+  nodes.push(arrange, out);
+  edges.push(medge('arrange', 'geometry', 'out', 'geometry'));
+
+  return {
+    kind: 'scene',
+    exposedInputs: [],
+    pinnedParams: [
+      pin('arrange', 'layout', 'Group Layout', 'Layout'),
+      pin('arrange', 'spacing', 'Group Layout', 'Spacing'),
+    ],
+    nodes,
+    edges,
+  };
 }

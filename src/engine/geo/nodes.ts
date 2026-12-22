@@ -29,6 +29,7 @@ const STYLE_OPTS: GeoParamOption[] = [
 
 export const GEO_CATEGORIES: GeoNodeCategory[] = [
   'jForge',
+  'Scene',
   'Texture',
   'Tex Filter',
   'Primitive',
@@ -42,6 +43,7 @@ export const GEO_CATEGORIES: GeoNodeCategory[] = [
 
 export const GEO_CATEGORY_COLORS: Record<GeoNodeCategory, string> = {
   jForge: '#5FD38D',
+  Scene: '#38BDF8',
   Texture: '#F59E42',
   'Tex Filter': '#E07A5F',
   Primitive: '#6BC2F3',
@@ -485,6 +487,102 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
     ],
     outputs: [{ id: 'curves', label: 'Vines', type: 'geometry' }],
     params: [{ key: 'step', label: 'Step Size', type: 'range', min: 0.05, max: 0.6, step: 0.01, default: 0.14 }],
+  },
+
+  /* -------------------------------------------------------------- Scene */
+  scene_terrain: {
+    type: 'scene_terrain',
+    label: 'Terrain',
+    category: 'Scene',
+    description: 'Generate a procedural FBM heightfield terrain with slope and biome vertex shading',
+    inputs: [
+      { id: 'size', label: 'Size', type: 'float', default: 24, min: 4, max: 80, step: 2 },
+      { id: 'height', label: 'Height', type: 'float', default: 2.5, min: 0, max: 15, step: 0.25 },
+      { id: 'rough', label: 'Roughness', type: 'float', default: 0.45, min: 0, max: 1, step: 0.05 },
+      { id: 'seed', label: 'Seed', type: 'int', default: 1, min: 0, max: 9999, step: 1 },
+      { id: 'material', label: 'Material', type: 'material' },
+    ],
+    outputs: [{ id: 'geometry', label: 'Terrain', type: 'geometry' }],
+    params: [
+      { key: 'res', label: 'Resolution', type: 'int', min: 16, max: 96, step: 4, default: 44 },
+      { key: 'color', label: 'Primary Color', type: 'color', default: '#4b6333' },
+      { key: 'color2', label: 'Secondary Color', type: 'color', default: '#72613b' },
+      { key: 'variation', label: 'Variation', type: 'range', min: 0, max: 1, step: 0.05, default: 0.55 },
+      { key: 'edgeFalloff', label: 'Edge Falloff', type: 'range', min: 0, max: 0.4, step: 0.02, default: 0.14, inspectorOnly: true },
+    ],
+  },
+  scene_scatter: {
+    type: 'scene_scatter',
+    label: 'Scatter Layer',
+    category: 'Scene',
+    description: 'Scatter asset instances across a terrain surface with spacing, slope, height, and clump rules',
+    inputs: [
+      { id: 'terrain', label: 'Terrain', type: 'geometry' },
+      { id: 'asset', label: 'Asset', type: 'geometry' },
+      { id: 'density', label: 'Density', type: 'float', default: 1.2, min: 0, max: 30, step: 0.1 },
+      { id: 'seed', label: 'Seed', type: 'int', default: 1, min: 0, max: 9999, step: 1 },
+      { id: 'selection', label: 'Selection', type: 'bool', field: true },
+    ],
+    outputs: [
+      { id: 'geometry', label: 'Instances', type: 'geometry' },
+      { id: 'points', label: 'Points', type: 'geometry' },
+    ],
+    params: [
+      { key: 'enabled', label: 'Enabled', type: 'bool', default: true },
+      { key: 'minScale', label: 'Min Scale', type: 'range', min: 0.1, max: 3, step: 0.05, default: 0.8 },
+      { key: 'maxScale', label: 'Max Scale', type: 'range', min: 0.1, max: 4, step: 0.05, default: 1.25 },
+      { key: 'spacing', label: 'Spacing', type: 'range', min: 0, max: 12, step: 0.1, default: 1.6 },
+      { key: 'maxSlope', label: 'Max Slope°', type: 'range', min: 0, max: 85, step: 1, default: 35 },
+      { key: 'align', label: 'Normal Align', type: 'range', min: 0, max: 1, step: 0.05, default: 0.2, inspectorOnly: true },
+      { key: 'sink', label: 'Ground Sink', type: 'range', min: 0, max: 0.5, step: 0.02, default: 0.05, inspectorOnly: true },
+      { key: 'clump', label: 'Clumping', type: 'range', min: 0, max: 1, step: 0.05, default: 0.3, inspectorOnly: true },
+      { key: 'clumpScale', label: 'Clump Scale', type: 'range', min: 1, max: 30, step: 0.5, default: 8, inspectorOnly: true },
+      { key: 'minHeight', label: 'Min Height', type: 'range', min: -20, max: 20, step: 0.25, default: -10, inspectorOnly: true },
+      { key: 'maxHeight', label: 'Max Height', type: 'range', min: -20, max: 30, step: 0.25, default: 20, inspectorOnly: true },
+      { key: 'maxCount', label: 'Max Count', type: 'int', min: 1, max: 250, step: 1, default: 40, inspectorOnly: true },
+    ],
+  },
+  scene_season: {
+    type: 'scene_season',
+    label: 'Season / Climate',
+    category: 'Scene',
+    description: 'Shift foliage colors for autumn/winter and deposit slope-masked snow across scene geometry',
+    inputs: [
+      { id: 'geometry', label: 'Geometry', type: 'geometry' },
+      { id: 'season', label: 'Season', type: 'float', default: 0, min: 0, max: 1, step: 0.05 },
+      { id: 'snow', label: 'Snow', type: 'float', default: 0, min: 0, max: 1, step: 0.05 },
+    ],
+    outputs: [{ id: 'geometry', label: 'Geometry', type: 'geometry' }],
+    params: [
+      { key: 'autumnHue', label: 'Autumn Tint', type: 'color', default: '#c86a24', inspectorOnly: true },
+      { key: 'snowColor', label: 'Snow Color', type: 'color', default: '#eef4fa', inspectorOnly: true },
+      { key: 'snowSlope', label: 'Snow Slope', type: 'range', min: 0.1, max: 0.95, step: 0.05, default: 0.55, inspectorOnly: true },
+    ],
+  },
+  scene_arrange: {
+    type: 'scene_arrange',
+    label: 'Arrange Group',
+    category: 'Scene',
+    description: 'Arrange multiple assets in a row, grid, or ring showcase lineup',
+    inputs: [
+      { id: 'geometry', label: 'Assets', type: 'geometry', multi: true },
+      { id: 'spacing', label: 'Spacing', type: 'float', default: 3.2, min: 0.5, max: 12, step: 0.1 },
+    ],
+    outputs: [{ id: 'geometry', label: 'Group', type: 'geometry' }],
+    params: [
+      {
+        key: 'layout',
+        label: 'Layout',
+        type: 'select',
+        options: [
+          { value: 'row', label: 'Row' },
+          { value: 'grid', label: 'Grid' },
+          { value: 'ring', label: 'Ring' },
+        ],
+        default: 'row',
+      },
+      { key: 'seed', label: 'Seed', type: 'int', min: 0, max: 9999, step: 1, default: 1 },
+    ],
   },
 
   /* ---------------------------------------------------------- Primitive */
