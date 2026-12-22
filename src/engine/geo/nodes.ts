@@ -1,7 +1,8 @@
-import { BUSH_PRESETS, GRASS_PRESETS, PRESETS, ROCK_PRESETS } from '../presets';
+import { BUSH_PRESETS, GRASS_PRESETS, P0, PRESETS, ROCK_PRESETS } from '../presets';
 import { DEFAULT_CURVE } from '../rampCurve';
 import { MIXED_TEXTURE_NODE_DEFS } from './mixedTexture';
 import type {
+  GeoGraphData,
   GeoGraphEdge,
   GeoGraphNode,
   GeoGroupDef,
@@ -119,6 +120,11 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
       { key: 'preset', label: 'Preset', type: 'select', options: GRASS_PRESET_OPTS, default: GRASS_PRESET_OPTS[0]?.value || 'Meadow' },
       { key: 'style', label: 'Style', type: 'select', options: STYLE_OPTS, default: 'lowpoly' },
       { key: 'color', label: 'Color', type: 'color', default: '' },
+      { key: 'color2', label: 'Tip Color', type: 'color', default: '', inspectorOnly: true },
+      { key: 'radius', label: 'Clump Radius', type: 'range', min: 0.05, max: 1.5, step: 0.02, default: 0.22, inspectorOnly: true },
+      { key: 'width', label: 'Blade Width', type: 'range', min: 0.01, max: 0.25, step: 0.005, default: 0.05, inspectorOnly: true },
+      { key: 'lean', label: 'Lean', type: 'range', min: 0, max: 60, step: 1, default: 18, inspectorOnly: true },
+      { key: 'bend', label: 'Bend', type: 'range', min: 0, max: 90, step: 1, default: 35, inspectorOnly: true },
     ],
   },
   jforge_bush: {
@@ -137,6 +143,12 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
       { key: 'preset', label: 'Preset', type: 'select', options: BUSH_PRESET_OPTS, default: BUSH_PRESET_OPTS[0]?.value || 'Rounded' },
       { key: 'style', label: 'Style', type: 'select', options: STYLE_OPTS, default: 'lowpoly' },
       { key: 'color', label: 'Color', type: 'color', default: '' },
+      { key: 'color2', label: 'Color 2', type: 'color', default: '', inspectorOnly: true },
+      { key: 'blobs', label: 'Blobs', type: 'int', min: 3, max: 40, step: 1, default: 14, inspectorOnly: true },
+      { key: 'leafSize', label: 'Leaf Size', type: 'range', min: 0.1, max: 1.5, step: 0.02, default: 0.42, inspectorOnly: true },
+      { key: 'shell', label: 'Shell Bias', type: 'range', min: 0, max: 1, step: 0.05, default: 0.55, inspectorOnly: true },
+      { key: 'snow', label: 'Snow', type: 'range', min: 0, max: 1, step: 0.05, default: 0, inspectorOnly: true },
+      { key: 'fruit', label: 'Berries / Fruit', type: 'range', min: 0, max: 1, step: 0.05, default: 0, inspectorOnly: true },
     ],
   },
   tree_skeleton: {
@@ -157,6 +169,44 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
     params: [
       { key: 'preset', label: 'Preset', type: 'select', options: TREE_PRESET_OPTS, default: TREE_PRESET_OPTS[0]?.value || 'Oak' },
       { key: 'levels', label: 'Levels', type: 'int', min: 1, max: 3, step: 1, default: 2 },
+      {
+        key: 'shape',
+        label: 'Crown Shape',
+        type: 'select',
+        options: [
+          { value: 'spherical', label: 'Spherical' },
+          { value: 'conical', label: 'Conical' },
+          { value: 'flame', label: 'Flame' },
+          { value: 'inverse', label: 'Inverse' },
+          { value: 'uniform', label: 'Uniform' },
+        ],
+        default: 'spherical',
+        inspectorOnly: true,
+      },
+      {
+        key: 'phyllo',
+        label: 'Branching',
+        type: 'select',
+        options: [
+          { value: 'spiral', label: 'Spiral' },
+          { value: 'alternate', label: 'Alternate' },
+          { value: 'opposite', label: 'Opposite' },
+          { value: 'whorled', label: 'Whorled' },
+        ],
+        default: 'spiral',
+        inspectorOnly: true,
+      },
+      { key: 'gnarl', label: 'Gnarl', type: 'range', min: 0, max: 0.6, step: 0.02, default: 0.12, inspectorOnly: true },
+      { key: 'trunkGnarl', label: 'Trunk Gnarl', type: 'range', min: 0, max: 0.4, step: 0.01, default: 0.05, inspectorOnly: true },
+      { key: 'angle', label: 'Branch Angle', type: 'range', min: 10, max: 85, step: 1, default: 50, inspectorOnly: true },
+      { key: 'upPull', label: 'Upward Pull', type: 'range', min: -0.4, max: 0.4, step: 0.02, default: 0.04, inspectorOnly: true },
+      { key: 'taper', label: 'Taper', type: 'range', min: 0, max: 0.8, step: 0.02, default: 0.15, inspectorOnly: true },
+      { key: 'flare', label: 'Base Flare', type: 'range', min: 0, max: 2.0, step: 0.05, default: 0.6, inspectorOnly: true },
+      { key: 'branchCount', label: 'Branches', type: 'int', min: 1, max: 20, step: 1, default: 8, inspectorOnly: true },
+      { key: 'lenRatio', label: 'Length Ratio', type: 'range', min: 0.25, max: 0.9, step: 0.02, default: 0.55, inspectorOnly: true },
+      { key: 'droop', label: 'Twig Droop', type: 'range', min: -0.5, max: 1.5, step: 0.05, default: 0, inspectorOnly: true },
+      { key: 'trunks', label: 'Trunks', type: 'int', min: 1, max: 7, step: 1, default: 1, inspectorOnly: true },
+      { key: 'roots', label: 'Surface Roots', type: 'int', min: 0, max: 10, step: 1, default: 0, inspectorOnly: true },
     ],
   },
   tree_bark: {
@@ -172,6 +222,14 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
     params: [
       { key: 'barkStyle', label: 'Bark Style', type: 'select', options: BARK_STYLE_OPTS, default: 'brown' },
       { key: 'barkTint', label: 'Bark Tint', type: 'color', default: '' },
+      { key: 'radial', label: 'Radial Segs', type: 'int', min: 3, max: 20, step: 1, default: 9, inspectorOnly: true },
+      { key: 'segs', label: 'Length Segs', type: 'int', min: 3, max: 24, step: 1, default: 10, inspectorOnly: true },
+      { key: 'barkU', label: 'UV Tile U', type: 'range', min: 0.5, max: 8, step: 0.1, default: 2, inspectorOnly: true },
+      { key: 'barkV', label: 'UV Tile V', type: 'range', min: 0.1, max: 4, step: 0.1, default: 0.6, inspectorOnly: true },
+      { key: 'flutes', label: 'Flutes', type: 'int', min: 0, max: 12, step: 1, default: 0, inspectorOnly: true },
+      { key: 'fluteDepth', label: 'Flute Depth', type: 'range', min: 0, max: 0.5, step: 0.02, default: 0, inspectorOnly: true },
+      { key: 'buttress', label: 'Buttresses', type: 'int', min: 0, max: 10, step: 1, default: 0, inspectorOnly: true },
+      { key: 'twist', label: 'Twist', type: 'range', min: -360, max: 360, step: 5, default: 0, inspectorOnly: true },
     ],
   },
   tree_canopy: {
@@ -189,6 +247,54 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
       { key: 'style', label: 'Style', type: 'select', options: STYLE_OPTS, default: 'lowpoly' },
       { key: 'leafColor', label: 'Leaf Color', type: 'color', default: '' },
       { key: 'leafColor2', label: 'Leaf Color 2', type: 'color', default: '' },
+      {
+        key: 'canopy',
+        label: 'Canopy Form',
+        type: 'select',
+        options: [
+          { value: 'auto', label: 'Auto' },
+          { value: 'blobs', label: 'Blobs' },
+          { value: 'hull', label: 'Hull' },
+          { value: 'cones', label: 'Cones' },
+          { value: 'skirts', label: 'Skirts' },
+          { value: 'pads', label: 'Pads' },
+        ],
+        default: 'auto',
+        inspectorOnly: true,
+      },
+      { key: 'blobs', label: 'Blobs', type: 'int', min: 3, max: 40, step: 1, default: 14, inspectorOnly: true },
+      { key: 'blobSize', label: 'Blob Size', type: 'range', min: 0.2, max: 2.5, step: 0.05, default: 0.9, inspectorOnly: true },
+      { key: 'blobLump', label: 'Blob Lump', type: 'range', min: 0, max: 0.8, step: 0.02, default: 0.22, inspectorOnly: true },
+      { key: 'leafDensity', label: 'Leaf Density', type: 'range', min: 0.2, max: 4, step: 0.1, default: 1.6, inspectorOnly: true },
+      { key: 'leafCount', label: 'Leaves / Twig', type: 'int', min: 1, max: 24, step: 1, default: 9, inspectorOnly: true },
+      { key: 'leafVar', label: 'Size Variation', type: 'range', min: 0, max: 0.8, step: 0.02, default: 0.25, inspectorOnly: true },
+      { key: 'leafAngle', label: 'Leaf Angle', type: 'range', min: 0, max: 90, step: 1, default: 45, inspectorOnly: true },
+      { key: 'snow', label: 'Snow', type: 'range', min: 0, max: 1, step: 0.05, default: 0, inspectorOnly: true },
+      { key: 'fruit', label: 'Fruit / Blossom', type: 'range', min: 0, max: 1, step: 0.05, default: 0, inspectorOnly: true },
+      {
+        key: 'fruitKind',
+        label: 'Extra Type',
+        type: 'select',
+        options: [
+          { value: 'fruit', label: 'Fruit' },
+          { value: 'blossom', label: 'Blossom' },
+        ],
+        default: 'fruit',
+        inspectorOnly: true,
+      },
+      { key: 'fruitColor', label: 'Fruit Color', type: 'color', default: '#c8322a', inspectorOnly: true },
+      {
+        key: 'season',
+        label: 'Season',
+        type: 'select',
+        options: [
+          { value: 'summer', label: 'Summer' },
+          { value: 'autumn', label: 'Autumn' },
+          { value: 'winter', label: 'Winter' },
+        ],
+        default: 'summer',
+        inspectorOnly: true,
+      },
     ],
   },
   rock_shape: {
@@ -205,6 +311,29 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
       { key: 'preset', label: 'Preset', type: 'select', options: ROCK_PRESET_OPTS, default: ROCK_PRESET_OPTS[0]?.value || 'Boulder' },
       { key: 'style', label: 'Style', type: 'select', options: STYLE_OPTS, default: 'lowpoly' },
       { key: 'color', label: 'Color', type: 'color', default: '' },
+      {
+        key: 'kind',
+        label: 'Kind',
+        type: 'select',
+        options: [
+          { value: 'faceted', label: 'Faceted' },
+          { value: 'columns', label: 'Columns' },
+        ],
+        default: 'faceted',
+        inspectorOnly: true,
+      },
+      { key: 'scaleX', label: 'Scale X', type: 'range', min: 0.2, max: 3, step: 0.05, default: 1, inspectorOnly: true },
+      { key: 'scaleY', label: 'Scale Y', type: 'range', min: 0.2, max: 3, step: 0.05, default: 0.75, inspectorOnly: true },
+      { key: 'scaleZ', label: 'Scale Z', type: 'range', min: 0.2, max: 3, step: 0.05, default: 0.9, inspectorOnly: true },
+      { key: 'planes', label: 'Cut Planes', type: 'int', min: 4, max: 40, step: 1, default: 16, inspectorOnly: true },
+      { key: 'depth', label: 'Cut Depth', type: 'range', min: 0, max: 0.5, step: 0.01, default: 0.14, inspectorOnly: true },
+      { key: 'chips', label: 'Chips', type: 'int', min: 0, max: 16, step: 1, default: 3, inspectorOnly: true },
+      { key: 'bevel', label: 'Bevel', type: 'range', min: 0, max: 0.25, step: 0.01, default: 0.07, inspectorOnly: true },
+      { key: 'cracks', label: 'Cracks', type: 'range', min: 0, max: 1, step: 0.05, default: 0, inspectorOnly: true },
+      { key: 'strata', label: 'Strata', type: 'range', min: 0, max: 1, step: 0.05, default: 0, inspectorOnly: true },
+      { key: 'warp', label: 'Warp', type: 'range', min: 0, max: 1, step: 0.05, default: 0, inspectorOnly: true },
+      { key: 'count', label: 'Pile Count', type: 'int', min: 1, max: 16, step: 1, default: 1, inspectorOnly: true },
+      { key: 'pileR', label: 'Pile Radius', type: 'range', min: 0, max: 4, step: 0.05, default: 0.8, inspectorOnly: true },
     ],
   },
   rock_surface: {
@@ -222,6 +351,10 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
     params: [
       { key: 'mossColor', label: 'Moss Color', type: 'color', default: '#5c7c32' },
       { key: 'mossHeight', label: 'Moss Height', type: 'range', min: 0, max: 1, step: 0.05, default: 0.45 },
+      { key: 'topColor', label: 'Top Tint', type: 'color', default: '', inspectorOnly: true },
+      { key: 'topAmt', label: 'Top Amount', type: 'range', min: 0, max: 1, step: 0.05, default: 0, inspectorOnly: true },
+      { key: 'edgeWear', label: 'Edge Wear', type: 'range', min: 0, max: 1, step: 0.05, default: 0, inspectorOnly: true },
+      { key: 'roughness', label: 'Roughness', type: 'range', min: 0, max: 1, step: 0.02, default: 0.88, inspectorOnly: true },
     ],
   },
   jforge_asset: {
@@ -1677,11 +1810,162 @@ export function getGeoNodeDef(data: { nodeType: string; group?: GeoGroupDef }): 
   return GEO_NODE_DEFS[data.nodeType];
 }
 
+const PRESET_INHERIT_NODES = new Set([
+  'tree_skeleton',
+  'tree_bark',
+  'tree_canopy',
+  'rock_shape',
+  'rock_surface',
+  'jforge_grass',
+  'jforge_bush',
+]);
+
+export function isPresetInheritedNode(nodeType: string): boolean {
+  return PRESET_INHERIT_NODES.has(nodeType);
+}
+
+const NODE_PARAM_TO_FORGE_KEY: Record<string, Record<string, string>> = {
+  tree_skeleton: {
+    levels: 'tLevels',
+    shape: 'tShape',
+    phyllo: 'tPhyllo',
+    gnarl: 'tGnarl',
+    trunkGnarl: 'tTrunkGnarl',
+    angle: 'tAngle',
+    upPull: 'tUpPull',
+    taper: 'tTaper',
+    flare: 'tFlare',
+    branchCount: 'tC1',
+    lenRatio: 'tLenRatio',
+    droop: 'tTwigDroop',
+    trunks: 'tTrunks',
+    roots: 'tRoots',
+    trunkLen: 'tTrunkLen',
+    trunkRad: 'tTrunkRad',
+    age: 'tAge',
+  },
+  tree_bark: {
+    barkStyle: 'tBarkStyle',
+    barkTint: 'tBarkTint',
+    radial: 'tRadial',
+    segs: 'tSegs',
+    barkU: 'tBarkU',
+    barkV: 'tBarkV',
+    flutes: 'tFlutes',
+    fluteDepth: 'tFluteDepth',
+    buttress: 'tButtress',
+    twist: 'tTwist',
+  },
+  tree_canopy: {
+    canopy: 'tCanopy',
+    blobs: 'tBlobs',
+    blobSize: 'tBlobSize',
+    blobLump: 'tBlobLump',
+    leafDensity: 'tLeafDensity',
+    leafCount: 'tLeaves',
+    leafVar: 'tLeafVar',
+    leafAngle: 'tLeafAngle',
+    leafSize: 'tLeafSize',
+    leafColor: 'tLeafColor',
+    leafColor2: 'tLeafColor2',
+    snow: 'tSnow',
+    fruit: 'tFruit',
+    fruitKind: 'tFruitKind',
+    fruitColor: 'tFruitColor',
+    season: 'tSeason',
+  },
+  rock_shape: {
+    kind: 'rKind',
+    scaleX: 'rSX',
+    scaleY: 'rSY',
+    scaleZ: 'rSZ',
+    planes: 'rPlanes',
+    depth: 'rDepth',
+    chips: 'rChips',
+    bevel: 'rBevel',
+    cracks: 'rCracks',
+    strata: 'rStrata',
+    warp: 'rWarp',
+    count: 'rCount',
+    pileR: 'rPileR',
+    size: 'rSize',
+    color: 'rColor',
+  },
+  jforge_grass: {
+    color: 'gColor',
+    color2: 'gColor2',
+    radius: 'gRadius',
+    width: 'gWidth',
+    lean: 'gLean',
+    bend: 'gBend',
+  },
+  jforge_bush: {
+    color: 'tLeafColor',
+    color2: 'tLeafColor2',
+    blobs: 'tBlobs',
+    leafSize: 'bSize',
+    shell: 'bShell',
+    snow: 'tSnow',
+    fruit: 'tFruit',
+  },
+};
+
+function resolvePresetPatchForNode(node: GeoGraphNode, graph?: GeoGraphData): Record<string, any> {
+  const nt = node.data.nodeType;
+  if (nt === 'tree_skeleton') {
+    const p = String(node.data.params?.preset || '');
+    return p && PRESETS[p] ? PRESETS[p] : {};
+  }
+  if (nt === 'tree_bark' || nt === 'tree_canopy') {
+    if (graph) {
+      const skelEdge = graph.edges.find((e) => e.target === node.id && e.targetHandle === 'skeleton');
+      if (skelEdge) {
+        const skelNode = graph.nodes.find((n) => n.id === skelEdge.source);
+        const p = String(skelNode?.data.params?.preset || '');
+        if (p && PRESETS[p]) return PRESETS[p];
+      }
+      const anySkel = graph.nodes.find((n) => n.data.nodeType === 'tree_skeleton');
+      const p = String(anySkel?.data.params?.preset || '');
+      if (p && PRESETS[p]) return PRESETS[p];
+    }
+    return {};
+  }
+  if (nt === 'rock_shape') {
+    const p = String(node.data.params?.preset || '');
+    return p && ROCK_PRESETS[p] ? ROCK_PRESETS[p] : {};
+  }
+  if (nt === 'jforge_grass') {
+    const p = String(node.data.params?.preset || '');
+    return p && GRASS_PRESETS[p] ? GRASS_PRESETS[p] : {};
+  }
+  if (nt === 'jforge_bush') {
+    const p = String(node.data.params?.preset || '');
+    return p && BUSH_PRESETS[p] ? BUSH_PRESETS[p] : {};
+  }
+  return {};
+}
+
+export function getPresetAwareDefault(node: GeoGraphNode, key: string, graph?: GeoGraphData): any {
+  const def = getGeoNodeDef(node.data);
+  const paramDef = def?.params.find((p) => p.key === key);
+  const portDef = def?.inputs.find((p) => p.id === key);
+  const fallback = paramDef?.default ?? portDef?.default;
+  const forgeKey = NODE_PARAM_TO_FORGE_KEY[node.data.nodeType]?.[key];
+  if (forgeKey) {
+    const patch = resolvePresetPatchForNode(node, graph);
+    if (patch[forgeKey] !== undefined) return patch[forgeKey];
+    if ((P0 as Record<string, any>)[forgeKey] !== undefined) return (P0 as Record<string, any>)[forgeKey];
+  }
+  return fallback;
+}
+
 export function getGeoDefaultParams(nodeType: string): Record<string, any> {
   const def = GEO_NODE_DEFS[nodeType];
   if (!def) return {};
+  const skipInspOnly = PRESET_INHERIT_NODES.has(nodeType);
   const params: Record<string, any> = {};
   for (const p of def.params) {
+    if (skipInspOnly && p.inspectorOnly) continue;
     params[p.key] = Array.isArray(p.default) ? [...p.default] : p.default;
   }
   for (const inp of def.inputs) {

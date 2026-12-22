@@ -270,10 +270,19 @@ export interface GeoGraphEdge {
   targetHandle?: string | null;
 }
 
+export interface GeoPinnedParam {
+  id: string;
+  nodeId: string;
+  paramKey: string;
+  section: string;
+  label?: string;
+}
+
 export interface GeoGraphData {
   nodes: GeoGraphNode[];
   edges: GeoGraphEdge[];
   exposedInputs?: GeoExposedInput[];
+  pinnedParams?: GeoPinnedParam[];
 }
 
 export interface GeoNodeStats {

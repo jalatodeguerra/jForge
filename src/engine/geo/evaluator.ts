@@ -392,6 +392,10 @@ function evaluateNode(
         }
         return { geometry: setMaterialGeoSet(joinGeoSets(blades), defaultMaterial('Grass', p.color || '#4f8c35', { doubleSide: true })) };
       }
+      const optNum = (k: string) =>
+        p[k] !== undefined && p[k] !== '' && Number.isFinite(Number(p[k])) ? Number(p[k]) : undefined;
+      const optStr = (k: string) =>
+        typeof p[k] === 'string' && p[k] !== '' ? (p[k] as string) : undefined;
       const res = resolvers.buildGrass({
         preset: p.preset,
         style: p.style,
@@ -399,7 +403,12 @@ function evaluateNode(
         lod,
         count,
         height,
-        color: p.color || undefined,
+        color: optStr('color'),
+        color2: optStr('color2'),
+        radius: optNum('radius'),
+        width: optNum('width'),
+        lean: optNum('lean'),
+        bend: optNum('bend'),
         material: isConnected('material') ? resolveMaterialInput(getInput('material'), 'Grass', resolvers) : undefined,
       });
       return { geometry: res };
@@ -413,6 +422,10 @@ function evaluateNode(
         const sph = transformGeoSet(makeIcosphereMesh(size * 0.5, 2), [0, size * 0.4, 0], [0, 0, 0], [1.2, 0.85, 1.1]);
         return { geometry: setMaterialGeoSet(sph, defaultMaterial('Bush', p.color || '#3c6e2f', { flatShading: true })) };
       }
+      const optNum = (k: string) =>
+        p[k] !== undefined && p[k] !== '' && Number.isFinite(Number(p[k])) ? Number(p[k]) : undefined;
+      const optStr = (k: string) =>
+        typeof p[k] === 'string' && p[k] !== '' ? (p[k] as string) : undefined;
       return {
         geometry: resolvers.buildBush({
           preset: p.preset,
@@ -421,7 +434,13 @@ function evaluateNode(
           lod,
           size,
           density,
-          color: p.color || undefined,
+          color: optStr('color'),
+          color2: optStr('color2'),
+          blobs: optNum('blobs'),
+          leafSize: optNum('leafSize'),
+          shell: optNum('shell'),
+          snow: optNum('snow'),
+          fruit: optNum('fruit'),
           material: isConnected('material') ? resolveMaterialInput(getInput('material'), 'Bush', resolvers) : undefined,
         }),
       };
@@ -445,6 +464,10 @@ function evaluateNode(
         };
         return { skeleton, curves };
       }
+      const optNum = (k: string) =>
+        p[k] !== undefined && p[k] !== '' && Number.isFinite(Number(p[k])) ? Number(p[k]) : undefined;
+      const optStr = (k: string) =>
+        typeof p[k] === 'string' && p[k] !== '' ? (p[k] as string) : undefined;
       const res = resolvers.buildTreeSkeleton({
         preset: p.preset,
         seed,
@@ -453,6 +476,19 @@ function evaluateNode(
         trunkRad: isConnected('trunkRad') || p.trunkRad !== undefined ? trunkRad : undefined,
         levels: Number.isFinite(Number(p.levels)) ? Number(p.levels) : undefined,
         age: Math.max(0.1, Math.min(1, age)),
+        shape: optStr('shape') as any,
+        phyllo: optStr('phyllo') as any,
+        gnarl: optNum('gnarl'),
+        trunkGnarl: optNum('trunkGnarl'),
+        angle: optNum('angle'),
+        upPull: optNum('upPull'),
+        taper: optNum('taper'),
+        flare: optNum('flare'),
+        branchCount: optNum('branchCount'),
+        lenRatio: optNum('lenRatio'),
+        droop: optNum('droop'),
+        trunks: optNum('trunks'),
+        roots: optNum('roots'),
       });
       return { skeleton: res.skeleton, curves: res.curves };
     }
@@ -467,12 +503,22 @@ function evaluateNode(
         const swept = curveToMesh(skel.curves, makeCurveCircle(0.12, 8), 0.12, 8, true);
         return { geometry: setMaterialGeoSet(swept, mat || defaultMaterial('Bark', p.barkTint || '#6b4a32')) };
       }
+      const optNum = (k: string) =>
+        p[k] !== undefined && p[k] !== '' && Number.isFinite(Number(p[k])) ? Number(p[k]) : undefined;
       return {
         geometry: resolvers.buildTreeBark(skel, {
           lod,
           barkStyle: p.barkStyle || undefined,
           barkTint: p.barkTint || undefined,
           material: mat,
+          radial: optNum('radial'),
+          segs: optNum('segs'),
+          barkU: optNum('barkU'),
+          barkV: optNum('barkV'),
+          flutes: optNum('flutes'),
+          fluteDepth: optNum('fluteDepth'),
+          buttress: optNum('buttress'),
+          twist: optNum('twist'),
         }),
       };
     }
@@ -488,13 +534,30 @@ function evaluateNode(
         const crown = transformGeoSet(makeIcosphereMesh(leafSize * 2.2, 2), [0, 3.0, 0], [0, 0, 0], [1, 0.85, 1]);
         return { geometry: setMaterialGeoSet(crown, mat || defaultMaterial('Leaves', p.leafColor || '#3f7d2e')) };
       }
+      const optNum = (k: string) =>
+        p[k] !== undefined && p[k] !== '' && Number.isFinite(Number(p[k])) ? Number(p[k]) : undefined;
+      const optStr = (k: string) =>
+        typeof p[k] === 'string' && p[k] !== '' ? (p[k] as string) : undefined;
       return {
         geometry: resolvers.buildTreeCanopy(skel, {
           lod,
           style: p.style || skel.style || 'lowpoly',
           leafSize: isConnected('leafSize') || p.leafSize !== undefined ? leafSize : undefined,
-          leafColor: p.leafColor || undefined,
-          leafColor2: p.leafColor2 || undefined,
+          leafColor: optStr('leafColor'),
+          leafColor2: optStr('leafColor2'),
+          canopy: optStr('canopy') as any,
+          blobs: optNum('blobs'),
+          blobSize: optNum('blobSize'),
+          blobLump: optNum('blobLump'),
+          leafDensity: optNum('leafDensity'),
+          leafCount: optNum('leafCount'),
+          leafVar: optNum('leafVar'),
+          leafAngle: optNum('leafAngle'),
+          snow: optNum('snow'),
+          fruit: optNum('fruit'),
+          fruitKind: optStr('fruitKind') as any,
+          fruitColor: optStr('fruitColor'),
+          season: optStr('season') as any,
           material: mat,
         }),
       };
@@ -511,6 +574,10 @@ function evaluateNode(
         }));
         return { geometry: setMaterialGeoSet(deformed, defaultMaterial('Rock', p.color || '#7a7d80', { flatShading: true })) };
       }
+      const optNum = (k: string) =>
+        p[k] !== undefined && p[k] !== '' && Number.isFinite(Number(p[k])) ? Number(p[k]) : undefined;
+      const optStr = (k: string) =>
+        typeof p[k] === 'string' && p[k] !== '' ? (p[k] as string) : undefined;
       return {
         geometry: resolvers.buildRockShape({
           preset: p.preset,
@@ -518,7 +585,20 @@ function evaluateNode(
           seed,
           lod,
           size,
-          color: p.color || undefined,
+          color: optStr('color'),
+          kind: optStr('kind') as any,
+          scaleX: optNum('scaleX'),
+          scaleY: optNum('scaleY'),
+          scaleZ: optNum('scaleZ'),
+          planes: optNum('planes'),
+          depth: optNum('depth'),
+          chips: optNum('chips'),
+          bevel: optNum('bevel'),
+          cracks: optNum('cracks'),
+          strata: optNum('strata'),
+          warp: optNum('warp'),
+          count: optNum('count'),
+          pileR: optNum('pileR'),
         }),
       };
     }
@@ -531,12 +611,20 @@ function evaluateNode(
       if (!resolvers) {
         return { geometry: mat ? setMaterialGeoSet(geo, mat) : geo };
       }
+      const optNum = (k: string) =>
+        p[k] !== undefined && p[k] !== '' && Number.isFinite(Number(p[k])) ? Number(p[k]) : undefined;
+      const optStr = (k: string) =>
+        typeof p[k] === 'string' && p[k] !== '' ? (p[k] as string) : undefined;
       return {
         geometry: resolvers.buildRockSurface(geo, {
           moss,
           mossColor: p.mossColor || '#5c7c32',
           mossHeight: Number(p.mossHeight ?? 0.45),
           snow,
+          topColor: optStr('topColor'),
+          topAmt: optNum('topAmt'),
+          edgeWear: optNum('edgeWear'),
+          roughness: optNum('roughness'),
           material: mat,
         }),
       };

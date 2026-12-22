@@ -9388,6 +9388,19 @@ setGeoResolvers({
     if (opts.trunkRad !== undefined) patch.tTrunkRad = opts.trunkRad;
     if (opts.levels !== undefined) patch.tLevels = Math.max(1, Math.min(3, Math.round(opts.levels)));
     if (opts.age !== undefined) patch.tAge = opts.age;
+    if (opts.shape !== undefined) patch.tShape = opts.shape;
+    if (opts.phyllo !== undefined) patch.tPhyllo = opts.phyllo;
+    if (opts.gnarl !== undefined) patch.tGnarl = opts.gnarl;
+    if (opts.trunkGnarl !== undefined) patch.tTrunkGnarl = opts.trunkGnarl;
+    if (opts.angle !== undefined) patch.tAngle = opts.angle;
+    if (opts.upPull !== undefined) patch.tUpPull = opts.upPull;
+    if (opts.taper !== undefined) patch.tTaper = opts.taper;
+    if (opts.flare !== undefined) patch.tFlare = opts.flare;
+    if (opts.branchCount !== undefined) patch.tC1 = Math.max(1, Math.round(opts.branchCount));
+    if (opts.lenRatio !== undefined) patch.tLenRatio = opts.lenRatio;
+    if (opts.droop !== undefined) patch.tTwigDroop = opts.droop;
+    if (opts.trunks !== undefined) patch.tTrunks = Math.max(1, Math.round(opts.trunks));
+    if (opts.roots !== undefined) patch.tRoots = Math.max(0, Math.round(opts.roots));
 
     return withTempForgeParams(patch, () => {
       const rng = new RNG(P.seed);
@@ -9430,6 +9443,14 @@ setGeoResolvers({
     };
     if (opts.barkStyle) patch.tBarkStyle = opts.barkStyle as ForgeParams['tBarkStyle'];
     if (opts.barkTint) patch.tBarkTint = opts.barkTint;
+    if (opts.radial !== undefined) patch.tRadial = Math.max(3, Math.round(opts.radial));
+    if (opts.segs !== undefined) patch.tSegs = Math.max(3, Math.round(opts.segs));
+    if (opts.barkU !== undefined) patch.tBarkU = opts.barkU;
+    if (opts.barkV !== undefined) patch.tBarkV = opts.barkV;
+    if (opts.flutes !== undefined) patch.tFlutes = Math.max(0, Math.round(opts.flutes));
+    if (opts.fluteDepth !== undefined) patch.tFluteDepth = opts.fluteDepth;
+    if (opts.buttress !== undefined) patch.tButtress = Math.max(0, Math.round(opts.buttress));
+    if (opts.twist !== undefined) patch.tTwist = opts.twist;
 
     return withTempForgeParams(patch, () => {
       const lod = Math.max(0, Math.min(2, opts.lod ?? 0));
@@ -9459,6 +9480,19 @@ setGeoResolvers({
       if (!opts.leafColor2) patch.tLeafColor2 = opts.leafColor;
     }
     if (opts.leafColor2) patch.tLeafColor2 = opts.leafColor2;
+    if (opts.canopy !== undefined) patch.tCanopy = opts.canopy;
+    if (opts.blobs !== undefined) patch.tBlobs = Math.max(1, Math.round(opts.blobs));
+    if (opts.blobSize !== undefined) patch.tBlobSize = opts.blobSize;
+    if (opts.blobLump !== undefined) patch.tBlobLump = opts.blobLump;
+    if (opts.leafDensity !== undefined) patch.tLeafDensity = opts.leafDensity;
+    if (opts.leafCount !== undefined) patch.tLeaves = Math.max(1, Math.round(opts.leafCount));
+    if (opts.leafVar !== undefined) patch.tLeafVar = opts.leafVar;
+    if (opts.leafAngle !== undefined) patch.tLeafAngle = opts.leafAngle;
+    if (opts.snow !== undefined) patch.tSnow = opts.snow;
+    if (opts.fruit !== undefined) patch.tFruit = opts.fruit;
+    if (opts.fruitKind !== undefined) patch.tFruitKind = opts.fruitKind;
+    if (opts.fruitColor !== undefined) patch.tFruitColor = opts.fruitColor;
+    if (opts.season !== undefined) patch.tSeason = opts.season;
 
     return withTempForgeParams(patch, () => {
       const lod = Math.max(0, Math.min(2, opts.lod ?? 0));
@@ -9529,6 +9563,19 @@ setGeoResolvers({
     };
     if (opts.size !== undefined) patch.rSize = opts.size;
     if (opts.color) patch.rColor = opts.color;
+    if (opts.kind !== undefined) patch.rKind = opts.kind;
+    if (opts.scaleX !== undefined) patch.rSX = opts.scaleX;
+    if (opts.scaleY !== undefined) patch.rSY = opts.scaleY;
+    if (opts.scaleZ !== undefined) patch.rSZ = opts.scaleZ;
+    if (opts.planes !== undefined) patch.rPlanes = Math.max(4, Math.round(opts.planes));
+    if (opts.depth !== undefined) patch.rDepth = opts.depth;
+    if (opts.chips !== undefined) patch.rChips = Math.max(0, Math.round(opts.chips));
+    if (opts.bevel !== undefined) patch.rBevel = opts.bevel;
+    if (opts.cracks !== undefined) patch.rCracks = opts.cracks;
+    if (opts.strata !== undefined) patch.rStrata = opts.strata;
+    if (opts.warp !== undefined) patch.rWarp = opts.warp;
+    if (opts.count !== undefined) patch.rCount = Math.max(1, Math.round(opts.count));
+    if (opts.pileR !== undefined) patch.rPileR = opts.pileR;
     return withTempForgeParams(patch, () => {
       const m = buildRocks(Math.max(0, Math.min(2, opts.lod ?? 0)));
       applyNormals(m);
@@ -9545,10 +9592,20 @@ setGeoResolvers({
     if (opts.material) {
       out = setMaterialGeoSet(out, opts.material);
     }
+    if (opts.roughness !== undefined) {
+      for (const m of out.meshes) {
+        if (!m.material.threeMaterial) {
+          m.material = { ...m.material, roughness: Math.max(0, Math.min(1, opts.roughness)) };
+        }
+      }
+    }
     const moss = Math.max(0, Math.min(1, opts.moss ?? 0));
     const mossHeight = Math.max(0, Math.min(1, opts.mossHeight ?? 0.45));
     const mossCol = new THREE.Color(opts.mossColor || '#5c7c32');
-    if (moss > 0.005) {
+    const topAmt = Math.max(0, Math.min(1, opts.topAmt ?? 0));
+    const topCol = opts.topColor ? new THREE.Color(opts.topColor) : null;
+    const edgeWear = Math.max(0, Math.min(1, opts.edgeWear ?? 0));
+    if (moss > 0.005 || (topAmt > 0.005 && topCol) || edgeWear > 0.005) {
       for (const m of out.meshes) {
         const vc = m.positions.length / 3;
         if (!m.colors || m.colors.length !== vc * 3) {
@@ -9572,13 +9629,27 @@ setGeoResolvers({
         for (let i = 0; i < vc; i++) {
           const ny = m.normals ? m.normals[i * 3 + 1] : 0;
           const hNorm = (m.positions[i * 3 + 1] - minY) / span;
-          const slopeMask = Math.max(0, Math.min(1, (ny - 0.35) / 0.45));
-          const heightMask = Math.max(0, Math.min(1, (hNorm - hThresh * 0.6) / 0.35));
-          const w = Math.max(0, Math.min(1, slopeMask * heightMask * moss * 1.4));
-          if (w > 0) {
-            m.colors[i * 3] = m.colors[i * 3] * (1 - w) + mossCol.r * w;
-            m.colors[i * 3 + 1] = m.colors[i * 3 + 1] * (1 - w) + mossCol.g * w;
-            m.colors[i * 3 + 2] = m.colors[i * 3 + 2] * (1 - w) + mossCol.b * w;
+          if (topAmt > 0.005 && topCol) {
+            const tw = Math.max(0, Math.min(1, (ny - 0.15) * 1.4)) * topAmt;
+            m.colors[i * 3] = m.colors[i * 3] * (1 - tw) + topCol.r * tw;
+            m.colors[i * 3 + 1] = m.colors[i * 3 + 1] * (1 - tw) + topCol.g * tw;
+            m.colors[i * 3 + 2] = m.colors[i * 3 + 2] * (1 - tw) + topCol.b * tw;
+          }
+          if (edgeWear > 0.005) {
+            const ew = Math.max(0, Math.min(1, (hNorm - 0.55) * 1.6)) * edgeWear * 0.35;
+            m.colors[i * 3] = Math.min(1, m.colors[i * 3] + ew);
+            m.colors[i * 3 + 1] = Math.min(1, m.colors[i * 3 + 1] + ew);
+            m.colors[i * 3 + 2] = Math.min(1, m.colors[i * 3 + 2] + ew);
+          }
+          if (moss > 0.005) {
+            const slopeMask = Math.max(0, Math.min(1, (ny - 0.35) / 0.45));
+            const heightMask = Math.max(0, Math.min(1, (hNorm - hThresh * 0.6) / 0.35));
+            const w = Math.max(0, Math.min(1, slopeMask * heightMask * moss * 1.4));
+            if (w > 0) {
+              m.colors[i * 3] = m.colors[i * 3] * (1 - w) + mossCol.r * w;
+              m.colors[i * 3 + 1] = m.colors[i * 3 + 1] * (1 - w) + mossCol.g * w;
+              m.colors[i * 3 + 2] = m.colors[i * 3 + 2] * (1 - w) + mossCol.b * w;
+            }
           }
         }
         m.material = { ...m.material, vertexColors: true };
@@ -9624,8 +9695,13 @@ setGeoResolvers({
     }
     if (opts.color) {
       patch.gColor = opts.color;
-      patch.gColor2 = opts.color;
+      if (!opts.color2) patch.gColor2 = opts.color;
     }
+    if (opts.color2) patch.gColor2 = opts.color2;
+    if (opts.radius !== undefined) patch.gRadius = opts.radius;
+    if (opts.width !== undefined) patch.gWidth = opts.width;
+    if (opts.lean !== undefined) patch.gLean = opts.lean;
+    if (opts.bend !== undefined) patch.gBend = opts.bend;
     return withTempForgeParams(patch, () => {
       const rng = new RNG(P.seed);
       const pieces = pieceList(null);
@@ -9661,8 +9737,14 @@ setGeoResolvers({
     if (opts.density !== undefined) patch.bDensity = opts.density;
     if (opts.color) {
       patch.tLeafColor = opts.color;
-      patch.tLeafColor2 = opts.color;
+      if (!opts.color2) patch.tLeafColor2 = opts.color;
     }
+    if (opts.color2) patch.tLeafColor2 = opts.color2;
+    if (opts.blobs !== undefined) patch.tBlobs = Math.max(1, Math.round(opts.blobs));
+    if (opts.leafSize !== undefined) patch.bSize = opts.leafSize;
+    if (opts.shell !== undefined) patch.bShell = opts.shell;
+    if (opts.snow !== undefined) patch.tSnow = opts.snow;
+    if (opts.fruit !== undefined) patch.tFruit = opts.fruit;
     return withTempForgeParams(patch, () => {
       const rng = new RNG(P.seed);
       const lod = Math.max(0, Math.min(2, opts.lod ?? 0));
@@ -9670,6 +9752,7 @@ setGeoResolvers({
       const meshes = solidStyle()
         ? buildBushSolid(b, lod)
         : buildDenseCards(b.cards, b.center, b.radii, lod, pieceList(null), P.bSize);
+      if (P.tSnow > 0 || P.tFruit > 0) meshes.push(...bushExtras(b, meshes, lod));
       const grp = new THREE.Group();
       for (const m of meshes) {
         if (!m) continue;
@@ -13078,7 +13161,7 @@ export function promoteActiveAssetToModularGraph(graphOverride?: GeoGraphData, t
   const nextGraph =
     graphOverride
       ? JSON.parse(JSON.stringify(graphOverride))
-      : buildModularGraphForMode(mode, { preset, style: P.style, seed: P.seed });
+      : buildModularGraphForMode(mode, { preset, style: P.style, seed: P.seed, overrides: P });
   if (templateName) {
     uiState.geoPreset = templateName;
   } else {

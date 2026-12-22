@@ -36,7 +36,7 @@ import { ControlRow } from './InspectorControl';
 import type { TextureApplyTarget } from '../engine/types';
 import { PresetBrowser } from './PresetBrowser';
 import { ScatterPanel } from './ScatterPanel';
-import { StudioGraphInputsTab, StudioSelectedNodeTab } from './StudioNodeInspector';
+import { StudioGraphInputsTab, StudioPinnedSections, StudioSelectedNodeTab } from './StudioNodeInspector';
 
 const SLOT_LABEL: Record<string, string> = {
   bark: 'Bark',
@@ -515,6 +515,9 @@ export const Inspector: React.FC = () => {
       )}
 
       <div id="secs">
+        {P.mode === 'nodes' && P.geoGraph && (
+          <StudioPinnedSections graph={P.geoGraph} />
+        )}
         {SECTIONS.map((sec, idx) => {
           const vis = sectionVisible[idx];
           const showGroupHeader =

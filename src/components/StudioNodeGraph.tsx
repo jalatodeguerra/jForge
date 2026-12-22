@@ -40,6 +40,7 @@ import {
   type GeoGraphNode,
   type GeoGroupDef,
   type GeoNodeCategory,
+  type GeoPinnedParam,
   type GeoSocketType,
 } from '../engine/geo';
 import {
@@ -211,6 +212,10 @@ const StudioNodeGraphInner: React.FC = () => {
     const snap = resolveGraphSnapshot();
     return JSON.parse(JSON.stringify(snap.exposedInputs || []));
   });
+  const [pinnedParams, setPinnedParams] = useState<GeoPinnedParam[]>(() => {
+    const snap = resolveGraphSnapshot();
+    return JSON.parse(JSON.stringify(snap.pinnedParams || []));
+  });
   const [groupLib, setGroupLib] = useState<GeoGroupDef[]>(() => loadGeoGroupLibrary());
 
   const [addMenu, setAddMenu] = useState<{
@@ -226,10 +231,12 @@ const StudioNodeGraphInner: React.FC = () => {
   const nodesRef = useRef<GeoFlowNode[]>(nodes);
   const edgesRef = useRef<Edge[]>(edges);
   const exposedRef = useRef<GeoExposedInput[]>(exposedInputs);
+  const pinnedRef = useRef<GeoPinnedParam[]>(pinnedParams);
   const lastSyncKeyRef = useRef<string>(syncKey);
   nodesRef.current = nodes;
   edgesRef.current = edges;
   exposedRef.current = exposedInputs;
+  pinnedRef.current = pinnedParams;
 
   // Re-hydrate ONLY on external changes (asset load, template switch, undo/redo, mode change, Inspector edits)
   useEffect(() => {
@@ -244,9 +251,11 @@ const StudioNodeGraphInner: React.FC = () => {
       selected: Boolean(selId && n.id === selId),
     }));
     const exp = JSON.parse(JSON.stringify(snap.exposedInputs || [])) as GeoExposedInput[];
+    const pins = JSON.parse(JSON.stringify(snap.pinnedParams || [])) as GeoPinnedParam[];
     setNodes(fn);
     setEdges(styleEdges((snap.edges || []).map((e) => ({ ...e })), fn, exp));
     setExposedInputs(exp);
+    setPinnedParams(pins);
     if (prevIds !== nextIds) {
       window.requestAnimationFrame(() => {
         try {
@@ -308,10 +317,15 @@ const StudioNodeGraphInner: React.FC = () => {
       setEdges(styled);
       setExposedInputs(nextExp);
 
+      const aliveNodeIds = new Set(nextNodes.map((n) => n.id));
+      const nextPins = pinnedRef.current.filter((p) => aliveNodeIds.has(p.nodeId));
+      setPinnedParams(nextPins);
+
       const data: GeoGraphData = {
         nodes: toGraphNodes(nextNodes),
         edges: toGraphEdges(styled),
         exposedInputs: nextExp,
+        pinnedParams: nextPins,
       };
 
       const push = () => {
@@ -395,6 +409,7 @@ const StudioNodeGraphInner: React.FC = () => {
               nodes: toGraphNodes(next),
               edges: toGraphEdges(edgesRef.current),
               exposedInputs: exposedRef.current,
+              pinnedParams: pinnedRef.current,
             },
             { record: false, rebuild: false, silent: true }
           );
@@ -596,6 +611,7 @@ const StudioNodeGraphInner: React.FC = () => {
             nodes: toGraphNodes(nodesRef.current),
             edges: toGraphEdges(edgesRef.current),
             exposedInputs: exposedRef.current,
+            pinnedParams: pinnedRef.current,
           });
         }
         setGeoPreviewNodeId(cur === nodeId ? null : nodeId);
@@ -841,6 +857,7 @@ const StudioNodeGraphInner: React.FC = () => {
                   nodes: toGraphNodes(nodesRef.current),
                   edges: toGraphEdges(edgesRef.current),
                   exposedInputs: exposedRef.current,
+                  pinnedParams: pinnedRef.current,
                 })
               }
             >
