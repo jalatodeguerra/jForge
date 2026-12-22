@@ -68,6 +68,7 @@ import {
   showInfo,
   uiState,
 } from '../engine/forgeEngine';
+import { assetReaches } from '../engine/geo/assetRefs';
 import { useForgeStore } from '../store/useForgeStore';
 import { GeoNode, GeoNodeActionsContext, type GeoFlowNode } from './GeoNode';
 
@@ -301,6 +302,7 @@ const StudioNodeGraphInner: React.FC = () => {
   const pointerRef = useRef<{ x: number; y: number } | null>(null);
   const pendingConnRef = useRef<PendingConn | null>(null);
   const commitTimerRef = useRef<number>(0);
+  const pendingCommitRef = useRef<(() => void) | null>(null);
 
   const isPreviewMode = P.mode !== 'nodes';
   const presetName = getCurrentPresetName();
@@ -385,6 +387,7 @@ const StudioNodeGraphInner: React.FC = () => {
     lastAssetKeyRef.current = assetKey;
     // A canvas edit still waiting to be committed was made on the graph that has just been replaced
     window.clearTimeout(commitTimerRef.current);
+    pendingCommitRef.current = null;
     const snap = resolveGraphSnapshot();
     graphKindRef.current = snap.kind;
     const openPath = groupEditStackRef.current.map((f) => f.groupNodeId);
@@ -646,8 +649,13 @@ const StudioNodeGraphInner: React.FC = () => {
           }
         };
         window.clearTimeout(commitTimerRef.current);
+        pendingCommitRef.current = null;
         if (opts.debounce && P.mode === 'nodes' && !opts.forcePromote) {
-          commitTimerRef.current = window.setTimeout(pushSub, 60);
+          pendingCommitRef.current = pushSub;
+          commitTimerRef.current = window.setTimeout(() => {
+            pendingCommitRef.current = null;
+            pushSub();
+          }, 60);
         } else {
           pushSub();
         }
@@ -677,8 +685,13 @@ const StudioNodeGraphInner: React.FC = () => {
       };
 
       window.clearTimeout(commitTimerRef.current);
+      pendingCommitRef.current = null;
       if (opts.debounce && P.mode === 'nodes' && !opts.forcePromote) {
-        commitTimerRef.current = window.setTimeout(push, 60);
+        pendingCommitRef.current = push;
+        commitTimerRef.current = window.setTimeout(() => {
+          pendingCommitRef.current = null;
+          push();
+        }, 60);
       } else {
         push();
       }
@@ -771,6 +784,19 @@ const StudioNodeGraphInner: React.FC = () => {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [rf]);
+
+  // Leaving this asset: apply an edit still waiting on its debounce timer.
+  useEffect(() => {
+    const flush = () => {
+      const pending = pendingCommitRef.current;
+      if (!pending) return;
+      window.clearTimeout(commitTimerRef.current);
+      pendingCommitRef.current = null;
+      pending();
+    };
+    window.addEventListener('jforge:flush-graph', flush);
+    return () => window.removeEventListener('jforge:flush-graph', flush);
+  }, []);
 
   // Events from outside the canvas: Tab, and the library's Nodes tab.
   const addNodeRef = useRef<(type: string) => void>(() => {});
@@ -1080,7 +1106,13 @@ const StudioNodeGraphInner: React.FC = () => {
               y: wrap.getBoundingClientRect().top + wrap.getBoundingClientRect().height / 2,
             })
           : { x: 100, y: 100 };
-      const created = createGeoNode(nodeType, flowPos, group ? { group, label: group.name } : {});
+      // Without a pointer position, keep repeated adds from hiding one another
+      const at = { ...flowPos };
+      while (!menu && nodesRef.current.some((n) => Math.abs(n.position.x - at.x) < 12 && Math.abs(n.position.y - at.y) < 12)) {
+        at.x += 28;
+        at.y += 28;
+      }
+      const created = createGeoNode(nodeType, at, group ? { group, label: group.name } : {});
       const fn: GeoFlowNode = {
         id: created.id,
         type: 'geoNode',
@@ -1969,7 +2001,7 @@ const StudioNodeGraphInner: React.FC = () => {
             setSelectedGeoNodeId(fn.id);
             commitGraph([...nodesRef.current.map((n) => ({ ...n, selected: false })), fn], edgesRef.current);
           } else {
-            if (assetId && assetId === ed.id) {
+            if (assetId && assetReaches(assetId, ed.id)) {
               showInfo('An asset cannot contain itself.', 2200);
               return;
             }

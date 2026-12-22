@@ -225,6 +225,16 @@ export const StudioView: React.FC = () => {
             (t.tagName === 'INPUT' && !['range', 'checkbox', 'radio'].includes((t as HTMLInputElement).type)))
       );
       if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey && !inField && !scatterMode) {
+        // Node assets: only take Tab from the canvas or an unfocused page, so it still
+        // moves between controls and inside dialogs and menus
+        if (
+          P.mode === 'nodes' &&
+          (e.shiftKey ||
+            document.querySelector('[aria-modal="true"]') ||
+            !(t === document.body || (t?.closest('.studio-node-wrap') && !t.closest('.geo-add-menu, button'))))
+        ) {
+          return;
+        }
         e.preventDefault();
         const cur = useForgeStore.getState().studioViewLayout;
         if (P.mode !== 'nodes') setStudioViewLayout(cur === 'viewport' ? 'split' : 'viewport');
@@ -483,7 +493,7 @@ export const StudioView: React.FC = () => {
           jForge
         </div>
 
-        {P.mode === 'nodes' ? (
+        {(P.mode === 'nodes' || navStack.length > 0) && (
           <nav className="asset-crumbs" aria-label="Asset path">
             <button type="button" className="crumb" onClick={handleBackToProject} title="Open the project">
               {lib.projects.get(lib.projectId)?.name || 'Project'}
@@ -499,7 +509,8 @@ export const StudioView: React.FC = () => {
             <span aria-hidden="true">›</span>
             <span className="crumb on" aria-current="page">{P.name}</span>
           </nav>
-        ) : (
+        )}
+        {P.mode !== 'nodes' && (
           <>
             <div className="seg" id="segMode" role="group" aria-label="Type" style={{ marginLeft: 16 }}>
               {MODES.map(([v, label]) => (
@@ -854,7 +865,7 @@ export const StudioView: React.FC = () => {
           onToggleCollapsed={() => setLibCollapsed((v) => !v)}
           onExpand={() => setLibCollapsed(false)}
         />
-        <div className="studio-center" ref={centerRef} data-layout={effectiveLayout}>
+        <div className="studio-center" ref={centerRef} data-layout={nodeDock ? 'split' : effectiveLayout}>
           <section id="vp" aria-label="Viewport" className={inGroup ? 'group' : undefined}>
             <div id="view" ref={viewRef} />
 

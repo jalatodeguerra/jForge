@@ -21,6 +21,7 @@ import {
   setType,
   subscribeEngine,
 } from '../engine/forgeEngine';
+import { clearGeoEvalCache } from '../engine/geo/evaluator';
 
 /** Studio entry points from the project grid start clean: a scatter scene or group left open on
  *  another screen (e.g. after jumping to the Texture Maker) must not swallow the asset being opened. */
@@ -70,6 +71,9 @@ export interface ForgeStoreState {
   openNewGeoNodes: (templateKey?: string) => void;
 }
 
+/** The asset the breadcrumb leads to; `navStack` is only valid while it is the open one. */
+let navHead: string | null = null;
+
 const TEMPLATE_DEFAULT_NAME: Record<string, string> = {
   'Modular Tree': 'Tree',
   'Textured Tree': 'Tree',
@@ -108,20 +112,31 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
   },
   openChildAsset: async (assetId) => {
     if (!lib.assets.has(assetId) || assetId === ed.id) return false;
-    const parent = ed.id;
+    window.dispatchEvent(new CustomEvent('jforge:flush-graph'));
     flushSave();
+    // Read after the save: a brand new asset only gets its id then
+    const parent = ed.id;
+    const stack = get().navStack;
+    leaveStudioModes();
     set({ selectedGeoNodeId: null });
+    // Nested assets are cached by their direct child's timestamp only
+    clearGeoEvalCache();
+    navHead = assetId;
     const ok = await loadAsset(assetId);
-    if (ok && parent) set({ navStack: [...get().navStack, parent] });
+    if (ok && parent) set({ navStack: [...stack, parent] });
     return ok;
   },
   navigateBack: async (index) => {
     const stack = get().navStack;
     const id = stack[index];
     if (!id) return false;
+    window.dispatchEvent(new CustomEvent('jforge:flush-graph'));
     flushSave();
+    clearGeoEvalCache();
+    navHead = id;
+    const ok = await loadAsset(id);
     set({ selectedGeoNodeId: null, navStack: stack.slice(0, index) });
-    return loadAsset(id);
+    return ok;
   },
   openNewAssetInStudio: (templateKey = 'Modular Tree') => {
     leaveStudioModes();
@@ -203,6 +218,25 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
   },
 }));
 
+let lastId: string | null = null;
+let lastNodes = false;
+
 subscribeEngine(() => {
-  useForgeStore.setState((state) => ({ version: state.version + 1 }));
+  const state = useForgeStore.getState();
+  const patch: Partial<ForgeStoreState> = { version: state.version + 1 };
+  const id = ed.id;
+  if (id !== lastId) {
+    // Switched some other way (library card, project switch, agent): the breadcrumb no longer applies
+    if (state.navStack.length && id !== navHead) patch.navStack = [];
+    // Classic and node assets each get their own default layout
+    const nodes = P.mode === 'nodes';
+    if (nodes !== lastNodes && !groupMode && !scatterMode && state.screen === 'studio') {
+      patch.studioViewLayout = nodes ? 'split' : 'viewport';
+    }
+    lastId = id;
+  }
+  lastNodes = P.mode === 'nodes';
+  const stack = patch.navStack ?? state.navStack;
+  if (stack.some((a) => !lib.assets.has(a))) patch.navStack = stack.filter((a) => lib.assets.has(a));
+  useForgeStore.setState(patch);
 });
