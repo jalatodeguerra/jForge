@@ -1936,6 +1936,9 @@ function evaluateNode(
     }
     case 'group_output':
     case 'viewer':
+    case 'export_glb':
+    case 'export_godot':
+    case 'export_sprites':
       return { geometry: asGeoSet(getInput('geometry')) };
     case 'geo_group': {
       const grp = node.data.group;

@@ -7380,6 +7380,8 @@ export function getLastGeoEval(): GeoEvalResult | null {
 
 let geoPreviewNodeId: string | null = null;
 let geoIgnorePreview = 0;
+/** Set while an export node runs: builds then use that node's input instead of the group output. */
+let geoExportNodeId: string | null = null;
 let geoGraphRev = 0;
 
 export function getGeoPreviewNodeId(): string | null {
@@ -7530,11 +7532,11 @@ function buildObjectRaw(lod: number, pieceOverride: number | null = null) {
       seed: P.seed,
       lod,
       exposedInputs: P.geoInputs || {},
-      previewNodeId: geoIgnorePreview > 0 ? null : geoPreviewNodeId,
+      previewNodeId: geoExportNodeId ?? (geoIgnorePreview > 0 ? null : geoPreviewNodeId),
       activeAssetId: ed.id || undefined,
     });
-    if (geoIgnorePreview === 0) lastGeoEval = res;
-    const displaySet = geoIgnorePreview === 0 && res.preview ? res.preview : res.output;
+    if (geoIgnorePreview === 0 && !geoExportNodeId) lastGeoEval = res;
+    const displaySet = (geoExportNodeId || geoIgnorePreview === 0) && res.preview ? res.preview : res.output;
     if (displaySet.skeleton && Array.isArray(displaySet.skeleton)) {
       skeletonOf.set(g, displaySet.skeleton);
     } else if (res.output.skeleton && Array.isArray(res.output.skeleton)) {
@@ -8902,7 +8904,7 @@ export async function godotInputForCurrent(collisionOverride?: CollisionMode): P
   const meta = { height: 1, tris: [] as number[], width: 0 };
   const files = await exportFiles(null, '', meta, true);
   const out: GodotAssetInput = { name: P.name, lods: files, height: meta.height, wind: P.mode !== 'rock', tris: meta.tris, nearest: nearestOn() };
-  if (P.impOn) {
+  if (P.impOn && exportsWholeAsset()) {
     if (!swappedAsset && ed.id) flushSave();
     const a = swappedAsset || (ed.id ? lib.assets.get(ed.id) : undefined);
     const bake = a ? impostorBakeFor(a, { ...P } as ForgeParams) : null;
@@ -9158,7 +9160,8 @@ export async function exportSkinned() {
  * 2D sprite sheet of the current asset (PNG, plus JSON when it has several frames or views).
  * Trees can animate: the wind loop comes from the same rig as the skinned export.
  */
-export function spriteSheetForCurrent(): SpriteSheet {
+export function spriteSheetForCurrent(over: Partial<ForgeParams> = {}): SpriteSheet {
+  const o = { ...P, ...over } as ForgeParams;
   syncMaterials(false);
   const fx = [scWindU.uWind.value, scWindU.uSeason.value];
   scWindU.uWind.value = scWindU.uSeason.value = 0;
@@ -9169,7 +9172,7 @@ export function spriteSheetForCurrent(): SpriteSheet {
     let obj: THREE.Object3D = buildObject(0);
     made.push(obj);
     let pose: ((t: number) => void) | undefined;
-    if (P.spFrames > 1 && P.mode === 'tree') {
+    if (o.spFrames > 1 && P.mode === 'tree') {
       const sk = skeletonOf.get(obj);
       if (sk) {
         const { root, clip } = rigTree(obj, sk as any, { maxBones: P.rigBones, loop: P.rigLoop, strength: fxSettings.wind ?? 0.5, dirDeg: 0 });
@@ -9183,7 +9186,7 @@ export function spriteSheetForCurrent(): SpriteSheet {
     }
     return bakeSprites(
       obj,
-      { views: P.spViews, elev: P.spElev, frames: pose ? P.spFrames : 1, size: P.spSize, ss: P.spSS, pixel: !!P.spPixel },
+      { views: o.spViews, elev: o.spElev, frames: pose ? o.spFrames : 1, size: o.spSize, ss: o.spSS, pixel: !!o.spPixel },
       pose,
       P.rigLoop
     );
@@ -9204,16 +9207,16 @@ export function spriteSheetForCurrent(): SpriteSheet {
   }
 }
 
-export async function exportSprites() {
+export async function exportSprites(over: Partial<ForgeParams> = {}) {
   busy(true);
   try {
     await new Promise((r) => setTimeout(r, 20));
-    const sh = spriteSheetForCurrent();
+    const sh = spriteSheetForCurrent(over);
     const W = sh.canvas.width;
     const H = sh.canvas.height;
     // Spread edge colours into the transparent pixels, so engines that filter the sheet get no dark halos
     const img = sh.canvas.getContext('2d')!.getImageData(0, 0, W, H);
-    if (!P.spPixel) bleed(img.data, W, H, 4);
+    if (!(over.spPixel ?? P.spPixel)) bleed(img.data, W, H, 4);
     const png = (await encodePNG(W, H, new Uint8Array(img.data.buffer))) as Uint8Array<ArrayBuffer>;
     const base = safeName(P.name) + '_sprites';
     if (sh.meta.views === 1 && sh.meta.frames === 1) download(new Blob([png as BlobPart], { type: 'image/png' }), safeName(P.name) + '.png');
@@ -16056,16 +16059,18 @@ export function isTextureAsset(a?: AssetRecord | null): boolean {
 
 /** Renders and zips all connected PBR channels from the active Studio node graph. */
 export async function buildStudioTexturePackZip(
-  size = 1024
+  size = 1024,
+  materialNodeId: string | null = null
 ): Promise<{ filename: string; bytes: Uint8Array; channels: string[]; size: number } | null> {
   if (P.mode !== 'nodes' || !P.geoGraph) return null;
   const res =
-    lastGeoEval?.pbrSources && Object.keys(lastGeoEval.pbrSources).length > 0
+    !materialNodeId && lastGeoEval?.pbrSources && Object.keys(lastGeoEval.pbrSources).length > 0
       ? lastGeoEval
       : evaluateGeoGraph(P.geoGraph, {
           seed: P.seed,
           lod: 0,
           exposedInputs: P.geoInputs || {},
+          previewNodeId: materialNodeId,
           activeAssetId: ed.id || undefined,
         });
   const sources = res.pbrSources || {};
@@ -16114,6 +16119,59 @@ export async function exportStudioTexturePack(size = 1024): Promise<boolean> {
     return true;
   } finally {
     busy(false);
+  }
+}
+
+function exportsWholeAsset(): boolean {
+  if (!geoExportNodeId || !P.geoGraph) return true;
+  const sourceOf = (id?: string) => P.geoGraph!.edges.find((e) => e.target === id)?.source;
+  const out = P.geoGraph.nodes.find((n) => n.data.nodeType === 'group_output');
+  return sourceOf(geoExportNodeId) === sourceOf(out?.id);
+}
+
+/** Runs an export node: exports what is wired into it, not the asset's group output. */
+export async function exportFromNode(nodeId: string): Promise<void> {
+  const node = P.geoGraph?.nodes.find((n) => n.id === nodeId);
+  if (P.mode !== 'nodes' || !node) {
+    note('Export nodes work at the top level of a graph, not inside a group.');
+    return;
+  }
+  const kind = node.data.nodeType;
+  const port = kind === 'export_pbr' ? 'material' : 'geometry';
+  const edge = P.geoGraph!.edges.find((e) => e.target === nodeId && e.targetHandle === port);
+  if (!edge) {
+    note('Connect something to the ' + port + ' input first.');
+    return;
+  }
+  const params = node.data.params || {};
+  if (kind === 'export_pbr') {
+    busy(true);
+    try {
+      const pack = await buildStudioTexturePackZip(Number(params.size ?? 1024), edge.source);
+      if (pack) download(new Blob([pack.bytes as BlobPart], { type: 'application/zip' }), pack.filename);
+      else note('The connected material has no maps to export.');
+    } catch (err: any) {
+      note('Export failed: ' + (err?.message || err));
+    } finally {
+      busy(false);
+    }
+    return;
+  }
+  if (geoExportNodeId) return;
+  geoExportNodeId = nodeId;
+  try {
+    if (kind === 'export_glb') await exportGLB();
+    else if (kind === 'export_godot') await exportGodot('zip');
+    else if (kind === 'export_sprites') {
+      await exportSprites({
+        spViews: Number(params.views ?? 8),
+        spSize: Math.max(16, Math.min(1024, Number(params.size ?? 256))),
+        spPixel: Boolean(params.pixel),
+      });
+    }
+  } finally {
+    geoExportNodeId = null;
+    schedule();
   }
 }
 
