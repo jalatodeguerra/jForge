@@ -20,27 +20,36 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import {
+  addGeoGroupPort,
   areSocketTypesCompatible,
   autoLayoutGeoGraph,
   buildGeoGroupFromSelection,
   buildModularGraphForMode,
   createGeoNode,
+  defaultValueForSocketType,
   GEO_CATEGORIES,
   GEO_CATEGORY_COLORS,
   GEO_NODE_LIST,
+  GEO_SOCKET_TYPES,
   GEO_TEMPLATE_NAMES,
   GEO_TEMPLATES,
   getGeoNodeDef,
   loadGeoGroupLibrary,
   removeGeoGroupFromLibrary,
+  removeGeoGroupPort,
+  reorderGeoGroupPort,
   saveGeoGroupToLibrary,
   SOCKET_COLORS,
+  SUBGRAPH_NEW_PORT_HANDLE,
   ungroupGeoNode,
+  updateGeoGroupPort,
   type GeoExposedInput,
   type GeoGraphData,
   type GeoGraphEdge,
   type GeoGraphNode,
   type GeoGroupDef,
+  type GeoGroupInputPort,
+  type GeoGroupOutputPort,
   type GeoNodeCategory,
   type GeoPinnedParam,
   type GeoSocketType,
@@ -176,6 +185,7 @@ const SUB_OUT_ID = '__sub_out';
 
 function buildSubgraphCanvas(grp: GeoGroupDef): { nodes: GeoFlowNode[]; edges: Edge[] } {
   const innerNodes = fromGraphNodes(grp.nodes || []);
+  const aliveIds = new Set(innerNodes.map((n) => n.id));
   let minX = 0;
   let maxX = 240;
   let avgY = 120;
@@ -185,41 +195,48 @@ function buildSubgraphCanvas(grp: GeoGroupDef): { nodes: GeoFlowNode[]; edges: E
     avgY = innerNodes.reduce((s, n) => s + n.position.y, 0) / innerNodes.length;
   }
   const clonedGrp: GeoGroupDef = JSON.parse(JSON.stringify(grp));
-  const boundaryNodes: GeoFlowNode[] = [];
-  const boundaryEdges: Edge[] = [];
-  if (grp.inputs.length > 0) {
-    boundaryNodes.push({
+  const boundaryNodes: GeoFlowNode[] = [
+    {
       id: SUB_IN_ID,
       type: 'geoNode',
-      position: { x: minX - 250, y: avgY },
+      position: { x: minX - 260, y: avgY },
       data: { nodeType: 'subgraph_in', label: 'Group Inputs', params: {}, group: clonedGrp },
-    });
-    for (const gi of grp.inputs) {
+    },
+    {
+      id: SUB_OUT_ID,
+      type: 'geoNode',
+      position: { x: maxX + 290, y: avgY },
+      data: { nodeType: 'subgraph_out', label: 'Group Outputs', params: {}, group: JSON.parse(JSON.stringify(grp)) },
+    },
+  ];
+  const boundaryEdges: Edge[] = [];
+  for (const gi of grp.inputs) {
+    const targets = gi.targets?.length
+      ? gi.targets
+      : gi.nodeId
+        ? [{ nodeId: gi.nodeId, port: gi.port }]
+        : [];
+    for (let ti = 0; ti < targets.length; ti++) {
+      const tgt = targets[ti];
+      if (!tgt.nodeId || !aliveIds.has(tgt.nodeId)) continue;
       boundaryEdges.push({
-        id: `__sin_${gi.id}`,
+        id: `__sin_${gi.id}_${ti}`,
         source: SUB_IN_ID,
         sourceHandle: gi.id,
-        target: gi.nodeId,
-        targetHandle: gi.port,
+        target: tgt.nodeId,
+        targetHandle: tgt.port,
       });
     }
   }
-  if (grp.outputs.length > 0) {
-    boundaryNodes.push({
-      id: SUB_OUT_ID,
-      type: 'geoNode',
-      position: { x: maxX + 280, y: avgY },
-      data: { nodeType: 'subgraph_out', label: 'Group Outputs', params: {}, group: clonedGrp },
+  for (const go of grp.outputs) {
+    if (!go.nodeId || !aliveIds.has(go.nodeId)) continue;
+    boundaryEdges.push({
+      id: `__sout_${go.id}`,
+      source: go.nodeId,
+      sourceHandle: go.port,
+      target: SUB_OUT_ID,
+      targetHandle: go.id,
     });
-    for (const go of grp.outputs) {
-      boundaryEdges.push({
-        id: `__sout_${go.id}`,
-        source: go.nodeId,
-        sourceHandle: go.port,
-        target: SUB_OUT_ID,
-        targetHandle: go.id,
-      });
-    }
   }
   const allNodes = [...boundaryNodes, ...innerNodes];
   const innerEdges = (grp.edges || []).map((e) => ({ ...e }));
@@ -291,6 +308,7 @@ const StudioNodeGraphInner: React.FC = () => {
   );
   const [groupEditStack, setGroupEditStack] = useState<GroupEditFrame[]>([]);
   const [groupPrompt, setGroupPrompt] = useState<{ name: string; selectedIds: string[] } | null>(null);
+  const [portEditorOpen, setPortEditorOpen] = useState(false);
 
   const [addMenu, setAddMenu] = useState<{
     x: number;
@@ -343,6 +361,7 @@ const StudioNodeGraphInner: React.FC = () => {
       groupEditStackRef.current = [];
       setGroupEditStack([]);
       setGroupPrompt(null);
+      setPortEditorOpen(false);
     }
     const snap = resolveGraphSnapshot();
     graphKindRef.current = snap.kind;
@@ -412,33 +431,47 @@ const StudioNodeGraphInner: React.FC = () => {
     (
       nextNodes: GeoFlowNode[],
       nextEdges: Edge[],
-      overrideName?: string
-    ): { rootData: GeoGraphData; updatedGroup: GeoGroupDef; nextStack: GroupEditFrame[] } | null => {
+      opts: { overrideName?: string; overrideGroup?: GeoGroupDef } = {}
+    ): {
+      rootData: GeoGraphData;
+      updatedGroup: GeoGroupDef;
+      modifiedGroups: GeoGroupDef[];
+      nextStack: GroupEditFrame[];
+    } | null => {
       const curStack = groupEditStackRef.current;
       if (curStack.length === 0) return null;
       const top = curStack[curStack.length - 1];
+      const baseGroup = opts.overrideGroup ?? top.group;
       const innerNodes = nextNodes.filter((n) => n.id !== SUB_IN_ID && n.id !== SUB_OUT_ID);
       const innerEdges = nextEdges.filter((e) => e.source !== SUB_IN_ID && e.target !== SUB_OUT_ID);
       const aliveIds = new Set(innerNodes.map((n) => n.id));
 
-      const nextInputs = top.group.inputs.map((gi) => {
-        const edge = nextEdges.find(
+      const nextInputs: GeoGroupInputPort[] = baseGroup.inputs.map((gi) => {
+        const matched = nextEdges.filter(
           (e) => e.source === SUB_IN_ID && e.sourceHandle === gi.id && aliveIds.has(e.target)
         );
-        if (edge) return { ...gi, nodeId: edge.target, port: edge.targetHandle || gi.port };
-        return gi;
+        const targets = matched.map((e) => ({ nodeId: e.target, port: e.targetHandle || '' }));
+        return {
+          ...gi,
+          nodeId: targets[0]?.nodeId || '',
+          port: targets[0]?.port || '',
+          targets,
+        };
       });
-      const nextOutputs = top.group.outputs.map((go) => {
+      const nextOutputs: GeoGroupOutputPort[] = baseGroup.outputs.map((go) => {
         const edge = nextEdges.find(
           (e) => e.target === SUB_OUT_ID && e.targetHandle === go.id && aliveIds.has(e.source)
         );
-        if (edge) return { ...go, nodeId: edge.source, port: edge.sourceHandle || go.port };
-        return go;
+        return {
+          ...go,
+          nodeId: edge?.source || '',
+          port: edge?.sourceHandle || '',
+        };
       });
 
       const updatedGroup: GeoGroupDef = {
-        ...top.group,
-        name: overrideName !== undefined ? overrideName : top.group.name,
+        ...baseGroup,
+        name: opts.overrideName !== undefined ? opts.overrideName : baseGroup.name,
         nodes: toGraphNodes(innerNodes),
         edges: toGraphEdges(innerEdges),
         inputs: nextInputs,
@@ -446,13 +479,16 @@ const StudioNodeGraphInner: React.FC = () => {
       };
 
       const nextStack = curStack.map((f) => ({ ...f }));
+      const modifiedGroups: GeoGroupDef[] = [updatedGroup];
       let childGroup: GeoGroupDef = updatedGroup;
       let childNodeId = top.groupNodeId;
 
       for (let i = nextStack.length - 1; i >= 0; i--) {
         const frame = nextStack[i];
+        const affectedNodeIds = new Set<string>();
         const updatedParents = frame.parentNodes.map((n) => {
           if (n.id === childNodeId || (n.data.nodeType === 'geo_group' && n.data.group?.id === childGroup.id)) {
+            affectedNodeIds.add(n.id);
             return {
               ...n,
               data: {
@@ -464,17 +500,68 @@ const StudioNodeGraphInner: React.FC = () => {
           }
           return n;
         });
+
+        const validInIds = new Set(childGroup.inputs.map((p) => p.id));
+        const validOutIds = new Set(childGroup.outputs.map((p) => p.id));
+        const prunedParentEdges = frame.parentEdges.filter((e) => {
+          if (affectedNodeIds.has(e.target) && e.targetHandle && !validInIds.has(e.targetHandle)) {
+            return false;
+          }
+          if (affectedNodeIds.has(e.source) && e.sourceHandle && !validOutIds.has(e.sourceHandle)) {
+            return false;
+          }
+          return true;
+        });
+
         frame.parentNodes = updatedParents;
+        frame.parentEdges = prunedParentEdges;
         if (i === nextStack.length - 1) {
           frame.group = updatedGroup;
         }
         if (i > 0) {
           const prevFrame = nextStack[i - 1];
-          const prevInner = updatedParents.filter((n) => n.id !== SUB_IN_ID && n.id !== SUB_OUT_ID);
-          childGroup = {
-            ...frame.group,
-            nodes: toGraphNodes(prevInner),
+          const prevInnerNodes = updatedParents.filter((n) => n.id !== SUB_IN_ID && n.id !== SUB_OUT_ID);
+          const prevInnerEdges = prunedParentEdges.filter(
+            (e) => e.source !== SUB_IN_ID && e.target !== SUB_OUT_ID
+          );
+          const prevAliveIds = new Set(prevInnerNodes.map((n) => n.id));
+          const prevInputs: GeoGroupInputPort[] = prevFrame.group.inputs.map((gi) => {
+            const matched = prunedParentEdges.filter(
+              (e) => e.source === SUB_IN_ID && e.sourceHandle === gi.id && prevAliveIds.has(e.target)
+            );
+            const targets = matched.map((e) => ({ nodeId: e.target, port: e.targetHandle || '' }));
+            return {
+              ...gi,
+              nodeId: targets[0]?.nodeId || '',
+              port: targets[0]?.port || '',
+              targets,
+            };
+          });
+          const prevOutputs: GeoGroupOutputPort[] = prevFrame.group.outputs.map((go) => {
+            const edge = prunedParentEdges.find(
+              (e) => e.target === SUB_OUT_ID && e.targetHandle === go.id && prevAliveIds.has(e.source)
+            );
+            return {
+              ...go,
+              nodeId: edge?.source || '',
+              port: edge?.sourceHandle || '',
+            };
+          });
+          const nextPrevGroup: GeoGroupDef = {
+            ...prevFrame.group,
+            nodes: toGraphNodes(prevInnerNodes),
+            edges: toGraphEdges(prevInnerEdges),
+            inputs: prevInputs,
+            outputs: prevOutputs,
           };
+          prevFrame.group = nextPrevGroup;
+          frame.parentNodes = updatedParents.map((n) =>
+            n.id === SUB_IN_ID || n.id === SUB_OUT_ID
+              ? { ...n, data: { ...n.data, group: JSON.parse(JSON.stringify(nextPrevGroup)) } }
+              : n
+          );
+          modifiedGroups.push(nextPrevGroup);
+          childGroup = nextPrevGroup;
           childNodeId = prevFrame.groupNodeId;
         }
       }
@@ -491,7 +578,7 @@ const StudioNodeGraphInner: React.FC = () => {
         exposedInputs: rootFrame.parentExposed,
         pinnedParams: rootFrame.parentPinned,
       };
-      return { rootData, updatedGroup, nextStack };
+      return { rootData, updatedGroup, modifiedGroups, nextStack };
     },
     []
   );
@@ -510,9 +597,9 @@ const StudioNodeGraphInner: React.FC = () => {
       if (groupEditStackRef.current.length > 0) {
         const spliced = spliceSubgraphToRoot(nextNodes, styled);
         if (!spliced) return;
-        const { rootData, updatedGroup } = spliced;
+        const { rootData, modifiedGroups } = spliced;
         const pushSub = () => {
-          saveGeoGroupToLibrary(updatedGroup);
+          for (const g of modifiedGroups) saveGeoGroupToLibrary(g);
           if (P.mode !== 'nodes' || opts.forcePromote) {
             promoteActiveAssetToModularGraph(rootData);
           } else {
@@ -556,6 +643,54 @@ const StudioNodeGraphInner: React.FC = () => {
       } else {
         push();
       }
+    },
+    [spliceSubgraphToRoot]
+  );
+
+  const applyActiveGroupPortChange = useCallback(
+    (
+      nextGroup: GeoGroupDef,
+      edgeTransform?: (edges: Edge[], nodes: GeoFlowNode[]) => Edge[]
+    ) => {
+      if (groupEditStackRef.current.length === 0) return;
+      const syncedNodes = nodesRef.current.map((n) =>
+        n.id === SUB_IN_ID || n.id === SUB_OUT_ID
+          ? { ...n, data: { ...n.data, group: JSON.parse(JSON.stringify(nextGroup)) } }
+          : n
+      );
+      const inMap = new Map(nextGroup.inputs.map((p) => [p.id, p]));
+      const outMap = new Map(nextGroup.outputs.map((p) => [p.id, p]));
+      const nodeById = new Map(syncedNodes.map((n) => [n.id, n]));
+
+      let nextEdges = edgesRef.current.filter((e) => {
+        if (e.source === SUB_IN_ID) {
+          const gi = e.sourceHandle ? inMap.get(e.sourceHandle) : undefined;
+          if (!gi) return false;
+          const tn = nodeById.get(e.target);
+          const tDef = tn ? getGeoNodeDef(tn.data) : undefined;
+          const tp = tDef?.inputs.find((p) => p.id === e.targetHandle);
+          if (tp && !areSocketTypesCompatible(gi.type, tp.type)) return false;
+        }
+        if (e.target === SUB_OUT_ID) {
+          const go = e.targetHandle ? outMap.get(e.targetHandle) : undefined;
+          if (!go) return false;
+          const sn = nodeById.get(e.source);
+          const sDef = sn ? getGeoNodeDef(sn.data) : undefined;
+          const sp = sDef?.outputs.find((p) => p.id === e.sourceHandle);
+          if (sp && !areSocketTypesCompatible(sp.type, go.type)) return false;
+        }
+        return true;
+      });
+      if (edgeTransform) {
+        nextEdges = edgeTransform(nextEdges, syncedNodes);
+      }
+      const styled = styleEdges(nextEdges, syncedNodes, []);
+      setNodes(syncedNodes);
+      setEdges(styled);
+      const spliced = spliceSubgraphToRoot(syncedNodes, styled, { overrideGroup: nextGroup });
+      if (!spliced) return;
+      for (const g of spliced.modifiedGroups) saveGeoGroupToLibrary(g);
+      setGeoGraph(spliced.rootData, { record: true, rebuild: true });
     },
     [spliceSubgraphToRoot]
   );
@@ -634,7 +769,7 @@ const StudioNodeGraphInner: React.FC = () => {
           if (groupEditStackRef.current.length > 0) {
             const spliced = spliceSubgraphToRoot(next, edgesRef.current);
             if (spliced) {
-              saveGeoGroupToLibrary(spliced.updatedGroup);
+              for (const g of spliced.modifiedGroups) saveGeoGroupToLibrary(g);
               setGeoGraph(spliced.rootData, { record: false, rebuild: false, silent: true });
             }
           } else {
@@ -705,6 +840,23 @@ const StudioNodeGraphInner: React.FC = () => {
     (conn: Edge | Connection) => {
       if (!conn.source || !conn.target) return false;
       if (wouldCreateCycle(edgesRef.current, conn.source, conn.target)) return false;
+      if (conn.source === SUB_IN_ID && conn.sourceHandle === SUBGRAPH_NEW_PORT_HANDLE) {
+        return (
+          conn.target !== SUB_OUT_ID &&
+          conn.target !== SUB_IN_ID &&
+          Boolean(getPortType(conn.target, conn.targetHandle, 'target'))
+        );
+      }
+      if (conn.target === SUB_OUT_ID && conn.targetHandle === SUBGRAPH_NEW_PORT_HANDLE) {
+        return (
+          conn.source !== SUB_IN_ID &&
+          conn.source !== SUB_OUT_ID &&
+          Boolean(getPortType(conn.source, conn.sourceHandle, 'source'))
+        );
+      }
+      if (conn.sourceHandle === SUBGRAPH_NEW_PORT_HANDLE || conn.targetHandle === SUBGRAPH_NEW_PORT_HANDLE) {
+        return false;
+      }
       const st = getPortType(conn.source, conn.sourceHandle, 'source');
       const dt = getPortType(conn.target, conn.targetHandle, 'target');
       if (!st || !dt) return false;
@@ -716,6 +868,68 @@ const StudioNodeGraphInner: React.FC = () => {
   const onConnect = useCallback(
     (conn: Connection) => {
       if (!conn.source || !conn.target) return;
+      const stack = groupEditStackRef.current;
+      // Drag-to-expose new Group Input
+      if (stack.length > 0 && conn.source === SUB_IN_ID && conn.sourceHandle === SUBGRAPH_NEW_PORT_HANDLE) {
+        const top = stack[stack.length - 1];
+        const tNode = nodesRef.current.find((n) => n.id === conn.target);
+        const tDef = tNode ? getGeoNodeDef(tNode.data) : undefined;
+        const tPort = tDef?.inputs.find((p) => p.id === conn.targetHandle);
+        if (!tPort) return;
+        const { group: nextGrp, portId } = addGeoGroupPort(top.group, 'input', {
+          label: tPort.label,
+          type: tPort.type,
+          nodeId: conn.target,
+          port: conn.targetHandle || '',
+          default: tPort.default,
+          min: tPort.min,
+          max: tPort.max,
+          step: tPort.step,
+        });
+        applyActiveGroupPortChange(nextGrp, (curEdges) => {
+          const filtered = tPort.multi
+            ? curEdges
+            : curEdges.filter((e) => !(e.target === conn.target && e.targetHandle === conn.targetHandle));
+          return addEdge(
+            {
+              id: `__sin_${portId}_${Date.now().toString(36)}`,
+              source: SUB_IN_ID,
+              sourceHandle: portId,
+              target: conn.target!,
+              targetHandle: conn.targetHandle ?? null,
+            },
+            filtered
+          );
+        });
+        return;
+      }
+      // Drag-to-expose new Group Output
+      if (stack.length > 0 && conn.target === SUB_OUT_ID && conn.targetHandle === SUBGRAPH_NEW_PORT_HANDLE) {
+        const top = stack[stack.length - 1];
+        const sNode = nodesRef.current.find((n) => n.id === conn.source);
+        const sDef = sNode ? getGeoNodeDef(sNode.data) : undefined;
+        const sPort = sDef?.outputs.find((p) => p.id === conn.sourceHandle);
+        if (!sPort) return;
+        const { group: nextGrp, portId } = addGeoGroupPort(top.group, 'output', {
+          label: sPort.label,
+          type: sPort.type,
+          nodeId: conn.source,
+          port: conn.sourceHandle || '',
+        });
+        applyActiveGroupPortChange(nextGrp, (curEdges) =>
+          addEdge(
+            {
+              id: `__sout_${portId}_${Date.now().toString(36)}`,
+              source: conn.source!,
+              sourceHandle: conn.sourceHandle ?? null,
+              target: SUB_OUT_ID,
+              targetHandle: portId,
+            },
+            curEdges
+          )
+        );
+        return;
+      }
       const tNode = nodesRef.current.find((n) => n.id === conn.target);
       const tDef = tNode ? getGeoNodeDef(tNode.data) : undefined;
       const tPort = tDef?.inputs.find((p) => p.id === conn.targetHandle);
@@ -733,7 +947,7 @@ const StudioNodeGraphInner: React.FC = () => {
       );
       commitGraph(nodesRef.current, nextEdges);
     },
-    [commitGraph]
+    [applyActiveGroupPortChange, commitGraph]
   );
 
   const onConnectStart: OnConnectStart = useCallback(
@@ -885,6 +1099,7 @@ const StudioNodeGraphInner: React.FC = () => {
       setNodes(targetFrame.parentNodes);
       setEdges(styleEdges(targetFrame.parentEdges, targetFrame.parentNodes, targetFrame.parentExposed));
       if (safeLevel === 0) {
+        setPortEditorOpen(false);
         setExposedInputs(targetFrame.parentExposed);
         setPinnedParams(targetFrame.parentPinned);
       }
@@ -902,10 +1117,79 @@ const StudioNodeGraphInner: React.FC = () => {
   const handleRenameActiveGroup = useCallback(
     (nextName: string) => {
       if (groupEditStackRef.current.length === 0) return;
-      const spliced = spliceSubgraphToRoot(nodesRef.current, edgesRef.current, nextName);
+      const spliced = spliceSubgraphToRoot(nodesRef.current, edgesRef.current, { overrideName: nextName });
       if (!spliced) return;
-      saveGeoGroupToLibrary(spliced.updatedGroup);
+      for (const g of spliced.modifiedGroups) saveGeoGroupToLibrary(g);
       setGeoGraph(spliced.rootData, { record: false, rebuild: false, silent: true });
+    },
+    [spliceSubgraphToRoot]
+  );
+
+  const handlePromotePortToParent = useCallback(
+    (dir: 'input' | 'output', portId: string) => {
+      const stack = groupEditStackRef.current;
+      if (stack.length < 2) return;
+      const topIdx = stack.length - 1;
+      const top = stack[topIdx];
+      const parentFrame = stack[topIdx - 1];
+      const portObj =
+        dir === 'input'
+          ? top.group.inputs.find((p) => p.id === portId)
+          : top.group.outputs.find((p) => p.id === portId);
+      if (!portObj) return;
+
+      const { group: nextParentGroup, portId: parentPortId } = addGeoGroupPort(parentFrame.group, dir, {
+        label: portObj.label,
+        type: portObj.type,
+        nodeId: top.groupNodeId,
+        port: portObj.id,
+        ...(dir === 'input'
+          ? {
+              default: (portObj as GeoGroupInputPort).default,
+              min: (portObj as GeoGroupInputPort).min,
+              max: (portObj as GeoGroupInputPort).max,
+              step: (portObj as GeoGroupInputPort).step,
+            }
+          : {}),
+      });
+
+      const nextStack = stack.map((f) => ({ ...f }));
+      nextStack[topIdx - 1] = { ...nextStack[topIdx - 1], group: nextParentGroup };
+      const clonedParentGrp = JSON.parse(JSON.stringify(nextParentGroup));
+      const updatedTopParentNodes = nextStack[topIdx].parentNodes.map((n) =>
+        n.id === SUB_IN_ID || n.id === SUB_OUT_ID
+          ? { ...n, data: { ...n.data, group: JSON.parse(JSON.stringify(clonedParentGrp)) } }
+          : n
+      );
+      const bridgeEdge: Edge =
+        dir === 'input'
+          ? {
+              id: `__sin_${parentPortId}_${Date.now().toString(36)}`,
+              source: SUB_IN_ID,
+              sourceHandle: parentPortId,
+              target: top.groupNodeId,
+              targetHandle: portObj.id,
+            }
+          : {
+              id: `__sout_${parentPortId}_${Date.now().toString(36)}`,
+              source: top.groupNodeId,
+              sourceHandle: portObj.id,
+              target: SUB_OUT_ID,
+              targetHandle: parentPortId,
+            };
+      nextStack[topIdx] = {
+        ...nextStack[topIdx],
+        parentNodes: updatedTopParentNodes,
+        parentEdges: [...nextStack[topIdx].parentEdges, bridgeEdge],
+      };
+      groupEditStackRef.current = nextStack;
+      setGroupEditStack(nextStack);
+
+      const spliced = spliceSubgraphToRoot(nodesRef.current, edgesRef.current);
+      if (!spliced) return;
+      for (const g of spliced.modifiedGroups) saveGeoGroupToLibrary(g);
+      setGeoGraph(spliced.rootData, { record: true, rebuild: true });
+      showInfo(`Exposed "${portObj.label}" on ${nextParentGroup.name}`, 2200);
     },
     [spliceSubgraphToRoot]
   );
@@ -942,6 +1226,9 @@ const StudioNodeGraphInner: React.FC = () => {
       onEnterGroup(nodeId: string) {
         handleEnterGroup(nodeId);
       },
+      onTogglePortEditor() {
+        setPortEditorOpen((v) => !v);
+      },
     }),
     [commitGraph, handleEnterGroup]
   );
@@ -951,6 +1238,10 @@ const StudioNodeGraphInner: React.FC = () => {
     const onInsertGroup = (e: Event) => {
       const grpId = (e as CustomEvent<{ groupId?: string }>).detail?.groupId;
       if (!grpId) return;
+      if (groupEditStackRef.current.some((f) => f.group.id === grpId)) {
+        showInfo('Cannot nest a group inside itself.', 2200);
+        return;
+      }
       const grp = loadGeoGroupLibrary(lib.projectId || 'default').find((g) => g.id === grpId);
       if (!grp) return;
       const wrap = wrapRef.current;
@@ -1153,7 +1444,9 @@ const StudioNodeGraphInner: React.FC = () => {
   const filteredGroups = useMemo(() => {
     const q = addSearch.trim().toLowerCase();
     const pending = addMenu?.pendingConn;
+    const ancestorIds = new Set(groupEditStack.map((f) => f.group.id));
     return groupLib.filter((g) => {
+      if (ancestorIds.has(g.id)) return false;
       if (addCat !== 'All' && addCat !== 'Output') return false;
       if (pending) {
         const compatible =
@@ -1165,7 +1458,7 @@ const StudioNodeGraphInner: React.FC = () => {
       if (!q) return true;
       return g.name.toLowerCase().includes(q);
     });
-  }, [groupLib, addSearch, addCat, addMenu]);
+  }, [groupLib, groupEditStack, addSearch, addCat, addMenu]);
 
   return (
     <div
@@ -1307,46 +1600,232 @@ const StudioNodeGraphInner: React.FC = () => {
         )}
       </div>
 
-      {groupEditStack.length > 0 && (
-        <div className="studio-node-crumbs" role="navigation" aria-label="Subgraph breadcrumb">
-          <button type="button" className="studio-crumb-btn" onClick={() => handleExitToLevel(0)}>
-            Root
-          </button>
-          {groupEditStack.map((frame, i) => {
-            const isLast = i === groupEditStack.length - 1;
+      {groupEditStack.length > 0 && (() => {
+        const activeFrame = groupEditStack[groupEditStack.length - 1];
+        const activeGrp = activeFrame.group;
+        const parentName =
+          groupEditStack.length >= 2 ? groupEditStack[groupEditStack.length - 2].group.name : '';
+        const renderDefaultControl = (p: GeoGroupInputPort) => {
+          if (p.type === 'float' || p.type === 'int') {
+            const isInt = p.type === 'int';
+            const val = p.default ?? defaultValueForSocketType(p.type);
             return (
-              <React.Fragment key={`${frame.groupNodeId}_${i}`}>
-                <span className="studio-crumb-sep">›</span>
-                {isLast ? (
-                  <input
-                    type="text"
-                    className="studio-crumb-name"
-                    aria-label="Edit active group name"
-                    value={frame.group.name}
-                    onChange={(e) => handleRenameActiveGroup(e.target.value)}
-                  />
-                ) : (
-                  <button
-                    type="button"
-                    className="studio-crumb-btn"
-                    onClick={() => handleExitToLevel(i + 1)}
-                  >
-                    {frame.group.name}
-                  </button>
-                )}
-              </React.Fragment>
+              <input
+                type="number"
+                className="studio-port-def"
+                aria-label={`${p.label} default`}
+                step={p.step ?? (isInt ? 1 : 0.1)}
+                value={Number.isFinite(Number(val)) ? val : 0}
+                onChange={(e) => {
+                  const raw = e.target.value === '' ? 0 : Number(e.target.value);
+                  const next = isInt ? Math.round(raw) : raw;
+                  applyActiveGroupPortChange(updateGeoGroupPort(activeGrp, 'input', p.id, { default: next }));
+                }}
+              />
             );
-          })}
-          <div className="grow" />
-          <button
-            type="button"
-            className="btn sm"
-            onClick={() => handleExitToLevel(groupEditStack.length - 1)}
-          >
-            ← Done
-          </button>
-        </div>
-      )}
+          }
+          if (p.type === 'bool') {
+            return (
+              <input
+                type="checkbox"
+                className="studio-port-def-bool"
+                aria-label={`${p.label} default`}
+                checked={Boolean(p.default)}
+                onChange={(e) =>
+                  applyActiveGroupPortChange(
+                    updateGeoGroupPort(activeGrp, 'input', p.id, { default: e.target.checked })
+                  )
+                }
+              />
+            );
+          }
+          if (p.type === 'color') {
+            const val = typeof p.default === 'string' && p.default.startsWith('#') ? p.default : '#88aa66';
+            return (
+              <input
+                type="color"
+                className="studio-port-def-color"
+                aria-label={`${p.label} default color`}
+                value={val}
+                onChange={(e) =>
+                  applyActiveGroupPortChange(
+                    updateGeoGroupPort(activeGrp, 'input', p.id, { default: e.target.value })
+                  )
+                }
+              />
+            );
+          }
+          return null;
+        };
+        const renderPortList = (dir: 'input' | 'output') => {
+          const list = dir === 'input' ? activeGrp.inputs : activeGrp.outputs;
+          return (
+            <div className="studio-port-col">
+              <div className="studio-port-col-hdr">
+                <span>{dir === 'input' ? `Inputs (${list.length})` : `Outputs (${list.length})`}</span>
+                <button
+                  type="button"
+                  className="btn sm ghost"
+                  onClick={() => {
+                    const { group: nextGrp } = addGeoGroupPort(activeGrp, dir, {
+                      type: 'float',
+                    });
+                    applyActiveGroupPortChange(nextGrp);
+                  }}
+                >
+                  {dir === 'input' ? '+ Input' : '+ Output'}
+                </button>
+              </div>
+              {list.length === 0 ? (
+                <div className="studio-port-empty">
+                  No {dir === 'input' ? 'inputs' : 'outputs'} exposed yet.
+                </div>
+              ) : (
+                list.map((p, idx) => (
+                  <div key={p.id} className="studio-port-row">
+                    <span
+                      className="studio-port-dot"
+                      style={{ background: SOCKET_COLORS[p.type] || '#A1A1AA' }}
+                    />
+                    <input
+                      type="text"
+                      className="studio-port-name"
+                      aria-label="Port name"
+                      value={p.label}
+                      onChange={(e) =>
+                        applyActiveGroupPortChange(
+                          updateGeoGroupPort(activeGrp, dir, p.id, { label: e.target.value })
+                        )
+                      }
+                    />
+                    <select
+                      className="studio-port-type"
+                      aria-label="Port type"
+                      value={p.type}
+                      onChange={(e) =>
+                        applyActiveGroupPortChange(
+                          updateGeoGroupPort(activeGrp, dir, p.id, {
+                            type: e.target.value as GeoSocketType,
+                          })
+                        )
+                      }
+                    >
+                      {GEO_SOCKET_TYPES.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                    {dir === 'input' && renderDefaultControl(p as GeoGroupInputPort)}
+                    <button
+                      type="button"
+                      className="studio-port-icon"
+                      disabled={idx === 0}
+                      title="Move port up"
+                      aria-label="Move port up"
+                      onClick={() =>
+                        applyActiveGroupPortChange(reorderGeoGroupPort(activeGrp, dir, p.id, -1))
+                      }
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      className="studio-port-icon"
+                      disabled={idx === list.length - 1}
+                      title="Move port down"
+                      aria-label="Move port down"
+                      onClick={() =>
+                        applyActiveGroupPortChange(reorderGeoGroupPort(activeGrp, dir, p.id, 1))
+                      }
+                    >
+                      ↓
+                    </button>
+                    {groupEditStack.length >= 2 && (
+                      <button
+                        type="button"
+                        className="studio-port-icon promote"
+                        title={`Expose on ${parentName}`}
+                        aria-label={`Expose ${p.label} on ${parentName}`}
+                        onClick={() => handlePromotePortToParent(dir, p.id)}
+                      >
+                        ↑ Parent
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="studio-port-icon danger"
+                      title="Delete port"
+                      aria-label="Delete port"
+                      onClick={() =>
+                        applyActiveGroupPortChange(removeGeoGroupPort(activeGrp, dir, p.id))
+                      }
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          );
+        };
+        return (
+          <>
+            <div className="studio-node-crumbs" role="navigation" aria-label="Subgraph breadcrumb">
+              <button type="button" className="studio-crumb-btn" onClick={() => handleExitToLevel(0)}>
+                Root
+              </button>
+              {groupEditStack.map((frame, i) => {
+                const isLast = i === groupEditStack.length - 1;
+                return (
+                  <React.Fragment key={`${frame.groupNodeId}_${i}`}>
+                    <span className="studio-crumb-sep">›</span>
+                    {isLast ? (
+                      <input
+                        type="text"
+                        className="studio-crumb-name"
+                        aria-label="Edit active group name"
+                        value={frame.group.name}
+                        onChange={(e) => handleRenameActiveGroup(e.target.value)}
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        className="studio-crumb-btn"
+                        onClick={() => handleExitToLevel(i + 1)}
+                      >
+                        {frame.group.name}
+                      </button>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+              <div className="grow" />
+              <button
+                type="button"
+                className={`btn sm ghost studio-crumb-ports-btn${portEditorOpen ? ' on' : ''}`}
+                aria-expanded={portEditorOpen}
+                onClick={() => setPortEditorOpen((v) => !v)}
+              >
+                Ports ({activeGrp.inputs.length}→{activeGrp.outputs.length})
+              </button>
+              <button
+                type="button"
+                className="btn sm"
+                onClick={() => handleExitToLevel(groupEditStack.length - 1)}
+              >
+                ← Done
+              </button>
+            </div>
+            {portEditorOpen && (
+              <div className="studio-port-drawer" aria-label="Subgraph port editor">
+                {renderPortList('input')}
+                {renderPortList('output')}
+              </div>
+            )}
+          </>
+        );
+      })()}
 
       <div
         className="studio-node-canvas"
@@ -1366,6 +1845,10 @@ const StudioNodeGraphInner: React.FC = () => {
           e.preventDefault();
           const flowPos = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
           if (grpId) {
+            if (groupEditStackRef.current.some((f) => f.group.id === grpId)) {
+              showInfo('Cannot nest a group inside itself.', 2200);
+              return;
+            }
             const grp = loadGeoGroupLibrary(lib.projectId || 'default').find((g) => g.id === grpId);
             if (!grp) return;
             const created = createGeoNode('geo_group', flowPos, { group: grp, label: grp.name });

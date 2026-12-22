@@ -1,10 +1,11 @@
-import React, { memo, useContext } from 'react';
-import { Handle, Position, useReactFlow, type Node, type NodeProps } from '@xyflow/react';
+import React, { memo, useContext, useEffect } from 'react';
+import { Handle, Position, useReactFlow, useUpdateNodeInternals, type Node, type NodeProps } from '@xyflow/react';
 import {
   GEO_CATEGORY_COLORS,
   getGeoNodeDef,
   loadGeoGroupLibrary,
   SOCKET_COLORS,
+  SUBGRAPH_NEW_PORT_HANDLE,
   type GeoExposedInput,
   type GeoGraphNodeData,
   type GeoNodeStats,
@@ -31,6 +32,7 @@ export interface GeoNodeActions {
   onPreviewNode: (nodeId: string) => void;
   onToggleMute: (nodeId: string) => void;
   onEnterGroup?: (nodeId: string) => void;
+  onTogglePortEditor?: () => void;
 }
 
 export const GeoNodeActionsContext = React.createContext<GeoNodeActions | null>(null);
@@ -104,25 +106,35 @@ const GeoGroupSelect: React.FC<{
 
 export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selected }) => {
   const { deleteElements } = useReactFlow();
+  const updateNodeInternals = useUpdateNodeInternals();
   const actions = useContext(GeoNodeActionsContext);
   const def = getGeoNodeDef(data);
-  if (!def) return null;
 
   const isOutput = data.nodeType === 'group_output';
   const isGroupInput = data.nodeType === 'group_input';
-  const isSubBoundary = data.nodeType === 'subgraph_in' || data.nodeType === 'subgraph_out';
-  const accent = GEO_CATEGORY_COLORS[def.category] || '#00D6A3';
-  const title = data.label || def.label;
-  const connectedSet = new Set(data.connectedInputs || []);
+  const isSubIn = data.nodeType === 'subgraph_in';
+  const isSubOut = data.nodeType === 'subgraph_out';
+  const isSubBoundary = isSubIn || isSubOut;
 
-  const inputs: GeoPortDef[] = def.inputs;
+  const inputs: GeoPortDef[] = def?.inputs || [];
   const outputs: GeoPortDef[] = isGroupInput
     ? (data.exposedInputs || []).map((inp) => ({
         id: inp.id,
         label: inp.label,
         type: inp.type,
       }))
-    : def.outputs;
+    : def?.outputs || [];
+
+  const portSignature = `${inputs.map((p) => `${p.id}:${p.type}`).join(',')}|${outputs.map((p) => `${p.id}:${p.type}`).join(',')}|${data.nodeType}`;
+  useEffect(() => {
+    updateNodeInternals(id);
+  }, [id, portSignature, updateNodeInternals]);
+
+  if (!def) return null;
+
+  const accent = GEO_CATEGORY_COLORS[def.category] || '#00D6A3';
+  const title = data.label || def.label;
+  const connectedSet = new Set(data.connectedInputs || []);
 
   const canPreview =
     !isSubBoundary &&
@@ -374,7 +386,7 @@ export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selec
   };
 
   const renderPortInline = (port: GeoPortDef) => {
-    if (connectedSet.has(port.id) || port.type === 'geometry' || port.type === 'material' || port.type === 'texture') {
+    if (isSubOut || connectedSet.has(port.id) || port.type === 'geometry' || port.type === 'material' || port.type === 'texture') {
       return null;
     }
     const raw = data.params?.[port.id] ?? port.default;
@@ -532,7 +544,37 @@ export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selec
             </span>
           </div>
         )}
-        {outputs.length > 0 && (
+        {isSubIn && (
+          <div className="geo-node-action-row nodrag nopan">
+            <button
+              type="button"
+              className="geo-node-action-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                actions?.onTogglePortEditor?.();
+              }}
+            >
+              Edit Ports
+            </button>
+            <span className="geo-node-badge-sm">{outputs.length} in</span>
+          </div>
+        )}
+        {isSubOut && (
+          <div className="geo-node-action-row nodrag nopan">
+            <button
+              type="button"
+              className="geo-node-action-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                actions?.onTogglePortEditor?.();
+              }}
+            >
+              Edit Ports
+            </button>
+            <span className="geo-node-badge-sm">{inputs.length} out</span>
+          </div>
+        )}
+        {(outputs.length > 0 || isSubIn) && (
           <div className="geo-node-outputs">
             {outputs.map((port) => {
               const color = SOCKET_COLORS[port.type] || '#A1A1AA';
@@ -551,6 +593,18 @@ export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selec
                 </div>
               );
             })}
+            {isSubIn && (
+              <div className="geo-port-row out virtual-port">
+                <span className="geo-port-lbl">+ New Input</span>
+                <Handle
+                  type="source"
+                  position={Position.Right}
+                  id={SUBGRAPH_NEW_PORT_HANDLE}
+                  className="geo-handle virtual"
+                  title="Drag to any node input to expose a new Group Input"
+                />
+              </div>
+            )}
           </div>
         )}
 
@@ -562,7 +616,7 @@ export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selec
           </div>
         )}
 
-        {inputs.length > 0 && (
+        {(inputs.length > 0 || isSubOut) && (
           <div className="geo-node-inputs">
             {inputs.map((port) => {
               const color = SOCKET_COLORS[port.type] || '#A1A1AA';
@@ -587,6 +641,18 @@ export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selec
                 </div>
               );
             })}
+            {isSubOut && (
+              <div className="geo-port-row in virtual-port">
+                <Handle
+                  type="target"
+                  position={Position.Left}
+                  id={SUBGRAPH_NEW_PORT_HANDLE}
+                  className="geo-handle virtual"
+                  title="Drag from any node output to expose a new Group Output"
+                />
+                <span className="geo-port-lbl">+ New Output</span>
+              </div>
+            )}
           </div>
         )}
 
