@@ -30,6 +30,7 @@ const STYLE_OPTS: GeoParamOption[] = [
 export const GEO_CATEGORIES: GeoNodeCategory[] = [
   'jForge',
   'Texture',
+  'Tex Filter',
   'Primitive',
   'Geometry',
   'Curve',
@@ -42,6 +43,7 @@ export const GEO_CATEGORIES: GeoNodeCategory[] = [
 export const GEO_CATEGORY_COLORS: Record<GeoNodeCategory, string> = {
   jForge: '#5FD38D',
   Texture: '#F59E42',
+  'Tex Filter': '#E07A5F',
   Primitive: '#6BC2F3',
   Geometry: '#00D6A3',
   Curve: '#4FD1C5',
@@ -355,6 +357,90 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
       { key: 'topAmt', label: 'Top Amount', type: 'range', min: 0, max: 1, step: 0.05, default: 0, inspectorOnly: true },
       { key: 'edgeWear', label: 'Edge Wear', type: 'range', min: 0, max: 1, step: 0.05, default: 0, inspectorOnly: true },
       { key: 'roughness', label: 'Roughness', type: 'range', min: 0, max: 1, step: 0.02, default: 0.88, inspectorOnly: true },
+    ],
+  },
+  branch_sketch: {
+    type: 'branch_sketch',
+    label: 'Branch Sketch',
+    category: 'jForge',
+    description: 'Hand-drawn branch skeleton (click Draw Branches to sketch trunk & limbs)',
+    inputs: [
+      { id: 'seed', label: 'Seed', type: 'int', default: 1, min: 0, max: 9999, step: 1 },
+      { id: 'trunkRad', label: 'Trunk Rad', type: 'float', default: 0.18, min: 0.03, max: 1.2, step: 0.01 },
+      { id: 'age', label: 'Age', type: 'float', default: 1, min: 0.1, max: 1, step: 0.05 },
+    ],
+    outputs: [
+      { id: 'skeleton', label: 'Skeleton', type: 'skeleton' },
+      { id: 'curves', label: 'Curves', type: 'geometry' },
+    ],
+    params: [
+      { key: 'preset', label: 'Preset', type: 'select', options: TREE_PRESET_OPTS, default: TREE_PRESET_OPTS[0]?.value || 'Oak' },
+      { key: 'levels', label: 'Levels', type: 'int', min: 1, max: 3, step: 1, default: 2 },
+      { key: 'depthSwing', label: 'Depth Swing', type: 'range', min: 0, max: 1.5, step: 0.05, default: 0.5 },
+      { key: 'strokesJson', label: 'Strokes', type: 'string', default: '[]', inspectorOnly: true },
+    ],
+  },
+  draw_leaf: {
+    type: 'draw_leaf',
+    label: 'Draw Leaf',
+    category: 'jForge',
+    description: 'Hand-drawn leaf or blade texture & alpha-cutout material (click Draw Leaf)',
+    inputs: [],
+    outputs: [
+      { id: 'image', label: 'Image', type: 'image' },
+      { id: 'material', label: 'Material', type: 'material' },
+    ],
+    params: [
+      { key: 'alphaCut', label: 'Alpha Cut', type: 'range', min: 0, max: 0.95, step: 0.02, default: 0.45 },
+      { key: 'doubleSide', label: 'Double Side', type: 'bool', default: true },
+      {
+        key: 'filter',
+        label: 'Filter',
+        type: 'select',
+        options: [
+          { value: 'linear', label: 'Smooth' },
+          { value: 'nearest', label: 'Pixelated' },
+        ],
+        default: 'linear',
+      },
+      { key: 'imageDataUrl', label: 'Drawn PNG', type: 'string', default: '', inspectorOnly: true },
+    ],
+  },
+  sprite_atlas: {
+    type: 'sprite_atlas',
+    label: 'Sprite Atlas',
+    category: 'jForge',
+    description: 'Turn a wired 2D image or uploaded sprite sheet into an alpha-cutout foliage material',
+    inputs: [{ id: 'in', label: 'Image', type: 'image' }],
+    outputs: [
+      { id: 'image', label: 'Image', type: 'image' },
+      { id: 'material', label: 'Material', type: 'material' },
+    ],
+    params: [
+      { key: 'src', label: 'Image File', type: 'image_file', default: '' },
+      { key: 'alphaCut', label: 'Alpha Cut', type: 'range', min: 0, max: 0.95, step: 0.02, default: 0.45 },
+      { key: 'doubleSide', label: 'Double Side', type: 'bool', default: true },
+      {
+        key: 'filter',
+        label: 'Filter',
+        type: 'select',
+        options: [
+          { value: 'linear', label: 'Smooth' },
+          { value: 'nearest', label: 'Pixelated' },
+        ],
+        default: 'linear',
+      },
+      {
+        key: 'res',
+        label: 'Resolution',
+        type: 'select',
+        options: [
+          { value: '128', label: '128 px' },
+          { value: '256', label: '256 px' },
+          { value: '512', label: '512 px' },
+        ],
+        default: '256',
+      },
     ],
   },
   jforge_asset: {

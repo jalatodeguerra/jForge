@@ -138,6 +138,7 @@ export interface GeoImageValue {
 export type GeoNodeCategory =
   | 'jForge'
   | 'Texture'
+  | 'Tex Filter'
   | 'Primitive'
   | 'Geometry'
   | 'Curve'
@@ -170,6 +171,7 @@ export type GeoParamType =
   | 'gradient'
   | 'asset'
   | 'texture'
+  | 'image_file'
   | 'group_select';
 
 export interface GeoParamOption {

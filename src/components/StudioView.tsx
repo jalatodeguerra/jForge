@@ -97,6 +97,7 @@ import type { ArrangeMode, Atlas, CamAngle, CamProj, EnvName, Piece, ScatterCam 
 import { useForgeStore, type StudioViewLayout } from '../store/useForgeStore';
 import { Inspector } from './Inspector';
 import { StudioNodeGraph } from './StudioNodeGraph';
+import { updateGraphNodeParam } from './StudioNodeInspector';
 import { StudioSidebar } from './StudioSidebar';
 
 const PieceThumb: React.FC<{ atlas: Atlas; piece: Piece }> = ({ atlas, piece }) => {
@@ -132,6 +133,8 @@ export const StudioView: React.FC = () => {
   const setScreen = useForgeStore((s) => s.setScreen);
   const studioViewLayout = useForgeStore((s) => s.studioViewLayout);
   const setStudioViewLayout = useForgeStore((s) => s.setStudioViewLayout);
+  const activeNodeEditor = useForgeStore((s) => s.activeNodeEditor);
+  const setActiveNodeEditor = useForgeStore((s) => s.setActiveNodeEditor);
 
   const viewRef = useRef<HTMLDivElement>(null);
   const centerRef = useRef<HTMLDivElement>(null);
@@ -741,6 +744,37 @@ export const StudioView: React.FC = () => {
 
       {sketchOpen && <SketchDialog onClose={() => setSketchOpen(false)} />}
       {leafDrawOpen && <LeafDrawDialog onClose={() => setLeafDrawOpen(false)} />}
+      {activeNodeEditor && P.mode === 'nodes' && P.geoGraph && (() => {
+        const targetNode = P.geoGraph.nodes.find((n) => n.id === activeNodeEditor.nodeId);
+        if (!targetNode) return null;
+        if (activeNodeEditor.kind === 'sketch') {
+          let initialStrokes: number[][] = [];
+          try {
+            const parsed = JSON.parse(String(targetNode.data.params?.strokesJson || '[]'));
+            if (Array.isArray(parsed)) initialStrokes = parsed;
+          } catch {
+            initialStrokes = [];
+          }
+          return (
+            <SketchDialog
+              title={`Draw branches · ${targetNode.data.label || 'Branch Sketch'}`}
+              initialStrokes={initialStrokes}
+              onCommitStrokes={(next) =>
+                updateGraphNodeParam(P.geoGraph!, targetNode.id, 'strokesJson', JSON.stringify(next))
+              }
+              onClose={() => setActiveNodeEditor(null)}
+            />
+          );
+        }
+        return (
+          <LeafDrawDialog
+            onCommitImage={(dataUrl) =>
+              updateGraphNodeParam(P.geoGraph!, targetNode.id, 'imageDataUrl', dataUrl)
+            }
+            onClose={() => setActiveNodeEditor(null)}
+          />
+        );
+      })()}
       {godotOpen && <GodotDialog inGroup={inGroup} onClose={() => setGodotOpen(false)} />}
       {bridgesOpen && <BridgesDialog inGroup={inGroup} onClose={() => setBridgesOpen(false)} />}
       <main>

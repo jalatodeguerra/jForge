@@ -131,13 +131,53 @@ export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selec
         o.type === 'material'
     ) || data.nodeType === 'viewer';
 
+  const setActiveNodeEditor = useForgeStore((s) => s.setActiveNodeEditor);
+
   const renderInlineControl = (
     key: string,
     label: string,
-    type: 'range' | 'int' | 'bool' | 'select' | 'color' | 'vec3' | 'string' | 'curve' | 'gradient' | 'asset' | 'texture' | 'group_select',
+    type: 'range' | 'int' | 'bool' | 'select' | 'color' | 'vec3' | 'string' | 'curve' | 'gradient' | 'asset' | 'texture' | 'image_file' | 'group_select',
     val: any,
     meta: { min?: number; max?: number; step?: number; default?: any; options?: { value: string; label: string }[] } = {}
   ) => {
+    if (type === 'image_file') {
+      const hasImg = typeof val === 'string' && val.length > 0;
+      return (
+        <div key={key} className="tex-node-param-row">
+          <span className="tex-node-param-lbl">{label}</span>
+          <div className="geo-img-picker nodrag nopan">
+            <label className="btn sm ghost" style={{ padding: '2px 7px', fontSize: 11, cursor: 'pointer' }}>
+              {hasImg ? 'Replace…' : 'Load…'}
+              <input
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!f) return;
+                  const reader = new FileReader();
+                  reader.onload = () => actions?.onParamChange(id, key, String(reader.result || ''));
+                  reader.readAsDataURL(f);
+                }}
+              />
+            </label>
+            {hasImg && (
+              <button
+                type="button"
+                className="btn sm ghost"
+                style={{ padding: '2px 5px', fontSize: 11 }}
+                title="Clear image"
+                onClick={() => actions?.onParamChange(id, key, '')}
+              >
+                ×
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    }
+
     if (type === 'curve' || type === 'gradient') {
       const W = type === 'curve' ? TexCurveWidget : TexGradientWidget;
       return (
@@ -413,6 +453,45 @@ export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selec
         {data.thumbUrl && (
           <div className="geo-node-thumb">
             <img src={data.thumbUrl} alt="" />
+          </div>
+        )}
+        {data.nodeType === 'branch_sketch' && (
+          <div className="geo-node-action-row nodrag nopan">
+            <button
+              type="button"
+              className="geo-node-action-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveNodeEditor({ nodeId: id, kind: 'sketch' });
+              }}
+            >
+              Draw Branches…
+            </button>
+            <span className="geo-node-badge-sm">
+              {(() => {
+                try {
+                  const arr = JSON.parse(String(data.params?.strokesJson || '[]'));
+                  const n = Array.isArray(arr) ? arr.filter((s: any) => Array.isArray(s) && s.length >= 4).length : 0;
+                  return n === 0 ? 'Procedural' : `${n} stroke${n === 1 ? '' : 's'}`;
+                } catch {
+                  return 'Procedural';
+                }
+              })()}
+            </span>
+          </div>
+        )}
+        {data.nodeType === 'draw_leaf' && (
+          <div className="geo-node-action-row nodrag nopan">
+            <button
+              type="button"
+              className="geo-node-action-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveNodeEditor({ nodeId: id, kind: 'leaf' });
+              }}
+            >
+              Draw Leaf…
+            </button>
           </div>
         )}
         {outputs.length > 0 && (

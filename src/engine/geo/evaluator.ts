@@ -75,6 +75,7 @@ import {
   uvProjectGeoSet,
 } from './modelingOps';
 import {
+  buildImageMaterial,
   buildPbrMaterialNode,
   clearMixedTextureCache,
   composeMixedImage,
@@ -627,6 +628,83 @@ function evaluateNode(
           roughness: optNum('roughness'),
           material: mat,
         }),
+      };
+    }
+
+    case 'branch_sketch': {
+      const seed = intIn('seed', 1) + globalSeed;
+      const trunkRad = numIn('trunkRad', 0.18);
+      const age = numIn('age', 1);
+      let strokes: number[][] = [];
+      try {
+        const parsed = JSON.parse(String(p.strokesJson || '[]'));
+        if (Array.isArray(parsed)) {
+          strokes = parsed.filter((s) => Array.isArray(s) && s.length >= 4);
+        }
+      } catch {
+        strokes = [];
+      }
+      if (!resolvers) {
+        const curves = makeCurveLine([0, 0, 0], [0, 3.4, 0], 8);
+        const skeleton: GeoSkeletonValue = {
+          __skeleton: true,
+          treeData: null,
+          curves,
+          style: 'lowpoly',
+          preset: String(p.preset || 'Oak'),
+          seed,
+          patch: { trunkRad, age, levels: Number(p.levels ?? 2) },
+        };
+        return { skeleton, curves };
+      }
+      const res = resolvers.buildTreeSkeleton({
+        preset: p.preset,
+        seed,
+        lod,
+        trunkRad: isConnected('trunkRad') || p.trunkRad !== undefined ? trunkRad : undefined,
+        levels: Number.isFinite(Number(p.levels)) ? Number(p.levels) : undefined,
+        age: Math.max(0.1, Math.min(1, age)),
+        sketch: strokes.length > 0 ? strokes : undefined,
+        sketchDepth: Number(p.depthSwing ?? 0.5),
+      });
+      return { skeleton: res.skeleton, curves: res.curves };
+    }
+
+    case 'draw_leaf': {
+      const dataUrl = typeof p.imageDataUrl === 'string' ? p.imageDataUrl : '';
+      const img: GeoImageValue = dataUrl
+        ? composeMixedImage(node.id, 'image', { src: dataUrl, fit: 'contain', channel: 'rgb', repeat: 1 }, {}, 'out')
+        : composeMixedImage(node.id, 'leaf', { seed: 1 }, {}, 'out');
+      const alphaCut = Number.isFinite(Number(p.alphaCut)) ? Number(p.alphaCut) : 0.45;
+      const doubleSide = p.doubleSide !== false;
+      const filter: 'linear' | 'nearest' = p.filter === 'nearest' ? 'nearest' : 'linear';
+      const matRes = buildImageMaterial(node.id, img, { alphaCut, doubleSide, filter, res: 256 });
+      const thumb = evalMixedImage(img, 96);
+      return {
+        image: img,
+        material: matRes.material,
+        __thumbUrl: thumb?.dataUrl || matRes.previewUrl || undefined,
+      };
+    }
+
+    case 'sprite_atlas': {
+      const wired = getInput('in');
+      const src = typeof p.src === 'string' ? p.src : '';
+      const img: GeoImageValue = isGeoImageValue(wired)
+        ? wired
+        : src
+          ? composeMixedImage(node.id, 'image', { src, fit: 'contain', channel: 'rgb', repeat: 1 }, {}, 'out')
+          : composeMixedImage(node.id, 'leaf_clump', { seed: 1 }, {}, 'out');
+      const alphaCut = Number.isFinite(Number(p.alphaCut)) ? Number(p.alphaCut) : 0.45;
+      const doubleSide = p.doubleSide !== false;
+      const filter: 'linear' | 'nearest' = p.filter === 'nearest' ? 'nearest' : 'linear';
+      const res = Math.max(64, Math.min(512, parseInt(String(p.res ?? '256'), 10) || 256));
+      const matRes = buildImageMaterial(node.id, img, { alphaCut, doubleSide, filter, res });
+      const thumb = evalMixedImage(img, 96);
+      return {
+        image: img,
+        material: matRes.material,
+        __thumbUrl: thumb?.dataUrl || matRes.previewUrl || undefined,
       };
     }
 
