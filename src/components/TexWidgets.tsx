@@ -23,7 +23,8 @@ import {
   type CurvePoint,
   type GradientStop,
 } from '../engine/rampCurve';
-import { lib } from '../engine/forgeEngine';
+import { ed, lib } from '../engine/forgeEngine';
+import { assetReaches } from '../engine/geo/assetRefs';
 import { useForgeStore } from '../store/useForgeStore';
 
 const NF = 'nodrag nopan nowheel';
@@ -476,6 +477,8 @@ export const TexAssetSelect: React.FC<{ value: string; onChange: (id: string) =>
   void version;
   const list = [...lib.assets.values()]
     .filter((a) => (a.projectId || 'default') === (lib.projectId || 'default'))
+    // Importing an asset that already contains this one would leave both empty
+    .filter((a) => a.id === value || !assetReaches(a.id, ed.id))
     .sort((a, b) => a.name.localeCompare(b.name));
   const missing = value && !lib.assets.has(value);
   return (

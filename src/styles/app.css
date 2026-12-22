@@ -5306,3 +5306,61 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
   color: #f87171;
   border-color: rgba(248, 113, 113, 0.5);
 }
+
+/* ============================================================
+   Node dock: graph in the middle, preview + settings on the right
+   ============================================================ */
+.screen-studio.node-dock main {
+  grid-template-columns: 268px minmax(0, 1fr) clamp(320px, 27vw, 420px);
+  grid-template-rows: var(--dock-vp) 6px minmax(0, 1fr);
+}
+.screen-studio.node-dock.lib-collapsed main { grid-template-columns: 36px minmax(0, 1fr) clamp(320px, 27vw, 420px); }
+.node-dock #lib { grid-column: 1; grid-row: 1 / -1; }
+.node-dock .studio-center { display: contents; }
+.node-dock .studio-node-wrap { grid-column: 2; grid-row: 1 / -1; }
+.node-dock .studio-center > #vp { grid-column: 3; grid-row: 1; border-left: 1px solid var(--line); }
+.node-dock .studio-split-handle { grid-column: 3; grid-row: 2; border-left: 1px solid var(--line); }
+.node-dock #insp { grid-column: 3; grid-row: 3; }
+.node-dock #vp .ov,
+.node-dock #vp #pieces { display: none; }
+.node-dock.view-tools #vp .ov { display: flex; flex-wrap: wrap; max-width: calc(100% - 16px); }
+.node-dock.view-tools #vp .ov.tl { top: 44px; left: 8px; }
+.node-dock.view-tools #vp .ov.tr { top: auto; bottom: 64px; right: 8px; justify-content: flex-end; }
+.node-dock #vp .row1 { left: 8px; right: 8px; bottom: 8px; gap: 6px; flex-wrap: wrap; }
+.node-dock #vp .row1 .chip { font-size: 11px; }
+.node-dock #stats .l2,
+.node-dock #stats .l3 { display: none; }
+.dock-vp-tools { position: absolute; top: 8px; right: 8px; display: flex; gap: 6px; z-index: 6; }
+.dock-vp-tools .on { border-color: var(--accent); color: var(--accent); }
+
+.asset-crumbs { display: flex; align-items: center; gap: 4px; min-width: 0; margin-left: 8px; color: var(--muted); }
+.asset-crumbs .crumb {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 7px;
+  padding: 4px 9px;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.asset-crumbs button.crumb:hover { color: var(--text); background: var(--hover); }
+.asset-crumbs .crumb.on { color: var(--text); background: var(--raised); border-color: var(--line2); }
+
+.lib-mode { flex: none; display: flex; }
+.lib-mode button { flex: 1; }
+.node-palette { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.node-palette details { flex: none; }
+.node-palette summary { display: flex; align-items: center; gap: 8px; padding: 5px 4px; cursor: pointer; font-weight: 600; font-size: 12px; list-style: none; border-radius: 6px; }
+.node-palette summary:hover { background: var(--hover); }
+.node-palette summary .dot { width: 8px; height: 8px; border-radius: 3px; flex: none; }
+.node-palette summary .ct { margin-left: auto; color: var(--muted); font-weight: 400; font-size: 11px; }
+.node-palette details > button { display: block; width: 100%; text-align: left; background: transparent; border: 0; border-radius: 6px; padding: 4px 8px 4px 20px; font-size: 12px; cursor: grab; }
+.node-palette details > button:hover { background: var(--hover); }
+.lib-add-select { appearance: none; cursor: pointer; }
+.node-dock.view-tools #vp .row1 { display: none; }
+.node-dock.view-tools #vp .ov { gap: 6px; font-size: 11px; }
+.node-dock.view-tools #vp .ov .seg button { padding: 3px 8px; font-size: 11px; }
+.node-dock .geo-studio-top .btn { display: none; }
+.screen-studio .lib-add-select { width: auto; flex: none; }

@@ -68,6 +68,7 @@ import {
   showInfo,
   uiState,
 } from '../engine/forgeEngine';
+import { assetReaches } from '../engine/geo/assetRefs';
 import { useForgeStore } from '../store/useForgeStore';
 import { GeoNode, GeoNodeActionsContext, type GeoFlowNode } from './GeoNode';
 
@@ -301,6 +302,7 @@ const StudioNodeGraphInner: React.FC = () => {
   const pointerRef = useRef<{ x: number; y: number } | null>(null);
   const pendingConnRef = useRef<PendingConn | null>(null);
   const commitTimerRef = useRef<number>(0);
+  const pendingCommitRef = useRef<(() => void) | null>(null);
 
   const isPreviewMode = P.mode !== 'nodes';
   const presetName = getCurrentPresetName();
@@ -385,6 +387,7 @@ const StudioNodeGraphInner: React.FC = () => {
     lastAssetKeyRef.current = assetKey;
     // A canvas edit still waiting to be committed was made on the graph that has just been replaced
     window.clearTimeout(commitTimerRef.current);
+    pendingCommitRef.current = null;
     const snap = resolveGraphSnapshot();
     graphKindRef.current = snap.kind;
     const openPath = groupEditStackRef.current.map((f) => f.groupNodeId);
@@ -646,8 +649,13 @@ const StudioNodeGraphInner: React.FC = () => {
           }
         };
         window.clearTimeout(commitTimerRef.current);
+        pendingCommitRef.current = null;
         if (opts.debounce && P.mode === 'nodes' && !opts.forcePromote) {
-          commitTimerRef.current = window.setTimeout(pushSub, 60);
+          pendingCommitRef.current = pushSub;
+          commitTimerRef.current = window.setTimeout(() => {
+            pendingCommitRef.current = null;
+            pushSub();
+          }, 60);
         } else {
           pushSub();
         }
@@ -677,8 +685,13 @@ const StudioNodeGraphInner: React.FC = () => {
       };
 
       window.clearTimeout(commitTimerRef.current);
+      pendingCommitRef.current = null;
       if (opts.debounce && P.mode === 'nodes' && !opts.forcePromote) {
-        commitTimerRef.current = window.setTimeout(push, 60);
+        pendingCommitRef.current = push;
+        commitTimerRef.current = window.setTimeout(() => {
+          pendingCommitRef.current = null;
+          push();
+        }, 60);
       } else {
         push();
       }
@@ -771,6 +784,64 @@ const StudioNodeGraphInner: React.FC = () => {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [rf]);
+
+  // Leaving this asset: apply an edit still waiting on its debounce timer.
+  useEffect(() => {
+    const flush = () => {
+      const pending = pendingCommitRef.current;
+      if (!pending) return;
+      window.clearTimeout(commitTimerRef.current);
+      pendingCommitRef.current = null;
+      pending();
+    };
+    window.addEventListener('jforge:flush-graph', flush);
+    return () => window.removeEventListener('jforge:flush-graph', flush);
+  }, []);
+
+  // Events from outside the canvas: Tab, and the library's Nodes tab.
+  const addNodeRef = useRef<(type: string) => void>(() => {});
+  useEffect(() => {
+    const openMenu = () => {
+      const wrap = wrapRef.current;
+      if (!wrap) return;
+      const rect = wrap.getBoundingClientRect();
+      if (rect.width < 10 || rect.height < 10) return;
+      const ptr = pointerRef.current;
+      const inside =
+        ptr && ptr.x >= rect.left && ptr.x <= rect.right && ptr.y >= rect.top && ptr.y <= rect.bottom;
+      const x = inside ? ptr.x : rect.left + rect.width / 2;
+      const y = inside ? ptr.y : rect.top + rect.height / 2;
+      setAddSearch('');
+      setAddMenuCat(null);
+      setAddMenu({
+        x: Math.min(window.innerWidth - 276, Math.max(8, inside ? x : x - 120)),
+        y: Math.min(window.innerHeight - 360, Math.max(8, inside ? y : y - 150)),
+        flowPos: rf.screenToFlowPosition({ x, y }),
+      });
+    };
+    const addNode = (e: Event) => {
+      const type = (e as CustomEvent<{ type?: string }>).detail?.type;
+      if (type) addNodeRef.current(type);
+    };
+    window.addEventListener('jforge:open-add-menu', openMenu);
+    window.addEventListener('jforge:add-geo-node', addNode);
+    return () => {
+      window.removeEventListener('jforge:open-add-menu', openMenu);
+      window.removeEventListener('jforge:add-geo-node', addNode);
+    };
+  }, [rf]);
+
+  // Opening another asset (library, breadcrumb, double-click) frames its graph.
+  const assetId = ed.id;
+  const fittedIdRef = useRef(assetId);
+  useEffect(() => {
+    if (fittedIdRef.current === assetId) return;
+    const t = window.setTimeout(() => {
+      fittedIdRef.current = assetId;
+      void rf.fitView({ padding: 0.18 });
+    }, 150);
+    return () => window.clearTimeout(t);
+  }, [assetId, rf]);
 
   // Clean up debounce timer on unmount
   useEffect(() => () => window.clearTimeout(commitTimerRef.current), []);
@@ -1035,7 +1106,13 @@ const StudioNodeGraphInner: React.FC = () => {
               y: wrap.getBoundingClientRect().top + wrap.getBoundingClientRect().height / 2,
             })
           : { x: 100, y: 100 };
-      const created = createGeoNode(nodeType, flowPos, group ? { group, label: group.name } : {});
+      // Without a pointer position, keep repeated adds from hiding one another
+      const at = { ...flowPos };
+      while (!menu && nodesRef.current.some((n) => Math.abs(n.position.x - at.x) < 12 && Math.abs(n.position.y - at.y) < 12)) {
+        at.x += 28;
+        at.y += 28;
+      }
+      const created = createGeoNode(nodeType, at, group ? { group, label: group.name } : {});
       const fn: GeoFlowNode = {
         id: created.id,
         type: 'geoNode',
@@ -1087,6 +1164,8 @@ const StudioNodeGraphInner: React.FC = () => {
     },
     [addMenu, commitGraph, rf, setSelectedGeoNodeId]
   );
+
+  addNodeRef.current = handleAddNode;
 
   const handleEnterGroup = useCallback(
     (nodeId: string) => {
@@ -1890,7 +1969,8 @@ const StudioNodeGraphInner: React.FC = () => {
         onDragOver={(e) => {
           if (
             e.dataTransfer.types.includes('application/x-jforge-group') ||
-            e.dataTransfer.types.includes('application/x-jforge-asset')
+            e.dataTransfer.types.includes('application/x-jforge-asset') ||
+            e.dataTransfer.types.includes('application/x-jforge-node')
           ) {
             e.preventDefault();
             e.dataTransfer.dropEffect = 'copy';
@@ -1899,7 +1979,8 @@ const StudioNodeGraphInner: React.FC = () => {
         onDrop={(e) => {
           const grpId = e.dataTransfer.getData('application/x-jforge-group');
           const assetId = e.dataTransfer.getData('application/x-jforge-asset');
-          if (!grpId && !assetId) return;
+          const nodeType = e.dataTransfer.getData('application/x-jforge-node');
+          if (!grpId && !assetId && !nodeType) return;
           e.preventDefault();
           const flowPos = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
           if (grpId) {
@@ -1919,8 +2000,17 @@ const StudioNodeGraphInner: React.FC = () => {
             };
             setSelectedGeoNodeId(fn.id);
             commitGraph([...nodesRef.current.map((n) => ({ ...n, selected: false })), fn], edgesRef.current);
-          } else if (assetId) {
-            const created = createGeoNode('library_asset', flowPos, { params: { assetId } });
+          } else {
+            if (assetId && assetReaches(assetId, ed.id)) {
+              showInfo('An asset cannot contain itself.', 2200);
+              return;
+            }
+            const created = assetId
+              ? createGeoNode('jforge_asset', flowPos, {
+                  params: { assetId },
+                  label: lib.assets.get(assetId)?.name,
+                })
+              : createGeoNode(nodeType, flowPos);
             const fn: GeoFlowNode = {
               id: created.id,
               type: 'geoNode',
@@ -1948,6 +2038,10 @@ const StudioNodeGraphInner: React.FC = () => {
             onNodeClick={(_evt, node) => setSelectedGeoNodeId(node.id)}
             onNodeDoubleClick={(_evt, node) => {
               if (node.data.nodeType === 'geo_group') handleEnterGroup(node.id);
+              else if (node.data.nodeType === 'jforge_asset') {
+                const id = String(node.data.params?.assetId || '');
+                if (id) void useForgeStore.getState().openChildAsset(id);
+              }
             }}
             onPaneClick={() => setSelectedGeoNodeId(null)}
             onPaneContextMenu={(evt) => {
@@ -1972,6 +2066,7 @@ const StudioNodeGraphInner: React.FC = () => {
               });
             }}
             fitView
+            zoomOnDoubleClick={false}
             minZoom={0.18}
             maxZoom={2.2}
             proOptions={{ hideAttribution: true }}
