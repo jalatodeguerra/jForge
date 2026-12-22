@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GraphFrames } from './GraphFrames';
 import type { GeoFrame } from '../engine/geo/types';
+import { remapFrames } from '../engine/geo/frames';
 import {
   Background,
   BackgroundVariant,
@@ -319,7 +320,8 @@ const StudioNodeGraphInner: React.FC = () => {
 
   const [nodes, setNodes] = useState<GeoFlowNode[]>(() => {
     const snap = resolveGraphSnapshot();
-    return fromGraphNodes(snap.nodes);
+    const selId = useForgeStore.getState().selectedGeoNodeId;
+    return fromGraphNodes(snap.nodes).map((n) => (n.id === selId ? { ...n, selected: true } : n));
   });
   const [edges, setEdges] = useState<Edge[]>(() => {
     const snap = resolveGraphSnapshot();
@@ -782,7 +784,12 @@ const StudioNodeGraphInner: React.FC = () => {
       const sel = nodesRef.current.filter((n) => n.selected);
       if (sel.length !== 1) return;
       e.preventDefault();
-      if (key === 'v') nodeKeysRef.current?.onPreviewNode(sel[0].id);
+      if (key === 'v') {
+        // Only where the node has a preview button
+        if (wrapRef.current?.querySelector(`.react-flow__node[data-id="${CSS.escape(sel[0].id)}"] [aria-label="Preview node"]`)) {
+          nodeKeysRef.current?.onPreviewNode(sel[0].id);
+        }
+      }
       else if (!['group_input', 'group_output', 'subgraph_in', 'subgraph_out'].includes(sel[0].data.nodeType)) {
         nodeKeysRef.current?.onToggleMute(sel[0].id);
       }
@@ -1492,6 +1499,10 @@ const StudioNodeGraphInner: React.FC = () => {
     }));
     const nextEdges = res.nextEdges.map((e) => ({ ...e }));
     setSelectedGeoNodeId(res.groupNode.id);
+    if (groupEditStackRef.current.length === 0) {
+      framesRef.current = remapFrames(framesRef.current, new Set(groupPrompt.selectedIds), [res.groupNode.id]);
+      setFrames(framesRef.current);
+    }
     commitGraph(nextNodes, nextEdges);
   }, [commitGraph, groupPrompt, setSelectedGeoNodeId]);
 
@@ -1505,6 +1516,12 @@ const StudioNodeGraphInner: React.FC = () => {
       setCtxMenu(null);
       if (!res) return;
       if (selectedGeoNodeId === nodeId) setSelectedGeoNodeId(null);
+      if (groupEditStackRef.current.length === 0) {
+        const before = new Set(nodesRef.current.map((n) => n.id));
+        const restored = res.nextNodes.map((n) => n.id).filter((id) => !before.has(id));
+        framesRef.current = remapFrames(framesRef.current, new Set([nodeId]), restored);
+        setFrames(framesRef.current);
+      }
       commitGraph(fromGraphNodes(res.nextNodes), res.nextEdges.map((e) => ({ ...e })));
     },
     [commitGraph, selectedGeoNodeId, setSelectedGeoNodeId]
@@ -2089,13 +2106,15 @@ const StudioNodeGraphInner: React.FC = () => {
             onConnectEnd={onConnectEnd}
             isValidConnection={isValidConnection}
             onNodeClick={(_evt, node) => setSelectedGeoNodeId(node.id)}
-            onNodeDoubleClick={(_evt, node) => {
+            onNodeDoubleClick={(evt, node) => {
+              if ((evt.target as HTMLElement).closest('button, input, select, textarea, label')) return;
               if (node.data.nodeType === 'geo_group') handleEnterGroup(node.id);
               else if (node.data.nodeType === 'jforge_asset') {
                 const id = String(node.data.params?.assetId || '');
                 if (id) void useForgeStore.getState().openChildAsset(id);
               } else if (node.data.nodeType === 'jforge_texture') {
                 const id = String(node.data.params?.textureId || '');
+                if (groupEditStackRef.current.length > 0) setSelectedGeoNodeId(null);
                 if (id) useForgeStore.getState().openChildTexture(id);
               }
             }}

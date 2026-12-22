@@ -929,7 +929,7 @@ function evaluateNode(
         throw new Error('Cyclic library asset reference detected');
       }
       visited.add(assetId);
-      const built = resolvers.buildLibraryAsset(assetId, lod, visited, p.overrides);
+      const built = resolvers.buildLibraryAsset(assetId, lod, visited, p.overrides?.assetId === assetId ? p.overrides : undefined);
       return { geometry: built || emptyGeoSet() };
     }
 

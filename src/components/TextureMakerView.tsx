@@ -45,6 +45,7 @@ import {
   splitDataUrlIntoPieces,
   TEXTURE_TEMPLATES,
   schedule,
+  ed,
 } from '../engine/forgeEngine';
 import { clearGeoEvalCache } from '../engine/geo/evaluator';
 import type {
@@ -1448,11 +1449,13 @@ const TextureMakerInner: React.FC = () => {
       window.clearTimeout(evalTimerRef.current);
       evaluateAndSaveNow(nodesRef.current, edgesRef.current, rec, true);
     }
-    if (useForgeStore.getState().textureReturn) {
+    const back = useForgeStore.getState().textureReturn;
+    if (back && back.assetId === (ed.id || '')) {
       // The asset is still loaded; only its material changed
       clearGeoEvalCache();
       setScreen('studio');
-      schedule(true);
+      // Saves, so the thumbnail and live sync pick up the new material
+      schedule();
       return;
     }
     leaveStudioModes();
@@ -1532,7 +1535,7 @@ const TextureMakerInner: React.FC = () => {
     <div className={`screen-texture${texFilter === 'nearest' ? ' tex-nearest' : ''}`}>
       <header className="tex-top">
         <button type="button" className="btn sm ghost" onClick={handleBackToProject}>
-          ← {textureReturn || 'Project'}
+          ← {textureReturn?.name || 'Project'}
         </button>
 
         <input

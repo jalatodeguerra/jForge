@@ -7,11 +7,14 @@ import { updateGraphNodeParam } from './StudioNodeInspector';
 export function AssetOverrides({ graph, node }: { graph: GeoGraphData; node: GeoGraphNode }) {
   const asset = lib.assets.get(String(node.data.params?.assetId || ''));
   if (!asset || asset.mode !== 'nodes' || !asset.params?.geoGraph) return null;
-  const overrides: { seed?: number; inputs?: Record<string, any> } = node.data.params?.overrides || {};
+  const saved = node.data.params?.overrides;
+  const overrides: { assetId?: string; seed?: number; inputs?: Record<string, any> } =
+    saved && saved.assetId === asset.id ? saved : {};
   const inputs = (asset.params.geoGraph.exposedInputs || []).filter((i: any) =>
     ['float', 'int', 'bool', 'color'].includes(i.type)
   );
-  const save = (next: typeof overrides) => updateGraphNodeParam(graph, node.id, 'overrides', next);
+  const save = (next: typeof overrides) =>
+    updateGraphNodeParam(graph, node.id, 'overrides', { ...next, assetId: asset.id });
   const setInput = (id: string, v: any) => save({ ...overrides, inputs: { ...overrides.inputs, [id]: v } });
   const own = (id: string, fallback: any) => asset.params.geoInputs?.[id] ?? fallback;
   const changed = overrides.seed !== undefined || Object.keys(overrides.inputs || {}).length > 0;

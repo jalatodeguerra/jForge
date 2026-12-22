@@ -66,7 +66,7 @@ export interface ForgeStoreState {
   openGroupInStudio: (groupId: string, scatter?: boolean) => Promise<boolean>;
   openTextureMaker: (id: string) => void;
   /** Name of the asset to return to when a material was opened from its graph. */
-  textureReturn: string | null;
+  textureReturn: { assetId: string; name: string } | null;
   openChildTexture: (textureId: string) => void;
   openNewTextureInMaker: (templateKey?: string) => string;
   openNewTextureFromImage: (name: string, dataUrl: string) => string;
@@ -192,7 +192,7 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
     if (!lib.textures.has(textureId)) return;
     window.dispatchEvent(new CustomEvent('jforge:flush-graph'));
     flushSave();
-    set({ screen: 'texture', activeTextureId: textureId, textureReturn: P.name });
+    set({ screen: 'texture', activeTextureId: textureId, textureReturn: { assetId: ed.id || '', name: P.name } });
   },
   openTextureMaker: (id) => {
     set({ screen: 'texture', activeTextureId: id });

@@ -81,6 +81,7 @@ import { godotZipFiles, loadGodotSettings, pingGodot, sendToGodot } from '../eng
 import { BRIDGES, loadBridgeSettings, pingBridge, sendToBridge, type BridgeId } from '../engine/bridges';
 import type { CollisionMode } from '../engine/colliders';
 import { useForgeStore } from '../store/useForgeStore';
+import { remapFrames } from '../engine/geo/frames';
 import { isDesktop } from './saveFile';
 
 declare global {
@@ -691,6 +692,7 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
           }
           graph.nodes = res.nextNodes;
           graph.edges = res.nextEdges;
+          if (graph.frames) graph.frames = remapFrames(graph.frames, new Set(ids), [res.groupNode.id]);
           if (gs.saveToLibrary !== false && res.groupNode.data.group) {
             saveGeoGroupToLibrary(res.groupNode.data.group);
           }
