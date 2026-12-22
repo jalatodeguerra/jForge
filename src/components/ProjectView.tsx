@@ -617,8 +617,8 @@ export const ProjectView: React.FC = () => {
           </svg>
           <input
             type="search"
-            placeholder="Search groups, assets & textures"
-            aria-label="Search groups, assets & textures"
+            placeholder="Search scenes, assets & textures"
+            aria-label="Search scenes, assets & textures"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />

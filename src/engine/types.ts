@@ -808,7 +808,7 @@ export interface InfoMessage {
   id: number;
 }
 
-export type ScreenName = 'welcome' | 'project' | 'studio' | 'texture' | 'geonodes';
+export type ScreenName = 'welcome' | 'project' | 'studio' | 'texture';
 
 export type TextureNodeType =
   | 'simplex'
