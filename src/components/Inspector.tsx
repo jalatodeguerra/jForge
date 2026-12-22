@@ -40,6 +40,7 @@ import type { TextureApplyTarget } from '../engine/types';
 import { PresetBrowser } from './PresetBrowser';
 import { ScatterPanel } from './ScatterPanel';
 import { StudioGraphInputsTab, StudioPinnedSections, StudioSelectedNodeTab } from './StudioNodeInspector';
+import { AssetOverrides } from './AssetOverrides';
 
 const SLOT_LABEL: Record<string, string> = {
   bark: 'Bark',
@@ -351,6 +352,9 @@ export const Inspector: React.FC = () => {
       {showNodeTabs && activeInspTab === 'node' && P.geoGraph && (
         <div className="ibody">
           <StudioSelectedNodeTab graph={P.geoGraph} node={selectedGeoNode} />
+          {selectedGeoNode?.data.nodeType === 'jforge_asset' && (
+            <AssetOverrides graph={P.geoGraph} node={selectedGeoNode} />
+          )}
         </div>
       )}
 

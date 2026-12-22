@@ -44,7 +44,10 @@ import {
   scatterMode,
   splitDataUrlIntoPieces,
   TEXTURE_TEMPLATES,
+  schedule,
+  ed,
 } from '../engine/forgeEngine';
+import { clearGeoEvalCache } from '../engine/geo/evaluator';
 import type {
   StudioImageItem,
   TextureApplyTarget,
@@ -217,6 +220,7 @@ const TextureMakerInner: React.FC = () => {
   const version = useForgeStore((s) => s.version);
   const activeTextureId = useForgeStore((s) => s.activeTextureId);
   const setScreen = useForgeStore((s) => s.setScreen);
+  const textureReturn = useForgeStore((s) => s.textureReturn);
   const openNewTextureInMaker = useForgeStore((s) => s.openNewTextureInMaker);
 
   const rf = useReactFlow<TextureFlowNode, Edge>();
@@ -1445,6 +1449,15 @@ const TextureMakerInner: React.FC = () => {
       window.clearTimeout(evalTimerRef.current);
       evaluateAndSaveNow(nodesRef.current, edgesRef.current, rec, true);
     }
+    const back = useForgeStore.getState().textureReturn;
+    if (back && back.assetId === (ed.id || '')) {
+      // The asset is still loaded; only its material changed
+      clearGeoEvalCache();
+      setScreen('studio');
+      // Saves, so the thumbnail and live sync pick up the new material
+      schedule();
+      return;
+    }
     leaveStudioModes();
     setScreen('project');
   }, [evaluateAndSaveNow, setScreen]);
@@ -1522,7 +1535,7 @@ const TextureMakerInner: React.FC = () => {
     <div className={`screen-texture${texFilter === 'nearest' ? ' tex-nearest' : ''}`}>
       <header className="tex-top">
         <button type="button" className="btn sm ghost" onClick={handleBackToProject}>
-          ← Project
+          ← {textureReturn?.name || 'Project'}
         </button>
 
         <input

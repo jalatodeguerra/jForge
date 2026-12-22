@@ -318,6 +318,14 @@ export interface GeoGraphData {
   edges: GeoGraphEdge[];
   exposedInputs?: GeoExposedInput[];
   pinnedParams?: GeoPinnedParam[];
+  /** Labelled boxes drawn around a set of nodes. */
+  frames?: GeoFrame[];
+}
+
+export interface GeoFrame {
+  id: string;
+  label: string;
+  nodeIds: string[];
 }
 
 export interface GeoNodeStats {

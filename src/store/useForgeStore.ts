@@ -65,6 +65,9 @@ export interface ForgeStoreState {
   openGroupAsSceneGraph: (groupId: string, scatter?: boolean) => Promise<boolean>;
   openGroupInStudio: (groupId: string, scatter?: boolean) => Promise<boolean>;
   openTextureMaker: (id: string) => void;
+  /** Name of the asset to return to when a material was opened from its graph. */
+  textureReturn: { assetId: string; name: string } | null;
+  openChildTexture: (textureId: string) => void;
   openNewTextureInMaker: (templateKey?: string) => string;
   openNewTextureFromImage: (name: string, dataUrl: string) => string;
   openGeoNodes: (assetId?: string) => Promise<void>;
@@ -94,7 +97,7 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
   selectedGeoNodeId: null,
   activeNodeEditor: null,
   navStack: [],
-  setScreen: (s) => set({ screen: s }),
+  setScreen: (s) => set({ screen: s, textureReturn: null }),
   setStudioViewLayout: (layout) => set({ studioViewLayout: layout }),
   setSelectedGeoNodeId: (nodeId) => set({ selectedGeoNodeId: nodeId }),
   setActiveNodeEditor: (editor) => set({ activeNodeEditor: editor }),
@@ -183,6 +186,13 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
     if (!ok) return false;
     if (scatter) return enterScatter(groupId);
     return true;
+  },
+  textureReturn: null,
+  openChildTexture: (textureId) => {
+    if (!lib.textures.has(textureId)) return;
+    window.dispatchEvent(new CustomEvent('jforge:flush-graph'));
+    flushSave();
+    set({ screen: 'texture', activeTextureId: textureId, textureReturn: { assetId: ed.id || '', name: P.name } });
   },
   openTextureMaker: (id) => {
     set({ screen: 'texture', activeTextureId: id });

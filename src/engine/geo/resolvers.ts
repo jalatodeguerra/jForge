@@ -184,7 +184,12 @@ export interface GeoResolvers {
   buildRockSurface: (geo: GeoSet, opts: GeoRockSurfaceOpts) => GeoSet;
   buildGrass: (opts: GeoGrassBuildOpts) => GeoSet;
   buildBush: (opts: GeoBushBuildOpts) => GeoSet;
-  buildLibraryAsset: (assetId: string, lod: number, visitedIds: Set<string>) => GeoSet | null;
+  buildLibraryAsset: (
+    assetId: string,
+    lod: number,
+    visitedIds: Set<string>,
+    overrides?: { seed?: number; inputs?: Record<string, any> }
+  ) => GeoSet | null;
   resolveTexture: (textureId: string) => GeoResolvedTexture | null;
   getAssetStamp: (assetId: string) => string;
   getTextureStamp: (textureId: string) => string;
