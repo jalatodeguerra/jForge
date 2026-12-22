@@ -5153,3 +5153,159 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
   gap: 3px;
   flex: none;
 }
+
+/* Nested Subgraph Port-Editing UI */
+.geo-port-row.virtual-port .geo-port-lbl {
+  color: var(--muted);
+  font-style: italic;
+  opacity: 0.82;
+}
+.geo-handle.virtual {
+  background: transparent !important;
+  border: 1.5px dashed var(--accent, #00d6a3) !important;
+  box-shadow: none !important;
+}
+.geo-handle.virtual:hover {
+  background: rgba(0, 214, 163, 0.25) !important;
+}
+.studio-crumb-ports-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.studio-crumb-ports-btn.on {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(182, 243, 107, 0.1);
+}
+.studio-port-drawer {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(0, 214, 163, 0.25);
+  background: #14171c;
+  max-height: 210px;
+  overflow-y: auto;
+  flex: none;
+}
+.studio-port-col {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.studio-port-col-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--line);
+}
+.studio-port-empty {
+  font-size: 11px;
+  color: var(--muted);
+  font-style: italic;
+  padding: 4px 2px;
+}
+.studio-port-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 5px;
+  border-radius: 5px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+.studio-port-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+.studio-port-name {
+  flex: 1 1 80px;
+  min-width: 60px;
+  background: var(--bg);
+  border: 1px solid var(--line2);
+  border-radius: 4px;
+  color: var(--text);
+  font-size: 11px;
+  padding: 2px 5px;
+}
+.studio-port-name:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.studio-port-type {
+  flex: 0 0 auto;
+  max-width: 82px;
+  background: var(--bg);
+  border: 1px solid var(--line2);
+  border-radius: 4px;
+  color: var(--text);
+  font-size: 10.5px;
+  padding: 2px 3px;
+}
+.studio-port-def {
+  width: 54px;
+  flex: none;
+  background: var(--bg);
+  border: 1px solid var(--line2);
+  border-radius: 4px;
+  color: var(--text);
+  font-size: 10.5px;
+  padding: 2px 4px;
+}
+.studio-port-def-color {
+  width: 24px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--line2);
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  flex: none;
+}
+.studio-port-def-bool {
+  flex: none;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.studio-port-icon {
+  background: none;
+  border: 1px solid var(--line2);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1;
+  padding: 3px 5px;
+  cursor: pointer;
+  flex: none;
+}
+.studio-port-icon:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--text);
+}
+.studio-port-icon:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.studio-port-icon.promote {
+  color: #5fd38d;
+  border-color: rgba(95, 211, 141, 0.35);
+}
+.studio-port-icon.promote:hover:not(:disabled) {
+  background: rgba(95, 211, 141, 0.12);
+  border-color: #5fd38d;
+}
+.studio-port-icon.danger:hover:not(:disabled) {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.5);
+}

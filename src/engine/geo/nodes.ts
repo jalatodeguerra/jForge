@@ -6,6 +6,8 @@ import type {
   GeoGraphEdge,
   GeoGraphNode,
   GeoGroupDef,
+  GeoGroupInputPort,
+  GeoGroupOutputPort,
   GeoNodeCategory,
   GeoNodeDef,
   GeoParamOption,
@@ -2020,6 +2022,30 @@ export const GEO_NODE_LIST: GeoNodeDef[] = Object.values(GEO_NODE_DEFS).filter(
   (d) => d.type !== 'geo_group'
 );
 
+export const SUBGRAPH_NEW_PORT_HANDLE = '__new_port__';
+
+export const GEO_SOCKET_TYPES: GeoSocketType[] = [
+  'geometry',
+  'image',
+  'material',
+  'float',
+  'int',
+  'bool',
+  'color',
+  'vector',
+  'skeleton',
+  'texture',
+];
+
+export function defaultValueForSocketType(type: GeoSocketType): any {
+  if (type === 'float') return 0.5;
+  if (type === 'int') return 1;
+  if (type === 'bool') return false;
+  if (type === 'color') return '#88aa66';
+  if (type === 'vector') return [0, 0, 0];
+  return undefined;
+}
+
 export function geoGroupNodeDef(group?: GeoGroupDef): GeoNodeDef {
   return {
     type: 'geo_group',
@@ -2029,7 +2055,10 @@ export function geoGroupNodeDef(group?: GeoGroupDef): GeoNodeDef {
       id: i.id,
       label: i.label,
       type: i.type,
-      default: i.default,
+      ...(i.default !== undefined ? { default: i.default } : {}),
+      ...(i.min !== undefined ? { min: i.min } : {}),
+      ...(i.max !== undefined ? { max: i.max } : {}),
+      ...(i.step !== undefined ? { step: i.step } : {}),
     })),
     outputs: (group?.outputs || []).map((o) => ({
       id: o.id,
@@ -2348,6 +2377,11 @@ export function buildGeoGroupFromSelection(
         type: (tPort?.type || 'geometry') as GeoSocketType,
         nodeId: e.target,
         port: e.targetHandle || '',
+        targets: [{ nodeId: e.target, port: e.targetHandle || '' }],
+        ...(tPort?.default !== undefined ? { default: Array.isArray(tPort.default) ? [...tPort.default] : tPort.default } : {}),
+        ...(tPort?.min !== undefined ? { min: tPort.min } : {}),
+        ...(tPort?.max !== undefined ? { max: tPort.max } : {}),
+        ...(tPort?.step !== undefined ? { step: tPort.step } : {}),
       });
     }
     outerIncoming.push({
@@ -2463,14 +2497,22 @@ export function ungroupGeoNode(
     if (e.target === groupNodeId && e.source === groupNodeId) continue;
     if (e.target === groupNodeId) {
       const gi = grp.inputs.find((i) => i.id === e.targetHandle);
-      const target = gi ? idMap.get(gi.nodeId) : undefined;
-      if (gi && target) {
-        nextEdges.push({
-          ...e,
-          id: `${groupNodeId}_ui_${eSeq++}`,
-          target,
-          targetHandle: gi.port,
-        });
+      if (gi) {
+        const targets = gi.targets?.length
+          ? gi.targets
+          : gi.nodeId
+            ? [{ nodeId: gi.nodeId, port: gi.port }]
+            : [];
+        for (const tgt of targets) {
+          const target = idMap.get(tgt.nodeId);
+          if (!target) continue;
+          nextEdges.push({
+            ...e,
+            id: `${groupNodeId}_ui_${eSeq++}`,
+            target,
+            targetHandle: tgt.port,
+          });
+        }
       }
       continue;
     }
@@ -2495,4 +2537,119 @@ export function ungroupGeoNode(
     nextNodes: [...remainingNodes, ...unpackedNodes],
     nextEdges: [...nextEdges, ...unpackedEdges],
   };
+}
+
+function nextUniquePortId(existingIds: Set<string>, prefix: 'in' | 'out'): string {
+  let n = existingIds.size;
+  while (existingIds.has(`${prefix}_${n}`)) n++;
+  return `${prefix}_${n}`;
+}
+
+export function addGeoGroupPort(
+  group: GeoGroupDef,
+  dir: 'input' | 'output',
+  spec: {
+    label?: string;
+    type: GeoSocketType;
+    nodeId?: string;
+    port?: string;
+    default?: any;
+    min?: number;
+    max?: number;
+    step?: number;
+  }
+): { group: GeoGroupDef; portId: string } {
+  const next: GeoGroupDef = JSON.parse(JSON.stringify(group));
+  const prefix = dir === 'input' ? 'in' : 'out';
+  const list = dir === 'input' ? next.inputs : next.outputs;
+  const used = new Set(list.map((p) => p.id));
+  const portId = nextUniquePortId(used, prefix);
+  const label = (spec.label || '').trim() || (dir === 'input' ? `Input ${list.length + 1}` : `Output ${list.length + 1}`);
+  if (dir === 'input') {
+    const defVal = spec.default !== undefined ? spec.default : defaultValueForSocketType(spec.type);
+    const entry: GeoGroupInputPort = {
+      id: portId,
+      label,
+      type: spec.type,
+      nodeId: spec.nodeId || '',
+      port: spec.port || '',
+      targets: spec.nodeId ? [{ nodeId: spec.nodeId, port: spec.port || '' }] : [],
+      ...(defVal !== undefined ? { default: Array.isArray(defVal) ? [...defVal] : defVal } : {}),
+      ...(spec.min !== undefined ? { min: spec.min } : {}),
+      ...(spec.max !== undefined ? { max: spec.max } : {}),
+      ...(spec.step !== undefined ? { step: spec.step } : {}),
+    };
+    next.inputs.push(entry);
+  } else {
+    const entry: GeoGroupOutputPort = {
+      id: portId,
+      label,
+      type: spec.type,
+      nodeId: spec.nodeId || '',
+      port: spec.port || '',
+    };
+    next.outputs.push(entry);
+  }
+  return { group: next, portId };
+}
+
+export function updateGeoGroupPort(
+  group: GeoGroupDef,
+  dir: 'input' | 'output',
+  portId: string,
+  patch: Partial<GeoGroupInputPort & GeoGroupOutputPort>
+): GeoGroupDef {
+  const next: GeoGroupDef = JSON.parse(JSON.stringify(group));
+  const list = dir === 'input' ? next.inputs : next.outputs;
+  const idx = list.findIndex((p) => p.id === portId);
+  if (idx < 0) return next;
+  const cur = list[idx];
+  const typeChanged = patch.type !== undefined && patch.type !== cur.type;
+  if (dir === 'input') {
+    const curIn = cur as GeoGroupInputPort;
+    const updated: GeoGroupInputPort = { ...curIn, ...patch };
+    if (typeChanged && !('default' in patch)) {
+      const nextDef = defaultValueForSocketType(patch.type!);
+      if (nextDef !== undefined) {
+        updated.default = nextDef;
+      } else {
+        delete updated.default;
+      }
+      delete updated.min;
+      delete updated.max;
+      delete updated.step;
+    }
+    next.inputs[idx] = updated;
+  } else {
+    next.outputs[idx] = { ...cur, ...patch } as GeoGroupOutputPort;
+  }
+  return next;
+}
+
+export function removeGeoGroupPort(
+  group: GeoGroupDef,
+  dir: 'input' | 'output',
+  portId: string
+): GeoGroupDef {
+  const next: GeoGroupDef = JSON.parse(JSON.stringify(group));
+  if (dir === 'input') next.inputs = next.inputs.filter((p) => p.id !== portId);
+  else next.outputs = next.outputs.filter((p) => p.id !== portId);
+  return next;
+}
+
+export function reorderGeoGroupPort(
+  group: GeoGroupDef,
+  dir: 'input' | 'output',
+  portId: string,
+  delta: -1 | 1
+): GeoGroupDef {
+  const next: GeoGroupDef = JSON.parse(JSON.stringify(group));
+  const list: any[] = dir === 'input' ? next.inputs : next.outputs;
+  const idx = list.findIndex((p) => p.id === portId);
+  const target = idx + delta;
+  if (idx < 0 || target < 0 || target >= list.length) return next;
+  const tmp = list[idx];
+  list[idx] = list[target];
+  list[target] = tmp;
+  return next;
 }

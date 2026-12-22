@@ -1866,20 +1866,47 @@ function evaluateNode(
     case 'geo_group': {
       const grp = node.data.group;
       if (!grp) return { geometry: asGeoSet(getInput('geometry')) };
-      // Build an inline sub-graph injecting outer inputs as exposedInputs or synthetic nodes
+      const depth = opts.groupDepth ?? 0;
+      if (depth >= 8) return {};
+      const subOpts: GeoEvalOptions = { ...opts, groupDepth: depth + 1 };
+      // Build an inline sub-graph injecting outer inputs (connected wires OR fallback defaults) across all targets
       const subNodes: GeoGraphNode[] = JSON.parse(JSON.stringify(grp.nodes));
       const subEdges: GeoGraphEdge[] = JSON.parse(JSON.stringify(grp.edges));
       const subVals = new Map<string, Record<string, any>>();
       for (const gi of grp.inputs) {
-        if (isConnected(gi.id)) {
-          const synthId = `__grp_in_${gi.id}`;
-          const val = getInput(gi.id);
-          subVals.set(synthId, { out: val });
-          subEdges.push({ id: synthId, source: synthId, sourceHandle: 'out', target: gi.nodeId, targetHandle: gi.port });
+        const targets = gi.targets?.length
+          ? gi.targets
+          : gi.nodeId
+            ? [{ nodeId: gi.nodeId, port: gi.port }]
+            : [];
+        if (targets.length === 0) continue;
+        const connected = isConnected(gi.id);
+        let val: any;
+        if (connected) {
+          val = getInput(gi.id);
+        } else {
+          const raw = node.data.params?.[gi.id] ?? gi.default;
+          if (raw === undefined) continue;
+          val = gi.type === 'color' && typeof raw === 'string' ? hexToRgba(raw) : raw;
+        }
+        const synthId = `__grp_in_${gi.id}`;
+        subVals.set(synthId, { out: val });
+        for (let ti = 0; ti < targets.length; ti++) {
+          const tgt = targets[ti];
+          if (!tgt.nodeId) continue;
+          subEdges.push({
+            id: `${synthId}_${ti}`,
+            source: synthId,
+            sourceHandle: 'out',
+            target: tgt.nodeId,
+            targetHandle: tgt.port,
+          });
         }
       }
       const order = topoSort(subNodes, subEdges);
       let lastThumb: string | undefined;
+      let lastPbrChannels: any;
+      let lastPbrSources: any;
       for (const sn of order) {
         const sInEdges = subEdges.filter((e) => e.target === sn.id);
         const sGetIn = (pid: string) => {
@@ -1898,17 +1925,22 @@ function evaluateNode(
               return e.sourceHandle && e.sourceHandle in src ? src[e.sourceHandle] : Object.values(src)[0];
             });
         const sIsConn = (pid: string) => sInEdges.some((x) => x.targetHandle === pid);
-        const res = evaluateNode(sn, sGetIn, sGetMulti, sIsConn, graph, opts);
+        const res = evaluateNode(sn, sGetIn, sGetMulti, sIsConn, graph, subOpts);
         if (res?.__thumbUrl) lastThumb = res.__thumbUrl;
+        if (res?.__pbrChannels) lastPbrChannels = res.__pbrChannels;
+        if (res?.__pbrSources) lastPbrSources = res.__pbrSources;
         subVals.set(sn.id, res);
       }
       const out: Record<string, any> = {};
       for (const go of grp.outputs) {
+        if (!go.nodeId) continue;
         const src = subVals.get(go.nodeId);
         out[go.id] = src?.[go.port];
         if (!out.__thumbUrl && src?.__thumbUrl) out.__thumbUrl = src.__thumbUrl;
       }
       if (!out.__thumbUrl && lastThumb) out.__thumbUrl = lastThumb;
+      if (lastPbrChannels) out.__pbrChannels = lastPbrChannels;
+      if (lastPbrSources) out.__pbrSources = lastPbrSources;
       return out;
     }
     default: {

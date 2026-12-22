@@ -231,14 +231,35 @@ export interface GeoExposedInput {
   step?: number;
 }
 
+export interface GeoGroupInputPort {
+  id: string;
+  label: string;
+  type: GeoSocketType;
+  nodeId: string;
+  port: string;
+  targets?: { nodeId: string; port: string }[];
+  default?: any;
+  min?: number;
+  max?: number;
+  step?: number;
+}
+
+export interface GeoGroupOutputPort {
+  id: string;
+  label: string;
+  type: GeoSocketType;
+  nodeId: string;
+  port: string;
+}
+
 export interface GeoGroupDef {
   id: string;
   name: string;
   projectId?: string;
   nodes: GeoGraphNode[];
   edges: GeoGraphEdge[];
-  inputs: { id: string; label: string; type: GeoSocketType; nodeId: string; port: string; default?: any }[];
-  outputs: { id: string; label: string; type: GeoSocketType; nodeId: string; port: string }[];
+  inputs: GeoGroupInputPort[];
+  outputs: GeoGroupOutputPort[];
 }
 
 export interface GeoNodeDef {
@@ -306,6 +327,7 @@ export interface GeoEvalOptions {
   previewNodeId?: string | null;
   activeAssetId?: string;
   visitedAssets?: Set<string>;
+  groupDepth?: number;
 }
 
 export interface GeoPbrChannels {
