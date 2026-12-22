@@ -60,6 +60,7 @@ import {
   cloneGeoSet,
   defaultMaterial as geoDefaultMaterial,
   emptyGeoSet,
+  evalMixedImage,
   evaluateGeoGraph,
   geoSetToThreeGroup,
   GEO_TEMPLATES,
@@ -15955,6 +15956,57 @@ export async function createBiomeGroup(key: string): Promise<string | null> {
 
 export function isSceneAsset(a?: AssetRecord | null): boolean {
   return Boolean(a && a.mode === 'nodes' && a.params?.geoGraph?.kind === 'scene');
+}
+
+export function isTextureAsset(a?: AssetRecord | null): boolean {
+  return Boolean(a && a.mode === 'nodes' && a.params?.geoGraph?.kind === 'texture');
+}
+
+/** Exports all connected PBR channels from the active Studio node graph as a zip pack of PNGs. */
+export async function exportStudioTexturePack(size = 1024): Promise<boolean> {
+  if (P.mode !== 'nodes' || !P.geoGraph) return false;
+  const res =
+    lastGeoEval?.pbrSources && Object.keys(lastGeoEval.pbrSources).length > 0
+      ? lastGeoEval
+      : evaluateGeoGraph(P.geoGraph, {
+          seed: P.seed,
+          lod: 0,
+          exposedInputs: P.geoInputs || {},
+          activeAssetId: ed.id || undefined,
+        });
+  const sources = res.pbrSources || {};
+  const entries = Object.entries(sources);
+  if (entries.length === 0) {
+    note('No PBR Material channels connected to export.');
+    return false;
+  }
+  const base = safeName(P.name || 'material');
+  const clamped = Math.max(64, Math.min(1024, Math.round(size)));
+  busy(true);
+  try {
+    const files: { name: string; data: Uint8Array }[] = [];
+    for (const [ch, imgVal] of entries) {
+      const ev = evalMixedImage(imgVal, clamped);
+      if (!ev) continue;
+      const blob: Blob | null = await new Promise((resolve) =>
+        ev.canvas.toBlob((b) => resolve(b), 'image/png')
+      );
+      if (!blob) continue;
+      files.push({
+        name: `${base}_${ch}.png`,
+        data: new Uint8Array(await blob.arrayBuffer()),
+      });
+    }
+    if (files.length === 0) {
+      note('Failed to render PBR channels for export.');
+      return false;
+    }
+    download(makeZip(files), `${base}_PBR_${clamped}.zip`);
+    showInfo(`<b>Exported PBR texture pack (${clamped}px · ${files.length} maps)</b>`, 2600);
+    return true;
+  } finally {
+    busy(false);
+  }
 }
 
 /** Creates modular node-graph assets for a biome plus a Scene graph asset referencing them via Library Asset nodes. */

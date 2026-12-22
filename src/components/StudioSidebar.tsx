@@ -15,6 +15,7 @@ import {
   groupMode,
   groupOfAsset,
   isSceneAsset,
+  isTextureAsset,
   isSolid,
   keepDraft,
   lib,
@@ -161,6 +162,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
   const openNewTextureFromImage = useForgeStore((s) => s.openNewTextureFromImage);
   const openNewAssetInStudio = useForgeStore((s) => s.openNewAssetInStudio);
   const openNewSceneInStudio = useForgeStore((s) => s.openNewSceneInStudio);
+  const openNewTextureInStudio = useForgeStore((s) => s.openNewTextureInStudio);
   const openGroupAsSceneGraph = useForgeStore((s) => s.openGroupAsSceneGraph);
 
   const [query, setQuery] = useState('');
@@ -247,7 +249,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
   const matchesAsset = (a: AssetRecord) => {
     if (effectiveTab === 'drafts' && !a.draft) return false;
     if (!q) return true;
-    const kindLbl = isSceneAsset(a) ? 'scene' : a.mode === 'nodes' ? 'nodes' : NAMES[a.mode];
+    const kindLbl = isSceneAsset(a) ? 'scene' : isTextureAsset(a) ? 'texture material' : a.mode === 'nodes' ? 'nodes' : NAMES[a.mode];
     return `${a.name} ${kindLbl} ${NAMES[a.mode]} ${STYLE_LABEL[a.style]}`.toLowerCase().includes(q);
   };
 
@@ -275,7 +277,9 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
     .sort((a, b) => Number(!!a.draft) - Number(!!b.draft) || b.created - a.created);
   const allScenes = allUngrouped.filter((a) => isSceneAsset(a));
   const visibleScenes = allScenes.filter(matchesAsset);
-  const allNonSceneAssets = allUngrouped.filter((a) => !isSceneAsset(a));
+  const allTextureAssets = allUngrouped.filter((a) => isTextureAsset(a));
+  const visibleTextureAssets = allTextureAssets.filter(matchesAsset);
+  const allNonSceneAssets = allUngrouped.filter((a) => !isSceneAsset(a) && !isTextureAsset(a));
   const visibleUngrouped = allNonSceneAssets.filter(matchesAsset);
 
   const allProjectTextures: TextureGraphRecord[] = [...lib.textures.values()]
@@ -1086,7 +1090,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
       {showTextures && (
         <section className="lib-sec" aria-label="Textures">
           <div className="sechd">
-            <span>Textures ({allProjectTextures.length})</span>
+            <span>Textures ({allTextureAssets.length + allProjectTextures.length})</span>
             <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
               <button
                 type="button"
@@ -1140,20 +1144,62 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
               <button
                 type="button"
                 className="lib-add-btn"
-                onClick={() => openNewTextureInMaker('Oak Bark')}
+                onClick={() => openNewTextureInStudio('Oak Bark Material', 'split')}
               >
                 + New Texture
               </button>
             </div>
           </div>
 
-          {allProjectTextures.length === 0 ? (
+          {allTextureAssets.length + allProjectTextures.length === 0 ? (
             <div className="empty">
-              No procedural textures yet. Create one to apply to bark, rock, or terrain.
+              No procedural textures yet. Create one to build bark, stone, or floor PBR materials.
             </div>
-          ) : visibleTextures.length === 0 ? (
+          ) : visibleTextureAssets.length + visibleTextures.length === 0 ? (
             <div className="empty">No textures match your search.</div>
           ) : (
+            <>
+              {visibleTextureAssets.length > 0 && (
+                <div className="agrid" style={{ marginBottom: visibleTextures.length > 0 ? 8 : 0 }}>
+                  {visibleTextureAssets.map((a) => {
+                    const isSel = ed.id === a.id;
+                    return (
+                      <div
+                        key={a.id}
+                        className={`acard${isSel ? ' sel' : ''}`}
+                        role="button"
+                        tabIndex={0}
+                        title={a.name}
+                        onClick={() => {
+                          if (scatterMode) exitScatter();
+                          void clickAsset(a.id);
+                        }}
+                        onKeyDown={(e) => {
+                          if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+                            e.preventDefault();
+                            if (scatterMode) exitScatter();
+                            void clickAsset(a.id);
+                          }
+                        }}
+                      >
+                        <div className="th">
+                          {a.thumb ? (
+                            <img src={a.thumb} alt={a.name} draggable={false} />
+                          ) : (
+                            <span className="ph" aria-hidden="true">
+                              <AssetPlaceholderSvg />
+                            </span>
+                          )}
+                        </div>
+                        <span className="badge tex-badge">Texture</span>
+                        <div className="nm">{a.name}</div>
+                        <div className="sub">Texture · {a.params?.geoGraph?.nodes?.length || 0} nodes</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {visibleTextures.length > 0 && (
             <div className="tex-lib-list">
               {visibleTextures.map((tex) => {
                 const isActiveGround =
@@ -1460,6 +1506,8 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
                 );
               })}
             </div>
+              )}
+            </>
           )}
         </section>
       )}

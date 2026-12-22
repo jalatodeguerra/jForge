@@ -4979,3 +4979,57 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
   color: var(--text);
   font-weight: 600;
 }
+
+/* Unified Studio Texture badges & Inspector PBR channel strip */
+.badge.tex-badge {
+  background: rgba(245, 158, 66, 0.16);
+  border: 1px solid rgba(245, 158, 66, 0.48);
+  color: #f59e42;
+}
+.insp-pbr-box {
+  margin: 8px 12px 0;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--raised);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.insp-pbr-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.insp-pbr-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(54px, 1fr));
+  gap: 5px;
+}
+.insp-pbr-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 5px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+.insp-pbr-item img {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border-radius: 3px;
+  display: block;
+}
+.insp-pbr-item span {
+  font-size: 9.5px;
+  color: var(--muted);
+}
+
