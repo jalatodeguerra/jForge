@@ -1,6 +1,7 @@
 import {
   buildBiomeSceneGraph,
   buildCustomLeafTreeGraph,
+  buildForestPathSceneGraph,
   buildModularBushGraph,
   buildModularGrassGraph,
   buildModularRockGraph,
@@ -31,6 +32,7 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
   'Modular Bush': () => buildModularBushGraph({ preset: 'Rounded', style: 'lowpoly', seed: 2 }),
   'Modular Grass': () => buildModularGrassGraph({ preset: 'Meadow', style: 'lowpoly', seed: 5 }),
   'Forest Scene': () => buildBiomeSceneGraph('forest'),
+  'Forest Path Scene': () => buildForestPathSceneGraph(),
   'Alpine Scene': () => buildBiomeSceneGraph('alpine'),
   'Autumn Scene': () => buildBiomeSceneGraph('autumn'),
   'Desert Scene': () => buildBiomeSceneGraph('desert'),

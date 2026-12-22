@@ -2,6 +2,7 @@ import { saveBlob } from '../platform/saveFile';
 import { GodotDialog } from './GodotDialog';
 import { BridgesDialog } from './BridgesDialog';
 import { LeafDrawDialog } from './LeafDrawDialog';
+import { MaskPaintDialog } from './MaskPaintDialog';
 import { SketchDialog } from './SketchDialog';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -834,6 +835,19 @@ export const StudioView: React.FC = () => {
               initialStrokes={initialStrokes}
               onCommitStrokes={(next) =>
                 updateGraphNodeParam(P.geoGraph!, targetNode.id, 'strokesJson', JSON.stringify(next))
+              }
+              onClose={() => setActiveNodeEditor(null)}
+            />
+          );
+        }
+        if (activeNodeEditor.kind === 'mask') {
+          return (
+            <MaskPaintDialog
+              title={`Paint mask · ${targetNode.data.label || 'Paint Mask / Path'}`}
+              mode={targetNode.data.params?.mode === 'include' ? 'include' : 'exclude'}
+              initialMaskDataUrl={String(targetNode.data.params?.maskDataUrl || '')}
+              onCommitMask={(dataUrl) =>
+                updateGraphNodeParam(P.geoGraph!, targetNode.id, 'maskDataUrl', dataUrl)
               }
               onClose={() => setActiveNodeEditor(null)}
             />

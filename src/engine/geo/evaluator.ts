@@ -88,6 +88,7 @@ import {
   isMixedTexNodeType,
   rawTexTypeOf,
 } from './mixedTexture';
+import { sampleMaskDataUrl } from './maskCache';
 import { getGeoNodeDef, loadGeoGroupLibrary } from './nodes';
 import { getGeoResolvers } from './resolvers';
 import { sdfBoolean, voxelRemesh } from './sdfOps';
@@ -860,6 +861,37 @@ function evaluateNode(
         },
         isConnected('selection') ? getInput('selection') : undefined
       );
+    }
+
+    case 'scene_mask_paint': {
+      const size = Math.max(1, numIn('size', 24));
+      const mode = String(p.mode || 'exclude');
+      const threshold = Number(p.threshold ?? 0.35);
+      const dataUrl = String(p.maskDataUrl || '');
+      if (!dataUrl) {
+        return {
+          selection: makeField<boolean>('bool', () => true),
+          density: makeField<number>('float', () => 1),
+        };
+      }
+      const densityField = makeField<number>('float', (ctx) => {
+        const u = ctx.position[0] / size + 0.5;
+        const v = ctx.position[2] / size + 0.5;
+        const raw = sampleMaskDataUrl(dataUrl, u, v);
+        return mode === 'exclude' ? 1 - raw : raw;
+      });
+      const selectionField = makeField<boolean>('bool', (ctx) => {
+        const u = ctx.position[0] / size + 0.5;
+        const v = ctx.position[2] / size + 0.5;
+        const raw = sampleMaskDataUrl(dataUrl, u, v);
+        const val = mode === 'exclude' ? 1 - raw : raw;
+        return val >= threshold;
+      });
+      return {
+        selection: selectionField,
+        density: densityField,
+        __thumbUrl: dataUrl,
+      };
     }
 
     case 'scene_season': {

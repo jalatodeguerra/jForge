@@ -34,7 +34,7 @@ export type StudioViewLayout = 'viewport' | 'split' | 'graph';
 
 export interface ActiveNodeEditor {
   nodeId: string;
-  kind: 'sketch' | 'leaf';
+  kind: 'sketch' | 'leaf' | 'mask';
 }
 
 export interface ForgeStoreState {

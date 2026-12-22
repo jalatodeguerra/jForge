@@ -1,5 +1,6 @@
 import { BIOMES } from '../biomes';
 import type { ForgeParams } from '../types';
+import { buildDefaultPathMaskDataUrl } from './maskCache';
 import { createGeoNode } from './nodes';
 import type { GeoGraphData, GeoGraphEdge, GeoPinnedParam } from './types';
 
@@ -571,10 +572,10 @@ export interface LinkedSceneItem {
 }
 
 const LAYER_DEFAULTS: Record<string, { density: number; spacing: number; maxCount: number; minScale: number; maxScale: number; maxSlope: number; align: number; sink: number }> = {
-  tree: { density: 2.2, spacing: 3.4, maxCount: 12, minScale: 0.78, maxScale: 1.25, maxSlope: 32, align: 0.08, sink: 0.08 },
-  bush: { density: 4.5, spacing: 1.8, maxCount: 18, minScale: 0.75, maxScale: 1.3, maxSlope: 38, align: 0.25, sink: 0.06 },
-  rock: { density: 3.5, spacing: 2.0, maxCount: 14, minScale: 0.65, maxScale: 1.45, maxSlope: 52, align: 0.45, sink: 0.12 },
-  grass: { density: 12, spacing: 0.9, maxCount: 38, minScale: 0.75, maxScale: 1.35, maxSlope: 40, align: 0.55, sink: 0.04 },
+  tree: { density: 3.5, spacing: 2.8, maxCount: 24, minScale: 0.78, maxScale: 1.25, maxSlope: 32, align: 0.08, sink: 0.08 },
+  bush: { density: 6.5, spacing: 1.5, maxCount: 36, minScale: 0.75, maxScale: 1.3, maxSlope: 38, align: 0.25, sink: 0.06 },
+  rock: { density: 4.5, spacing: 1.8, maxCount: 24, minScale: 0.65, maxScale: 1.45, maxSlope: 52, align: 0.45, sink: 0.12 },
+  grass: { density: 24, spacing: 0.65, maxCount: 95, minScale: 0.75, maxScale: 1.35, maxSlope: 40, align: 0.55, sink: 0.04 },
 };
 
 export function buildBiomeSceneGraph(
@@ -734,6 +735,41 @@ export function buildBiomeSceneGraph(
     pinnedParams,
     nodes,
     edges,
+  };
+}
+
+export function buildForestPathSceneGraph(): GeoGraphData {
+  const base = buildBiomeSceneGraph('forest');
+  const maskUrl = buildDefaultPathMaskDataUrl(128);
+  const pathMask = createGeoNode('scene_mask_paint', { x: -120, y: -380 }, {
+    id: 'pathmask',
+    label: 'Forest Trail Mask',
+    params: {
+      mode: 'exclude',
+      threshold: 0.35,
+      maskDataUrl: maskUrl,
+    },
+  });
+
+  const nodes = [...base.nodes, pathMask];
+  const edges = [...base.edges, medge('gi', 'terrain_size', 'pathmask', 'size')];
+  for (const scId of ['sc_0', 'sc_1', 'sc_2', 'sc_3']) {
+    if (base.nodes.some((n) => n.id === scId)) {
+      edges.push(medge('pathmask', 'selection', scId, 'selection'));
+    }
+  }
+  const pinnedParams = [
+    pin('pathmask', 'mode', 'Trail Mask', 'Mask Mode'),
+    pin('pathmask', 'threshold', 'Trail Mask', 'Trail Threshold'),
+    ...(base.pinnedParams || []),
+  ];
+
+  return {
+    ...base,
+    kind: 'scene',
+    nodes,
+    edges,
+    pinnedParams,
   };
 }
 
