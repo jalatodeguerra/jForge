@@ -275,6 +275,7 @@ export interface GeoNodeDef {
   type: string;
   label: string;
   category: GeoNodeCategory;
+  subcategory?: string;
   inputs: GeoPortDef[];
   outputs: GeoPortDef[];
   params: GeoParamDef[];

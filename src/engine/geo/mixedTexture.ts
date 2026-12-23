@@ -77,6 +77,56 @@ function categoryOfTexDef(texDef: TextureNodeDef): GeoNodeCategory {
   return 'Texture';
 }
 
+const TEX_NOISE_TYPES = new Set<string>([
+  'simplex',
+  'voronoi',
+  'musgrave',
+  'cellular_fbm',
+  'fibers',
+  'veins',
+  'scratches',
+]);
+const TEX_IMAGE_TYPES = new Set<string>(['image', 'quad_grab', 'mesh_bake']);
+const TEX_COLOR_FILTERS = new Set<string>([
+  'levels',
+  'curves',
+  'colorize',
+  'color_ramp',
+  'hsl',
+  'exposure',
+  'invert',
+  'color_variation',
+  'delight',
+  'threshold_quantize',
+]);
+const TEX_BLEND_FILTERS = new Set<string>([
+  'blend',
+  'height_blend',
+  'mask_select',
+  'rgba_pack',
+  'rgba_split',
+  'alpha_cutout',
+  'premultiply',
+  'edge_bleed',
+]);
+const TEX_WARP_FILTERS = new Set<string>(['warp', 'vector_warp', 'transform', 'clone_stamp']);
+
+function subcategoryOfTexDef(texDef: TextureNodeDef): string {
+  const t = texDef.type;
+  if (texDef.category === 'Tiling') return 'Tiling & Sprites';
+  if (texDef.category === 'Filter') {
+    if (TEX_COLOR_FILTERS.has(t)) return 'Color & Tone';
+    if (TEX_BLEND_FILTERS.has(t)) return 'Blend & Channels';
+    if (TEX_WARP_FILTERS.has(t)) return 'Warp & Transform';
+    return 'Blur & Detail';
+  }
+  if (texDef.category === 'PBR') return 'Materials & Maps';
+  if (texDef.category === 'Foliage' || t === 'leaf_blade') return 'Foliage & Bark';
+  if (TEX_NOISE_TYPES.has(t)) return 'Noise & Organic';
+  if (TEX_IMAGE_TYPES.has(t)) return 'Image & Bake';
+  return 'Patterns & Shapes';
+}
+
 function convertTexDefToGeo(texDef: TextureNodeDef): GeoNodeDef {
   const params: GeoParamDef[] = [];
   for (const p of texDef.params) {
@@ -87,6 +137,7 @@ function convertTexDefToGeo(texDef: TextureNodeDef): GeoNodeDef {
     type: `${TEX_PREFIX}${texDef.type}`,
     label: texDef.label,
     category: categoryOfTexDef(texDef),
+    subcategory: subcategoryOfTexDef(texDef),
     description: `${texDef.category} 2D texture node (${texDef.label})`,
     inputs: texDef.inputs.map((inp) => ({
       id: inp.id,
@@ -115,6 +166,7 @@ MIXED_TEXTURE_NODE_DEFS.pbr_material = {
   type: 'pbr_material',
   label: 'PBR Material',
   category: 'Texture',
+  subcategory: 'Materials & Maps',
   description: 'Combine inline 2D texture images into a 3D PBR material and sampleable fields',
   inputs: [
     { id: 'albedo', label: 'Albedo', type: 'image' },
@@ -163,6 +215,7 @@ MIXED_TEXTURE_NODE_DEFS.image_sample = {
   type: 'image_sample',
   label: 'Sample Image',
   category: 'Texture',
+  subcategory: 'Image & Bake',
   description: 'Sample a 2D texture image at UV coordinates into color and float fields',
   inputs: [
     { id: 'image', label: 'Image', type: 'image' },
