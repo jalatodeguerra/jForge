@@ -31,9 +31,11 @@ import {
   GEO_CATEGORY_COLORS,
   GEO_NODE_LIST,
   GEO_SOCKET_TYPES,
+  GEO_SUBCATEGORY_ORDER,
   GEO_TEMPLATE_NAMES,
   GEO_TEMPLATES,
   getGeoNodeDef,
+  getGeoNodeSubcategory,
   loadGeoGroupLibrary,
   removeGeoGroupFromLibrary,
   removeGeoGroupPort,
@@ -318,6 +320,7 @@ const StudioNodeGraphInner: React.FC = () => {
   } | null>(null);
   const [addSearch, setAddSearch] = useState('');
   const [addMenuCat, setAddMenuCat] = useState<GeoNodeCategory | 'Groups' | null>(null);
+  const [addMenuSubCat, setAddMenuSubCat] = useState<string | null>(null);
   const [addFocusIdx, setAddFocusIdx] = useState(0);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; nodeId: string } | null>(null);
 
@@ -346,6 +349,10 @@ const StudioNodeGraphInner: React.FC = () => {
   useEffect(() => {
     setAddFocusIdx(0);
   }, [addSearch, addMenu]);
+
+  useEffect(() => {
+    setAddMenuSubCat(null);
+  }, [addMenuCat, addMenu]);
 
   // Re-hydrate ONLY on external changes (asset load, template switch, undo/redo, mode change, Inspector edits)
   useEffect(() => {
@@ -1449,7 +1456,8 @@ const StudioNodeGraphInner: React.FC = () => {
         if (!compatible) return false;
       }
       if (!q) return true;
-      return `${d.label} ${d.category} ${d.type} ${d.description || ''}`.toLowerCase().includes(q);
+      const sub = getGeoNodeSubcategory(d) || '';
+      return `${d.label} ${d.category} ${sub} ${d.type} ${d.description || ''}`.toLowerCase().includes(q);
     });
   }, [addSearch, addMenu]);
 
@@ -2042,6 +2050,45 @@ const StudioNodeGraphInner: React.FC = () => {
                     const catNodes = isGroupsCat ? [] : addNodesByCategory.get(cat) || [];
                     const dotColor = isGroupsCat ? '#f472b6' : GEO_CATEGORY_COLORS[cat] || '#5FD38D';
                     const count = isGroupsCat ? filteredGroups.length : catNodes.length;
+
+                    // Group nodes by subcategory when this category has 2+ non-empty subcategories
+                    let subEntries: { name: string; nodes: typeof catNodes }[] = [];
+                    if (!isGroupsCat && catNodes.length > 0) {
+                      const subMap = new Map<string, typeof catNodes>();
+                      let mappedCount = 0;
+                      for (const def of catNodes) {
+                        const sub = getGeoNodeSubcategory(def);
+                        if (sub) mappedCount++;
+                        const bucket = sub || 'Other';
+                        let arr = subMap.get(bucket);
+                        if (!arr) {
+                          arr = [];
+                          subMap.set(bucket, arr);
+                        }
+                        arr.push(def);
+                      }
+                      if (mappedCount > 0 && subMap.size >= 2) {
+                        const order = GEO_SUBCATEGORY_ORDER[cat] || [];
+                        const orderedNames = [
+                          ...order.filter((s) => subMap.has(s)),
+                          ...[...subMap.keys()].filter((s) => !order.includes(s)),
+                        ];
+                        subEntries = orderedNames.map((name) => ({ name, nodes: subMap.get(name)! }));
+                      }
+                    }
+                    const hasNested = subEntries.length >= 2;
+                    const flipSub2 =
+                      flipLeft || (typeof window !== 'undefined' && addMenu.x + 630 > window.innerWidth);
+                    const clampSubmenuEl = (el: HTMLDivElement | null) => {
+                      if (!el) return;
+                      el.style.top = '-4px';
+                      const rect = el.getBoundingClientRect();
+                      const overflowBottom = rect.bottom - (window.innerHeight - 10);
+                      if (overflowBottom > 0) {
+                        el.style.top = `${Math.round(-4 - overflowBottom)}px`;
+                      }
+                    };
+
                     return (
                       <div
                         key={cat}
@@ -2059,7 +2106,10 @@ const StudioNodeGraphInner: React.FC = () => {
                           <span className="tex-ctx-arrow">›</span>
                         </button>
                         {isOpen && (
-                          <div className={`tex-ctx-submenu${flipLeft ? ' flip-left' : ''}`}>
+                          <div
+                            ref={clampSubmenuEl}
+                            className={`tex-ctx-submenu${hasNested ? ' has-nested' : ''}${flipLeft ? ' flip-left' : ''}`}
+                          >
                             {isGroupsCat
                               ? filteredGroups.map((grp) => (
                                   <button
@@ -2072,17 +2122,57 @@ const StudioNodeGraphInner: React.FC = () => {
                                     <span className="tex-ctx-item-lbl">{grp.name}</span>
                                   </button>
                                 ))
-                              : catNodes.map((def) => (
-                                  <button
-                                    key={def.type}
-                                    type="button"
-                                    className="tex-ctx-item"
-                                    onClick={() => handleAddNode(def.type)}
-                                  >
-                                    <span className="geo-add-dot" style={{ background: dotColor }} />
-                                    <span className="tex-ctx-item-lbl">{def.label}</span>
-                                  </button>
-                                ))}
+                              : hasNested
+                                ? subEntries.map((sub) => {
+                                    const subOpen = addMenuSubCat === sub.name;
+                                    return (
+                                      <div
+                                        key={sub.name}
+                                        className={`tex-ctx-cat${subOpen ? ' open' : ''}${flipSub2 ? ' flip-left' : ''}`}
+                                        onMouseEnter={() => setAddMenuSubCat(sub.name)}
+                                      >
+                                        <button
+                                          type="button"
+                                          className="tex-ctx-cat-btn"
+                                          onClick={() => setAddMenuSubCat(subOpen ? null : sub.name)}
+                                        >
+                                          <span className="geo-add-dot" style={{ background: dotColor }} />
+                                          <span className="tex-ctx-cat-lbl">{sub.name}</span>
+                                          <span className="geo-add-cat-count">{sub.nodes.length}</span>
+                                          <span className="tex-ctx-arrow">›</span>
+                                        </button>
+                                        {subOpen && (
+                                          <div
+                                            ref={clampSubmenuEl}
+                                            className={`tex-ctx-submenu geo-add-sub2${flipSub2 ? ' flip-left' : ''}`}
+                                          >
+                                            {sub.nodes.map((def) => (
+                                              <button
+                                                key={def.type}
+                                                type="button"
+                                                className="tex-ctx-item"
+                                                onClick={() => handleAddNode(def.type)}
+                                              >
+                                                <span className="geo-add-dot" style={{ background: dotColor }} />
+                                                <span className="tex-ctx-item-lbl">{def.label}</span>
+                                              </button>
+                                            ))}
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })
+                                : catNodes.map((def) => (
+                                    <button
+                                      key={def.type}
+                                      type="button"
+                                      className="tex-ctx-item"
+                                      onClick={() => handleAddNode(def.type)}
+                                    >
+                                      <span className="geo-add-dot" style={{ background: dotColor }} />
+                                      <span className="tex-ctx-item-lbl">{def.label}</span>
+                                    </button>
+                                  ))}
                           </div>
                         )}
                       </div>

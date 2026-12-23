@@ -2022,6 +2022,112 @@ export const GEO_NODE_LIST: GeoNodeDef[] = Object.values(GEO_NODE_DEFS).filter(
   (d) => d.type !== 'geo_group'
 );
 
+const GEO_NODE_SUBCATEGORY_MAP: Record<string, string> = {
+  // jForge
+  jforge_tree: 'Trees',
+  tree_skeleton: 'Trees',
+  tree_bark: 'Trees',
+  tree_canopy: 'Trees',
+  branch_sketch: 'Trees',
+  jforge_bush: 'Foliage & Plants',
+  jforge_grass: 'Foliage & Plants',
+  draw_leaf: 'Foliage & Plants',
+  surface_vines: 'Foliage & Plants',
+  jforge_rock: 'Rocks',
+  rock_shape: 'Rocks',
+  rock_surface: 'Rocks',
+  jforge_asset: 'Library & Assets',
+  jforge_texture: 'Library & Assets',
+  sprite_atlas: 'Library & Assets',
+  // Texture (native)
+  material_preview: 'Materials & Maps',
+  // Primitive
+  mesh_grid: 'Mesh Primitives',
+  mesh_cube: 'Mesh Primitives',
+  mesh_cylinder: 'Mesh Primitives',
+  mesh_cone: 'Mesh Primitives',
+  mesh_icosphere: 'Mesh Primitives',
+  mesh_uv_sphere: 'Mesh Primitives',
+  mesh_torus: 'Mesh Primitives',
+  curve_line: 'Curves & Points',
+  curve_bezier: 'Curves & Points',
+  curve_circle: 'Curves & Points',
+  curve_spiral: 'Curves & Points',
+  curve_star: 'Curves & Points',
+  curve_arc: 'Curves & Points',
+  points_grid: 'Curves & Points',
+  // Geometry
+  join_geometry: 'Transform & Combine',
+  transform_geometry: 'Transform & Combine',
+  set_position: 'Transform & Combine',
+  bounding_box: 'Transform & Combine',
+  repeat_group: 'Transform & Combine',
+  subdivide_mesh: 'Mesh Modeling',
+  extrude_mesh: 'Mesh Modeling',
+  solidify_mesh: 'Mesh Modeling',
+  scale_elements: 'Mesh Modeling',
+  delete_geometry: 'Mesh Modeling',
+  merge_by_distance: 'Mesh Modeling',
+  flip_faces: 'Mesh Modeling',
+  convex_hull: 'Mesh Modeling',
+  simple_deform: 'Mesh Modeling',
+  mesh_boolean: 'SDF & Proximity',
+  voxel_remesh: 'SDF & Proximity',
+  geometry_proximity: 'SDF & Proximity',
+  raycast: 'SDF & Proximity',
+  sample_nearest_surface: 'SDF & Proximity',
+  set_material: 'Shading & UVs',
+  set_shade_smooth: 'Shading & UVs',
+  set_vertex_color: 'Shading & UVs',
+  uv_project: 'Shading & UVs',
+  set_wind: 'Shading & UVs',
+  // Field
+  input_position: 'Geometry Inputs',
+  input_normal: 'Geometry Inputs',
+  input_index: 'Geometry Inputs',
+  spline_parameter: 'Geometry Inputs',
+  noise_3d: '3D Textures',
+  voronoi_3d: '3D Textures',
+  wave_texture: '3D Textures',
+  gradient_texture: '3D Textures',
+  random_value: '3D Textures',
+  value_float: 'Constants & Materials',
+  value_vector: 'Constants & Materials',
+  value_color: 'Constants & Materials',
+  material_pbr: 'Constants & Materials',
+  store_named_attribute: 'Attributes',
+  named_attribute: 'Attributes',
+  attribute_statistic: 'Attributes',
+  capture_attribute: 'Attributes',
+  // Math
+  math: 'Scalar & Logic',
+  compare: 'Scalar & Logic',
+  boolean_math: 'Scalar & Logic',
+  map_range: 'Scalar & Logic',
+  float_curve: 'Scalar & Logic',
+  switch: 'Scalar & Logic',
+  vector_math: 'Vector & Rotation',
+  combine_xyz: 'Vector & Rotation',
+  separate_xyz: 'Vector & Rotation',
+  align_euler: 'Vector & Rotation',
+  mix: 'Color & Mix',
+  color_ramp: 'Color & Mix',
+};
+
+export const GEO_SUBCATEGORY_ORDER: Partial<Record<GeoNodeCategory, string[]>> = {
+  jForge: ['Trees', 'Foliage & Plants', 'Rocks', 'Library & Assets'],
+  Texture: ['Materials & Maps', 'Noise & Organic', 'Patterns & Shapes', 'Foliage & Bark', 'Image & Bake'],
+  'Tex Filter': ['Color & Tone', 'Blend & Channels', 'Blur & Detail', 'Warp & Transform', 'Tiling & Sprites'],
+  Primitive: ['Mesh Primitives', 'Curves & Points'],
+  Geometry: ['Transform & Combine', 'Mesh Modeling', 'SDF & Proximity', 'Shading & UVs'],
+  Field: ['Geometry Inputs', '3D Textures', 'Constants & Materials', 'Attributes'],
+  Math: ['Scalar & Logic', 'Vector & Rotation', 'Color & Mix'],
+};
+
+export function getGeoNodeSubcategory(def: GeoNodeDef): string | null {
+  return def.subcategory || GEO_NODE_SUBCATEGORY_MAP[def.type] || null;
+}
+
 export const SUBGRAPH_NEW_PORT_HANDLE = '__new_port__';
 
 export const GEO_SOCKET_TYPES: GeoSocketType[] = [
