@@ -2189,14 +2189,24 @@ const StudioNodeGraphInner: React.FC = () => {
           ...visibleCats,
           ...(filteredGroups.length > 0 ? (['Groups'] as const) : []),
         ];
+        const clampFixedMenu = (desiredX: number, desiredY: number) => (el: HTMLDivElement | null) => {
+          if (!el) return;
+          const pad = 8;
+          const rect = el.getBoundingClientRect();
+          const x = Math.max(pad, Math.min(window.innerWidth - rect.width - pad, desiredX));
+          const y = Math.max(pad, Math.min(window.innerHeight - rect.height - pad, desiredY));
+          el.style.left = `${Math.round(x)}px`;
+          el.style.top = `${Math.round(y)}px`;
+        };
         return (
           <div
+            ref={clampFixedMenu(addMenu.x, addMenu.y)}
             className="geo-add-menu"
             role="menu"
             aria-label="Add node"
             style={{
               left: Math.max(8, Math.min(window.innerWidth - 236, addMenu.x)),
-              top: Math.max(8, Math.min(window.innerHeight - 380, addMenu.y)),
+              top: Math.max(8, Math.min(window.innerHeight - 440, addMenu.y)),
             }}
             onContextMenu={(e) => e.preventDefault()}
           >
@@ -2295,10 +2305,14 @@ const StudioNodeGraphInner: React.FC = () => {
                       if (!el) return;
                       el.style.top = '-4px';
                       const rect = el.getBoundingClientRect();
-                      const overflowBottom = rect.bottom - (window.innerHeight - 10);
-                      if (overflowBottom > 0) {
-                        el.style.top = `${Math.round(-4 - overflowBottom)}px`;
+                      const pad = 8;
+                      let topOffset = -4;
+                      const overflowBottom = rect.bottom - (window.innerHeight - pad);
+                      if (overflowBottom > 0) topOffset -= overflowBottom;
+                      if (rect.top + (topOffset + 4) < pad) {
+                        topOffset += pad - (rect.top + (topOffset + 4));
                       }
+                      el.style.top = `${Math.round(topOffset)}px`;
                     };
 
                     return (
@@ -2438,8 +2452,19 @@ const StudioNodeGraphInner: React.FC = () => {
       {ctxMenu && (() => {
         const ctxNode = nodesRef.current.find((n) => n.id === ctxMenu.nodeId);
         const isGroupNode = ctxNode?.data.nodeType === 'geo_group';
+        const clampCtxMenu = (el: HTMLDivElement | null) => {
+          if (!el) return;
+          const pad = 8;
+          const rect = el.getBoundingClientRect();
+          el.style.left = `${Math.round(Math.max(pad, Math.min(window.innerWidth - rect.width - pad, ctxMenu.x)))}px`;
+          el.style.top = `${Math.round(Math.max(pad, Math.min(window.innerHeight - rect.height - pad, ctxMenu.y)))}px`;
+        };
         return (
-          <div className="menu geo-ctx-menu" style={{ position: 'fixed', left: ctxMenu.x, top: ctxMenu.y }}>
+          <div
+            ref={clampCtxMenu}
+            className="menu geo-ctx-menu"
+            style={{ position: 'fixed', left: ctxMenu.x, top: ctxMenu.y }}
+          >
             {isGroupNode && (
               <>
                 <button type="button" onClick={() => handleEnterGroup(ctxMenu.nodeId)}>
