@@ -976,15 +976,12 @@ const StudioNodeGraphInner: React.FC = () => {
     [commitGraph]
   );
 
-  const onBeforeDelete: OnBeforeDelete<GeoFlowNode, Edge> = useCallback(async ({ nodes: delNodes, edges: delEdges }) => {
+  const onBeforeDelete: OnBeforeDelete<GeoFlowNode, Edge> = useCallback(async ({ edges: delEdges }) => {
+    const selectedEdges = delEdges.filter((e) => e.selected);
+    if (selectedEdges.length === 0) return false;
     return {
-      nodes: delNodes.filter(
-        (n) =>
-          n.data.nodeType !== 'group_output' &&
-          n.data.nodeType !== 'subgraph_in' &&
-          n.data.nodeType !== 'subgraph_out'
-      ),
-      edges: delEdges,
+      nodes: [],
+      edges: selectedEdges,
     };
   }, []);
 
@@ -2452,6 +2449,11 @@ const StudioNodeGraphInner: React.FC = () => {
       {ctxMenu && (() => {
         const ctxNode = nodesRef.current.find((n) => n.id === ctxMenu.nodeId);
         const isGroupNode = ctxNode?.data.nodeType === 'geo_group';
+        const isProtectedNode =
+          !ctxNode ||
+          ctxNode.data.nodeType === 'group_output' ||
+          ctxNode.data.nodeType === 'subgraph_in' ||
+          ctxNode.data.nodeType === 'subgraph_out';
         const clampCtxMenu = (el: HTMLDivElement | null) => {
           if (!el) return;
           const pad = 8;
@@ -2496,7 +2498,13 @@ const StudioNodeGraphInner: React.FC = () => {
             <button type="button" onClick={() => handleDuplicateNode(ctxMenu.nodeId)}>
               Duplicate
             </button>
-            <button type="button" className="danger" onClick={() => handleDeleteNode(ctxMenu.nodeId)}>
+            <button
+              type="button"
+              className="danger"
+              disabled={isProtectedNode}
+              title={isProtectedNode ? 'Boundary node cannot be deleted' : undefined}
+              onClick={() => handleDeleteNode(ctxMenu.nodeId)}
+            >
               Delete
             </button>
           </div>

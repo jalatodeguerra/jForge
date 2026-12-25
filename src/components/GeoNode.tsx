@@ -1,5 +1,5 @@
 import React, { memo, useContext, useEffect } from 'react';
-import { Handle, Position, useReactFlow, useUpdateNodeInternals, type Node, type NodeProps } from '@xyflow/react';
+import { Handle, Position, useUpdateNodeInternals, type Node, type NodeProps } from '@xyflow/react';
 import {
   GEO_CATEGORY_COLORS,
   getGeoNodeDef,
@@ -105,7 +105,6 @@ const GeoGroupSelect: React.FC<{
 };
 
 export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selected }) => {
-  const { deleteElements } = useReactFlow();
   const updateNodeInternals = useUpdateNodeInternals();
   const actions = useContext(GeoNodeActionsContext);
   const def = getGeoNodeDef(data);
@@ -450,19 +449,6 @@ export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selec
             M
           </button>
         )}
-        <button
-          type="button"
-          className="tex-node-del nodrag nopan"
-          disabled={isOutput || isSubBoundary}
-          title={isOutput || isSubBoundary ? 'Boundary node cannot be deleted' : 'Delete node'}
-          aria-label="Delete node"
-          onClick={(e) => {
-            e.stopPropagation();
-            if (!isOutput && !isSubBoundary) void deleteElements({ nodes: [{ id }] });
-          }}
-        >
-          ×
-        </button>
       </div>
 
       <div className="geo-node-body">
