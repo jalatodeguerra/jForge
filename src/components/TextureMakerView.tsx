@@ -659,21 +659,10 @@ const TextureMakerInner: React.FC = () => {
   );
 
   const onBeforeDelete: OnBeforeDelete<TextureFlowNode, Edge> = useCallback(
-    async ({ nodes: delNodes, edges: delEdges }) => {
-      const outputIds = new Set(delNodes.filter((n) => n.data.nodeType === 'output').map((n) => n.id));
-      const allowedNodes = delNodes.filter((n) => !outputIds.has(n.id));
-      const goingIds = new Set(allowedNodes.map((n) => n.id));
-      // The output node is never deleted, so React Flow's "connected edges" of it must not go either,
-      // unless the edge itself was selected or its other end is being deleted.
-      const allowedEdges = delEdges.filter((e) => {
-        const toOut = outputIds.has(e.target);
-        const fromOut = outputIds.has(e.source);
-        if (!toOut && !fromOut) return true;
-        if (e.selected) return true;
-        return goingIds.has(toOut ? e.source : e.target);
-      });
-      if (allowedNodes.length === 0 && allowedEdges.length === 0) return false;
-      return { nodes: allowedNodes, edges: allowedEdges };
+    async ({ edges: delEdges }) => {
+      const selectedEdges = delEdges.filter((e) => e.selected);
+      if (selectedEdges.length === 0) return false;
+      return { nodes: [], edges: selectedEdges };
     },
     []
   );

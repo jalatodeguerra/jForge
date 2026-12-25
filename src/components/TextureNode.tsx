@@ -1,6 +1,6 @@
 import { TexAssetSelect, TexCurveWidget, TexGradientWidget } from './TexWidgets';
 import React, { memo, useContext, useEffect, useState } from 'react';
-import { Handle, Position, useReactFlow, type Node, type NodeProps } from '@xyflow/react';
+import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import { detectImageCropPieces, groupNodeDef, NODE_DEFS, type ImageCropPiece } from '../engine/textureGraph';
 import type { TextureNodeCategory, TextureNodeData, TextureParamDef } from '../engine/types';
 import { lib } from '../engine/forgeEngine';
@@ -169,7 +169,6 @@ export const ImageSliceRow: React.FC<ImageSliceRowProps> = ({
 
 export const TextureNode: React.FC<NodeProps<TextureFlowNode>> = memo(
   ({ id, data, selected }) => {
-    const { deleteElements } = useReactFlow();
     const actions = useContext(TextureNodeActionsContext);
     const def = data.nodeType === 'group' ? groupNodeDef(data.group) : NODE_DEFS[data.nodeType];
     if (!def) return null;
@@ -397,28 +396,6 @@ export const TextureNode: React.FC<NodeProps<TextureFlowNode>> = memo(
           <span className="tex-node-title" title={title}>
             {title}
           </span>
-          <button
-            type="button"
-            className="tex-node-del nodrag nopan"
-            disabled={isOutput}
-            aria-label={isOutput ? 'Output node cannot be deleted' : `Delete ${title}`}
-            title={isOutput ? 'Output node cannot be deleted' : 'Delete node'}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (!isOutput) {
-                void deleteElements({ nodes: [{ id }] });
-              }
-            }}
-          >
-            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-              <path
-                d="M2 2 L8 8 M8 2 L2 8"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-              />
-            </svg>
-          </button>
         </div>
 
         <div className="tex-node-top-thumb">

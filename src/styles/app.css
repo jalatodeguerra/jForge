@@ -133,6 +133,7 @@ svg { display: block; flex: none; }
 .menu button:hover:not(:disabled) { background: var(--raised); }
 .menu button:disabled { color: #5c626a; cursor: default; }
 .menu button.danger { color: var(--danger); }
+.menu button.danger:disabled { color: #5c626a; }
 .menu .confirm { padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; font-size: 12px; color: var(--muted); }
 .menu .confirm div { display: flex; gap: 6px; }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
@@ -1917,27 +1918,6 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.tex-node-del {
-  width: 18px;
-  height: 18px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--muted);
-  display: grid;
-  place-items: center;
-  padding: 0;
-  flex: none;
-}
-.tex-node-del:hover:not(:disabled) {
-  background: rgba(0, 0, 0, 0.35);
-  color: var(--danger);
-}
-.tex-node-del:disabled {
-  opacity: 0.25;
-  cursor: default;
 }
 
 .tex-node-top-thumb {
