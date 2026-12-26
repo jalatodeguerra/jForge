@@ -169,7 +169,7 @@ export function rigTree(obj: THREE.Object3D, branches: RigBranch[], o: RigOption
       const t = sk.seg[o2 + 12] + (sk.seg[o2 + 13] - sk.seg[o2 + 12]) * hit[1];
       return influence(sk.seg[o2 + 11], t);
     };
-    const wood = isWood(m.material as THREE.Material);
+    const wood = isWood(m.material as THREE.Material, m.name);
     const comp = wood ? null : components(geo, P);
     const per = new Map<number, [number, number, number]>();
     if (comp) {

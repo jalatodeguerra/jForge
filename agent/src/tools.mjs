@@ -12,6 +12,8 @@ export const TOOL_TO_METHOD = {
   jforge_render_preview: 'render_preview',
   jforge_export: 'export_asset',
   jforge_send_to_editor: 'send_to_editor',
+  jforge_load_kit: 'load_kit',
+  jforge_list_kits: 'list_kits',
 };
 
 export const TOOLS = [
@@ -300,5 +302,29 @@ export const TOOLS = [
       required: ['target'],
       additionalProperties: false,
     },
+  },
+  {
+    name: 'jforge_load_kit',
+    description:
+      'Load a plant kit GLB from disk into the library (stored once; the same file gives the same kit). Its pieces (leaf clumps, fruit, blossoms, grass tufts, flowers, trunk) then dress tree and grass assets: set params.kit to the kit name, or apply the tree preset "Apricot" or the grass preset "Orchard grass".',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Path of the kit .glb file.' },
+        name: { type: 'string', description: 'Name in the library (default: the file name).' },
+        roles: {
+          type: 'object',
+          description: 'Optional piece name to role overrides: clump, fruit, blossom, grass, flower, trunk or none.',
+          additionalProperties: { type: 'string', enum: ['clump', 'fruit', 'blossom', 'grass', 'flower', 'trunk', 'none'] },
+        },
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'jforge_list_kits',
+    description: 'List the plant kits in the library with each piece, its role and its triangle count.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
 ];

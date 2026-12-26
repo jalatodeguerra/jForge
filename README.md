@@ -6,6 +6,37 @@ A single-file, browser-based generator for game-ready vegetation and rocks: gras
 - Leaf clumps for fuller foliage cards.
 - GLB export with LODs and a texture optimizer; engine-agnostic.
 
+## Plant kits
+
+A plant kit is your own set of low poly models that jForge builds new trees, grass and flower patches from. It is loaded from disk and stays in your library; nothing of it is part of jForge.
+
+Load it with **Plant kit > Load plant kit (GLB)…** in the Inspector of a tree or grass asset, or pick the tree preset **Apricot** or the grass preset **Orchard grass**, which use the last used (or only) kit. A tree keeps jForge's trunk and branches and gets the kit's leaf clumps, fruit and blossoms; grass becomes a patch of the kit's tufts and flowers.
+
+**What the GLB contains**
+
+- One top-level object per piece (meshes below it belong to it), all sharing one texture atlas.
+- Each object's origin is the point the piece is attached by: the stem of a leaf clump, the top of a fruit's stalk, the base of a blossom, grass tuft or flower. Metres, +Y up, and a blossom faces +Y. Rotation and scale are applied; the object's position is ignored, so pieces can stand side by side.
+
+**Naming.** The role of a piece is guessed from words in its name, and can be changed under **Plant kit pieces**:
+
+| Role | Words in the name | Example |
+| --- | --- | --- |
+| Leaf clump | clump, foliage, canopy, crown, leaves | `SM_PlumTree_Clump_A` |
+| Fruit | fruit, berry, apple, apricot, cherry, peach, plum, orange, … | `SM_Plum` |
+| Blossom | blossom, bloom | `SM_PlumBlossom_A` |
+| Grass tuft | grass, tuft, reed, sedge, fern | `SM_Grass_Tuft_A` |
+| Flower | flower, daisy, tulip, poppy, clover, … | `SM_Daisy_Cluster` |
+| Trunk (colour) | trunk, bark, stump | `SM_PlumTree_Trunk_A` |
+| Not used | full, half, stalk, stem, sprig, anything else | `SM_Plum_Half` |
+
+A trunk piece is not placed: the generated trunk takes its colours from the atlas points the piece uses (lighter on the facets that face up and to one side, darker on the others), so the whole tree is one material.
+
+**Size and shape.** The **Apricot** preset uses the **Forked dome** habit (in the trunk settings): a short trunk forks into a few heavy limbs, each ending under a leaf clump, and the clumps overlap into one wide dome. **Level 1 count** sets the most clumps (some seeds have one less), and the crown is spaced by the size of the kit's clumps. Here clumps, fruit and blossoms keep the size they were modelled at; on other tree presets clumps are scaled to the preset's clump size.
+
+**Sides.** If the kit's material is double-sided, jForge exports it one-sided and gives every open surface (leaves, petals, blades) a real back face, sharing the front's normal. Engines turn the normal over on a double-sided back face, which makes such a surface black from one side. Grass keeps the normals it was modelled with; leaves and petals are turned outward and up. Open surfaces therefore cost twice their triangles.
+
+A kit is stored once, in this browser's (or the desktop app's) library, and assets refer to it. Loading the same file again brings a removed kit back to the assets that used it. Exports contain the pieces and the atlas, so keep them as private as the kit itself.
+
 ## Run
 
 `npm ci`, then `npm run dev` and open the URL it prints. `npm run build` writes a static site to `dist/`.

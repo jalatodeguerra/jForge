@@ -30,6 +30,18 @@ export const P0: ForgeParams = {
   // grass
   gCount: 45,
   gRadius: 0.22,
+  kit: '',
+  kitClumpSize: 1,
+  kitFruit: 0.35,
+  kitFruitSize: 1,
+  kitBlossom: 0.4,
+  kitBlossomSize: 1,
+  kitTint: 0.3,
+  kitBark: true,
+  kitTufts: 40,
+  kitRadius: 1,
+  kitTuftSize: 1,
+  kitFlowers: 0.3,
   gHMin: 0.35,
   gHMax: 0.75,
   gWidth: 0.05,
@@ -86,6 +98,7 @@ export const P0: ForgeParams = {
   tCross: false,
   tFill: 14,
   tTrunks: 1,
+  tHabit: '',
   tTrunkSpread: 0,
   tClumpR: 0,
   tNodes: 0,
@@ -756,6 +769,13 @@ export const PRESETS: Record<string, Partial<ForgeParams>> = {
     tGnarl: 0.08, tBlobs: 20, tBlobSize: 0.68, tBlobVar: 0.25, tConeDroop: 0.45, tSkirtJagged: 0.6,
     tRadial: 4, tSegs: 7, tLeafColor: '#3a6e24', tLeafColor2: '#8ec446', tLeaves: 6,
   },
+  Apricot: {
+    tHabit: 'orchard', tTrunkLen: 1.15, tTrunkRad: 0.36, tFlare: 0.45, tTwist: 50, tRadial: 7, tRadialLow: 7, tSegs: 5,
+    tRoots: 5, tRootLen: 1.6, tRootThick: 0.72, tRootSpread: 0.6, tLevels: 2, tC1: 6, tGnarl: 0.14,
+    tLeaves: 8, tLeafSize: 0.5, tLeafStart: 0.6, tBlobSize: 0.66, tBlobs: 12, tBlobLump: 0.28,
+    tLeafColor: '#3c6e28', tLeafColor2: '#b3c946', tTrunkColor: '#6a4a45', tBarkStyle: 'dark',
+    kitFruit: 0.42, kitFruitSize: 1.3, kitBlossom: 0.65, kitBlossomSize: 1.25,
+  },
 };
 
 // Complete all 40 reviewed PS1 tree presets (self-contained, reusing base presets above)
@@ -1141,6 +1161,10 @@ export const GRASS_PRESETS: Record<string, Partial<ForgeParams>> = {
     gCount: 36, gRadius: 0.26, gHMin: 0.28, gHMax: 0.52, gWidth: 0.065, gLean: 26, gBend: 42, gSegs: 4,
     gColor: '#2c6326', gColor2: '#74ad44',
   },
+  'Orchard grass': {
+    gCount: 110, gRadius: 0.42, gHMin: 0.14, gHMax: 0.38, gWidth: 0.032, gLean: 26, gBend: 48, gSegs: 3,
+    gColor: '#4a7a24', gColor2: '#c0cf4c', kitTufts: 52, kitRadius: 0.9,
+  },
 };
 
 Object.assign(GRASS_PRESETS, {
@@ -1389,6 +1413,12 @@ export const CARD_DEFAULTS: Partial<ForgeParams> = Object.fromEntries(
 export const CANOPY_DEFAULTS: Partial<ForgeParams> = Object.fromEntries(
   Object.entries(P0).filter(([k]) => /^tBlob(Size|Var|Lump|Sub|Auto)$/.test(k) || k === 'tFacetJit' || k === 'tFoliageShade')
 );
+/** Plant kit settings: applying a tree or grass preset resets them. */
+export const KIT_DEFAULTS: Partial<ForgeParams> = Object.fromEntries(
+  Object.entries(P0).filter(([k]) => /^kit([A-Z]|$)/.test(k))
+);
+/** Presets that are dressed with a plant kit when the library has one. */
+export const KIT_PRESETS = new Set(['tree:Apricot', 'grass:Orchard grass']);
 export const GRASS_DEFAULTS: Partial<ForgeParams> = Object.fromEntries(
   Object.entries(P0).filter(([k]) => /^g[A-Z]/.test(k) || k === 'gColor' || k === 'gColor2')
 );

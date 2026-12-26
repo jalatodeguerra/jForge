@@ -3,6 +3,7 @@ import {
   BUSH_DEFAULTS,
   BUSH_PRESETS,
   GRASS_DEFAULTS,
+  KIT_DEFAULTS,
   GRASS_PRESETS,
   PRESETS,
   ROCK_DEFAULTS,
@@ -601,10 +602,10 @@ export function buildModularGraphFromAsset(
   const find = (type: string) => graph.nodes.find((n) => n.data.nodeType === type)!.data.params;
   const [main, defaults, presets, always] = (
     {
-      tree: ['tree_skeleton', TREE_DEFAULTS, PRESETS, []],
+      tree: ['tree_skeleton', { ...TREE_DEFAULTS, ...KIT_DEFAULTS }, PRESETS, []],
       rock: ['rock_shape', ROCK_DEFAULTS, ROCK_PRESETS, []],
       bush: ['jforge_bush', BUSH_DEFAULTS, BUSH_PRESETS, ['bRxz', 'bRy', 'bLift']],
-      grass: ['jforge_grass', GRASS_DEFAULTS, GRASS_PRESETS, ['gHMin', 'gHMax']],
+      grass: ['jforge_grass', { ...GRASS_DEFAULTS, ...KIT_DEFAULTS }, GRASS_PRESETS, ['gHMin', 'gHMax']],
     } as Record<string, [string, Partial<ForgeParams>, Record<string, Partial<ForgeParams>>, (keyof ForgeParams)[]]>
   )[mode];
   const node = find(main);

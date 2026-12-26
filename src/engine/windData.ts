@@ -136,9 +136,10 @@ export function nearest(sk: Skel, px: number, py: number, pz: number, out: numbe
   out[2] = Math.sqrt(bestD);
 }
 
-export const isWood = (m: THREE.Material | THREE.Material[]) => {
+/** `mesh` is the mesh's name: a plant kit trunk shares its material with the leaves. */
+export const isWood = (m: THREE.Material | THREE.Material[], mesh = '') => {
   const n = (Array.isArray(m) ? m[0] : m)?.name || '';
-  return n === 'Bark' || n === 'Trunk' || n === 'Rock' || n === 'Snow';
+  return n === 'Bark' || n === 'Trunk' || n === 'Rock' || n === 'Snow' || mesh === 'KitTrunk';
 };
 
 /** Connected pieces of a mesh (shared indices or identical positions): one id per vertex. */
@@ -198,7 +199,7 @@ export function addWindData(root: THREE.Object3D, branches: WindBranch[] | null 
     const n = pos.count;
     const a = new Float32Array(n * 2);
     const b = new Float32Array(n * 2);
-    const wood = isWood(o.material);
+    const wood = isWood(o.material, o.name);
     m.multiplyMatrices(inv, o.matrixWorld);
     const P = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {

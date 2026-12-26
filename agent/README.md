@@ -60,6 +60,8 @@ Optional environment variables:
 | `jforge_render_preview` | Render a PNG preview (`3/4`, `front`, `side`, `top`, `back`; `shaded`/`wireframe`/`overdraw`/`uv`) |
 | `jforge_export` | Write `glb`, `lod_bundle`, `godot_zip`, `skinned_glb`, `sprites`, `texture_pack`, or `godot_material` to disk |
 | `jforge_send_to_editor` | Push the current asset or group to Godot, Blender, Unity, or Unreal live links |
+| `jforge_load_kit` | Load a plant kit GLB from a file path into the library (stored once), with optional piece role overrides |
+| `jforge_list_kits` | List the plant kits with each piece, its role and triangle count |
 
 ## CLI Examples
 
@@ -79,6 +81,23 @@ node agent/bin/jforge-cli.mjs --mode headless --data-dir ./.jforge-agent export 
 # Push active desktop asset to Godot
 node agent/bin/jforge-cli.mjs --mode desktop send --target godot
 ```
+
+## Plant kits
+
+A [plant kit](../README.md#plant-kits) is loaded once and then used by name:
+
+```bash
+node agent/bin/jforge-cli.mjs --mode headless --data-dir ./.jforge-agent kit load --file MyOrchard.glb
+node agent/bin/jforge-cli.mjs --mode headless --data-dir ./.jforge-agent kit list
+node agent/bin/jforge-cli.mjs --mode headless --data-dir ./.jforge-agent create --mode tree --preset Apricot --seed 7
+node agent/bin/jforge-cli.mjs --mode headless --data-dir ./.jforge-agent set --params '{"kit":"MyOrchard","kitFruit":0.5}'
+```
+
+- `kit load` takes `--name` and `--roles '{"SM_Thing":"fruit"}'` (roles: `clump`, `fruit`, `blossom`, `grass`, `flower`, `trunk`, `none`).
+- `params.kit` accepts the kit's name or id; `""` builds without a kit.
+- The `Apricot` tree and `Orchard grass` presets pick the last used kit, or the only one.
+- Keep `--data-dir` between headless commands: without it the library, and the kit in it, is gone when the command ends.
+- The desktop app's local API accepts requests up to 32 MB, so a kit file for `jforge_load_kit` there has to stay under about 23 MB.
 
 ## Security Notes
 

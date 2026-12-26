@@ -60,6 +60,22 @@ export interface ForgeParams {
   tLeafColor: string;
   tLeafColor2: string;
   tTrunkColor: string;
+  /** Tree habit: '' = branching, 'orchard' = forked dome */
+  tHabit: string;
+  /** Plant kit: id of a kit stored in the library ('' = none) */
+  kit: string;
+  kitClumpSize: number;
+  kitFruit: number;
+  kitFruitSize: number;
+  kitBlossom: number;
+  kitBlossomSize: number;
+  kitTint: number;
+  /** Colour the generated trunk from the kit atlas */
+  kitBark: boolean;
+  kitTufts: number;
+  kitRadius: number;
+  kitTuftSize: number;
+  kitFlowers: number;
   tBlobs: number;
   tBlobSize: number;
   tBlobVar: number;

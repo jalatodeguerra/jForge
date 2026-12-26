@@ -7,6 +7,7 @@ import readline from 'node:readline';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { JForgeClient } from '../src/client.mjs';
+import { makeKitGlb } from './kitFixture.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..', '..');
@@ -26,7 +27,7 @@ const ZIP_MAGIC = [0x50, 0x4b, 0x03, 0x04];
 const GLB_MAGIC = [0x67, 0x6c, 0x54, 0x46];
 
 async function testDesktopDiscoveryAndFallback() {
-  process.stdout.write('[1/4] Testing desktop discovery, token auth, and fallback...\n');
+  process.stdout.write('[1/5] Testing desktop discovery, token auth, and fallback...\n');
   const token = 'smoke-desktop-token';
   let seenAuth = null;
   const server = http.createServer((req, res) => {
@@ -95,7 +96,7 @@ async function testDesktopDiscoveryAndFallback() {
 }
 
 async function testHeadlessBackend() {
-  process.stdout.write('[2/4] Testing real headless Chromium backend...\n');
+  process.stdout.write('[2/5] Testing real headless Chromium backend...\n');
   const client = new JForgeClient({ mode: 'headless' });
   try {
     const overview = await client.callTool('jforge_catalog', { section: 'overview' });
@@ -204,7 +205,7 @@ async function testHeadlessBackend() {
 }
 
 async function testMcpServer() {
-  process.stdout.write('[3/4] Testing MCP stdio server...\n');
+  process.stdout.write('[3/5] Testing MCP stdio server...\n');
   const proc = spawn(process.execPath, [mcpBin, '--mode', 'headless'], {
     stdio: ['pipe', 'pipe', 'pipe'],
   });
@@ -242,7 +243,7 @@ async function testMcpServer() {
   proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
 
   const toolsList = await rpc(2, 'tools/list', {});
-  assert.equal(toolsList.tools.length, 13, `Expected 13 tools, got ${toolsList.tools.length}`);
+  assert.equal(toolsList.tools.length, 15, `Expected 15 tools, got ${toolsList.tools.length}`);
 
   const createRes = await rpc(3, 'tools/call', {
     name: 'jforge_create_asset',
@@ -274,7 +275,7 @@ async function testMcpServer() {
 }
 
 function testCli() {
-  process.stdout.write('[4/4] Testing jforge-cli...\n');
+  process.stdout.write('[4/5] Testing jforge-cli...\n');
   const biomesRaw = execFileSync(process.execPath, [cliBin, '--mode', 'headless', 'catalog', '--section', 'biomes'], {
     encoding: 'utf8',
     timeout: 60000,
@@ -303,12 +304,93 @@ function testCli() {
   assertMagic(fs.readFileSync(outGlb), GLB_MAGIC, 'cli_boulder.glb');
 }
 
+/** The JSON chunk of a GLB. */
+const glbJson = (buf) => JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString('utf8'));
+
+async function testPlantKit() {
+  process.stdout.write('[5/5] Testing plant kits...\n');
+  const kitPath = path.join(tmpDir, 'fixture_kit.glb');
+  fs.writeFileSync(kitPath, makeKitGlb());
+  const dataDir = path.join(tmpDir, 'kit-data');
+
+  // Through the CLI first: the kit has to survive into the next process
+  const cli = (...args) => JSON.parse(execFileSync(process.execPath, [cliBin, '--mode', 'headless', '--data-dir', dataDir, ...args], { encoding: 'utf8', timeout: 60000 }));
+  const loaded = cli('kit', 'load', '--file', kitPath);
+  const roles = Object.fromEntries(loaded.pieces.map((p) => [p.name, p.role]));
+  assert.deepEqual(roles, {
+    SM_Apricot: 'fruit',
+    SM_Apricot_Half: 'none',
+    SM_Apricot_Stalk: 'none',
+    SM_ApricotBlossom_A: 'blossom',
+    SM_ApricotBlossom_Cluster: 'blossom',
+    SM_ApricotLeaf_Sprig: 'none',
+    SM_ApricotTree_Clump_A: 'clump',
+    SM_ApricotTree_Clump_B: 'clump',
+    SM_ApricotTree_Clump_C: 'clump',
+    SM_ApricotTree_Full_A: 'none',
+    SM_ApricotTree_Trunk_A: 'trunk',
+    SM_Daisy_Cluster: 'flower',
+    SM_Grass_Tuft_A: 'grass',
+    SM_Grass_Tuft_B: 'grass',
+    SM_Grass_Tuft_C: 'grass',
+    SM_OrangeFlower: 'flower',
+  });
+  assert.deepEqual(cli('kit', 'list').kits.map((k) => k.id), [loaded.id]);
+
+  const client = new JForgeClient({ mode: 'headless', dataDir });
+  try {
+    // The same file again is the same kit
+    assert.equal((await client.callTool('jforge_load_kit', { path: kitPath })).id, loaded.id);
+    assert.equal((await client.callTool('jforge_list_kits')).kits.length, 1);
+    await assert.rejects(client.callTool('jforge_create_asset', { mode: 'tree', params: { kit: 'no such kit' } }), /Unknown plant kit/);
+
+    for (const [mode, preset] of [['tree', 'Apricot'], ['grass', 'Orchard grass']]) {
+      const made = await client.callTool('jforge_create_asset', { mode, preset, seed: 11 });
+      assert.equal((await client.callTool('jforge_get_state')).params.kit, loaded.id, `${preset} takes the only kit`);
+      assert.equal(made.stats.mats, 1, `${preset}: one material`);
+      const lods = made.stats.lods;
+      if (lods) assert.ok(lods[0] > lods[1] && lods[1] > lods[2], `${preset}: triangles fall by LOD: ${lods}`);
+
+      const bytes = async (seed) => {
+        await client.callTool('jforge_set_params', { seed, save: false });
+        const out = path.join(tmpDir, `${mode}_${seed}.zip`);
+        await client.callTool('jforge_export', { format: 'glb', outPath: out });
+        return fs.readFileSync(out);
+      };
+      const a = await bytes(11);
+      const b = await bytes(12);
+      const again = await bytes(11);
+      assert.equal(a.length, again.length, `${preset}: same seed, same size`);
+      assert.notEqual(Buffer.compare(a, b), 0, `${preset}: another seed differs`);
+
+      const skinOrBundle = path.join(tmpDir, `${mode}_bundle.zip`);
+      const bundle = await client.callTool('jforge_export', { format: 'godot_zip', outPath: skinOrBundle });
+      assert.ok(bundle.files.some((f) => f.endsWith('_LOD0.glb')));
+    }
+
+    await client.callTool('jforge_create_asset', { mode: 'tree', preset: 'Apricot', seed: 3, params: { lodCount: 1 } });
+    const glbPath = path.join(tmpDir, 'kit_tree.glb');
+    await client.callTool('jforge_export', { format: 'glb', outPath: glbPath });
+    const json = glbJson(fs.readFileSync(glbPath));
+    assert.equal(json.images.length, 1, 'the atlas is stored once');
+    assert.equal(json.images[0].mimeType, 'image/png', 'the atlas stays lossless');
+    assert.deepEqual(json.materials.map((m) => m.name), ['PlantKit']);
+    // The kit file is double sided: the export is one sided, with real back faces
+    assert.ok(!json.materials[0].doubleSided, 'the kit material is exported one sided');
+    const names = json.nodes.map((n) => n.name).join();
+    for (const part of ['KitTrunk', 'KitClumps', 'KitFruit', 'KitBlossoms']) assert.ok(names.includes(part), `${part} in ${names}`);
+  } finally {
+    await client.close();
+  }
+}
+
 async function run() {
   try {
     await testDesktopDiscoveryAndFallback();
     await testHeadlessBackend();
     await testMcpServer();
     testCli();
+    await testPlantKit();
     process.stdout.write('All agent smoke tests passed!\n');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
