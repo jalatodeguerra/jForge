@@ -18,6 +18,8 @@ Commands:
   preview [--angle 3/4|front|side|top|back] [--view-mode shaded|wireframe|overdraw|uv] [--lod <n>] [--size <px>] [--bg <hex>] [--out <path>]
   export --format glb|lod_bundle|godot_zip|skinned_glb|sprites|texture_pack|godot_material --out <path> [--group] [--collision none|trunk|limbs] [--texture-id <id>] [--texture-size <px>]
   send --target godot|blender|unity|unreal [--group] [--port <p>] [--token <t>]
+  kit load --file <kit.glb> [--name <n>] [--roles <json>]
+  kit list
   rpc --method <name> [--params <json>] [--file <params.json>]
 `;
 
@@ -109,7 +111,7 @@ async function main() {
     }
   }
 
-  const { command, flags } = parseCli(rawArgv.slice(restStart));
+  const { command, positional, flags } = parseCli(rawArgv.slice(restStart));
   if (flags.help || !command) {
     process.stdout.write(USAGE);
     process.exit(flags.help ? 0 : 1);
@@ -256,6 +258,16 @@ async function main() {
             token: flags.token,
           })
         );
+        break;
+      case 'kit':
+        if (positional[0] === 'load') {
+          if (!flags.file) throw new Error('kit load requires --file <kit.glb>');
+          out = await client.callTool(
+            'jforge_load_kit',
+            cleanDefined({ path: flags.file, name: flags.name, roles: parseJsonFlag(flags.roles, '--roles') })
+          );
+        } else if (positional[0] === 'list') out = await client.callTool('jforge_list_kits');
+        else throw new Error('Use: kit load --file <kit.glb> | kit list');
         break;
       case 'rpc':
         if (!flags.method) throw new Error('rpc requires --method <name>');

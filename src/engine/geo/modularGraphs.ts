@@ -3,12 +3,14 @@ import {
   BUSH_DEFAULTS,
   BUSH_PRESETS,
   GRASS_DEFAULTS,
+  KIT_DEFAULTS,
   GRASS_PRESETS,
   PRESETS,
   ROCK_DEFAULTS,
   ROCK_PRESETS,
   TREE_DEFAULTS,
 } from '../presets';
+import { isRiverForm } from '../riverRock';
 import type { ForgeParams } from '../types';
 import { buildDefaultPathMaskDataUrl } from './maskCache';
 import { createGeoNode } from './nodes';
@@ -271,14 +273,16 @@ export function buildModularRockGraph(opts: ModularRockOpts = {}): GeoGraphData 
     edgeWear: 'rEdge',
   });
 
-  const rockSize = ov?.rSize ?? 1.6;
-  const moss = ov?.rMoss ?? 0.3;
+  // River rocks lay their moss as part of the shape, so it is set there
+  const river = isRiverForm(ov?.rKind ?? ROCK_PRESETS[preset]?.rKind ?? 'faceted');
+  const rockSize = ov?.rSize ?? (river ? (ROCK_PRESETS[preset]?.rSize ?? 1.6) : 1.6);
+  const moss = river ? 0 : (ov?.rMoss ?? 0.3);
   const snow = ov?.tSnow ?? 0;
 
   const gi = createGeoNode('group_input', { x: -300, y: 120 }, { id: 'gi' });
   const shape = createGeoNode('rock_shape', { x: -10, y: 120 }, {
     id: 'rshape',
-    params: { preset, style, size: rockSize, seed, color: '', ...shapeOverrides },
+    params: { preset, style, size: rockSize, seed, color: '', ...shapeOverrides, ...(river ? { riverMoss: ov?.rMoss ?? ROCK_PRESETS[preset]?.rMoss ?? 0.7 } : {}) },
   });
   const surf = createGeoNode('rock_surface', { x: 300, y: 120 }, {
     id: 'rsurf',
@@ -289,7 +293,7 @@ export function buildModularRockGraph(opts: ModularRockOpts = {}): GeoGraphData 
   const nodes = [gi, shape, surf, out];
   const edges = [
     medge('gi', 'rock_size', 'rshape', 'size'),
-    medge('gi', 'moss', 'rsurf', 'moss'),
+    ...(river ? [] : [medge('gi', 'moss', 'rsurf', 'moss')]),
     medge('gi', 'snow', 'rsurf', 'snow'),
     medge('rshape', 'geometry', 'rsurf', 'geometry'),
     medge('rsurf', 'geometry', 'out', 'geometry'),
@@ -308,6 +312,7 @@ export function buildModularRockGraph(opts: ModularRockOpts = {}): GeoGraphData 
     pin('rsurf', 'topColor', 'Surface'),
     pin('rsurf', 'topAmt', 'Surface'),
     pin('rsurf', 'edgeWear', 'Surface'),
+    ...(river ? [pin('rshape', 'riverMoss', 'Shape')] : []),
   ];
 
   if (withTex) {
@@ -352,7 +357,7 @@ export function buildModularRockGraph(opts: ModularRockOpts = {}): GeoGraphData 
   return {
     exposedInputs: [
       { id: 'rock_size', label: 'Size', type: 'float', default: rockSize, min: 0.3, max: 6, step: 0.1 },
-      { id: 'moss', label: 'Moss', type: 'float', default: moss, min: 0, max: 1, step: 0.05 },
+      ...(river ? [] : [{ id: 'moss', label: 'Moss', type: 'float' as const, default: moss, min: 0, max: 1, step: 0.05 }]),
       { id: 'snow', label: 'Snow', type: 'float', default: snow, min: 0, max: 1, step: 0.05 },
     ],
     pinnedParams,
@@ -601,10 +606,10 @@ export function buildModularGraphFromAsset(
   const find = (type: string) => graph.nodes.find((n) => n.data.nodeType === type)!.data.params;
   const [main, defaults, presets, always] = (
     {
-      tree: ['tree_skeleton', TREE_DEFAULTS, PRESETS, []],
-      rock: ['rock_shape', ROCK_DEFAULTS, ROCK_PRESETS, []],
+      tree: ['tree_skeleton', { ...TREE_DEFAULTS, ...KIT_DEFAULTS }, PRESETS, []],
+      rock: ['rock_shape', { ...ROCK_DEFAULTS, ...KIT_DEFAULTS }, ROCK_PRESETS, []],
       bush: ['jforge_bush', BUSH_DEFAULTS, BUSH_PRESETS, ['bRxz', 'bRy', 'bLift']],
-      grass: ['jforge_grass', GRASS_DEFAULTS, GRASS_PRESETS, ['gHMin', 'gHMax']],
+      grass: ['jforge_grass', { ...GRASS_DEFAULTS, ...KIT_DEFAULTS }, GRASS_PRESETS, ['gHMin', 'gHMax']],
     } as Record<string, [string, Partial<ForgeParams>, Record<string, Partial<ForgeParams>>, (keyof ForgeParams)[]]>
   )[mode];
   const node = find(main);

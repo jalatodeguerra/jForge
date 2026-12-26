@@ -667,6 +667,7 @@ function evaluateNode(
           size,
           color: optStr('color'),
           kind: optStr('kind') as any,
+          riverMoss: optNum('riverMoss'),
           scaleX: optNum('scaleX'),
           scaleY: optNum('scaleY'),
           scaleZ: optNum('scaleZ'),

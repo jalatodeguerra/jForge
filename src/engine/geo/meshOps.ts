@@ -36,6 +36,8 @@ export const MAX_SUBDIVIDE_VERTS = 120_000;
 export const MAX_REALIZED_TRIS = 250_000;
 
 let _matSeq = 1;
+/** One spec per plant kit material (see materialSpecFromThree). */
+const kitSpecs = new WeakMap<THREE.Material, GeoMaterialSpec>();
 
 export function defaultMaterial(name = 'Default', color = '#9aa3ad', opts: Partial<GeoMaterialSpec> = {}): GeoMaterialSpec {
   return {
@@ -167,12 +169,15 @@ function materialSpecFromThree(mat: THREE.Material | undefined, hasVertexColor: 
   if (!mat) {
     return defaultMaterial('Material', '#9aa3ad', { vertexColors: hasVertexColor });
   }
+  // Every part of a plant kit shares one material: keep it one, so exports hold a single copy
+  const shared = mat.name === 'PlantKit' ? kitSpecs.get(mat) : undefined;
+  if (shared && (shared.threeMaterial as THREE.MeshStandardMaterial).map === (mat as THREE.MeshStandardMaterial).map) return shared;
   const cloned = mat.clone();
   cloned.userData = { ...(cloned.userData || {}), own: true };
   const std = mat as THREE.MeshStandardMaterial;
   const color = std.color && typeof std.color.getHexString === 'function' ? `#${std.color.getHexString()}` : '#ffffff';
   const emissive = std.emissive && typeof std.emissive.getHexString === 'function' ? `#${std.emissive.getHexString()}` : undefined;
-  return {
+  const spec: GeoMaterialSpec = {
     id: `three_${_matSeq++}_${mat.uuid}`,
     name: mat.name || 'ThreeMaterial',
     color,
@@ -186,6 +191,8 @@ function materialSpecFromThree(mat: THREE.Material | undefined, hasVertexColor: 
     flatShading: Boolean((std as any).flatShading),
     threeMaterial: cloned,
   };
+  if (mat.name === 'PlantKit') kitSpecs.set(mat, spec);
+  return spec;
 }
 
 export function bufferGeoToGeoMesh(
@@ -481,7 +488,8 @@ function mergeSameMaterialMeshes(meshes: GeoMesh[]): GeoMesh[] {
   const buckets = new Map<string, GeoMesh[]>();
   for (const m of meshes) {
     if (m.positions.length === 0 || m.indices.length === 0) continue;
-    const key = `${m.material.id}|${m.flatShading ? 1 : 0}|${m.uvs ? 1 : 0}|${m.colors ? 1 : 0}|${m.attributes.wind_weight ? 1 : 0}|${m.material.threeMaterial?.uuid || ''}`;
+    // A plant kit trunk shares the leaves' material but keeps its own mesh: it sways as wood
+    const key = `${m.partName === 'KitTrunk' ? 'wood|' : ''}${m.material.id}|${m.flatShading ? 1 : 0}|${m.uvs ? 1 : 0}|${m.colors ? 1 : 0}|${m.attributes.wind_weight ? 1 : 0}|${m.material.threeMaterial?.uuid || ''}`;
     let list = buckets.get(key);
     if (!list) {
       list = [];

@@ -324,10 +324,14 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
         options: [
           { value: 'faceted', label: 'Faceted' },
           { value: 'columns', label: 'Columns' },
+          { value: 'river', label: 'River boulder / stones' },
+          { value: 'riverCluster', label: 'River cluster' },
+          { value: 'riverLedge', label: 'River ledge' },
         ],
         default: 'faceted',
         inspectorOnly: true,
       },
+      { key: 'riverMoss', label: 'Moss (river forms)', type: 'range', min: 0, max: 1, step: 0.05, default: 0.7, inspectorOnly: true },
       { key: 'scaleX', label: 'Scale X', type: 'range', min: 0.2, max: 3, step: 0.05, default: 1, inspectorOnly: true },
       { key: 'scaleY', label: 'Scale Y', type: 'range', min: 0.2, max: 3, step: 0.05, default: 0.75, inspectorOnly: true },
       { key: 'scaleZ', label: 'Scale Z', type: 'range', min: 0.2, max: 3, step: 0.05, default: 0.9, inspectorOnly: true },
@@ -2334,6 +2338,7 @@ const NODE_PARAM_TO_FORGE_KEY: Record<string, Record<string, string>> = {
     pileR: 'rPileR',
     size: 'rSize',
     color: 'rColor',
+    riverMoss: 'rMoss',
   },
   jforge_grass: {
     color: 'gColor',

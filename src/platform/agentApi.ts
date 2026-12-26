@@ -1,4 +1,5 @@
 import {
+  addPlantKit,
   applyBushPreset,
   applyClumps,
   applyGeoTemplate,
@@ -36,6 +37,7 @@ import {
   isPs1Look,
   isSceneAsset,
   isTextureAsset,
+  kitList,
   lib,
   loadAsset,
   makeZip,
@@ -67,6 +69,7 @@ import {
   type TextureApplyTarget,
   type ViewMode,
 } from '../engine/forgeEngine';
+import { KIT_ROLES, roleOf, type KitRole, type PlantKit } from '../engine/plantKit';
 import {
   buildGeoGroupFromSelection,
   createGeoNode,
@@ -164,6 +167,36 @@ function validateAndApplyPreset(preset: string) {
   }
 }
 
+/** A kit param may be given as the kit's id or its name ('' or null for none). */
+function kitId(val: unknown): string {
+  if (!val) return '';
+  const kit = findKit(String(val));
+  return kit.id;
+}
+
+function findKit(ref: string): PlantKit {
+  const kits = kitList();
+  const kit = kits.find((k) => k.id === ref) || kits.find((k) => k.name.toLowerCase() === ref.toLowerCase());
+  if (!kit) throw new Error(`Unknown kit "${ref}". Loaded kits: ${kits.map((k) => k.name).join(', ') || 'none'}`);
+  return kit;
+}
+
+function kitSummary(kit: PlantKit) {
+  return {
+    id: kit.id,
+    name: kit.name,
+    pieces: kit.pieces.map((p) => ({ name: p.name, role: roleOf(kit, p), tris: p.tris })),
+    ...(kit.warnings.length ? { warnings: kit.warnings } : {}),
+  };
+}
+
+function base64ToBuffer(b64: string): ArrayBuffer {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out.buffer;
+}
+
 function applyParamPatch(patch: Record<string, any>): boolean {
   const clumpSet = new Set<string>(CLUMP_KEYS);
   let touchedClump = false;
@@ -171,7 +204,7 @@ function applyParamPatch(patch: Record<string, any>): boolean {
     if (!Object.prototype.hasOwnProperty.call(P0, key)) {
       throw new Error(`Unknown ForgeParams key "${key}". Use jforge_catalog(section="params") to inspect valid keys.`);
     }
-    (P as any)[key] = val;
+    (P as any)[key] = key === 'kit' ? kitId(val) : val;
     if (clumpSet.has(key)) touchedClump = true;
   }
   return touchedClump;
@@ -272,7 +305,7 @@ function extractParamsCatalog(mode?: ForgeMode) {
         }
       }
       for (const c of controls) {
-        if (!c || c.t === 'a' || !c.key) continue;
+        if (!c || c.t === 'a' || !c.key || c.key === 'kitNote' || c.key.startsWith('kitRole:')) continue;
         out.push({
           key: c.key,
           label: c.label,
@@ -533,6 +566,22 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
         textures,
         nodeGroups,
       };
+    }
+
+    case 'load_kit': {
+      if (!params?.base64) throw new Error('load_kit requires the GLB bytes (base64).');
+      const roles = (params.roles || undefined) as Record<string, KitRole> | undefined;
+      const valid = Object.values(KIT_ROLES);
+      for (const role of Object.values(roles || {})) {
+        if (!valid.includes(role)) throw new Error(`Unknown kit role "${role}". Valid roles: ${valid.join(', ')}`);
+      }
+      const kit = await addPlantKit(base64ToBuffer(String(params.base64)), String(params.name || 'Kit'), roles);
+      await lib.pending;
+      return kitSummary(kit);
+    }
+
+    case 'list_kits': {
+      return { kits: kitList().map(kitSummary) };
     }
 
     case 'create_asset': {

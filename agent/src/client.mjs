@@ -154,6 +154,15 @@ export class JForgeClient {
       throw new Error('jforge_export requires outPath');
     }
 
+    // The app has no file system access from the page: read the kit here and send its bytes
+    if (toolName === 'jforge_load_kit') {
+      if (!params.path) throw new Error('jforge_load_kit requires path');
+      const file = path.resolve(String(params.path));
+      params.base64 = fs.readFileSync(file).toString('base64');
+      params.name = params.name || path.basename(file);
+      delete params.path;
+    }
+
     const { backend, desktop, result } = await this.rpc(method, params);
 
     if (toolName === 'jforge_status') {
