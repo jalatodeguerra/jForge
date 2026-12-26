@@ -6,18 +6,28 @@ A single-file, browser-based generator for game-ready vegetation and rocks: gras
 - Leaf clumps for fuller foliage cards.
 - GLB export with LODs and a texture optimizer; engine-agnostic.
 
-## Plant kits
+## River rocks
 
-A plant kit is your own set of low poly models that jForge builds new trees, grass and flower patches from. It is loaded from disk and stays in your library; nothing of it is part of jForge.
+The rock presets **River boulder**, **River stones**, **River rock cluster** and **River ledge** make rounded, faceted rocks with patches of moss, generated from the seed. They are three **Form** choices of the Rock type (boulder / stones, cluster, ledge), so size, seed, LODs, scatter, node graphs, exports and colliders work as for any rock.
 
-Load it with **Plant kit > Load plant kit (GLB)…** in the Inspector of a tree or grass asset, or pick the tree preset **Apricot** or the grass preset **Orchard grass**, which use the last used (or only) kit. A tree keeps jForge's trunk and branches and gets the kit's leaf clumps, fruit and blossoms; grass becomes a patch of the kit's tufts and flowers.
+- **Rocks** is the number of stones, of rocks in a cluster, or of small rocks at the foot of a ledge. **Width** makes a ledge longer. **Cut planes** sets how many facets a rock has.
+- **Moss / lichen** is the amount (0 = none), with **Moss patches** (per large rock), **Moss patch size** and **Moss spread** (how far down the shoulders). The moss is real geometry that follows the facets.
+- The colours go by the direction a facet faces and its height: the three rock colours, **Per-face shade** and **Moss colour** apply without a kit. A kit with rock pieces replaces them.
+- A `jforge_rock` node uses the built-in colours. **Convert to Nodes** keeps the kit; in the converted graph the moss amount is a setting of the Rock Shape node.
+- These rocks are made for the Low poly and Stylized styles. Realistic keeps the same shape and, without a kit, draws the ordinary rock texture over it.
+
+## Kits
+
+A kit is your own set of low poly models that jForge builds new trees, grass and flower patches and river rocks from. It is loaded from disk and stays in your library; nothing of it is part of jForge.
+
+Load it with **Kit > Load kit (GLB)…** in the Inspector of a tree, grass or river rock asset. The tree preset **Apricot**, the grass preset **Orchard grass** and the **River** rock presets pick the last used (or only) kit that has leaf clumps, grass tufts or rocks; plants and rocks remember their kit separately. A tree keeps jForge's trunk and branches and gets the kit's leaf clumps, fruit and blossoms; grass becomes a patch of the kit's tufts and flowers; a river rock keeps its generated shape and takes its colours from the kit.
 
 **What the GLB contains**
 
-- One top-level object per piece (meshes below it belong to it), all sharing one texture atlas.
+- One top-level object per piece (meshes below it belong to it), sharing one texture atlas. Pieces jForge does not use (water, foam) may have textures of their own.
 - Each object's origin is the point the piece is attached by: the stem of a leaf clump, the top of a fruit's stalk, the base of a blossom, grass tuft or flower. Metres, +Y up, and a blossom faces +Y. Rotation and scale are applied; the object's position is ignored, so pieces can stand side by side.
 
-**Naming.** The role of a piece is guessed from words in its name, and can be changed under **Plant kit pieces**:
+**Naming.** The role of a piece is guessed from words in its name, and can be changed under **Kit pieces**:
 
 | Role | Words in the name | Example |
 | --- | --- | --- |
@@ -27,7 +37,11 @@ Load it with **Plant kit > Load plant kit (GLB)…** in the Inspector of a tree 
 | Grass tuft | grass, tuft, reed, sedge, fern | `SM_Grass_Tuft_A` |
 | Flower | flower, daisy, tulip, poppy, clover, … | `SM_Daisy_Cluster` |
 | Trunk (colour) | trunk, bark, stump | `SM_PlumTree_Trunk_A` |
-| Not used | full, half, stalk, stem, sprig, anything else | `SM_Plum_Half` |
+| Rock (colour) | rock, boulder, pebble, stone, cliff, ledge | `SM_Creek_Boulder_A` |
+| Moss (colour) | moss, lichen (without a rock word) | `SM_Creek_Moss_A` |
+| Not used | full, half, stalk, stem, sprig, bank, water, waterfall, foam, anything else | `SM_Plum_Half` |
+
+Rock and moss pieces are not placed either. Each generated facet takes the atlas point of a kit face that faces a similar way at a similar height on its rock, and moss those of the moss pieces (and of green faces on rock pieces), so rock and moss are one material, `PlantKit`. If the rock and moss pieces use several textures, only the one covering most of them is used, and loading the kit says so. A kit with no moss gives rocks without moss.
 
 A trunk piece is not placed: the generated trunk takes its colours from the atlas points the piece uses (lighter on the facets that face up and to one side, darker on the others), so the whole tree is one material.
 

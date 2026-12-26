@@ -167,7 +167,10 @@ export interface ForgeParams {
   tBarkTint: string;
   tLeafSheet: 'broad' | 'small' | 'needles' | 'frond' | 'bamboo' | 'fan';
   // rocks
-  rKind: 'faceted' | 'columns';
+  rKind: 'faceted' | 'columns' | 'river' | 'riverCluster' | 'riverLedge';
+  /** River rocks: moss patches on a boulder (0 = none) and their size */
+  rMossPatches: number;
+  rMossSize: number;
   rSize: number;
   rSX: number;
   rSY: number;

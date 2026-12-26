@@ -306,7 +306,7 @@ export const TOOLS = [
   {
     name: 'jforge_load_kit',
     description:
-      'Load a plant kit GLB from disk into the library (stored once; the same file gives the same kit). Its pieces (leaf clumps, fruit, blossoms, grass tufts, flowers, trunk) then dress tree and grass assets: set params.kit to the kit name, or apply the tree preset "Apricot" or the grass preset "Orchard grass".',
+      'Load a kit GLB from disk into the library (stored once; the same file gives the same kit). Its pieces (leaf clumps, fruit, blossoms, grass tufts, flowers, trunk, rocks, moss) then dress tree, grass and river rock assets: set params.kit to the kit name, or apply the tree preset "Apricot", the grass preset "Orchard grass" or a "River …" rock preset.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -314,8 +314,8 @@ export const TOOLS = [
         name: { type: 'string', description: 'Name in the library (default: the file name).' },
         roles: {
           type: 'object',
-          description: 'Optional piece name to role overrides: clump, fruit, blossom, grass, flower, trunk or none.',
-          additionalProperties: { type: 'string', enum: ['clump', 'fruit', 'blossom', 'grass', 'flower', 'trunk', 'none'] },
+          description: 'Optional piece name to role overrides: clump, fruit, blossom, grass, flower, trunk, rock, moss or none.',
+          additionalProperties: { type: 'string', enum: ['clump', 'fruit', 'blossom', 'grass', 'flower', 'trunk', 'rock', 'moss', 'none'] },
         },
       },
       required: ['path'],
@@ -324,7 +324,7 @@ export const TOOLS = [
   },
   {
     name: 'jforge_list_kits',
-    description: 'List the plant kits in the library with each piece, its role and its triangle count.',
+    description: 'List the kits in the library with each piece, its role and its triangle count.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
 ];

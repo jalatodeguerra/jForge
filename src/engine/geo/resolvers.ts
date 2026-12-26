@@ -1,4 +1,5 @@
 import type { GeoMaterialSpec, GeoSet, GeoSkeletonValue } from './types';
+import type { ForgeParams } from '../types';
 
 /**
  * Settings of the classic asset a node was converted from. They sit between the preset and the node's
@@ -102,7 +103,9 @@ export interface GeoRockShapeOpts {
   lod?: number;
   size?: number;
   color?: string;
-  kind?: 'faceted' | 'columns';
+  kind?: ForgeParams['rKind'];
+  /** Moss amount of the river forms, which lay their own patches */
+  riverMoss?: number;
   scaleX?: number;
   scaleY?: number;
   scaleZ?: number;

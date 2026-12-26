@@ -7,7 +7,7 @@ import readline from 'node:readline';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { JForgeClient } from '../src/client.mjs';
-import { makeKitGlb } from './kitFixture.mjs';
+import { makeKitGlb, makeRiverKitGlb } from './kitFixture.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..', '..');
@@ -27,7 +27,7 @@ const ZIP_MAGIC = [0x50, 0x4b, 0x03, 0x04];
 const GLB_MAGIC = [0x67, 0x6c, 0x54, 0x46];
 
 async function testDesktopDiscoveryAndFallback() {
-  process.stdout.write('[1/5] Testing desktop discovery, token auth, and fallback...\n');
+  process.stdout.write('[1/6] Testing desktop discovery, token auth, and fallback...\n');
   const token = 'smoke-desktop-token';
   let seenAuth = null;
   const server = http.createServer((req, res) => {
@@ -96,7 +96,7 @@ async function testDesktopDiscoveryAndFallback() {
 }
 
 async function testHeadlessBackend() {
-  process.stdout.write('[2/5] Testing real headless Chromium backend...\n');
+  process.stdout.write('[2/6] Testing real headless Chromium backend...\n');
   const client = new JForgeClient({ mode: 'headless' });
   try {
     const overview = await client.callTool('jforge_catalog', { section: 'overview' });
@@ -205,7 +205,7 @@ async function testHeadlessBackend() {
 }
 
 async function testMcpServer() {
-  process.stdout.write('[3/5] Testing MCP stdio server...\n');
+  process.stdout.write('[3/6] Testing MCP stdio server...\n');
   const proc = spawn(process.execPath, [mcpBin, '--mode', 'headless'], {
     stdio: ['pipe', 'pipe', 'pipe'],
   });
@@ -275,7 +275,7 @@ async function testMcpServer() {
 }
 
 function testCli() {
-  process.stdout.write('[4/5] Testing jforge-cli...\n');
+  process.stdout.write('[4/6] Testing jforge-cli...\n');
   const biomesRaw = execFileSync(process.execPath, [cliBin, '--mode', 'headless', 'catalog', '--section', 'biomes'], {
     encoding: 'utf8',
     timeout: 60000,
@@ -308,7 +308,7 @@ function testCli() {
 const glbJson = (buf) => JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString('utf8'));
 
 async function testPlantKit() {
-  process.stdout.write('[5/5] Testing plant kits...\n');
+  process.stdout.write('[5/6] Testing plant kits...\n');
   const kitPath = path.join(tmpDir, 'fixture_kit.glb');
   fs.writeFileSync(kitPath, makeKitGlb());
   const dataDir = path.join(tmpDir, 'kit-data');
@@ -342,7 +342,7 @@ async function testPlantKit() {
     // The same file again is the same kit
     assert.equal((await client.callTool('jforge_load_kit', { path: kitPath })).id, loaded.id);
     assert.equal((await client.callTool('jforge_list_kits')).kits.length, 1);
-    await assert.rejects(client.callTool('jforge_create_asset', { mode: 'tree', params: { kit: 'no such kit' } }), /Unknown plant kit/);
+    await assert.rejects(client.callTool('jforge_create_asset', { mode: 'tree', params: { kit: 'no such kit' } }), /Unknown kit/);
 
     for (const [mode, preset] of [['tree', 'Apricot'], ['grass', 'Orchard grass']]) {
       const made = await client.callTool('jforge_create_asset', { mode, preset, seed: 11 });
@@ -384,6 +384,97 @@ async function testPlantKit() {
   }
 }
 
+/** The vertices' texture coordinates of the first mesh of a GLB. */
+function glbUvs(buf) {
+  const json = glbJson(buf);
+  const start = 28 + buf.readUInt32LE(12);
+  const acc = json.accessors[json.meshes[0].primitives[0].attributes.TEXCOORD_0];
+  const view = json.bufferViews[acc.bufferView];
+  const stride = view.byteStride || 8;
+  const at = start + (view.byteOffset || 0) + (acc.byteOffset || 0);
+  return Array.from({ length: acc.count }, (_, i) => [buf.readFloatLE(at + i * stride), buf.readFloatLE(at + i * stride + 4)]);
+}
+
+async function testRiverRocks() {
+  process.stdout.write('[6/6] Testing river rocks...\n');
+  const riverPath = path.join(tmpDir, 'river_kit.glb');
+  fs.writeFileSync(riverPath, makeRiverKitGlb());
+  const plantPath = path.join(tmpDir, 'fixture_kit.glb');
+  const presets = ['River boulder', 'River stones', 'River rock cluster', 'River ledge'];
+  const glbPath = path.join(tmpDir, 'river.glb');
+
+  const client = new JForgeClient({ mode: 'headless', dataDir: path.join(tmpDir, 'river-data') });
+  const exported = async () => {
+    await client.callTool('jforge_export', { format: 'glb', outPath: glbPath });
+    return fs.readFileSync(glbPath);
+  };
+  const state = async () => (await client.callTool('jforge_get_state')).params;
+  try {
+    // Without a kit: built-in colours, triangles falling by level of detail, a new rock per seed
+    for (const preset of presets) {
+      const made = await client.callTool('jforge_create_asset', { mode: 'rock', preset, seed: 5 });
+      assert.equal((await state()).kit, '', `${preset}: no kit loaded`);
+      assert.equal(made.stats.mats, 1, `${preset}: one material`);
+      assert.ok(made.stats.tris > 100 && made.stats.tris < 2000, `${preset}: ${made.stats.tris} triangles`);
+      const lods = (await client.callTool('jforge_export', { format: 'lod_bundle', outPath: path.join(tmpDir, 'lods.zip') })).meta.tris;
+      assert.ok(lods[1] < lods[0] * 0.75 && lods[2] < lods[1] * 0.5, `${preset}: triangles fall by LOD: ${lods}`);
+      await client.callTool('jforge_set_params', { params: { lodCount: 1 }, save: false });
+      const a = await exported();
+      await client.callTool('jforge_set_params', { seed: 6, save: false });
+      const b = await exported();
+      await client.callTool('jforge_set_params', { seed: 5, save: false });
+      assert.equal(Buffer.compare(a, await exported()), 0, `${preset}: same seed, same rock`);
+      assert.notEqual(Buffer.compare(a, b), 0, `${preset}: another seed differs`);
+    }
+    const mossy = await client.callTool('jforge_create_asset', { mode: 'rock', preset: 'River boulder', seed: 5 });
+    const bare = await client.callTool('jforge_create_asset', { mode: 'rock', preset: 'River boulder', seed: 5, params: { rMossPatches: 0 } });
+    assert.ok(bare.stats.tris < mossy.stats.tris, 'no patches, no moss');
+
+    const loaded = await client.callTool('jforge_load_kit', { path: riverPath });
+    const roles = Object.fromEntries(loaded.pieces.map((p) => [p.name, p.role]));
+    assert.deepEqual(roles, {
+      SM_Cliff_A: 'rock',
+      SM_Lichen_B: 'moss',
+      SM_PebblePile: 'rock',
+      SM_Creek_BankEdge: 'none',
+      SM_Creek_Boulder_1: 'rock',
+      SM_Creek_Foam: 'none',
+      SM_Creek_Ledge: 'rock',
+      SM_Creek_Moss: 'moss',
+      SM_Creek_Ripple: 'none',
+      SM_Creek_Rock_Cluster: 'rock',
+      SM_Creek_Stone_1: 'rock',
+      SM_Creek_Water: 'none',
+      SM_Creek_Waterfall: 'none',
+      SM_Waterlily_Flower: 'flower',
+    });
+    const plant = await client.callTool('jforge_load_kit', { path: plantPath });
+
+    // Rocks and plants each keep their own kit, whichever was used last
+    const uses = async (mode, preset) => {
+      const made = await client.callTool('jforge_create_asset', { mode, preset, seed: 5 });
+      return { kit: (await state()).kit, made };
+    };
+    for (const preset of presets) {
+      assert.equal((await uses('tree', 'Apricot')).kit, plant.id, 'the tree takes the plant kit');
+      const { kit, made } = await uses('rock', preset);
+      assert.equal(kit, loaded.id, `${preset} takes the kit that has rocks`);
+      assert.equal(made.stats.mats, 1, `${preset}: one material`);
+      await client.callTool('jforge_set_params', { params: { lodCount: 1 }, save: false });
+      const file = await exported();
+      assert.deepEqual(glbJson(file).materials.map((m) => m.name), ['PlantKit'], `${preset}: the kit atlas`);
+      // Every corner takes its colour from a rock or a moss face of the kit (swatches 0, 1 and 6, 7 of 8)
+      const swatches = new Set(glbUvs(file).map(([u]) => Math.floor(u * 8)));
+      assert.ok([...swatches].every((i) => [0, 1, 6, 7].includes(i)), `${preset}: swatches ${[...swatches]}`);
+      assert.ok(swatches.has(6) || swatches.has(7), `${preset}: rock colours`);
+      if (preset !== 'River stones') assert.ok(swatches.has(0) || swatches.has(1), `${preset}: moss colours`);
+    }
+    assert.equal((await uses('grass', 'Orchard grass')).kit, plant.id, 'grass still takes the plant kit');
+  } finally {
+    await client.close();
+  }
+}
+
 async function run() {
   try {
     await testDesktopDiscoveryAndFallback();
@@ -391,6 +482,7 @@ async function run() {
     await testMcpServer();
     testCli();
     await testPlantKit();
+    await testRiverRocks();
     process.stdout.write('All agent smoke tests passed!\n');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

@@ -164,6 +164,8 @@ export const P0: ForgeParams = {
   rMoss: 0,
   rMossColor: '#5f7d33',
   rMossHeight: 0.45,
+  rMossPatches: 3,
+  rMossSize: 1,
   rUseTex: false,
   rTexScale: 1,
   // shared shading
@@ -1290,6 +1292,19 @@ export const ROCK_PRESETS: Record<string, Partial<ForgeParams>> = {
   'Pebble pile': { rCount: 14, rSize: 0.35, rPileR: 0.9, rPlanes: 12, rChips: 1, rBevel: 0.12, rSink: 0.12 },
   'Rock cluster': { rCount: 5, rSize: 0.9, rPileR: 1.2, rPileVar: 0.8 },
 };
+
+/** Rounded, many-faceted river rocks with patches of moss (see riverRock.ts). */
+const RIVER_LOOK: Partial<ForgeParams> = {
+  rSX: 1, rSY: 0.86, rSZ: 0.93, rPlanes: 24, rJitter: 0.5, rDepth: 0.07, rBottom: 0.44, rSink: 0.05,
+  rColor: '#a290b6', rTopColor: '#cdadb1', rShadowColor: '#8276b8', rTop: 1, rCavity: 1, rFaceVar: 0.06,
+  rMoss: 0.7, rMossHeight: 0.55, rMossColor: '#a9bd2c', rUseTex: false,
+};
+Object.assign(ROCK_PRESETS, {
+  'River boulder': { ...RIVER_LOOK, rKind: 'river', rSize: 1.6 },
+  'River stones': { ...RIVER_LOOK, rKind: 'river', rSize: 0.4, rCount: 5, rPileR: 0.45, rPileVar: 0.7, rMoss: 0 },
+  'River rock cluster': { ...RIVER_LOOK, rKind: 'riverCluster', rSize: 1.6, rCount: 9 },
+  'River ledge': { ...RIVER_LOOK, rKind: 'riverLedge', rSize: 1.5, rSX: 1.6, rSY: 0.95, rPlanes: 22, rCount: 6 },
+});
 
 Object.assign(ROCK_PRESETS, {
   // PS1 Natural (8)

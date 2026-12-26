@@ -144,10 +144,12 @@ import {
   parseKit,
   piecesOf,
   plantKits,
+  rockSkin,
   type PlantKit,
   roleOf,
 } from './plantKit';
-import { orchardSkeleton } from './orchardTree';
+import { buildRiverGeometry, isRiverForm } from './riverRock';
+import { orchardSkeleton, orchardWood } from './orchardTree';
 import { rigTree } from './rigExport';
 import { bakeSprites, type SpriteSheet } from './sprites';
 import { treeCapsules, hullPoints, type CollisionMode } from './colliders';
@@ -1852,7 +1854,7 @@ function lowResOf(src: THREE.Texture): THREE.Texture {
 /** Applies Texture filtering, and when "Preview export resolution" is on, swaps maps for export-sized copies. */
 function applyTexLook(preview: boolean) {
   const nearest = nearestOn();
-  for (const m of [...Object.values(mats), ...[...plantKits.values()].map((k) => k.material)] as any[]) {
+  for (const m of [...Object.values(mats), ...[...plantKits.values()].flatMap((k) => k.skins.map((s) => s.material))] as any[]) {
     if (!m) continue;
     let dirty = false;
     for (const k of MAP_KEYS) {
@@ -2331,9 +2333,11 @@ export function syncMaterials(preview = true) {
 
   // Plant kit atlases start from their own image again, so an export-size preview copy never sticks
   for (const k of plantKits.values()) {
-    if (k.material.map !== k.atlas) {
-      k.material.map = k.atlas;
-      k.material.needsUpdate = true;
+    for (const skin of k.skins) {
+      if (skin.material.map !== skin.atlas) {
+        skin.material.map = skin.atlas;
+        skin.material.needsUpdate = true;
+      }
     }
   }
 
@@ -3193,6 +3197,9 @@ interface BranchSpec {
   drawn?: boolean;
   /** Forked dome habit: a leaf clump sits on the end of this branch */
   crown?: boolean;
+  /** Forked dome habit: how far back from the end that clump hangs, and how the branch leaves its parent */
+  tuck?: number;
+  joint?: { at: number; split?: boolean };
   /** Bare/dead lower branch: kept visible without foliage */
   bare?: boolean;
   /** Main trunk snapped at the top into a jagged snag */
@@ -4317,6 +4324,8 @@ export function genTree(rng: RNG) {
     const from = par ? { d: par.d0! + L.t * par.length, lim: par.lim!, ld: par.ld0! + L.t * par.length, par, pt: L.t } : null;
     const dir = L.path[1].clone().sub(L.path[0]).normalize();
     const br = grow(L.path[0], dir, len, L.rad[0], L.level, 0, from, { path: L.path, rad: L.rad, kids: true, crown: L.crown });
+    br.joint = { at: L.at, split: L.split };
+    br.tuck = L.tuck;
     made.push(br);
     if (!par) tops.push(br);
   }
@@ -4440,7 +4449,7 @@ export function genTree(rng: RNG) {
     }
   }
   if (P.tSeason !== 'summer' && !palm) seasonCards(cards);
-  return { branches, cards, roots, center, radii };
+  return { branches, cards, roots, center, radii, orchard: !!orchard };
 }
 
 const alphaTabs = new WeakMap<Piece, { cut: number; a: Atlas; B: number; mn: number[]; mx: number[] }>();
@@ -5409,6 +5418,40 @@ function buildBark(branches: BranchSpec[], lod: number, o: { radial?: number; sk
   return m;
 }
 
+/**
+ * The wood of a tree: a tube for every branch and root, or for the forked dome habit its own mesh,
+ * one piece of trunk, limbs and buttress roots.
+ */
+function buildWood(t: ReturnType<typeof genTree>, branches: BranchSpec[], lod: number, o: Parameters<typeof buildBark>[2] = {}) {
+  if (!t.orchard) return buildBark([...branches, ...t.roots], lod, o);
+  const d = realDetail();
+  const raw = o.radial ? o.radial : d < 1 ? Math.max(3, Math.round(P.tRadial * lerp(0.35, 1, d))) : P.tRadial;
+  const flutes = P.tFlutes > 0 && P.tFluteDepth > 0 ? Math.round(P.tFlutes) : 0;
+  const butt = P.tButtress > 0 && P.tButtressAmt > 0 ? Math.max(1, Math.round(P.tButtress)) : 0;
+  const hh = Math.max(0.02, P.tButtressH);
+  const section = (a: number, frac: number) => {
+    let m = Math.hypot(Math.cos(a), Math.sin(a) * (1 - P.tOval));
+    if (flutes) m *= 1 - P.tFluteDepth * (0.5 - 0.5 * Math.cos(flutes * a));
+    if (butt && frac < hh) m *= 1 + P.tButtressAmt * Math.pow(0.5 + 0.5 * Math.cos(butt * a + 0.7), 2.5) * Math.pow(1 - frac / hh, 2);
+    return m;
+  };
+  const wood = orchardWood(branches, t.roots, {
+    seed: P.seed,
+    lod,
+    radial: Math.max(3, Math.round(raw * detailK)),
+    twist: P.tTwist * DEG,
+    section: P.tOval > 0 || flutes || butt ? section : undefined,
+    barkU: P.tBarkU,
+    barkV: P.tBarkV,
+  });
+  if (o.flat) wood.geometry.computeVertexNormals();
+  const useBark = !!o.useBarkMat || !o.radial;
+  const m = new THREE.Mesh(wood.geometry, useBark ? mats.bark : mats.trunk);
+  m.name = useBark ? 'Bark' : 'Trunk';
+  partsOf.set(m, wood.parts);
+  return m;
+}
+
 /* ------------------------------------------------------------- rocks */
 export function makeNoise(seed: number) {
   const rng = new RNG(seed);
@@ -6167,7 +6210,18 @@ export function buildRocks(lod: number): THREE.Mesh {
   return buildRockMeshes(lod)[0];
 }
 
+/** River boulders, stones, clusters and ledges: one mesh, moss included, coloured by a kit atlas if one is chosen. */
+function buildRiverMeshes(lod: number): THREE.Mesh[] {
+  const kit = activeKit();
+  const skin = kit ? rockSkin(kit) : null;
+  const geo = buildRiverGeometry(P, { lod, smooth: rockStyle() === 'stylized', paint: skin?.paint });
+  const m = new THREE.Mesh(geo, skin ? skin.material : mats.rock);
+  m.name = 'Rock';
+  return [m];
+}
+
 export function buildRockMeshes(lod: number): THREE.Mesh[] {
+  if (isRiverForm(P.rKind)) return buildRiverMeshes(lod);
   const st = rockStyle();
   const mb = new MeshBuilder(true);
   const useMossShell = P.rMoss > 0 && !!state.mossTex;
@@ -7270,8 +7324,9 @@ function buildTrunkSolid(t: ReturnType<typeof genTree>, lod: number) {
     : t.branches;
   const kit = activeKit();
   const fromAtlas = !!kit && P.kitBark && piecesOf(kit, 'trunk').length > 0;
-  const bark = buildBark(
-    [...barkBranches, ...t.roots],
+  const bark = buildWood(
+    t,
+    barkBranches,
     lod,
     {
       radial: P.tSolidTex ? Math.max(3, Math.min(P.tRadial, 8)) : P.style === 'lowpoly' ? P.tRadialLow : P.tRadialSty,
@@ -7293,6 +7348,16 @@ function buildTrunkSolid(t: ReturnType<typeof genTree>, lod: number) {
   return bark;
 }
 
+/** The point `d` metres back along a branch from its end. */
+function backFromEnd(b: BranchSpec, d: number) {
+  for (let i = b.pts.length - 1; i > 0; i--) {
+    const len = b.pts[i].distanceTo(b.pts[i - 1]);
+    if (d <= len) return b.pts[i].clone().lerp(b.pts[i - 1], len > 0 ? d / len : 0);
+    d -= len;
+  }
+  return b.pts[0].clone();
+}
+
 /** Trunk, clumps, fruit and blossoms of a tree dressed with a plant kit. */
 function buildTreeKit(kit: PlantKit, t: ReturnType<typeof genTree>, lod: number, ageK: number) {
   const levels = P.tLevels;
@@ -7304,7 +7369,7 @@ function buildTreeKit(kit: PlantKit, t: ReturnType<typeof genTree>, lod: number,
   // A clump reaches around its branch end and above it, hardly below
   const inside = (p: THREE.Vector3, a: THREE.Vector3) => (Math.hypot(p.x - a.x, p.z - a.z) / (size * 0.7)) ** 2 + ((p.y - a.y - size * 0.25) / (size * 0.45)) ** 2 < 1;
   // A forked dome has its crown laid out already: one clump on each limb, at the size it was modelled
-  const crown = shown.filter((b) => b.crown).map((b) => b.pts[b.pts.length - 1]);
+  const crown = shown.filter((b) => b.crown).map((b) => backFromEnd(b, (b.tuck ?? 0) * ageK));
   anchors.push(...crown);
   // Otherwise every branch end gets a clump of its own or lies inside one, then the crown is filled like the blob one
   if (!crown.length) for (const p of tips.length ? fps(tips, tips.length) : []) if (!anchors.some((a) => inside(p, a))) anchors.push(p);
@@ -7747,7 +7812,7 @@ function buildObjectRaw(lod: number, pieceOverride: number | null = null, fromNo
     const t = genTree(rng);
     skeletonOf.set(g, t.branches);
     if (P.tKind !== 'palm') shellBias(t.cards, t.center, t.radii);
-    meshes = [buildBark([...t.branches, ...t.roots], lod), ...buildDenseCards(t.cards, t.center, t.radii, lod, pieces, P.tLeafSize)];
+    meshes = [buildWood(t, t.branches, lod), ...buildDenseCards(t.cards, t.center, t.radii, lod, pieces, P.tLeafSize)];
     meshes.push(...treeExtras(t, meshes, lod));
   }
   for (const m of meshes) {
@@ -9576,7 +9641,7 @@ setGeoResolvers({
       } else {
         if (P.tKind !== 'palm') shellBias(t.cards, t.center, t.radii);
         meshes = [
-          buildBark([...t.branches, ...t.roots], lod),
+          buildWood(t, t.branches, lod),
           ...buildDenseCards(t.cards, t.center, t.radii, lod, pieces, P.tLeafSize),
         ];
         meshes.push(...treeExtras(t, meshes, lod));
@@ -9724,7 +9789,7 @@ setGeoResolvers({
 
     return withTempForgeParams(patch, () => {
       const lod = Math.max(0, Math.min(2, opts.lod ?? 0));
-      const barkMesh = solidStyle() || activeKit() ? buildTrunkSolid(t, lod) : buildBark([...t.branches, ...t.roots], lod);
+      const barkMesh = solidStyle() || activeKit() ? buildTrunkSolid(t, lod) : buildWood(t, t.branches, lod);
       if (!barkMesh) return emptyGeoSet();
       applyNormals(barkMesh);
       const grp = new THREE.Group();
@@ -9781,7 +9846,7 @@ setGeoResolvers({
         ];
         meshes.push(...treeExtras(t, meshes, lod));
         if (P.tSnow > 0) {
-          const bark = buildBark([...t.branches, ...t.roots], lod);
+          const bark = buildWood(t, t.branches, lod);
           if (bark) {
             meshes.push(snowOn(bark, 'shell'));
             bark.geometry.dispose();
@@ -9810,6 +9875,7 @@ setGeoResolvers({
       mode: 'rock',
       style: opts.style || 'lowpoly',
       ...ROCK_DEFAULTS,
+      ...KIT_DEFAULTS,
       ...presetPatch,
       seed: opts.seed ?? 1,
     };
@@ -9833,9 +9899,9 @@ setGeoResolvers({
       mode: 'rock',
       style: opts.style || 'lowpoly',
       ...ROCK_DEFAULTS,
+      ...KIT_DEFAULTS,
       ...presetPatch,
       ...classicPatch(opts),
-      rMoss: 0,
       seed: opts.seed ?? 1,
     };
     if (opts.size !== undefined) patch.rSize = opts.size;
@@ -9853,8 +9919,14 @@ setGeoResolvers({
     if (opts.warp !== undefined) patch.rWarp = opts.warp;
     if (opts.count !== undefined) patch.rCount = Math.max(1, Math.round(opts.count));
     if (opts.pileR !== undefined) patch.rPileR = opts.pileR;
+    // River rocks lay their moss as part of the shape; other rocks get theirs from Rock Surface
+    const river = isRiverForm(patch.rKind ?? 'faceted');
+    if (!river) patch.rMoss = 0;
+    else if (opts.riverMoss !== undefined) patch.rMoss = opts.riverMoss;
     return withTempForgeParams(patch, () => {
       const m = buildRocks(Math.max(0, Math.min(2, opts.lod ?? 0)));
+      // Rock Surface must not paint over moss and colours that are already final
+      if (river) m.name = 'RiverRock';
       applyNormals(m);
       const grp = new THREE.Group();
       grp.add(m);
@@ -9884,6 +9956,7 @@ setGeoResolvers({
     const edgeWear = Math.max(0, Math.min(1, opts.edgeWear ?? 0));
     if (moss > 0.005 || (topAmt > 0.005 && topCol) || edgeWear > 0.005) {
       for (const m of out.meshes) {
+        if (m.partName === 'RiverRock') continue;
         const vc = m.positions.length / 3;
         if (!m.colors || m.colors.length !== vc * 3) {
           m.colors = new Float32Array(vc * 3);
@@ -10223,15 +10296,24 @@ const unpersist = (store: string, id: string) => {
 
 /* ------------------------------------------------------------ plant kits */
 
+/** Last used kit, remembered apart for plants and for rocks so one never takes over the other. */
 const KIT_KEY = 'ff-kit';
+const ROCK_KIT_KEY = 'ff-kit-rock';
 
-/** The kit the current tree or grass is dressed with, when the library has it and it has the pieces. */
+/** What the current asset can take from a kit: the role it needs, or null when kits do not apply. */
+function kitNeed(): { role: KitRole; piece: string; instead: string } | null {
+  if (P.mode === 'tree' && P.tKind !== 'palm') return { role: 'clump', piece: 'leaf clump', instead: 'the ordinary canopy is built' };
+  if (P.mode === 'grass') return { role: 'grass', piece: 'grass tuft', instead: 'the ordinary grass is built' };
+  if (P.mode === 'rock' && isRiverForm(P.rKind)) return { role: 'rock', piece: 'rock', instead: 'the built-in colours are used' };
+  return null;
+}
+
+/** The kit the current tree, grass or river rock is made with, when the library has it and it has the pieces. */
 function activeKit(): PlantKit | null {
-  if (!P.kit) return null;
-  const tree = P.mode === 'tree' && P.tKind !== 'palm';
-  if (!tree && P.mode !== 'grass') return null;
+  const need = P.kit ? kitNeed() : null;
+  if (!need) return null;
   const kit = plantKits.get(P.kit);
-  return kit && piecesOf(kit, tree ? 'clump' : 'grass').length ? kit : null;
+  return kit && piecesOf(kit, need.role).length ? kit : null;
 }
 
 /** Why the current asset is built without the kit it asks for ('' when nothing is wrong). */
@@ -10242,15 +10324,15 @@ export function kitNotice(): string {
       const id = n.data.params?.classic?.params?.kit;
       return !!id && !plantKits.has(id);
     });
-    return lost ? 'This graph uses a plant kit that is not in the library, so it is built without it. Load the same GLB again to bring it back.' : '';
+    return lost ? 'This graph uses a kit that is not in the library, so it is built without it. Load the same GLB again to bring it back.' : '';
   }
-  if (!P.kit) return '';
-  const tree = P.mode === 'tree' && P.tKind !== 'palm';
-  if (!tree && P.mode !== 'grass') return '';
+  const need = P.kit ? kitNeed() : null;
+  if (!need) return '';
   const kit = plantKits.get(P.kit);
-  const what = tree ? 'canopy' : 'grass';
-  if (!kit) return `This asset uses a plant kit that is not in the library, so the ordinary ${what} is built. Load the same GLB again to bring it back.`;
-  if (!activeKit()) return `"${kit.name}" has no ${tree ? 'leaf clump' : 'grass tuft'} piece, so the ordinary ${what} is built. Piece roles are set below.`;
+  if (!kit) return `This asset uses a kit that is not in the library, so ${need.instead}. Load the same GLB again to bring it back.`;
+  if (!activeKit()) return `"${kit.name}" has no ${need.piece} piece, so ${need.instead}. Piece roles are set below.`;
+  const skin = P.mode === 'rock' ? rockSkin(kit) : null;
+  if (skin && !skin.paint.moss && P.rMoss > 0 && P.rMossPatches > 0) return `"${kit.name}" has no moss (piece or green faces), so no moss is laid. Set Moss / lichen to 0 to silence this.`;
   return '';
 }
 
@@ -10265,8 +10347,11 @@ function warnKit() {
 export const kitList = (): PlantKit[] => [...plantKits.values()].sort((a, b) => a.record.created - b.record.created);
 
 function rememberKit(id: string) {
+  const kit = plantKits.get(id);
+  if (!kit) return;
   try {
-    localStorage.setItem(KIT_KEY, id);
+    if (piecesOf(kit, 'clump').length || piecesOf(kit, 'grass').length) localStorage.setItem(KIT_KEY, id);
+    if (piecesOf(kit, 'rock').length) localStorage.setItem(ROCK_KIT_KEY, id);
   } catch {}
 }
 
@@ -10275,7 +10360,7 @@ function defaultKit(role: KitRole): string {
   const fit = kitList().filter((k) => piecesOf(k, role).length);
   let last: string | null = null;
   try {
-    last = localStorage.getItem(KIT_KEY);
+    last = localStorage.getItem(role === 'rock' ? ROCK_KIT_KEY : KIT_KEY);
   } catch {}
   return fit.find((k) => k.id === last)?.id ?? (fit.length === 1 ? fit[0].id : '');
 }
@@ -10302,7 +10387,7 @@ export async function addPlantKit(data: ArrayBuffer, fileName: string, roles?: R
     rememberKit(id);
     return have;
   }
-  const stem = fileName.replace(/\.glb$/i, '') || 'Plant kit';
+  const stem = fileName.replace(/\.glb$/i, '') || 'Kit';
   let name = stem;
   for (let n = 2; kitList().some((k) => k.name === name); n++) name = `${stem} (${n})`;
   const record: KitRecord = { id, name, data, roles: {}, created: Date.now() };
@@ -10354,10 +10439,10 @@ export async function importPlantKit(data: ArrayBuffer, fileName: string) {
   try {
     busy(true);
     const kit = await addPlantKit(data, fileName);
-    if (P.mode === 'tree' || P.mode === 'grass') chooseKit(kit.id);
-    note([`Plant kit "${kit.name}": ${kit.pieces.length} pieces.`, ...kit.warnings].join(' '));
+    if (P.mode === 'tree' || P.mode === 'grass' || (P.mode === 'rock' && isRiverForm(P.rKind))) chooseKit(kit.id);
+    note([`Kit "${kit.name}": ${kit.pieces.length} pieces.`, ...kit.warnings].join(' '));
   } catch (err: any) {
-    note('Could not load the plant kit: ' + (err?.message || err));
+    note('Could not load the kit: ' + (err?.message || err));
   } finally {
     busy(false);
   }
@@ -13581,6 +13666,7 @@ export function applyRockPreset(v: string) {
   uiState.rockPreset = v;
   Object.assign(P, ROCK_DEFAULTS, snowReset, prevWasPs1 && !nextHasLook ? PS1_LOOK_RESET : {}, next);
   if (keepTex !== undefined) P.rUseTex = keepTex;
+  if (isRiverForm(P.rKind)) Object.assign(P, KIT_DEFAULTS, { kit: defaultKit('rock') });
   if (manualPs1 && !nextHasLook && P.style !== 'cards') P.rUseTex = true;
   needFrame = true;
   notify();
@@ -13754,7 +13840,8 @@ export function applyPolyPreset(level: 'full' | 'mid' | 'low' | 'ultra') {
 }
 
 let kitRemoveArmed = '';
-const kitShow = () => (P.mode === 'tree' && !isPalm()) || P.mode === 'grass';
+const riverShow = () => P.mode === 'rock' && isRiverForm(P.rKind);
+const kitShow = () => (P.mode === 'tree' && !isPalm()) || P.mode === 'grass' || riverShow();
 
 function kitControls(): ControlDef[] {
   const has = () => !!activeKit();
@@ -13765,7 +13852,7 @@ function kitControls(): ControlDef[] {
   for (const k of kits) opts[k.name] = k.id;
   if (P.kit && !plantKits.has(P.kit)) opts['Missing kit'] = P.kit;
   return [
-    AC('loadPlantKit', 'Load plant kit (GLB)…', () => actions.loadPlantKit()),
+    AC('loadPlantKit', 'Load kit (GLB)…', () => actions.loadPlantKit()),
     OP('kit', 'Kit', opts, { show: () => kits.length > 0 || !!P.kit, onChange: (v: string) => v && rememberKit(v) }),
     IN('kitNote', kitNotice(), { show: () => !!kitNotice() }),
     SL('tBlobs', 'Clumps', 1, 60, 1, { show: () => tree() && P.style === 'cards' }),
@@ -14001,7 +14088,7 @@ export const SECTIONS: SectionDef[] = [
   },
   {
     id: 'plantkit',
-    title: 'Plant kit',
+    title: 'Kit',
     show: kitShow,
     open: true,
     dynamic: true,
@@ -14009,7 +14096,7 @@ export const SECTIONS: SectionDef[] = [
   },
   {
     id: 'plantpieces',
-    title: 'Plant kit pieces',
+    title: 'Kit pieces',
     show: () => kitShow() && plantKits.has(P.kit),
     dynamic: true,
     build: kitPieceControls,
@@ -14443,18 +14530,18 @@ export const SECTIONS: SectionDef[] = [
     show: rockShow,
     open: true,
     controls: [
-      OP('rKind', 'Form', { 'Faceted block': 'faceted', 'Columns (basalt)': 'columns' }),
+      OP('rKind', 'Form', { 'Faceted block': 'faceted', 'Columns (basalt)': 'columns', 'River boulder / stones': 'river', 'River cluster': 'riverCluster', 'River ledge': 'riverLedge' }),
       SL('rSize', 'Size (m)', 0.05, 10, 0.01),
       SL('rSX', 'Width', 0.1, 4, 0.01),
       SL('rSY', 'Height', 0.1, 4, 0.01),
       SL('rSZ', 'Depth', 0.1, 4, 0.01),
       SL('rJitter', 'Irregularity', 0, 1, 0.01),
       SL('rDepth', 'Cut depth variation', 0, 0.5, 0.01),
-      SL('rChips', 'Corner chips', 0, 12, 1, { show: () => P.rKind !== 'columns' }),
-      SL('rChipDepth', 'Chip depth', 0, 0.6, 0.01, { show: () => P.rKind !== 'columns' }),
-      SL('rStack', 'Stacked layers', 1, 8, 1, { show: () => P.rKind !== 'columns' }),
+      SL('rChips', 'Corner chips', 0, 12, 1, { show: () => P.rKind === 'faceted' }),
+      SL('rChipDepth', 'Chip depth', 0, 0.6, 0.01, { show: () => P.rKind === 'faceted' }),
+      SL('rStack', 'Stacked layers', 1, 8, 1, { show: () => P.rKind === 'faceted' }),
       SL('rColR', 'Column radius', 0.02, 0.4, 0.005, { show: () => P.rKind === 'columns' }),
-      SL('rBevel', 'Edge bevel', 0, 0.3, 0.005),
+      SL('rBevel', 'Edge bevel', 0, 0.3, 0.005, { show: () => !riverShow() }),
       SL('rBottom', 'Flat base level', 0.1, 1, 0.01, { show: () => P.rKind !== 'columns' }),
       SL('rSink', 'Sink into ground', 0, 0.5, 0.01),
     ],
@@ -14463,7 +14550,7 @@ export const SECTIONS: SectionDef[] = [
     id: 'rsurf',
     group: 'Rock',
     title: 'Surface (realistic)',
-    show: () => rockShow() && realRock(),
+    show: () => rockShow() && realRock() && !riverShow(),
     open: true,
     controls: [
       SL('rAmp', 'Weathering', 0, 0.15, 0.001),
@@ -14485,13 +14572,13 @@ export const SECTIONS: SectionDef[] = [
     open: true,
     controls: [
       SL('rPlanes', 'Cut planes (facets)', 4, 40, 1),
-      SL('rBevelSegLow', 'Bevel segments', 0, 4, 1, { show: () => rockStyle() === 'lowpoly' }),
-      SL('rBevelSeg', 'Bevel segments', 0, 4, 1, { show: () => rockStyle() === 'stylized' }),
-      SL('rLodCuts', 'LOD2 cuts kept', 0.2, 1, 0.05, { show: () => !realRock() }),
-      SL('rTris', 'Triangle target (0 = use resolution)', 0, 200000, 50, { show: realRock, log: true, logMin: 200 }),
-      SL('rRes', 'Resolution (cells across)', 6, 220, 1, { show: () => realRock() && !(P.rTris > 0) }),
-      SL('rLod1', 'LOD1 triangles (fraction)', 0.02, 1, 0.01, { show: realRock }),
-      SL('rLod2', 'LOD2 triangles (fraction)', 0.01, 1, 0.01, { show: realRock }),
+      SL('rBevelSegLow', 'Bevel segments', 0, 4, 1, { show: () => rockStyle() === 'lowpoly' && !riverShow() }),
+      SL('rBevelSeg', 'Bevel segments', 0, 4, 1, { show: () => rockStyle() === 'stylized' && !riverShow() }),
+      SL('rLodCuts', 'LOD2 cuts kept', 0.2, 1, 0.05, { show: () => !realRock() && !riverShow() }),
+      SL('rTris', 'Triangle target (0 = use resolution)', 0, 200000, 50, { show: () => realRock() && !riverShow(), log: true, logMin: 200 }),
+      SL('rRes', 'Resolution (cells across)', 6, 220, 1, { show: () => realRock() && !(P.rTris > 0) && !riverShow() }),
+      SL('rLod1', 'LOD1 triangles (fraction)', 0.02, 1, 0.01, { show: () => realRock() && !riverShow() }),
+      SL('rLod2', 'LOD2 triangles (fraction)', 0.01, 1, 0.01, { show: () => realRock() && !riverShow() }),
     ],
   },
   {
@@ -14510,19 +14597,21 @@ export const SECTIONS: SectionDef[] = [
       CO('rColor', 'Rock color'),
       CO('rTopColor', 'Top colour'),
       SL('rTop', 'Top colour amount', 0, 1, 0.01),
-      CO('rShadowColor', 'Shadow colour (stylized)', { show: () => P.style === 'stylized' }),
-      SL('rEdge', 'Edge highlight', 0, 1, 0.01),
-      SL('rColorVar', 'Color variation', 0, 1, 0.01),
-      SL('rFaceVar', 'Per-face shade', 0, 0.5, 0.01, { show: () => !realRock() }),
+      CO('rShadowColor', 'Shadow colour', { show: () => P.style === 'stylized' || riverShow() }),
+      SL('rEdge', 'Edge highlight', 0, 1, 0.01, { show: () => !riverShow() }),
+      SL('rColorVar', 'Color variation', 0, 1, 0.01, { show: () => !riverShow() }),
+      SL('rFaceVar', 'Per-face shade', 0, 0.5, 0.01, { show: () => !realRock() || riverShow() }),
       SL('rCavity', 'Shadow / crevice darkening', 0, 1.5, 0.01),
-      SL('rDirt', 'Ground dirt', 0, 1, 0.01, { show: realRock }),
-      SL('rSpeckle', 'Speckle', 0, 1, 0.01, { show: realRock }),
-      SL('rBands', 'Strata colour bands', 0, 1, 0.01, { show: realRock }),
+      SL('rDirt', 'Ground dirt', 0, 1, 0.01, { show: () => realRock() && !riverShow() }),
+      SL('rSpeckle', 'Speckle', 0, 1, 0.01, { show: () => realRock() && !riverShow() }),
+      SL('rBands', 'Strata colour bands', 0, 1, 0.01, { show: () => realRock() && !riverShow() }),
       SL('rMoss', 'Moss / lichen', 0, 1, 0.01),
+      SL('rMossPatches', 'Moss patches', 0, 8, 1, { show: riverShow }),
+      SL('rMossSize', 'Moss patch size', 0.3, 2, 0.01, { show: riverShow }),
       SL('rMossHeight', 'Moss spread', 0, 1, 0.01),
       CO('rMossColor', 'Moss color'),
-      AC('loadMoss', 'Load moss texture…', actions.loadMoss, { show: () => P.rMoss > 0 || !!state.mossTex }),
-      AC('resetMoss', 'Reset moss texture', actions.resetMoss, { show: () => !!state.mossTex }),
+      AC('loadMoss', 'Load moss texture…', actions.loadMoss, { show: () => (P.rMoss > 0 || !!state.mossTex) && !riverShow() }),
+      AC('resetMoss', 'Reset moss texture', actions.resetMoss, { show: () => !!state.mossTex && !riverShow() }),
       SL('tSnow', 'Snow cover', 0, 1, 0.01),
       CO('tSnowColor', 'Snow colour', { show: () => P.tSnow > 0 }),
       AC('loadSnow', 'Load snow texture…', actions.loadSnow, { show: () => P.tSnow > 0 || !!state.snowTex }),
@@ -16110,7 +16199,7 @@ export const ready = (async () => {
       try {
         plantKits.set(k.id, await parseKit(k));
       } catch (err) {
-        console.warn('Plant kit could not be read', k.name, err);
+        console.warn('Kit could not be read', k.name, err);
       }
     }
     for (const p of await IDB.all('projects')) lib.projects.set(p.id, p);

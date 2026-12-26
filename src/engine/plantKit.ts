@@ -1,15 +1,17 @@
 /*
  * Plant kits: one GLB whose top-level objects are reusable pieces (leaf clumps, fruit, blossoms,
  * grass tufts, flowers, a trunk) that share one atlas material. jForge grows the trunk and branches
- * itself and dresses them with these pieces.
+ * itself and dresses them with these pieces. A kit may also hold rocks and moss: river rocks are
+ * still generated, and take their colours from the atlas points those pieces use.
  *
  * Pivots assumed: the attachment point of each piece (clump stem, top of a fruit's stalk, base of a
  * blossom, tuft or flower), +Y up, metres. A blossom faces +Y.
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import type { FacetPaint, RockPainter } from './riverRock';
 
-export type KitRole = 'clump' | 'fruit' | 'blossom' | 'grass' | 'flower' | 'trunk' | 'none';
+export type KitRole = 'clump' | 'fruit' | 'blossom' | 'grass' | 'flower' | 'trunk' | 'rock' | 'moss' | 'none';
 
 export const KIT_ROLES: Record<string, KitRole> = {
   'Leaf clump': 'clump',
@@ -18,6 +20,8 @@ export const KIT_ROLES: Record<string, KitRole> = {
   'Grass tuft': 'grass',
   Flower: 'flower',
   'Trunk (colour)': 'trunk',
+  'Rock (colour)': 'rock',
+  'Moss (colour)': 'moss',
   'Not used': 'none',
 };
 
@@ -45,6 +49,8 @@ export interface KitPiece {
   uv: Float32Array;
   col: Float32Array;
   idx: Uint32Array;
+  /** Which of the kit's textures each triangle was made with */
+  maps: Uint8Array;
   min: THREE.Vector3;
   max: THREE.Vector3;
   /** Area weighted centre of the surface */
@@ -59,6 +65,10 @@ export interface PlantKit {
   pieces: KitPiece[];
   material: THREE.MeshStandardMaterial;
   atlas: THREE.Texture | null;
+  /** Every texture of the file (one per image), as loaded */
+  maps: THREE.Texture[];
+  /** The materials this kit is drawn with: the main one, and another when the rocks have their own atlas */
+  skins: { material: THREE.MeshStandardMaterial; atlas: THREE.Texture | null; source: string }[];
   /** The kit file draws its surfaces from both sides */
   twoSided: boolean;
   warnings: string[];
@@ -95,7 +105,13 @@ export function guessRole(name: string): KitRole {
   const has = (...keys: string[]) => words.some((w) => keys.some((k) => w === k || w === k + 's' || w === k + 'es' || w.endsWith(k) || w.endsWith(k + 's')));
   const is = (...keys: string[]) => words.some((w) => keys.some((k) => w === k || w === k + 's' || w === k + 'es'));
   if (is('full', 'half', 'halve', 'halved', 'slice', 'stalk', 'stem', 'sprig', 'ucx', 'collision')) return 'none';
+  // Pieces of a river or shore that are not plants or rocks, whatever stones they carry
+  if ((has('bank', 'waterfall', 'foam') || is('water', 'splash', 'ripple')) && !has('flower', 'blossom', 'lily')) return 'none';
   if (has('trunk') || is('bark', 'stump')) return 'trunk';
+  const rock = has('rock', 'boulder', 'pebble', 'stone', 'cliff') || is('ledge');
+  // "Moss" alone is moss; a "mossy rock" or "boulder moss" piece is a rock (its green faces count as moss)
+  if (!rock && (has('moss', 'lichen') || is('mosses'))) return 'moss';
+  if (rock) return 'rock';
   if (has('clump', 'foliage', 'canopy') || is('crown', 'leaves') || (is('leaf') && is('cluster', 'bunch'))) return 'clump';
   if (has('blossom') || is('bloom')) return 'blossom';
   if (has('flower', 'daisy', 'tulip', 'poppy', 'dandelion', 'lily', 'clover') || is('daisies', 'poppies', 'lilies', 'lavender', 'bluebell', 'buttercup')) return 'flower';
@@ -137,11 +153,25 @@ export async function parseKit(record: KitRecord): Promise<PlantKit> {
   const ranked = [...use].sort((a, b) => b[1] - a[1]);
   const main = (ranked.find(([m]) => m.map) || ranked[0])[0];
   const atlas = main.map || null;
+  // One entry per image; the main atlas is always the first
+  const maps: THREE.Texture[] = [];
+  for (const m of [main, ...ranked.map(([m]) => m)]) if (m.map && !maps.some((t) => t.source.uuid === m.map!.source.uuid)) maps.push(m.map);
+  for (const t of maps) t.updateMatrix();
   if (atlas) {
-    if (new Set(ranked.filter(([m]) => m.map).map(([m]) => m.map!.source.uuid)).size > 1)
-      warnings.push('The kit has more than one texture; only the main atlas is used.');
-    if (ranked.some(([m]) => !m.map)) warnings.push('Some parts have a material without the atlas; they are drawn with the atlas.');
-    atlas.updateMatrix();
+    // Only what is used matters: a river kit holds water and foam textures that nothing here draws with
+    const textures = (roles: KitRole[]) => {
+      const out = new Set<string>();
+      for (const f of found) {
+        if (!roles.includes(guessRole(f.name))) continue;
+        for (const o of f.meshes) out.add(((Array.isArray(o.material) ? o.material[0] : o.material) as THREE.MeshStandardMaterial).map?.source.uuid || '');
+      }
+      return out;
+    };
+    const plants = textures(['clump', 'fruit', 'blossom', 'grass', 'flower', 'trunk']);
+    const rocks = textures(['rock', 'moss']);
+    if ([...plants].some((id) => id && id !== atlas.source.uuid)) warnings.push('The kit has more than one texture; only the main atlas is used.');
+    if ([...rocks].filter(Boolean).length > 1) warnings.push('The rock and moss pieces use more than one texture; only the one covering most of them is used.');
+    if (plants.has('') || rocks.has('')) warnings.push('Some parts have a material without the atlas; they are drawn with the atlas.');
   }
 
   const v = new THREE.Vector3();
@@ -152,6 +182,7 @@ export async function parseKit(record: KitRecord): Promise<PlantKit> {
     const U: number[] = [];
     const C: number[] = [];
     const I: number[] = [];
+    const M: number[] = [];
     for (const o of meshes) {
       const src = o.geometry;
       const g = src.attributes.normal ? src : src.index ? src.toNonIndexed() : src.clone();
@@ -172,13 +203,18 @@ export async function parseKit(record: KitRecord): Promise<PlantKit> {
         v.fromBufferAttribute(nor, i).applyMatrix3(nm).normalize();
         N.push(v.x, v.y, v.z);
         const t = new THREE.Vector2(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0);
-        if (atlas) t.applyMatrix3(atlas.matrix);
+        const own = mat.map || atlas;
+        if (own) t.applyMatrix3(own.matrix);
         U.push(t.x, t.y);
         C.push((col ? col.getX(i) : 1) * tint.r, (col ? col.getY(i) : 1) * tint.g, (col ? col.getZ(i) : 1) * tint.b);
       }
       const n = g.index ? g.index.count : pos.count;
       const at = (i: number) => b0 + (g.index ? g.index.getX(i) : i);
-      for (let i = 0; i + 2 < n; i += 3) I.push(at(i), at(flip ? i + 2 : i + 1), at(flip ? i + 1 : i + 2));
+      const map = mat.map ? maps.findIndex((t) => t.source.uuid === mat.map!.source.uuid) : 0;
+      for (let i = 0; i + 2 < n; i += 3) {
+        I.push(at(i), at(flip ? i + 2 : i + 1), at(flip ? i + 1 : i + 2));
+        M.push(map);
+      }
       if (g !== src) g.dispose();
     }
     const pos = Float32Array.from(P);
@@ -210,6 +246,7 @@ export async function parseKit(record: KitRecord): Promise<PlantKit> {
       uv: Float32Array.from(U),
       col: Float32Array.from(C),
       idx: Uint32Array.from(I),
+      maps: Uint8Array.from(M),
       min,
       max,
       mid,
@@ -218,16 +255,7 @@ export async function parseKit(record: KitRecord): Promise<PlantKit> {
   });
   pieces.sort((a, b) => a.name.localeCompare(b.name));
 
-  let tex: THREE.Texture | null = null;
-  if (atlas) {
-    tex = atlas.clone();
-    tex.offset.set(0, 0);
-    tex.repeat.set(1, 1);
-    tex.rotation = 0;
-    tex.channel = 0;
-    tex.name = 'PlantKitAtlas';
-    tex.needsUpdate = true;
-  }
+  const tex = atlas ? atlasCopy(atlas) : null;
   const material = new THREE.MeshStandardMaterial({
     name: KIT_MAT,
     map: tex,
@@ -238,13 +266,28 @@ export async function parseKit(record: KitRecord): Promise<PlantKit> {
     side: THREE.FrontSide,
     alphaTest: tex && (main.alphaTest > 0 || main.transparent) ? main.alphaTest || 0.5 : 0,
   });
-  return { id: record.id, name: record.name, record, pieces, material, atlas: tex, twoSided: main.side !== THREE.FrontSide, warnings, rev: 0 };
+  const skins = [{ material, atlas: tex, source: atlas?.source.uuid || '' }];
+  return { id: record.id, name: record.name, record, pieces, material, atlas: tex, maps, skins, twoSided: main.side !== THREE.FrontSide, warnings, rev: 0 };
+}
+
+/** A texture of the file as jForge draws with it: the UVs already carry its transform. */
+function atlasCopy(t: THREE.Texture) {
+  const tex = t.clone();
+  tex.offset.set(0, 0);
+  tex.repeat.set(1, 1);
+  tex.rotation = 0;
+  tex.channel = 0;
+  tex.name = 'PlantKitAtlas';
+  tex.needsUpdate = true;
+  return tex;
 }
 
 export function disposeKit(kit: PlantKit | undefined) {
   if (!kit) return;
-  kit.atlas?.dispose();
-  kit.material.dispose();
+  for (const s of kit.skins) {
+    s.atlas?.dispose();
+    s.material.dispose();
+  }
 }
 
 /* ------------------------------------------------------------ helpers */
@@ -271,6 +314,8 @@ interface Inst {
   m: THREE.Matrix4;
   tint: [number, number, number];
   scale: number;
+  /** Per triangle of the piece: 1 when the back of that sheet can never be seen, so it is left out */
+  hidden?: Uint8Array;
 }
 
 /** A small darkening and hue shift per placed piece; 0 keeps the atlas colours exactly. */
@@ -321,8 +366,9 @@ function openTris(p: KitPiece): Uint8Array {
  * all views). Every open sheet gets a real second face, and both faces share one normal that points
  * where the light comes from. Grass keeps its own normals; the others are turned outward and up.
  */
-const sheetCache = new WeakMap<KitPiece, Map<KitRole, KitPiece>>();
-function sheetOf(p: KitPiece, role: KitRole): KitPiece {
+type Sheet = KitPiece & { /** Per triangle: the source triangle it is the back of, else -1 */ back?: Int32Array };
+const sheetCache = new WeakMap<KitPiece, Map<KitRole, Sheet>>();
+function sheetOf(p: KitPiece, role: KitRole): Sheet {
   let per = sheetCache.get(p);
   if (!per) sheetCache.set(p, (per = new Map()));
   let hit = per.get(role);
@@ -340,6 +386,7 @@ function sheetOf(p: KitPiece, role: KitRole): KitPiece {
   const U: number[] = [];
   const C: number[] = [];
   const I: number[] = [];
+  const B: number[] = [];
   const n = new THREE.Vector3();
   const out = new THREE.Vector3();
   const mid = new THREE.Vector3();
@@ -364,6 +411,7 @@ function sheetOf(p: KitPiece, role: KitRole): KitPiece {
     }
     if (!open[t]) {
       I.push(...v.map((i) => put(i, p.nor[i * 3], p.nor[i * 3 + 1], p.nor[i * 3 + 2])));
+      B.push(-1);
       continue;
     }
     out.subVectors(mid, centre).setY(0).normalize().multiplyScalar(radial).add(UP).normalize();
@@ -375,20 +423,41 @@ function sheetOf(p: KitPiece, role: KitRole): KitPiece {
     const front = v.map((i, k) => put(i, nor[k][0], nor[k][1], nor[k][2]));
     const back = v.map((i, k) => put(i, nor[k][0], nor[k][1], nor[k][2]));
     I.push(front[0], front[1], front[2], back[0], back[2], back[1]);
+    B.push(-1, t);
   }
-  hit = { ...p, pos: Float32Array.from(P), nor: Float32Array.from(N), uv: Float32Array.from(U), col: Float32Array.from(C), idx: Uint32Array.from(I), tris: I.length / 3 };
+  hit = { ...p, pos: Float32Array.from(P), nor: Float32Array.from(N), uv: Float32Array.from(U), col: Float32Array.from(C), idx: Uint32Array.from(I), tris: I.length / 3, back: Int32Array.from(B) };
   per.set(role, hit);
   return hit;
 }
 
 /** All instances of one kind merged into one mesh. */
 function emit(kit: PlantKit, role: KitRole, placed: Inst[], name: string): THREE.Mesh | null {
-  const list = kit.twoSided ? placed.map((i) => ({ ...i, piece: sheetOf(i.piece, role) })) : placed;
+  const list = placed.map((i) => {
+    const piece: Sheet = kit.twoSided ? sheetOf(i.piece, role) : i.piece;
+    // The triangles to draw and the corners they use: unseen backs are left out, corners and all
+    let idx: ArrayLike<number> = piece.idx;
+    let used: number[] | null = null;
+    if (i.hidden && piece.back) {
+      const at = new Int32Array(piece.pos.length / 3).fill(-1);
+      const kept: number[] = [];
+      used = [];
+      for (let t = 0; t < piece.back.length; t++) {
+        if (piece.back[t] >= 0 && i.hidden[piece.back[t]]) continue;
+        for (let k = 0; k < 3; k++) {
+          const v = piece.idx[t * 3 + k];
+          if (at[v] < 0) at[v] = used.push(v) - 1;
+          kept.push(at[v]);
+        }
+      }
+      idx = kept;
+    }
+    return { ...i, piece, idx, used };
+  });
   let nv = 0;
   let ni = 0;
   for (const it of list) {
-    nv += it.piece.pos.length / 3;
-    ni += it.piece.idx.length;
+    nv += it.used ? it.used.length : it.piece.pos.length / 3;
+    ni += it.idx.length;
   }
   if (!ni) return null;
   const P = new Float32Array(nv * 3);
@@ -400,19 +469,20 @@ function emit(kit: PlantKit, role: KitRole, placed: Inst[], name: string): THREE
   const nm = new THREE.Matrix3();
   let vo = 0;
   let io = 0;
-  for (const { piece, m, tint } of list) {
+  for (const { piece, m, tint, idx, used } of list) {
     nm.getNormalMatrix(m);
-    const n = piece.pos.length / 3;
+    const n = used ? used.length : piece.pos.length / 3;
     for (let i = 0; i < n; i++) {
-      v.fromArray(piece.pos, i * 3).applyMatrix4(m).toArray(P, (vo + i) * 3);
-      v.fromArray(piece.nor, i * 3).applyMatrix3(nm).normalize().toArray(N, (vo + i) * 3);
-      U[(vo + i) * 2] = piece.uv[i * 2];
-      U[(vo + i) * 2 + 1] = piece.uv[i * 2 + 1];
-      for (let k = 0; k < 3; k++) C[(vo + i) * 3 + k] = piece.col[i * 3 + k] * tint[k];
+      const from = used ? used[i] : i;
+      v.fromArray(piece.pos, from * 3).applyMatrix4(m).toArray(P, (vo + i) * 3);
+      v.fromArray(piece.nor, from * 3).applyMatrix3(nm).normalize().toArray(N, (vo + i) * 3);
+      U[(vo + i) * 2] = piece.uv[from * 2];
+      U[(vo + i) * 2 + 1] = piece.uv[from * 2 + 1];
+      for (let k = 0; k < 3; k++) C[(vo + i) * 3 + k] = piece.col[from * 3 + k] * tint[k];
     }
-    for (let i = 0; i < piece.idx.length; i++) I[io + i] = vo + piece.idx[i];
+    for (let i = 0; i < idx.length; i++) I[io + i] = vo + idx[i];
     vo += n;
-    io += piece.idx.length;
+    io += idx.length;
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(P, 3));
@@ -427,13 +497,178 @@ function emit(kit: PlantKit, role: KitRole, placed: Inst[], name: string): THREE
   return mesh;
 }
 
+/* ------------------------------------------------------------ backs that are never seen */
+
+/** Directions spread evenly over the sphere, to look at a sheet from. */
+const LOOKS = Array.from({ length: 48 }, (_, i) => {
+  const y = 1 - (2 * (i + 0.5)) / 48;
+  const r = Math.sqrt(1 - y * y);
+  return new THREE.Vector3(Math.cos(i * 2.39996) * r, y, Math.sin(i * 2.39996) * r);
+});
+
+/** A set of triangles (9 numbers each) with a ball around them. */
+interface Soup {
+  tri: ArrayLike<number>;
+  sphere: THREE.Sphere;
+}
+
+/** Does the ray meet any of them, from either side? */
+function meets(soup: Soup, o: THREE.Vector3, d: THREE.Vector3): boolean {
+  const cx = soup.sphere.center.x - o.x, cy = soup.sphere.center.y - o.y, cz = soup.sphere.center.z - o.z;
+  const along = cx * d.x + cy * d.y + cz * d.z;
+  const r2 = soup.sphere.radius * soup.sphere.radius;
+  const c2 = cx * cx + cy * cy + cz * cz;
+  if (c2 > r2 && (along < 0 || c2 - along * along > r2)) return false;
+  const t = soup.tri;
+  for (let i = 0; i < t.length; i += 9) {
+    const ax = t[i], ay = t[i + 1], az = t[i + 2];
+    const ux = t[i + 3] - ax, uy = t[i + 4] - ay, uz = t[i + 5] - az;
+    const vx = t[i + 6] - ax, vy = t[i + 7] - ay, vz = t[i + 8] - az;
+    const px = d.y * vz - d.z * vy, py = d.z * vx - d.x * vz, pz = d.x * vy - d.y * vx;
+    const det = ux * px + uy * py + uz * pz;
+    if (det > -1e-12 && det < 1e-12) continue;
+    const sx = o.x - ax, sy = o.y - ay, sz = o.z - az;
+    const u = (sx * px + sy * py + sz * pz) / det;
+    if (u < 0 || u > 1) continue;
+    const qx = sy * uz - sz * uy, qy = sz * ux - sx * uz, qz = sx * uy - sy * ux;
+    const v = (d.x * qx + d.y * qy + d.z * qz) / det;
+    if (v < 0 || u + v > 1) continue;
+    if ((vx * qx + vy * qy + vz * qz) / det > 1e-4) return true;
+  }
+  return false;
+}
+
+/**
+ * Per triangle of a piece: 1 when at most `share` of the lines of sight to its back get past the
+ * piece's own triangles (wherever it is put, they stay round it). Looked at from all round, also
+ * from below, from four points of each face.
+ */
+function unseenBacks(p: KitPiece, share: number): Uint8Array {
+  const out = new Uint8Array(p.idx.length / 3);
+  const tri = new Float32Array(p.idx.length * 3);
+  p.idx.forEach((v, i) => tri.set(p.pos.subarray(v * 3, v * 3 + 3), i * 3));
+  const soup = { tri, sphere: new THREE.Box3(p.min, p.max).getBoundingSphere(new THREE.Sphere()) };
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const back = new THREE.Vector3(), mid = new THREE.Vector3();
+  const from = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const corners = [a, b, c];
+  for (let t = 0; t < out.length; t++) {
+    corners.forEach((v, k) => v.fromArray(p.pos, p.idx[t * 3 + k] * 3));
+    back.subVectors(c, a).cross(mid.subVectors(b, a)).normalize();
+    mid.copy(a).add(b).add(c).divideScalar(3);
+    from.forEach((f, k) => f.copy(mid).lerp(k ? corners[k - 1] : mid, 0.7).addScaledVector(back, 1e-3));
+    const looks = LOOKS.filter((d) => d.dot(back) >= 0.12);
+    let spare = Math.floor(share * looks.length * from.length);
+    out[t] = looks.every((d) => from.every((f) => meets(soup, f, d) || spare-- > 0)) ? 1 : 0;
+  }
+  return out;
+}
+
+/** The same, worked out once for each piece and share. */
+const unseenCache = new WeakMap<KitPiece, Map<number, Uint8Array>>();
+function unseenOf(p: KitPiece, share: number): Uint8Array {
+  let per = unseenCache.get(p);
+  if (!per) unseenCache.set(p, (per = new Map()));
+  let hit = per.get(share);
+  if (!hit) per.set(share, (hit = unseenBacks(p, share)));
+  return hit;
+}
+
+/**
+ * A lighter clump for the middle distance: about half of its leaves, the outer ones first, each a
+ * little larger so the crown stays as full. The stalks inside go; other closed parts stay.
+ */
+const thinCache = new WeakMap<KitPiece, KitPiece>();
+function thinOf(p: KitPiece): KitPiece {
+  let hit = thinCache.get(p);
+  if (hit) return hit;
+  const open = openTris(p);
+  const ids = new Map<string, number>();
+  const at = Int32Array.from({ length: p.pos.length / 3 }, (_, i) => {
+    const key = `${Math.round(p.pos[i * 3] * 1e4)},${Math.round(p.pos[i * 3 + 1] * 1e4)},${Math.round(p.pos[i * 3 + 2] * 1e4)}`;
+    let id = ids.get(key);
+    if (id === undefined) ids.set(key, (id = ids.size));
+    return id;
+  });
+  const up = Int32Array.from({ length: ids.size }, (_, i) => i);
+  const root = (i: number) => {
+    while (up[i] !== i) i = up[i] = up[up[i]];
+    return i;
+  };
+  for (let t = 0; t < p.idx.length; t += 3) for (let k = 1; k < 3; k++) up[root(at[p.idx[t + k]])] = root(at[p.idx[t]]);
+  const leaves = new Map<number, { tris: number[]; mid: THREE.Vector3; area: number }>();
+  const tri = new THREE.Triangle();
+  const c = new THREE.Vector3();
+  for (let t = 0; t < open.length; t++) {
+    if (!open[t]) continue;
+    const key = root(at[p.idx[t * 3]]);
+    let leaf = leaves.get(key);
+    if (!leaf) leaves.set(key, (leaf = { tris: [], mid: new THREE.Vector3(), area: 0 }));
+    tri.a.fromArray(p.pos, p.idx[t * 3] * 3);
+    tri.b.fromArray(p.pos, p.idx[t * 3 + 1] * 3);
+    tri.c.fromArray(p.pos, p.idx[t * 3 + 2] * 3);
+    const area = tri.getArea();
+    leaf.tris.push(t);
+    leaf.mid.addScaledVector(tri.getMidpoint(c), area);
+    leaf.area += area;
+  }
+  if (leaves.size < 8) {
+    thinCache.set(p, p);
+    return p;
+  }
+  const half = p.max.clone().sub(p.min).multiplyScalar(0.5).max(new THREE.Vector3(1e-3, 1e-3, 1e-3));
+  const centre = p.min.clone().add(p.max).multiplyScalar(0.5);
+  // Outer leaves make the outline; a little of chance keeps the thinning from being a shell
+  const list = [...leaves.values()].map((l, i) => {
+    l.mid.divideScalar(l.area || 1);
+    const out = c.copy(l.mid).sub(centre).divide(half).length();
+    return { ...l, rank: out + 0.6 * (Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1) };
+  });
+  list.sort((a, b) => b.rank - a.rank);
+  const keep = list.slice(0, Math.ceil(list.length * 0.5));
+  const P: number[] = [];
+  const N: number[] = [];
+  const U: number[] = [];
+  const C: number[] = [];
+  const I: number[] = [];
+  const M: number[] = [];
+  const put = (t: number, mid: THREE.Vector3 | null) => {
+    for (let k = 0; k < 3; k++) {
+      const v = p.idx[t * 3 + k];
+      for (let j = 0; j < 3; j++) P.push(mid ? mid.getComponent(j) + (p.pos[v * 3 + j] - mid.getComponent(j)) * 1.28 : p.pos[v * 3 + j]);
+      N.push(p.nor[v * 3], p.nor[v * 3 + 1], p.nor[v * 3 + 2]);
+      U.push(p.uv[v * 2], p.uv[v * 2 + 1]);
+      C.push(p.col[v * 3], p.col[v * 3 + 1], p.col[v * 3 + 2]);
+      I.push(I.length);
+    }
+    M.push(p.maps?.[t] ?? 0);
+  };
+  for (const l of keep) for (const t of l.tris) put(t, l.mid);
+  // Closed parts: the bigger ones (the dark middle of a tuft of leaves) stay, thin stalks go
+  const solid = new Map<number, { tris: number[]; box: THREE.Box3 }>();
+  for (let t = 0; t < open.length; t++) {
+    if (open[t]) continue;
+    const key = root(at[p.idx[t * 3]]);
+    let part = solid.get(key);
+    if (!part) solid.set(key, (part = { tris: [], box: new THREE.Box3() }));
+    part.tris.push(t);
+    for (let k = 0; k < 3; k++) part.box.expandByPoint(c.fromArray(p.pos, p.idx[t * 3 + k] * 3));
+  }
+  for (const part of solid.values()) if (part.tris.length > 12) for (const t of part.tris) put(t, null);
+  hit = { ...p, pos: Float32Array.from(P), nor: Float32Array.from(N), uv: Float32Array.from(U), col: Float32Array.from(C), idx: Uint32Array.from(I), maps: Uint8Array.from(M), tris: I.length / 3 };
+  thinCache.set(p, hit);
+  return hit;
+}
+
 /* ------------------------------------------------------------ colours from the atlas */
 
 interface Face {
   x: number;
   y: number;
   z: number;
+  nx: number;
   ny: number;
+  nz: number;
   area: number;
   u: number;
   v: number;
@@ -485,7 +720,7 @@ function facesOf(kit: PlantKit, p: KitPiece): Face[] {
     if (texel && texel(u, v)[3] / 255 < kit.material.alphaTest) continue;
     tri.getNormal(n);
     tri.getMidpoint(c);
-    out.push({ x: c.x, y: c.y, z: c.z, ny: n.y, area, u, v, col: [p.col[a * 3], p.col[a * 3 + 1], p.col[a * 3 + 2]] });
+    out.push({ x: c.x, y: c.y, z: c.z, nx: n.x, ny: n.y, nz: n.z, area, u, v, col: [p.col[a * 3], p.col[a * 3 + 1], p.col[a * 3 + 2]] });
   }
   return out;
 }
@@ -496,64 +731,95 @@ function lumOf(f: Face, texel: ((u: number, v: number) => number[]) | null) {
   return (0.3 * c[0] * f.col[0] + 0.55 * c[1] * f.col[1] + 0.15 * c[2] * f.col[2]) / 255;
 }
 
-/** Where painted bark takes its light from: left, above and in front. */
-const SUN = new THREE.Vector3(-0.5, 0.7, 0.5).normalize();
+/** The kit trunk's faces, and the alike lists made of them so far (roles can change: kept by rev). */
+interface TrunkPool {
+  rev: number;
+  pool: { f: Face; h: number; lum: number }[];
+  total: number;
+  alike: Map<string, TrunkPool['pool']>;
+}
+const trunkPools = new WeakMap<PlantKit, TrunkPool>();
+function trunkPool(kit: PlantKit): TrunkPool {
+  let hit = trunkPools.get(kit);
+  if (hit && hit.rev === kit.rev) return hit;
+  const texel = kit.atlas ? texelsOf(kit.atlas) : null;
+  const pool = piecesOf(kit, 'trunk').flatMap((p) => {
+    const height = Math.max(1e-3, p.max.y);
+    return facesOf(kit, p).map((f) => ({ f, h: THREE.MathUtils.clamp(f.y / height, 0, 1), lum: lumOf(f, texel) }));
+  });
+  hit = { rev: kit.rev, pool, total: pool.reduce((t, p) => t + p.f.area, 0), alike: new Map() };
+  trunkPools.set(kit, hit);
+  return hit;
+}
 
 /**
- * Colours a generated trunk from the atlas: the kit trunk's own colours, sorted from dark to light,
- * are dealt out by the way each facet faces (light toward one side and up, dark on the other side and
- * below), so neighbouring facets are related, with a slight variation from facet to facet.
+ * Colours a generated trunk from the atlas. A kit's trunk is painted by the way its planes face (light
+ * on one side and on top, dark and cool on the other) and by height, so each facet takes the colour
+ * the kit's own trunk has on faces that look the same way at the same height. Which of the alike faces
+ * it takes follows the facet's stripe (one value along a side of a limb, when the mesh says so), so
+ * the variation runs up the wood in streaks instead of patches.
  */
 export function paintTrunk(kit: PlantKit, geo: THREE.BufferGeometry, seed: number): THREE.BufferGeometry | null {
-  const texel = kit.atlas ? texelsOf(kit.atlas) : null;
-  const pool = piecesOf(kit, 'trunk')
-    .flatMap((p) => facesOf(kit, p))
-    .map((f) => ({ f, lum: lumOf(f, texel) }))
-    .sort((a, b) => a.lum - b.lum);
+  const { pool, total, alike } = trunkPool(kit);
   if (!pool.length) return null;
-  let total = 0;
-  const cum = pool.map((p) => (total += p.f.area));
+  const stripes = geo.userData.stripe as Float32Array | undefined;
   const g = geo.index ? geo.toNonIndexed() : geo.clone();
+  g.userData = {};
   const pos = g.attributes.position;
   const n = pos.count;
   const U = new Float32Array(n * 2);
   const C = new Float32Array(n * 3);
+  let top = 1e-3;
+  for (let i = 0; i < n; i++) top = Math.max(top, pos.getY(i));
   const tri = new THREE.Triangle();
-  const corner = (i: number, at: number) => tri.a.fromBufferAttribute(pos, i + at);
-  const keys = (i: number) => [0, 1, 2].map((k) => corner(i, k).toArray().map((x) => Math.round(x * 1e4)).join(','));
   const nv = new THREE.Vector3();
-  const nw = new THREE.Vector3();
   const mid = new THREE.Vector3();
+  // Faces alike in facing and height, dark to light: a share of the bark big enough to hold a few tones
+  const near = (x: number, y: number, z: number, h: number) => {
+    const key = `${x},${y},${z},${h}`;
+    let list = alike.get(key);
+    if (!list) {
+      const nx = x / 4, ny = y / 4, nz = z / 4;
+      const l = Math.hypot(nx, ny, nz) || 1;
+      const score = pool
+        .map((p) => ({ p, s: (p.f.nx * nx + p.f.ny * ny + p.f.nz * nz) / l - 0.35 * Math.abs(p.h - h / 5) }))
+        .sort((a, b) => b.s - a.s);
+      let area = 0;
+      let k = 0;
+      while (k < score.length && (area < total * 0.05 || k < 7)) area += score[k++].p.f.area;
+      list = score.slice(0, k).map((e) => e.p).sort((a, b) => a.lum - b.lum);
+      alike.set(key, list);
+    }
+    return list;
+  };
+  const next = new THREE.Vector3();
   const normalOf = (i: number, to: THREE.Vector3) => {
     tri.a.fromBufferAttribute(pos, i);
     tri.b.fromBufferAttribute(pos, i + 1);
     tri.c.fromBufferAttribute(pos, i + 2);
     return tri.getNormal(to);
   };
+  const corners = (i: number) => [0, 1, 2].map((k) => `${pos.getX(i + k).toFixed(4)},${pos.getY(i + k).toFixed(4)},${pos.getZ(i + k).toFixed(4)}`);
   for (let i = 0; i + 2 < n; ) {
-    // The two triangles of a quad are one facet
     let size = 3;
     normalOf(i, nv);
-    mid.copy(tri.a).add(tri.b).add(tri.c).divideScalar(3);
-    if (i + 5 < n) {
-      const a = keys(i);
-      if (keys(i + 3).filter((k) => a.includes(k)).length === 2 && normalOf(i + 3, nw).dot(nv) > 0.7) {
+    tri.getMidpoint(mid);
+    // Two triangles that share an edge and hardly bend between them are one facet
+    if (i + 5 < n && normalOf(i + 3, next).dot(nv) > 0.82) {
+      const a = corners(i);
+      if (corners(i + 3).filter((c) => a.includes(c)).length === 2) {
         size = 6;
-        nv.add(nw).normalize();
+        nv.add(next).normalize();
       }
     }
-    const h = Math.abs(Math.sin(Math.floor(mid.x * 3) * 12.9898 + Math.floor(mid.y * 1.6) * 78.233 + Math.floor(mid.z * 3) * 37.719 + seed * 0.137) * 43758.5453) % 1;
-    const tone = 0.66 + 0.26 * nv.dot(SUN) + 0.16 * Math.max(0, nv.y) - 0.1 * Math.max(0, -nv.y) + 0.12 * (h - 0.5);
-    // By share of the bark's surface, leaving out the few darkest and lightest faces
-    const want = THREE.MathUtils.clamp(0.06 + 0.88 * tone, 0.34, 0.97) * total;
-    let lo = 0;
-    let hi = cum.length - 1;
-    while (lo < hi) {
-      const m = (lo + hi) >> 1;
-      if (cum[m] < want) lo = m + 1;
-      else hi = m;
-    }
-    const { f } = pool[lo];
+    const stripe =
+      stripes?.[i / 3] ??
+      Math.abs(Math.sin(Math.floor(mid.x * 3) * 12.9898 + Math.floor(mid.y * 1.6) * 78.233 + Math.floor(mid.z * 3) * 37.719 + seed * 0.137) * 43758.5453) % 1;
+    const list = near(Math.round(nv.x * 4), Math.round(nv.y * 4), Math.round(nv.z * 4), Math.round(THREE.MathUtils.clamp(mid.y / top, 0, 1) * 5));
+    const want = THREE.MathUtils.clamp(0.52 + (stripe - 0.5) * 0.5, 0, 1) * list.reduce((t, p) => t + p.f.area, 0);
+    let at = 0;
+    for (let sum = list[0].f.area; sum < want && at < list.length - 1; sum += list[++at].f.area);
+    const { f } = list[at];
     for (let k = i; k < i + size; k++) {
       U[k * 2] = f.u;
       U[k * 2 + 1] = f.v;
@@ -564,6 +830,151 @@ export function paintTrunk(kit: PlantKit, geo: THREE.BufferGeometry, seed: numbe
   g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
   g.setAttribute('color', new THREE.BufferAttribute(C, 3));
   return g;
+}
+
+/* ------------------------------------------------------------ rock colours */
+
+interface Swatch extends FacetPaint {
+  ny: number;
+  /** Height on its own rock, 0..1 */
+  h: number;
+  /** The colour seen there */
+  rgb: [number, number, number];
+}
+
+/** The height range of the connected part each triangle belongs to (a cluster piece is many rocks). */
+function partHeights(p: KitPiece): [number, number][] {
+  const ids = new Map<string, number>();
+  const at = new Int32Array(p.pos.length / 3);
+  for (let i = 0; i < at.length; i++) {
+    const key = `${Math.round(p.pos[i * 3] * 1e4)},${Math.round(p.pos[i * 3 + 1] * 1e4)},${Math.round(p.pos[i * 3 + 2] * 1e4)}`;
+    let id = ids.get(key);
+    if (id === undefined) ids.set(key, (id = ids.size));
+    at[i] = id;
+  }
+  const up = Int32Array.from({ length: ids.size }, (_, i) => i);
+  const root = (i: number) => {
+    while (up[i] !== i) i = up[i] = up[up[i]];
+    return i;
+  };
+  for (let t = 0; t < p.idx.length; t += 3) for (let k = 1; k < 3; k++) up[root(at[p.idx[t + k]])] = root(at[p.idx[t]]);
+  const span = new Map<number, [number, number]>();
+  for (let i = 0; i < p.idx.length; i++) {
+    const r = root(at[p.idx[i]]);
+    const y = p.pos[p.idx[i] * 3 + 1];
+    const s = span.get(r);
+    if (!s) span.set(r, [y, y]);
+    else (s[0] = Math.min(s[0], y)), (s[1] = Math.max(s[1], y));
+  }
+  return Array.from({ length: p.idx.length / 3 }, (_, t) => span.get(root(at[p.idx[t * 3]]))!);
+}
+
+/**
+ * The atlas point to use for a facet that faces `ny` at height `h`: one of the kit faces alike in both,
+ * whose colour is typical of them. A kit's painted variation from face to face is not dealt out at
+ * random, which would look like patchwork.
+ */
+function chooser(pool: Swatch[]) {
+  const near = new Map<string, Swatch[]>();
+  const k = Math.min(pool.length, Math.max(9, Math.min(41, Math.round(pool.length * 0.05))));
+  return (ny: number, h: number, pick: number): FacetPaint => {
+    const a = Math.round(ny * 8) / 8;
+    const b = Math.round(h * 8) / 8;
+    const key = `${a},${b}`;
+    let list = near.get(key);
+    if (!list) {
+      const far = (s: Swatch) => (s.ny - a) ** 2 + 0.7 * (s.h - b) ** 2;
+      const alike = [...pool].sort((x, y) => far(x) - far(y)).slice(0, k);
+      const mid = [0, 1, 2].map((c) => alike.map((s) => s.rgb[c]).sort((x, y) => x - y)[alike.length >> 1]);
+      const off = (s: Swatch) => (s.rgb[0] - mid[0]) ** 2 + (s.rgb[1] - mid[1]) ** 2 + (s.rgb[2] - mid[2]) ** 2;
+      // The few closest to the middle colour, for a little difference between neighbours
+      list = alike.sort((x, y) => off(x) - off(y)).slice(0, 4);
+      near.set(key, list);
+    }
+    return list[Math.min(list.length - 1, Math.floor(pick * list.length))];
+  };
+}
+
+export interface RockSkin {
+  material: THREE.MeshStandardMaterial;
+  paint: RockPainter;
+}
+
+const rockCache = new WeakMap<PlantKit, { rev: number; skin: RockSkin | null }>();
+
+/** What generated rocks are drawn with: the atlas of the kit's rock pieces and where to sample it. */
+export function rockSkin(kit: PlantKit): RockSkin | null {
+  const hit = rockCache.get(kit);
+  if (hit && hit.rev === kit.rev) return hit.skin;
+  const rocks = piecesOf(kit, 'rock');
+  const mosses = piecesOf(kit, 'moss');
+  let skin: RockSkin | null = null;
+  if (rocks.length) {
+    // The texture most of the rock and moss surface was made with
+    const uses = kit.maps.map(() => 0);
+    for (const p of [...rocks, ...mosses]) for (const m of p.maps) uses[m]++;
+    const map = uses.indexOf(Math.max(0, ...uses));
+    const source = kit.maps[map]?.source.uuid || '';
+    let own = kit.skins.find((s) => s.source === source);
+    if (!own) {
+      const atlas = atlasCopy(kit.maps[map]);
+      const material = kit.material.clone();
+      material.map = atlas;
+      material.alphaTest = 0;
+      own = { material, atlas, source };
+      kit.skins.push(own);
+    }
+    const texel = own.atlas ? texelsOf(own.atlas) : null;
+    const rockPool: Swatch[] = [];
+    const mossPool: Swatch[] = [];
+    const green: Swatch[] = [];
+    const tri = new THREE.Triangle();
+    const n = new THREE.Vector3();
+    for (const [pieces, isMoss] of [[rocks, false], [mosses, true]] as [KitPiece[], boolean][]) {
+      for (const p of pieces) {
+        const spans = partHeights(p);
+        const areas: number[] = [];
+        for (let t = 0; t < p.idx.length / 3; t++) {
+          tri.a.fromArray(p.pos, p.idx[t * 3] * 3);
+          tri.b.fromArray(p.pos, p.idx[t * 3 + 1] * 3);
+          tri.c.fromArray(p.pos, p.idx[t * 3 + 2] * 3);
+          areas.push(tri.getArea());
+        }
+        // Slivers are left out: their middle may sit on the edge of a texture island
+        const least = [...areas].sort((a, b) => a - b)[areas.length >> 1] * 0.2;
+        for (let t = 0; t < areas.length; t++) {
+          if (!(areas[t] > least) || p.maps[t] !== map) continue;
+          const v = [p.idx[t * 3], p.idx[t * 3 + 1], p.idx[t * 3 + 2]];
+          tri.a.fromArray(p.pos, v[0] * 3);
+          tri.b.fromArray(p.pos, v[1] * 3);
+          tri.c.fromArray(p.pos, v[2] * 3);
+          tri.getNormal(n);
+          const [lo, hi] = spans[t];
+          const u = (p.uv[v[0] * 2] + p.uv[v[1] * 2] + p.uv[v[2] * 2]) / 3;
+          const w = (p.uv[v[0] * 2 + 1] + p.uv[v[1] * 2 + 1] + p.uv[v[2] * 2 + 1]) / 3;
+          const col: [number, number, number] = [p.col[v[0] * 3], p.col[v[0] * 3 + 1], p.col[v[0] * 3 + 2]];
+          const c = texel ? texel(u, w) : [255, 255, 255];
+          const [r, g, b] = [c[0] * col[0], c[1] * col[1], c[2] * col[2]];
+          const s: Swatch = { ny: n.y, h: ((tri.a.y + tri.b.y + tri.c.y) / 3 - lo) / Math.max(1e-4, hi - lo), u, v: w, col, rgb: [r, g, b] };
+          // Moss painted or laid on a rock piece is green: it belongs to the moss
+          if (isMoss) mossPool.push(s);
+          else if (g > r * 0.92 && g > b * 1.4) green.push(s);
+          else rockPool.push(s);
+        }
+      }
+    }
+    const moss = [...mossPool, ...green];
+    const stone = rockPool.length ? rockPool : green;
+    // The kit's own two tones of moss: its darker and its lighter half
+    moss.sort((a, b) => a.rgb[0] + a.rgb[1] + a.rgb[2] - (b.rgb[0] + b.rgb[1] + b.rgb[2]));
+    const half = Math.ceil(moss.length / 2);
+    const dark = moss.length ? chooser(moss.slice(0, half)) : null;
+    const light = moss.length > 1 ? chooser(moss.slice(half)) : dark;
+    const tones = dark && light ? (ny: number, h: number, pick: number, deep: boolean) => (deep ? dark : light)(ny, h, pick) : null;
+    if (stone.length) skin = { material: own.material, paint: { rock: chooser(stone), moss: tones } };
+  }
+  rockCache.set(kit, { rev: kit.rev, skin });
+  return skin;
 }
 
 /** A cheap stand-in for a clump: a faceted ball of its size, coloured from its outermost leaves. */
@@ -925,7 +1336,10 @@ function placeFruit(kit: PlantKit, bodies: Body[], o: KitTreeOptions, k: number,
   return out;
 }
 
-/** Blossoms lying on the upward and outward faces of the clumps, in small groups. */
+/** The side a tree is usually seen from. */
+const FRONT = new THREE.Vector3(0, 0, 1);
+
+/** Blossoms lying on the upward and outward faces of the clumps, in tight groups of two or three. */
 function placeBlossoms(kit: PlantKit, bodies: Body[], o: KitTreeOptions, k: number, axis: THREE.Vector3): Hung[][] {
   const pieces = piecesOf(kit, 'blossom');
   const groups: Hung[][] = [];
@@ -944,14 +1358,14 @@ function placeBlossoms(kit: PlantKit, bodies: Body[], o: KitTreeOptions, k: numb
     const rad = halfWidth(piece) * s;
     if (near) {
       const d = p.distanceTo(near.centre);
-      if (d < (rad + near.r) * 0.8 || d > (rad + near.r) * 1.9) return null;
+      if (d < (rad + near.r) * 0.72 || d > (rad + near.r) * 1.35) return null;
     }
     // Leaves are two sided: the face that points away from the middle of the clump is the outer one
     if (twoSided && n.dot(p.clone().sub(b.centre)) < 0) n.negate();
     const away = new THREE.Vector3(p.x - axis.x, 0, p.z - axis.z).normalize();
     if (!(n.y > 0.25 || (n.dot(away) > 0.5 && n.y > -0.05))) return null;
     const centre = p.clone().addScaledVector(n, 0.004 + rad * 0.06);
-    if (all.some((h) => h.centre.distanceTo(centre) < (h.r + rad) * 0.8)) return null;
+    if (all.some((h) => h.centre.distanceTo(centre) < (h.r + rad) * 0.72)) return null;
     if (nearWood(o.wood, centre, rad * 0.3)) return null;
     // Nothing above it: not along its own face, not toward the sky outside the tree
     if (blocked(bodies, centre, n)) return null;
@@ -967,8 +1381,8 @@ function placeBlossoms(kit: PlantKit, bodies: Body[], o: KitTreeOptions, k: numb
       side.applyAxisAngle(n, Math.PI / 2);
     }
     if (held < 3) return null;
-    // Turned a little to the sky, so it reads as a flower and not as a white sliver
-    const face = n.clone().addScaledVector(UP, 0.35).normalize();
+    // Turned out from the crown and to the front, where it is looked at, more than to the sky
+    const face = n.clone().addScaledVector(away, 0.45).addScaledVector(FRONT, 0.35).addScaledVector(UP, 0.15).normalize();
     const q = new THREE.Quaternion().setFromUnitVectors(UP, face).multiply(new THREE.Quaternion().setFromAxisAngle(UP, spin));
     const m = new THREE.Matrix4().compose(centre, q, new THREE.Vector3(s, s, s));
     return { piece, m, tint: tintOf(tr, o.tint * 0.35), scale: s, centre, r: rad };
@@ -981,12 +1395,15 @@ function placeBlossoms(kit: PlantKit, bodies: Body[], o: KitTreeOptions, k: numb
     (bi, r) => {
       const piece = pieces[Math.floor(r.next() * pieces.length)];
       // A cluster piece is already a group
-      const extra = halfWidth(piece) > single * 1.5 ? 0 : Math.floor(r.next() * 3);
+      const extra = halfWidth(piece) > single * 1.5 ? 0 : 1 + Math.floor(r.next() * 2);
       const first = lay(bodies[bi], r, piece, null);
       if (!first) return false;
+      // A group starts where it can be seen: on the outer side, more often than not the front one
+      const out = new THREE.Vector3(first.centre.x - axis.x, 0, first.centre.z - axis.z).normalize();
+      if (out.z < -0.35 && r.next() < 0.6) return false;
       const group = [first];
       all.push(first);
-      for (let i = 0; i < 24 && group.length <= extra; i++) {
+      for (let i = 0; i < 40 && group.length <= extra; i++) {
         const next = lay(bodies[bi], r, piece, first);
         if (next) group.push(next), all.push(next);
       }
@@ -1015,10 +1432,18 @@ export function buildKitCanopy(kit: PlantKit, o: KitTreeOptions): { clumps: THRE
   if (o.lod === 1) {
     fruit = fruit.slice(0, Math.ceil(fruit.length * 0.55));
     blossoms = blossoms.slice(0, Math.ceil(blossoms.length * 0.5));
+    clumps = clumps.map((c) => ({ ...c, piece: thinOf(c.piece) }));
   } else if (o.lod >= 2) {
     fruit = fruit.slice(0, Math.ceil(fruit.length * 0.35)).map((f) => ({ ...f, piece: pipOf(kit, f.piece) }));
     const small = new THREE.Matrix4().makeScale(0.65, 0.65, 0.65);
     blossoms = blossoms.slice(0, Math.ceil(blossoms.length * 0.25)).map((g) => [{ ...g[0], m: g[0].m.clone().multiply(small), piece: pipOf(kit, g[0].piece) }]);
+  }
+  // A double sided kit gets real backs only where they can be seen
+  if (kit.twoSided && o.lod < 2) {
+    // Hardly seen is as good as unseen, the more so at a distance
+    const share = o.lod ? 0.15 : 0.03;
+    clumps = clumps.map((c) => ({ ...c, hidden: unseenOf(c.piece, share) }));
+    blossoms = blossoms.map((g) => g.map((h) => ({ ...h, hidden: unseenOf(h.piece, share) })));
   }
   return {
     clumps: emit(kit, 'clump', clumps, 'KitClumps'),

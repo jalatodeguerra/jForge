@@ -223,3 +223,27 @@ export function makeKitGlb() {
   ];
   return writeGlb(list.map((p, i) => ({ ...p, at: at(i) })));
 }
+
+/** A creek kit of simple shapes: rocks and moss, plus the water and bank pieces that must not be picked up. */
+export function makeRiverKitGlb() {
+  const rock = (r) => new Shape().ball([0, r * 0.6, 0], [r, r * 0.7, r], 9, 7, (h) => (h > 0.2 ? 'barkTop' : 'bark'));
+  const moss = () => new Shape().ball([0, 0.04, 0], [0.3, 0.06, 0.3], 8, 4, (h) => (h > 0 ? 'light' : 'dark'));
+  const flat = () => new Shape().tri([0, 0, 0], [1, 0, 0], [0, 0, -1], 'white');
+  const list = [
+    { name: 'SM_Creek_Boulder_1', shape: rock(1) },
+    { name: 'SM_Creek_Stone_1', shape: rock(0.2) },
+    { name: 'SM_Creek_Rock_Cluster', shape: rock(0.8) },
+    { name: 'SM_Creek_Ledge', shape: rock(1.2) },
+    { name: 'SM_PebblePile', shape: rock(0.1) },
+    { name: 'SM_Cliff_A', shape: rock(1.5) },
+    { name: 'SM_Creek_Moss', shape: moss() },
+    { name: 'SM_Lichen_B', shape: moss() },
+    { name: 'SM_Creek_BankEdge', shape: rock(0.5) },
+    { name: 'SM_Creek_Water', shape: flat() },
+    { name: 'SM_Creek_Foam', shape: flat() },
+    { name: 'SM_Creek_Waterfall', shape: flat() },
+    { name: 'SM_Creek_Ripple', shape: flat() },
+    { name: 'SM_Waterlily_Flower', shape: tuft(5, 0.1) },
+  ];
+  return writeGlb(list.map((p, i) => ({ ...p, at: [i * 3 - 20, 0, 0] })));
+}

@@ -177,7 +177,7 @@ function kitId(val: unknown): string {
 function findKit(ref: string): PlantKit {
   const kits = kitList();
   const kit = kits.find((k) => k.id === ref) || kits.find((k) => k.name.toLowerCase() === ref.toLowerCase());
-  if (!kit) throw new Error(`Unknown plant kit "${ref}". Loaded kits: ${kits.map((k) => k.name).join(', ') || 'none'}`);
+  if (!kit) throw new Error(`Unknown kit "${ref}". Loaded kits: ${kits.map((k) => k.name).join(', ') || 'none'}`);
   return kit;
 }
 
@@ -575,7 +575,7 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
       for (const role of Object.values(roles || {})) {
         if (!valid.includes(role)) throw new Error(`Unknown kit role "${role}". Valid roles: ${valid.join(', ')}`);
       }
-      const kit = await addPlantKit(base64ToBuffer(String(params.base64)), String(params.name || 'Plant kit'), roles);
+      const kit = await addPlantKit(base64ToBuffer(String(params.base64)), String(params.name || 'Kit'), roles);
       await lib.pending;
       return kitSummary(kit);
     }
