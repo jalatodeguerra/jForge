@@ -14,6 +14,8 @@ import {
   groupMode,
   loadAsset,
   newAsset,
+  newKitAsset,
+  type KitMakeId,
   openGroup,
   P,
   scatterMode,
@@ -59,6 +61,8 @@ export interface ForgeStoreState {
   openProjectView: (projectId: string) => void;
   openAssetInStudio: (assetId: string) => Promise<boolean>;
   openNewAssetInStudio: (templateKey?: string) => void;
+  /** A new node asset built with a library kit (the Make buttons of the Kits section). */
+  openKitAssetInStudio: (kitId: string, make: KitMakeId) => void;
   openNewSceneInStudio: (templateKey?: string, layout?: StudioViewLayout) => void;
   openNewTextureInStudio: (templateKey?: string, layout?: StudioViewLayout) => void;
   openBiomeSceneInStudio: (biomeKey: string) => Promise<boolean>;
@@ -147,6 +151,11 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
     setType('nodes');
     applyGeoTemplate(templateKey);
     P.name = TEMPLATE_DEFAULT_NAME[templateKey] || templateKey;
+    set({ screen: 'studio', studioViewLayout: 'split', selectedGeoNodeId: null, navStack: [] });
+  },
+  openKitAssetInStudio: (kitId, make) => {
+    leaveStudioModes();
+    if (!newKitAsset(kitId, make)) return;
     set({ screen: 'studio', studioViewLayout: 'split', selectedGeoNodeId: null, navStack: [] });
   },
   openNewSceneInStudio: (templateKey = 'Forest Scene', layout = 'split') => {

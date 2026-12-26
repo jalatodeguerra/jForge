@@ -95,6 +95,7 @@ node agent/bin/jforge-cli.mjs --mode headless --data-dir ./.jforge-agent set --p
 
 - `kit load` takes `--name` and `--roles '{"SM_Thing":"fruit"}'` (roles: `clump`, `fruit`, `blossom`, `grass`, `flower`, `trunk`, `rock`, `moss`, `none`).
 - `params.kit` accepts the kit's name or id; `""` builds without a kit.
+- In a node graph, `tree_skeleton`, `jforge_tree`, `jforge_grass`, `rock_shape` and `jforge_rock` nodes take a `kit` param (the kit's id, `""` for none) and the `kit…` settings (`kitFruit`, `kitTufts`, …) as params of the same names. Setting `preset` this way does not pick a kit: set `kit` too.
 - The `Apricot` tree, `Orchard grass` and `River …` rock presets pick the last used kit that has the pieces they need, or the only one. Plants and rocks remember theirs separately.
 - [River rocks](../README.md#river-rocks) without a kit: `create --mode rock --preset "River ledge" --seed 3`.
 - Keep `--data-dir` between headless commands: without it the library, and the kit in it, is gone when the command ends.

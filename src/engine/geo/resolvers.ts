@@ -13,6 +13,8 @@ export interface GeoClassicBase {
 }
 
 export interface GeoTreeBuildOpts {
+  /** Kit settings set on the node (see kitNodes.ts) */
+  kitParams?: Partial<ForgeParams>;
   preset?: string;
   style?: 'cards' | 'lowpoly' | 'stylized';
   seed?: number;
@@ -87,6 +89,8 @@ export interface GeoTreeCanopyOpts {
 }
 
 export interface GeoRockBuildOpts {
+  /** Kit settings set on the node (see kitNodes.ts) */
+  kitParams?: Partial<ForgeParams>;
   preset?: string;
   style?: 'cards' | 'lowpoly' | 'stylized';
   seed?: number;
@@ -97,6 +101,8 @@ export interface GeoRockBuildOpts {
 }
 
 export interface GeoRockShapeOpts {
+  /** Kit settings set on the node (see kitNodes.ts) */
+  kitParams?: Partial<ForgeParams>;
   preset?: string;
   style?: 'cards' | 'lowpoly' | 'stylized';
   seed?: number;
@@ -134,6 +140,8 @@ export interface GeoRockSurfaceOpts {
 }
 
 export interface GeoGrassBuildOpts {
+  /** Kit settings set on the node (see kitNodes.ts) */
+  kitParams?: Partial<ForgeParams>;
   preset?: string;
   style?: 'cards' | 'lowpoly' | 'stylized';
   seed?: number;

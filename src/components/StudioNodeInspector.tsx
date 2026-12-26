@@ -16,12 +16,14 @@ import {
 import {
   getGeoPreviewNodeId,
   lib,
+  nodePresetParams,
   P,
   setGeoGraph,
   setGeoInputValue,
   setGeoPreviewNodeId,
 } from '../engine/forgeEngine';
 import { useForgeStore } from '../store/useForgeStore';
+import { NodeKitSettings } from './KitSettings';
 import { TexAssetSelect, TexCurveWidget, TexGradientWidget } from './TexWidgets';
 
 const EDITABLE_GROUP_INPUT_TYPES = new Set<GeoSocketType>(['float', 'int', 'bool', 'color', 'vector']);
@@ -104,8 +106,10 @@ export function updateGraphNodeParam(
     ...graph,
     nodes: graph.nodes.map((n) => {
       if (n.id !== nodeId) return n;
-      const nextParams = { ...(n.data.params || {}) };
-      if (value === undefined) {
+      let nextParams = { ...(n.data.params || {}) };
+      // A preset also brings its kit and sizes
+      if (key === 'preset' && value !== undefined) nextParams = nodePresetParams(n, value, graph.edges);
+      else if (value === undefined) {
         delete nextParams[key];
       } else {
         nextParams[key] = value;
@@ -602,6 +606,7 @@ export const StudioSelectedNodeTab: React.FC<NodeTabProps> = ({ graph, node }) =
         </div>
       </div>
       {def.description && <p className="insp-node-desc">{def.description}</p>}
+      <NodeKitSettings graph={graph} node={node} />
 
       {node.data.nodeType === 'branch_sketch' && (
         <button

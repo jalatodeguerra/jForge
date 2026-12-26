@@ -5360,3 +5360,33 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
 .graph-frame-head{display:flex;gap:4px;padding:4px 8px;pointer-events:all;width:max-content}
 .graph-frame-head input{background:transparent;border:0;color:#b6f36b;font:600 12px/1.4 inherit;width:140px}
 .graph-frame-head button{background:transparent;border:0;color:#8b929b;cursor:pointer}
+
+/* Kits section (sidebar and project page), and kit settings in the inspector */
+.kits-sec.drop-over { outline: 1px dashed var(--accent); outline-offset: 4px; border-radius: 8px; }
+.kit-list { display: flex; flex-direction: column; gap: 6px; }
+.kit-list.page { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; align-items: start; }
+.kit-card { display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid var(--line2); border-radius: 8px; min-width: 0; }
+.kit-card.fresh { border-color: var(--accent); }
+.kit-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.kit-name { font-size: 12px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kit-remove { flex: none; background: none; border: 0; padding: 1px 4px; font-size: 11px; color: var(--muted); border-radius: 4px; }
+.kit-remove:hover { color: var(--text); background: var(--hover); }
+.kit-remove.armed { color: var(--danger); }
+.kit-makes { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.kit-makes-lbl { font-size: 11px; color: var(--muted); margin-right: 2px; }
+.kit-make { background: transparent; border: 1px solid var(--line2); border-radius: 6px; color: var(--text); font-size: 12px; padding: 3px 9px; }
+.kit-make:hover { background: var(--hover); border-color: var(--accent); }
+.kit-card.fresh .kit-make { border-color: var(--accent); }
+.kit-pieces { font-size: 11px; color: var(--muted); }
+.kit-pieces summary { cursor: pointer; }
+.kit-piece { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 4px; min-width: 0; }
+.kit-piece span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kit-piece select { flex: none; max-width: 110px; font-size: 11px; }
+.kit-hint { font-size: 11px; color: var(--muted); line-height: 1.5; }
+.kit-note { font-size: 12px; color: var(--danger); line-height: 1.5; }
+.insp-kit { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 10px 16px 12px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.insp-kit-hdr { font-size: 13px; font-weight: 600; }
+.kit-settings { display: flex; flex-direction: column; gap: 8px; }
+.kit-settings-title { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.kit-settings .row { padding-left: 0; padding-right: 0; }
+.geo-node-kit { padding: 0 10px 4px; }

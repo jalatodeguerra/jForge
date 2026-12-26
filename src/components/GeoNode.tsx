@@ -12,7 +12,8 @@ import {
   type GeoPortDef,
   type Vec3,
 } from '../engine/geo';
-import { exportFromNode, lib } from '../engine/forgeEngine';
+import { exportFromNode, kitList, kitsFor, lib, rememberKit } from '../engine/forgeEngine';
+import { kitNodeKind, nodeSetting } from '../engine/geo/kitNodes';
 import { useForgeStore } from '../store/useForgeStore';
 import { TexAssetSelect, TexCurveWidget, TexGradientWidget } from './TexWidgets';
 
@@ -101,6 +102,40 @@ const GeoGroupSelect: React.FC<{
         </option>
       ))}
     </select>
+  );
+};
+
+/** The kit choice on a node's card, once there is a kit to choose (or one it asks for). */
+const NodeKitRow: React.FC<{ data: GeoFlowNodeData; onPick: (id: string) => void }> = ({ data, onPick }) => {
+  useForgeStore((s) => s.version);
+  const kind = kitNodeKind(data);
+  if (!kind) return null;
+  const id = String(nodeSetting(data, 'kit') || '');
+  if (!id && !kitList().length) return null;
+  const kits = kitsFor(kind);
+  return (
+    <div className="geo-node-kit">
+      <div className="tex-node-param-row">
+        <span className="tex-node-param-lbl">Kit</span>
+        <select
+          className="tex-node-select nodrag nopan"
+          aria-label="Kit"
+          value={id}
+          onChange={(e) => {
+            rememberKit(e.target.value);
+            onPick(e.target.value);
+          }}
+        >
+          <option value="">None</option>
+          {kits.map((k) => (
+            <option key={k.id} value={k.id}>
+              {k.name}
+            </option>
+          ))}
+          {id && !kits.some((k) => k.id === id) && <option value={id}>Missing kit</option>}
+        </select>
+      </div>
+    </div>
   );
 };
 
@@ -608,6 +643,8 @@ export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selec
             )}
           </div>
         )}
+
+        <NodeKitRow data={data} onPick={(v) => actions?.onParamChange(id, 'kit', v)} />
 
         {def.params.filter((p) => !p.inspectorOnly).length > 0 && (
           <div className="geo-node-params">

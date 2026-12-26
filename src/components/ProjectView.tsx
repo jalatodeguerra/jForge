@@ -23,6 +23,7 @@ import {
   renameTexture,
   STYLE_LABEL,
 } from '../engine/forgeEngine';
+import { KitsPanel } from './KitsPanel';
 import type { AssetRecord, GroupRecord, TextureGraphRecord } from '../engine/types';
 import { useForgeStore } from '../store/useForgeStore';
 
@@ -915,6 +916,8 @@ export const ProjectView: React.FC = () => {
               </div>
             )}
           </section>
+
+          <KitsPanel variant="page" />
 
           {/* Textures */}
           <section className="group-section">

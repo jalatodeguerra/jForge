@@ -67,6 +67,7 @@ import {
   getLastGeoEval,
   lib,
   P,
+  nodePresetParams,
   promoteActiveAssetToModularGraph,
   setGeoGraph,
   setGeoPreviewNodeId,
@@ -1371,11 +1372,15 @@ const StudioNodeGraphInner: React.FC = () => {
   const nodeActions = useMemo(
     () => ({
       onParamChange(nodeId: string, key: string, value: any) {
-        const nextNodes = nodesRef.current.map((n) =>
-          n.id === nodeId
-            ? { ...n, data: { ...n.data, params: { ...(n.data.params || {}), [key]: value } } }
-            : n
-        );
+        const nextNodes = nodesRef.current.map((n) => {
+          if (n.id !== nodeId) return n;
+          // A preset also brings its kit and sizes
+          const params =
+            key === 'preset'
+              ? nodePresetParams(toGraphNodes([n])[0], value, toGraphEdges(edgesRef.current))
+              : { ...(n.data.params || {}), [key]: value };
+          return { ...n, data: { ...n.data, params } };
+        });
         commitGraph(nextNodes, edgesRef.current, exposedRef.current, { debounce: true });
       },
       onPreviewNode(nodeId: string) {
