@@ -74,11 +74,14 @@ import {
   threeObjectToGeoSet,
   type GeoEvalResult,
   type GeoGraphData,
+  type GeoGraphEdge,
+  type GeoGraphNode,
   type GeoClassicBase,
   type GeoResolvedTexture,
   type GeoSet,
   type GeoSkeletonValue,
 } from './geo';
+import { changeNodePreset, kitNodeKind, KIT_NODE_ROLE, nodeSetting, type KitNodeKind } from './geo/kitNodes';
 import type {
   ArrangeMode,
   AssetImages,
@@ -9617,6 +9620,7 @@ setGeoResolvers({
       ...TREE_DEFAULTS,
       ...KIT_DEFAULTS,
       ...presetPatch,
+      ...opts.kitParams,
       seed: opts.seed ?? 1,
     };
     if (opts.trunkLen !== undefined) patch.tTrunkLen = opts.trunkLen;
@@ -9697,6 +9701,7 @@ setGeoResolvers({
       ...KIT_DEFAULTS,
       ...presetPatch,
       ...classicPatch(opts),
+      ...opts.kitParams,
       seed,
     };
     if (opts.trunkLen !== undefined) patch.tTrunkLen = opts.trunkLen;
@@ -9877,6 +9882,7 @@ setGeoResolvers({
       ...ROCK_DEFAULTS,
       ...KIT_DEFAULTS,
       ...presetPatch,
+      ...opts.kitParams,
       seed: opts.seed ?? 1,
     };
     if (opts.size !== undefined) patch.rSize = opts.size;
@@ -9902,6 +9908,7 @@ setGeoResolvers({
       ...KIT_DEFAULTS,
       ...presetPatch,
       ...classicPatch(opts),
+      ...opts.kitParams,
       seed: opts.seed ?? 1,
     };
     if (opts.size !== undefined) patch.rSize = opts.size;
@@ -9940,6 +9947,10 @@ setGeoResolvers({
     let out = cloneGeoSet(geo);
     if (opts.material) {
       out = setMaterialGeoSet(out, opts.material);
+      // River rocks coloured by a kit keep its atlas: a wired material would leave nothing of the kit
+      out.meshes.forEach((m, i) => {
+        if (m.partName === 'RiverRock' && geo.meshes[i]?.material.threeMaterial?.name === KIT_MAT) m.material = geo.meshes[i].material;
+      });
     }
     if (opts.roughness !== undefined) {
       for (const m of out.meshes) {
@@ -10038,6 +10049,7 @@ setGeoResolvers({
       ...KIT_DEFAULTS,
       ...presetPatch,
       ...classicPatch(opts),
+      ...opts.kitParams,
       seed: opts.seed ?? 1,
     };
     if (opts.count !== undefined) patch.gCount = opts.count;
@@ -10318,14 +10330,7 @@ function activeKit(): PlantKit | null {
 
 /** Why the current asset is built without the kit it asks for ('' when nothing is wrong). */
 export function kitNotice(): string {
-  // A node graph made from a kit asset keeps the kit in its main node
-  if (P.mode === 'nodes') {
-    const lost = P.geoGraph?.nodes.some((n: any) => {
-      const id = n.data.params?.classic?.params?.kit;
-      return !!id && !plantKits.has(id);
-    });
-    return lost ? 'This graph uses a kit that is not in the library, so it is built without it. Load the same GLB again to bring it back.' : '';
-  }
+  if (P.mode === 'nodes') return (P.geoGraph?.nodes || []).map((n: any) => nodeKitNotice(n.data)).find(Boolean) || '';
   const need = P.kit ? kitNeed() : null;
   if (!need) return '';
   const kit = plantKits.get(P.kit);
@@ -10334,6 +10339,89 @@ export function kitNotice(): string {
   const skin = P.mode === 'rock' ? rockSkin(kit) : null;
   if (skin && !skin.paint.moss && P.rMoss > 0 && P.rMossPatches > 0) return `"${kit.name}" has no moss (piece or green faces), so no moss is laid. Set Moss / lichen to 0 to silence this.`;
   return '';
+}
+
+/** Why a graph node is built without the kit it asks for ('' when nothing is wrong). */
+export function nodeKitNotice(data: GeoGraphNode['data']): string {
+  const kind = kitNodeKind(data);
+  const id = kind ? String(nodeSetting(data, 'kit') || '') : '';
+  if (!kind || !id) return '';
+  const kit = plantKits.get(id);
+  if (!kit) return 'This graph uses a kit that is not in the library, so it is built without it. Load the same GLB again to bring it back.';
+  if (!piecesOf(kit, KIT_NODE_ROLE[kind]).length) return `"${kit.name}" has no ${KIT_NODE_ROLE[kind]} piece, so this graph is built without it.`;
+  return '';
+}
+
+/** Kits that have the pieces a kind of node needs. */
+export const kitsFor = (kind: KitNodeKind) => kitList().filter((k) => piecesOf(k, KIT_NODE_ROLE[kind]).length);
+export const kitHas = (kit: PlantKit, role: KitRole) => piecesOf(kit, role).length > 0;
+
+/** What a kit can make: one new asset per entry whose piece role the kit has. */
+export const KIT_MAKES = [
+  { id: 'tree', label: 'Tree', mode: 'tree', preset: 'Apricot', role: 'clump' },
+  { id: 'grass', label: 'Grass patch', mode: 'grass', preset: 'Orchard grass', role: 'grass' },
+  { id: 'boulder', label: 'Boulder', mode: 'rock', preset: 'River boulder', role: 'rock' },
+  { id: 'stones', label: 'Stones', mode: 'rock', preset: 'River stones', role: 'rock' },
+  { id: 'cluster', label: 'Rock cluster', mode: 'rock', preset: 'River rock cluster', role: 'rock' },
+  { id: 'ledge', label: 'Ledge', mode: 'rock', preset: 'River ledge', role: 'rock' },
+] as const;
+export type KitMakeId = (typeof KIT_MAKES)[number]['id'];
+export const kitMakes = (kit: PlantKit) => KIT_MAKES.filter((m) => kitHas(kit, m.role));
+
+/** A new node-graph asset in the current project, built from a kit preset with this kit. */
+export function newKitAsset(kitId: string, makeId: KitMakeId): boolean {
+  const kit = plantKits.get(kitId);
+  const make = KIT_MAKES.find((m) => m.id === makeId);
+  if (!kit || !make || !kitHas(kit, make.role)) return false;
+  newAsset();
+  const [defaults, presets] = (
+    { tree: [TREE_DEFAULTS, PRESETS], grass: [GRASS_DEFAULTS, GRASS_PRESETS], rock: [ROCK_DEFAULTS, ROCK_PRESETS] } as const
+  )[make.mode];
+  const params = { ...P, ...defaults, ...KIT_DEFAULTS, ...presets[make.preset], mode: make.mode, kit: kitId } as ForgeParams;
+  const graph = buildModularGraphFromAsset(make.mode, make.preset, params);
+  // The kit is a setting of the main node, so it can be changed there and outlives a preset change
+  for (const n of graph.nodes) {
+    if (n.data.params.classic) {
+      delete n.data.params.classic.params.kit;
+      n.data.params.kit = kitId;
+    }
+  }
+  rememberKit(kitId);
+  P.mode = 'nodes';
+  P.name = make.label;
+  P.geoGraph = graph;
+  P.geoInputs = {};
+  uiState.geoPreset = make.mode === 'tree' ? 'Modular Tree' : make.mode === 'grass' ? 'Modular Grass' : 'Modular Rock';
+  geoPreviewNodeId = null;
+  geoGraphRev++;
+  clearGeoEvalCache();
+  needFrame = true;
+  // Undo starts here, not at the empty asset this replaced
+  historyReset();
+  onEdited();
+  notify();
+  schedule();
+  return true;
+}
+
+/** The params a node gets when its preset changes; sizes fed by a Group Input are set there. */
+export function nodePresetParams(node: GeoGraphNode, preset: string, edges: GeoGraphEdge[]): Record<string, any> {
+  const change = changeNodePreset(
+    node.data,
+    preset,
+    (id, kind) => kitsFor(kind).some((k) => k.id === id),
+    (kind) => defaultKit(KIT_NODE_ROLE[kind])
+  );
+  const inputs: Record<string, any> = { ...(P.geoInputs || {}) };
+  for (const [port, value] of Object.entries(change.sizes)) {
+    const edge = edges.find((e) => e.target === node.id && e.targetHandle === port);
+    if (!edge) change.params[port] = value;
+    else if (P.geoGraph?.nodes.find((n) => n.id === edge.source)?.data.nodeType === 'group_input' && edge.sourceHandle) {
+      inputs[edge.sourceHandle] = value;
+    }
+  }
+  P.geoInputs = inputs;
+  return change.params;
 }
 
 const kitWarned = new Set<string>();
@@ -10346,7 +10434,7 @@ function warnKit() {
 
 export const kitList = (): PlantKit[] => [...plantKits.values()].sort((a, b) => a.record.created - b.record.created);
 
-function rememberKit(id: string) {
+export function rememberKit(id: string) {
   const kit = plantKits.get(id);
   if (!kit) return;
   try {
@@ -10432,6 +10520,31 @@ export function chooseKit(id: string) {
   if (id) rememberKit(id);
   schedule();
   notify();
+}
+
+/** Loads kit files into the library only, from the Kits sections. Returns the ids that loaded. */
+export async function loadKitFiles(files: File[]): Promise<string[]> {
+  const ids: string[] = [];
+  const lines: string[] = [];
+  busy(true);
+  try {
+    for (const f of files) {
+      try {
+        if (!/\.glb$/i.test(f.name)) throw new Error('a kit is a .glb file');
+        const kit = await addPlantKit(await f.arrayBuffer(), f.name);
+        ids.push(kit.id);
+        lines.push(
+          [`Kit "${kit.name}" loaded.`, kitMakes(kit).length ? 'Pick what to make under Kits.' : 'No piece it can use yet: set roles under its Pieces.', ...kit.warnings].join(' ')
+        );
+      } catch (err: any) {
+        lines.push(`Could not load ${f.name}: ${err?.message || err}`);
+      }
+    }
+  } finally {
+    busy(false);
+  }
+  if (lines.length) note(lines.join(' '));
+  return ids;
 }
 
 /** Loads a kit file and dresses the current tree or grass with it. */

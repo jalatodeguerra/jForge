@@ -39,6 +39,7 @@ import { ControlRow } from './InspectorControl';
 import type { TextureApplyTarget } from '../engine/types';
 import { PresetBrowser } from './PresetBrowser';
 import { ScatterPanel } from './ScatterPanel';
+import { GraphKitSettings } from './KitSettings';
 import { StudioGraphInputsTab, StudioPinnedSections, StudioSelectedNodeTab } from './StudioNodeInspector';
 import { AssetOverrides } from './AssetOverrides';
 
@@ -414,6 +415,8 @@ export const Inspector: React.FC = () => {
           </div>
         );
       })()}
+
+      {P.mode === 'nodes' && P.geoGraph && <GraphKitSettings graph={P.geoGraph} />}
 
       <PresetBrowser
         mode={P.mode}

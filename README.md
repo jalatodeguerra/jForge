@@ -13,21 +13,33 @@ The rock presets **River boulder**, **River stones**, **River rock cluster** and
 - **Rocks** is the number of stones, of rocks in a cluster, or of small rocks at the foot of a ledge. **Width** makes a ledge longer. **Cut planes** sets how many facets a rock has.
 - **Moss / lichen** is the amount (0 = none), with **Moss patches** (per large rock), **Moss patch size** and **Moss spread** (how far down the shoulders). The moss is real geometry that follows the facets.
 - The colours go by the direction a facet faces and its height: the three rock colours, **Per-face shade** and **Moss colour** apply without a kit. A kit with rock pieces replaces them.
-- A `jforge_rock` node uses the built-in colours. **Convert to Nodes** keeps the kit; in the converted graph the moss amount is a setting of the Rock Shape node.
+- On a node graph these are settings of the **Rock Shape** node, in the Inspector's **Node** tab: **Pile Count**, **Scale X**, **Cut Planes** and **Moss (river forms)**.
 - These rocks are made for the Low poly and Stylized styles. Realistic keeps the same shape and, without a kit, draws the ordinary rock texture over it.
 
 ## Kits
 
 A kit is your own set of low poly models that jForge builds new trees, grass and flower patches and river rocks from. It is loaded from disk and stays in your library; nothing of it is part of jForge.
 
-Load it with **Kit > Load kit (GLB)…** in the Inspector of a tree, grass or river rock asset. The tree preset **Apricot**, the grass preset **Orchard grass** and the **River** rock presets pick the last used (or only) kit that has leaf clumps, grass tufts or rocks; plants and rocks remember their kit separately. A tree keeps jForge's trunk and branches and gets the kit's leaf clumps, fruit and blossoms; grass becomes a patch of the kit's tufts and flowers; a river rock keeps its generated shape and takes its colours from the kit.
+**Using a kit**
+
+1. Open jForge and click a project.
+2. In the **Kits** section, click **+ Load kit** and pick one or more `.glb` files, or drop them on the section. It is on the project page under **Assets**, and in the editor's left sidebar above **Scenes**.
+3. The kit gets a card with a **Make** button for each thing its pieces allow: **Tree** (leaf clumps), **Grass patch** (grass tufts), **Boulder**, **Stones**, **Rock cluster** and **Ledge** (rocks). Click one. The new asset opens as a node graph and is saved to the project.
+4. Change it under **Kit settings**, at the top of the Inspector's **Asset** tab: which kit (or None), then clump size, fruit and blossoms for a tree, plants, patch radius and flowers for grass, moss for a rock, and colour variation. **Randomize** under the 3D view gives another variation.
+5. **Export GLB**, top right.
+
+**In a node graph** you built yourself, choose the preset **Apricot** (Tree Skeleton or jForge Tree node), **Orchard grass** (jForge Grass) or a **River** preset (Rock Shape or jForge Rock): the node takes the last used (or only) kit that has leaf clumps, grass tufts or rocks; plants and rocks remember their kit separately. Its **Kit** list changes it. Picking another preset starts the kit settings over, and going into or out of a kit preset also sets the trunk or rock size to the preset's.
+
+**Pieces** on a kit's card changes what each piece is used as. **Remove**, clicked twice, takes the kit out of the library.
+
+A tree keeps jForge's trunk and branches and gets the kit's leaf clumps, fruit and blossoms; grass becomes a patch of the kit's tufts and flowers; a river rock keeps its generated shape and takes its colours from the kit, also where a material is wired into its Rock Surface node. An older asset that is not a node graph has the same settings in the **Kit** and **Kit pieces** sections of its Inspector.
 
 **What the GLB contains**
 
 - One top-level object per piece (meshes below it belong to it), sharing one texture atlas. Pieces jForge does not use (water, foam) may have textures of their own.
 - Each object's origin is the point the piece is attached by: the stem of a leaf clump, the top of a fruit's stalk, the base of a blossom, grass tuft or flower. Metres, +Y up, and a blossom faces +Y. Rotation and scale are applied; the object's position is ignored, so pieces can stand side by side.
 
-**Naming.** The role of a piece is guessed from words in its name, and can be changed under **Kit pieces**:
+**Naming.** The role of a piece is guessed from words in its name, and can be changed under **Pieces** on the kit's card:
 
 | Role | Words in the name | Example |
 | --- | --- | --- |
@@ -45,11 +57,11 @@ Rock and moss pieces are not placed either. Each generated facet takes the atlas
 
 A trunk piece is not placed: the generated trunk takes its colours from the atlas points the piece uses (lighter on the facets that face up and to one side, darker on the others), so the whole tree is one material.
 
-**Size and shape.** The **Apricot** preset uses the **Forked dome** habit (in the trunk settings): a short trunk forks into a few heavy limbs, each ending under a leaf clump, and the clumps overlap into one wide dome. **Level 1 count** sets the most clumps (some seeds have one less), and the crown is spaced by the size of the kit's clumps. Here clumps, fruit and blossoms keep the size they were modelled at; on other tree presets clumps are scaled to the preset's clump size.
+**Size and shape.** The **Apricot** preset uses the **Forked dome** habit: a short trunk forks into a few heavy limbs, each ending under a leaf clump, and the clumps overlap into one wide dome. **Branches** on the Tree Skeleton node (**Level 1 count** on an older asset) sets the most clumps (some seeds have one less), and the crown is spaced by the size of the kit's clumps. Here clumps, fruit and blossoms keep the size they were modelled at; on other tree presets clumps are scaled to the preset's clump size.
 
 **Sides.** If the kit's material is double-sided, jForge exports it one-sided and gives every open surface (leaves, petals, blades) a real back face, sharing the front's normal. Engines turn the normal over on a double-sided back face, which makes such a surface black from one side. Grass keeps the normals it was modelled with; leaves and petals are turned outward and up. Open surfaces therefore cost twice their triangles.
 
-A kit is stored once, in this browser's (or the desktop app's) library, and assets refer to it. Loading the same file again brings a removed kit back to the assets that used it. Exports contain the pieces and the atlas, so keep them as private as the kit itself.
+A kit is stored once, in this browser's (or the desktop app's) library, and assets refer to it. Loading the same file again brings a removed kit back to the assets that used it; until then they are built without it and say so, with a **Load kit** button. Exports contain the pieces and the atlas, so keep them as private as the kit itself.
 
 ## Run
 

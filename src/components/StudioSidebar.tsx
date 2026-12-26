@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { KitsPanel } from './KitsPanel';
 import { NodePalette } from './NodePalette';
 import {
   addToGroup,
@@ -670,6 +671,9 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
           </button>
         )}
       </div>
+
+      {/* Kits: under the filters so it is always in view */}
+      <KitsPanel variant="sidebar" />
 
       {/* Scenes Section */}
       {showScenes && (

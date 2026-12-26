@@ -91,6 +91,7 @@ import {
 import { sampleMaskDataUrl } from './maskCache';
 import { getGeoNodeDef, loadGeoGroupLibrary } from './nodes';
 import { getGeoResolvers } from './resolvers';
+import { kitParamsOf } from './kitNodes';
 import { sdfBoolean, voxelRemesh } from './sdfOps';
 import { queryGeometryProximity, queryRaycast, sampleNearestSurface } from './spatial';
 import {
@@ -423,6 +424,7 @@ function evaluateNode(
         leafSize: isConnected('leafSize') || p.leafSize !== undefined ? leafSize : undefined,
         leafColor: p.leafColor || undefined,
         age: Math.max(0.1, Math.min(1, age)),
+        kitParams: kitParamsOf(p),
       });
       if (res.branches) {
         res.full.skeleton = res.branches;
@@ -451,6 +453,7 @@ function evaluateNode(
           size,
           moss,
           color: p.color || undefined,
+          kitParams: kitParamsOf(p),
         }),
       };
     }
@@ -487,6 +490,7 @@ function evaluateNode(
         lean: optNum('lean'),
         bend: optNum('bend'),
         classic: p.classic,
+        kitParams: kitParamsOf(p),
         material: isConnected('material') ? resolveMaterialInput(getInput('material'), 'Grass', resolvers) : undefined,
       });
       return { geometry: res };
@@ -569,6 +573,7 @@ function evaluateNode(
         trunks: optNum('trunks'),
         roots: optNum('roots'),
         classic: p.classic,
+        kitParams: kitParamsOf(p),
       });
       return { skeleton: withCanopyHint(res.skeleton, node.id, opts), curves: res.curves };
     }
@@ -681,6 +686,7 @@ function evaluateNode(
           count: optNum('count'),
           pileR: optNum('pileR'),
           classic: p.classic,
+          kitParams: kitParamsOf(p),
         }),
       };
     }

@@ -1,0 +1,162 @@
+import React from 'react';
+import {
+  kitHas,
+  kitList,
+  kitsFor,
+  loadKitFiles,
+  nodeKitNotice,
+  P,
+  rememberKit,
+} from '../engine/forgeEngine';
+import { hasKitPreset, kitNodeKind, nodeSetting, type KitNodeKind } from '../engine/geo/kitNodes';
+import { getGeoNodeDef, type GeoGraphData, type GeoGraphNode } from '../engine/geo';
+import type { ControlDef } from '../engine/types';
+import { useForgeStore } from '../store/useForgeStore';
+import { ControlRow } from './InspectorControl';
+import { pickKitFiles } from './KitsPanel';
+import { updateGraphNodeParam } from './StudioNodeInspector';
+
+type Slider = [key: string, label: string, min: number, max: number, step: number];
+
+const SLIDERS: Record<KitNodeKind, Slider[]> = {
+  tree: [
+    ['kitClumpSize', 'Clump size', 0.4, 2.5, 0.01],
+    ['kitFruit', 'Fruit amount', 0, 1, 0.01],
+    ['kitFruitSize', 'Fruit size', 0.3, 3, 0.01],
+    ['kitBlossom', 'Blossom amount', 0, 1, 0.01],
+    ['kitBlossomSize', 'Blossom size', 0.3, 3, 0.01],
+    ['kitTint', 'Colour variation', 0, 1, 0.01],
+  ],
+  grass: [
+    ['kitTufts', 'Plants in patch', 1, 300, 1],
+    ['kitRadius', 'Patch radius', 0.1, 6, 0.05],
+    ['kitTuftSize', 'Plant size', 0.3, 3, 0.01],
+    ['kitFlowers', 'Flowers', 0, 1, 0.01],
+    ['kitTint', 'Colour variation', 0, 1, 0.01],
+  ],
+  rock: [['kitTint', 'Colour variation', 0, 1, 0.01]],
+};
+
+/** The latest version of a node: controls outlive the render that made them. */
+const write = (id: string, key: string, value: unknown) => {
+  if (P.geoGraph) updateGraphNodeParam(P.geoGraph, id, key, value);
+};
+
+/** Kit choice and, once one is chosen, its settings for one graph node. Nothing when a kit does nothing for it. */
+export const NodeKitSettings: React.FC<{ graph: GeoGraphData; node: GeoGraphNode; title?: string }> = ({ graph, node, title }) => {
+  useForgeStore((s) => s.version);
+  const kind = kitNodeKind(node.data);
+  if (!kind) return null;
+  const id = String(nodeSetting(node.data, 'kit') || '');
+  const kits = kitsFor(kind);
+  // Without any kit, only a node that was made for one says so
+  if (!id && !kitList().length && !hasKitPreset(node.data)) return null;
+  const kit = kitList().find((k) => k.id === id);
+  const notice = nodeKitNotice(node.data);
+
+  const loadHere = () =>
+    pickKitFiles(async (files) => {
+      const loaded = await loadKitFiles(files);
+      const fit = loaded.find((l) => kitsFor(kind).some((k) => k.id === l));
+      // The same file again restores the node by itself; another one is taken instead of the missing kit
+      const now = P.geoGraph?.nodes.find((n) => n.id === node.id);
+      if (fit && now && !kitsFor(kind).some((k) => k.id === nodeSetting(now.data, 'kit'))) write(node.id, 'kit', fit);
+    });
+
+  const slider = (key: string, label: string, min: number, max: number, step: number, value: number): ControlDef => ({
+    t: 's',
+    key,
+    label,
+    min,
+    max,
+    step,
+    obj: () => ({ [key]: value }),
+    nosched: true,
+    onChange: (v: number) => write(node.id, key, v),
+  });
+
+  const controls: ControlDef[] = [];
+  if (kit && !notice) {
+    for (const [key, label, min, max, step] of SLIDERS[kind]) {
+      controls.push(slider(key, label, min, max, step, Number(nodeSetting(node.data, key))));
+    }
+    if (kind === 'tree' && kitHas(kit, 'trunk')) {
+      controls.push({
+        t: 'b',
+        key: 'kitBark',
+        label: 'Colour trunk from the kit',
+        obj: () => ({ kitBark: Boolean(nodeSetting(node.data, 'kitBark')) }),
+        nosched: true,
+        onChange: (v: boolean) => write(node.id, 'kitBark', v),
+      });
+    }
+    if (kind === 'rock') {
+      // Rock nodes keep their moss under their own names
+      const key = node.data.nodeType === 'rock_shape' ? 'riverMoss' : 'moss';
+      const wired = graph.edges.some((e) => e.target === node.id && e.targetHandle === key);
+      if (!wired) {
+        controls.push(slider(key, 'Moss', 0, 1, 0.05, Number(node.data.params?.[key] ?? nodeSetting(node.data, 'rMoss'))));
+      }
+    }
+  }
+  // A material wired into the node after this one (Rock Surface) is not used on kit rocks
+  const next = graph.edges.filter((e) => e.source === node.id).map((e) => e.target);
+  const material = kind === 'rock' && !!kit && graph.edges.some((e) => next.includes(e.target) && e.targetHandle === 'material');
+
+  return (
+    <div className="kit-settings" data-kit-node={node.data.nodeType}>
+      {title && <div className="kit-settings-title">{title}</div>}
+      <div className="geo-insp-row">
+        <span>Kit</span>
+        <select
+          className="tex-node-select"
+          aria-label="Kit"
+          value={id}
+          onChange={(e) => {
+            rememberKit(e.target.value);
+            write(node.id, 'kit', e.target.value);
+          }}
+        >
+          <option value="">None</option>
+          {kits.map((k) => (
+            <option key={k.id} value={k.id}>
+              {k.name}
+            </option>
+          ))}
+          {id && !kits.some((k) => k.id === id) && <option value={id}>{kit ? kit.name : 'Missing kit'}</option>}
+        </select>
+      </div>
+      {notice && <div className="kit-note" role="alert">{notice}</div>}
+      {(notice || (!id && !kits.length)) && (
+        <button type="button" className="btn sm accent" onClick={loadHere}>
+          Load kit (GLB)…
+        </button>
+      )}
+      {controls.map((c) => (
+        <ControlRow key={c.key} control={c} />
+      ))}
+      {material && <div className="kit-hint">The kit colours these rocks, not the material wired into Rock Surface. Set Kit to None to use it.</div>}
+    </div>
+  );
+};
+
+/** The Asset tab's Kit section: one block per node in the graph that can take a kit. */
+export const GraphKitSettings: React.FC<{ graph: GeoGraphData }> = ({ graph }) => {
+  useForgeStore((s) => s.version);
+  const hosts = graph.nodes.filter((n) => kitNodeKind(n.data));
+  const shown = hosts.filter((n) => nodeSetting(n.data, 'kit') || kitList().length || hasKitPreset(n.data));
+  if (!shown.length) return null;
+  return (
+    <section className="insp-kit" aria-label="Kit settings">
+      <div className="insp-kit-hdr">Kit settings</div>
+      {shown.map((n) => (
+        <NodeKitSettings
+          key={n.id}
+          graph={graph}
+          node={n}
+          title={shown.length > 1 ? n.data.label || getGeoNodeDef(n.data)?.label || n.data.nodeType : undefined}
+        />
+      ))}
+    </section>
+  );
+};

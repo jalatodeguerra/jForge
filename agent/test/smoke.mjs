@@ -27,7 +27,7 @@ const ZIP_MAGIC = [0x50, 0x4b, 0x03, 0x04];
 const GLB_MAGIC = [0x67, 0x6c, 0x54, 0x46];
 
 async function testDesktopDiscoveryAndFallback() {
-  process.stdout.write('[1/6] Testing desktop discovery, token auth, and fallback...\n');
+  process.stdout.write('[1/7] Testing desktop discovery, token auth, and fallback...\n');
   const token = 'smoke-desktop-token';
   let seenAuth = null;
   const server = http.createServer((req, res) => {
@@ -96,7 +96,7 @@ async function testDesktopDiscoveryAndFallback() {
 }
 
 async function testHeadlessBackend() {
-  process.stdout.write('[2/6] Testing real headless Chromium backend...\n');
+  process.stdout.write('[2/7] Testing real headless Chromium backend...\n');
   const client = new JForgeClient({ mode: 'headless' });
   try {
     const overview = await client.callTool('jforge_catalog', { section: 'overview' });
@@ -205,7 +205,7 @@ async function testHeadlessBackend() {
 }
 
 async function testMcpServer() {
-  process.stdout.write('[3/6] Testing MCP stdio server...\n');
+  process.stdout.write('[3/7] Testing MCP stdio server...\n');
   const proc = spawn(process.execPath, [mcpBin, '--mode', 'headless'], {
     stdio: ['pipe', 'pipe', 'pipe'],
   });
@@ -275,7 +275,7 @@ async function testMcpServer() {
 }
 
 function testCli() {
-  process.stdout.write('[4/6] Testing jforge-cli...\n');
+  process.stdout.write('[4/7] Testing jforge-cli...\n');
   const biomesRaw = execFileSync(process.execPath, [cliBin, '--mode', 'headless', 'catalog', '--section', 'biomes'], {
     encoding: 'utf8',
     timeout: 60000,
@@ -308,7 +308,7 @@ function testCli() {
 const glbJson = (buf) => JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString('utf8'));
 
 async function testPlantKit() {
-  process.stdout.write('[5/6] Testing plant kits...\n');
+  process.stdout.write('[5/7] Testing plant kits...\n');
   const kitPath = path.join(tmpDir, 'fixture_kit.glb');
   fs.writeFileSync(kitPath, makeKitGlb());
   const dataDir = path.join(tmpDir, 'kit-data');
@@ -396,7 +396,7 @@ function glbUvs(buf) {
 }
 
 async function testRiverRocks() {
-  process.stdout.write('[6/6] Testing river rocks...\n');
+  process.stdout.write('[6/7] Testing river rocks...\n');
   const riverPath = path.join(tmpDir, 'river_kit.glb');
   fs.writeFileSync(riverPath, makeRiverKitGlb());
   const plantPath = path.join(tmpDir, 'fixture_kit.glb');
@@ -475,6 +475,83 @@ async function testRiverRocks() {
   }
 }
 
+/** The Kits section and kit node settings, driven through the page's own controls. */
+async function testKitUi() {
+  process.stdout.write('[7/7] Testing kits in the interface...\n');
+  const client = new JForgeClient({ mode: 'headless', dataDir: path.join(tmpDir, 'kit-ui-data') });
+  try {
+    // Any call that needs the studio brings it up
+    await client.callTool('jforge_create_asset', { mode: 'tree', preset: 'Oak', save: false });
+    const page = (js) => client._getHeadless().cdp.evaluate(js);
+    const until = async (js, what) => {
+      for (let i = 0; i < 150; i++) {
+        if (await page(js)) return;
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      assert.fail(`timed out: ${what}`);
+    };
+    const click = (sel, text) =>
+      page(`(() => { const el = [...document.querySelectorAll(${JSON.stringify(sel)})].find((e) => e.textContent.trim() === ${JSON.stringify(text)}); el?.click(); return !!el; })()`);
+    // React listens for the change event, and only sees a value set through the native setter
+    const choose = (sel, label) =>
+      page(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); const o = el && [...el.options].find((x) => x.text === ${JSON.stringify(label)}); if (!o) return false;
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, o.value); el.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    const kit = `document.querySelector('.insp-kit select[aria-label="Kit"]')`;
+    const chosen = () => page(`${kit}?.selectedOptions[0].text`);
+    const state = () => client.callTool('jforge_get_state', { includeGeoGraph: true });
+
+    assert.ok(await page(`!!document.querySelector('.kits-sec button')`), 'the Kits section is there without any kit');
+    for (const [file, bytes] of [['plants.glb', makeKitGlb()], ['river.glb', makeRiverKitGlb()]]) {
+      // The file dialog is the browser's own, so the file goes in by drag and drop
+      await page(`(() => { const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob('${Buffer.from(bytes).toString('base64')}'), (c) => c.charCodeAt(0))], '${file}'));
+        document.querySelector('.kits-sec').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); })()`);
+      await until(`!!document.querySelector('.kit-card[data-kit="${file.slice(0, -4)}"]')`, file);
+    }
+    const makes = (name) => page(`[...document.querySelectorAll('.kit-card[data-kit="${name}"] .kit-make')].map((b) => b.textContent)`);
+    assert.deepEqual(await makes('plants'), ['Tree', 'Grass patch']);
+    assert.deepEqual(await makes('river'), ['Boulder', 'Stones', 'Rock cluster', 'Ledge']);
+
+    for (const [name, label, node] of [
+      ['river', 'Boulder', 'rock_shape'],
+      ['river', 'Ledge', 'rock_shape'],
+      ['plants', 'Grass patch', 'jforge_grass'],
+      ['plants', 'Tree', 'tree_skeleton'],
+    ]) {
+      assert.ok(await click(`.kit-card[data-kit="${name}"] .kit-make`, label), label);
+      await until(`${kit}?.selectedOptions[0].text === '${name}' && document.getElementById('nameInp')?.value === '${label}'`, label);
+      const st = await state();
+      assert.equal(st.asset.mode, 'nodes', `${label}: a node graph`);
+      assert.ok(st.geoGraph.nodes.find((n) => n.data.nodeType === node).data.params.kit, `${label}: the node holds the kit`);
+      assert.equal(st.stats.mats, 1, `${label}: one material`);
+    }
+
+    // The tree: None, back again, then the preset changed away and back on the node's card
+    const tris = async () => (await state()).stats.tris;
+    const withKit = await tris();
+    assert.ok(await choose('.insp-kit select[aria-label="Kit"]', 'None'));
+    await until(`!document.querySelector('.insp-kit input[type=range]')`, 'no settings without a kit');
+    assert.notEqual(await tris(), withKit);
+    await choose('.insp-kit select[aria-label="Kit"]', 'plants');
+    await until(`!!document.querySelector('.insp-kit input[type=range]')`, 'settings back');
+    assert.equal(await tris(), withKit);
+    assert.ok(await choose('.react-flow__node select[aria-label="Preset"]', 'Oak'));
+    await until(`${kit}?.selectedOptions[0].text === 'None'`, 'Oak drops the kit');
+    await choose('.react-flow__node select[aria-label="Preset"]', 'Apricot');
+    await until(`${kit}?.selectedOptions[0].text === 'plants'`, 'Apricot takes the kit again');
+    assert.equal(await tris(), withKit);
+
+    // Removing asks twice, and the graph says what it lacks
+    const remove = 'button[aria-label="Remove kit plants"]';
+    await page(`document.querySelector('${remove}').click()`);
+    await until(`document.querySelector('${remove}').textContent === 'Click again to remove'`, 'armed');
+    await page(`document.querySelector('${remove}').click()`);
+    await until(`/not in the library/.test(document.querySelector('.insp-kit .kit-note')?.textContent || '')`, 'missing kit note');
+    assert.equal(await chosen(), 'Missing kit');
+  } finally {
+    await client.close();
+  }
+}
+
 async function run() {
   try {
     await testDesktopDiscoveryAndFallback();
@@ -483,6 +560,7 @@ async function run() {
     testCli();
     await testPlantKit();
     await testRiverRocks();
+    await testKitUi();
     process.stdout.write('All agent smoke tests passed!\n');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
