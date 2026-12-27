@@ -299,12 +299,23 @@ interface HintScope {
 const groupTargets = (gi: GeoGroupDef['inputs'][number]) =>
   gi.targets?.length ? gi.targets : gi.nodeId ? [{ nodeId: gi.nodeId, port: gi.port }] : [];
 
-function canopiesFedBy(scope: HintScope, nodeId: string, port: string, out: GeoGraphNode[]): void {
+function canopiesFedBy(
+  scope: HintScope,
+  nodeId: string,
+  port: string,
+  out: GeoGraphNode[],
+  visited = new Set<string>()
+): void {
   const reach = (sc: HintScope, targetId: string, targetPort: string) => {
     const n = sc.nodes.find((x) => x.id === targetId);
     if (!n) return;
     if (n.data.nodeType === 'tree_canopy' && targetPort === 'skeleton') out.push(n);
-    else if (n.data.nodeType === 'geo_group' && n.data.group) {
+    else if (n.data.nodeType === 'reroute') {
+      if (!visited.has(n.id)) {
+        visited.add(n.id);
+        canopiesFedBy(sc, n.id, 'out', out, visited);
+      }
+    } else if (n.data.nodeType === 'geo_group' && n.data.group) {
       const g = n.data.group;
       const inner: HintScope = { nodes: g.nodes, edges: g.edges, path: `${sc.path}${n.id}/`, parent: { scope: sc, node: n } };
       for (const gi of g.inputs) {
@@ -317,7 +328,7 @@ function canopiesFedBy(scope: HintScope, nodeId: string, port: string, out: GeoG
   }
   const up = scope.parent;
   for (const go of up?.node.data.group?.outputs || []) {
-    if (go.nodeId === nodeId && go.port === port) canopiesFedBy(up!.scope, up!.node.id, go.id, out);
+    if (go.nodeId === nodeId && go.port === port) canopiesFedBy(up!.scope, up!.node.id, go.id, out, visited);
   }
 }
 
@@ -397,6 +408,9 @@ function evaluateNode(
   }
 
   switch (t) {
+    case 'reroute': {
+      return { out: getInput('in') };
+    }
     /* ----------------------------------------------------------- jForge */
     case 'jforge_tree': {
       const seed = intIn('seed', 1) + globalSeed;

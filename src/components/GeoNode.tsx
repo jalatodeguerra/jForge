@@ -10,6 +10,7 @@ import {
   type GeoGraphNodeData,
   type GeoNodeStats,
   type GeoPortDef,
+  type GeoSocketType,
   type Vec3,
 } from '../engine/geo';
 import { exportFromNode, lib } from '../engine/forgeEngine';
@@ -23,6 +24,7 @@ export interface GeoFlowNodeData extends GeoGraphNodeData {
   isPreviewed?: boolean;
   connectedInputs?: string[];
   exposedInputs?: GeoExposedInput[];
+  rerouteSocketType?: GeoSocketType;
 }
 
 export type GeoFlowNode = Node<GeoFlowNodeData, 'geoNode'>;
@@ -130,6 +132,22 @@ export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selec
   }, [id, portSignature, updateNodeInternals]);
 
   if (!def) return null;
+
+  if (data.nodeType === 'reroute') {
+    const sockType = data.rerouteSocketType || 'any';
+    const dotColor = SOCKET_COLORS[sockType] || '#CBD5E1';
+    return (
+      <div
+        className={`geo-reroute-node${selected ? ' sel' : ''}`}
+        style={{ '--sock-color': dotColor } as React.CSSProperties}
+        title={`Reroute (${sockType})`}
+      >
+        <Handle type="target" position={Position.Left} id="in" className="geo-reroute-handle in" />
+        <span className="geo-reroute-dot" />
+        <Handle type="source" position={Position.Right} id="out" className="geo-reroute-handle out" />
+      </div>
+    );
+  }
 
   const accent = GEO_CATEGORY_COLORS[def.category] || '#00D6A3';
   const title = data.label || def.label;

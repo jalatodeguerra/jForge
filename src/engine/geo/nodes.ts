@@ -2057,6 +2057,15 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
     outputs: [],
     params: [],
   },
+  reroute: {
+    type: 'reroute',
+    label: 'Reroute',
+    category: 'Output',
+    description: 'Compact pass-through dot node to route and split wires cleanly',
+    inputs: [{ id: 'in', label: 'In', type: 'any' }],
+    outputs: [{ id: 'out', label: 'Out', type: 'any' }],
+    params: [],
+  },
   ...MIXED_TEXTURE_NODE_DEFS,
 };
 

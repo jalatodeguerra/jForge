@@ -436,6 +436,7 @@ export function evalConstantColor(val: any, fallback: RGBA = [1, 1, 1, 1]): RGBA
 const NUMERIC_VALUE_SOCKETS = new Set<GeoSocketType>(['float', 'int', 'bool', 'vector', 'color']);
 
 export function areSocketTypesCompatible(src: GeoSocketType, dst: GeoSocketType): boolean {
+  if (src === 'any' || dst === 'any') return true;
   if (src === dst) return true;
   if ((src === 'image' && dst === 'texture') || (src === 'texture' && dst === 'image')) return true;
   if (NUMERIC_VALUE_SOCKETS.has(src) && NUMERIC_VALUE_SOCKETS.has(dst)) return true;
