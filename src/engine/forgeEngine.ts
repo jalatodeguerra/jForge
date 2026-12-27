@@ -87,12 +87,14 @@ import {
   emptyGeoSet,
   evalMixedImage,
   evaluateGeoGraph,
+  geoGraphToTextureRecordPatch,
   geoSetToThreeGroup,
   GEO_TEMPLATES,
   setGeoResolvers,
   setMaskOnReady,
   setMaterialGeoSet,
   setMixedTextureOnImageReady,
+  textureRecordToGeoGraph,
   threeObjectToGeoSet,
   type GeoEvalResult,
   type GeoGraphData,
@@ -11389,7 +11391,48 @@ const rememberLast = (id: string | null) => {
   } catch {}
 };
 
-export function saveCurrent(explicit = false): AssetRecord {
+export function openTextureInStudio(textureId: string): boolean {
+  const rec = lib.textures.get(textureId);
+  if (!rec) return false;
+  flushSave();
+  ed.id = null;
+  ed.draft = false;
+  ed.created = rec.created;
+  ed.texLinks = undefined;
+  P.mode = 'nodes';
+  P.name = rec.name;
+  P.geoGraph = textureRecordToGeoGraph(rec);
+  P.geoInputs = {};
+  uiState.geoPreset = rec.name;
+  geoPreviewNodeId = null;
+  geoGraphRev++;
+  clearGeoEvalCache();
+  needFrame = true;
+  historyReset();
+  setSaveState('saved');
+  notify();
+  schedule();
+  return true;
+}
+
+export function saveCurrent(explicit = false): AssetRecord | null {
+  if (P.mode === 'nodes' && P.geoGraph?.linkedTextureId) {
+    const existing = lib.textures.get(P.geoGraph.linkedTextureId);
+    if (existing) {
+      const patch = geoGraphToTextureRecordPatch(P.geoGraph);
+      const thumb = lastGeoEval?.pbrChannels?.albedo || existing.thumb || makeThumb();
+      geoTexCache.delete(existing.id);
+      saveTexture({
+        ...existing,
+        name: P.name.trim() || existing.name,
+        nodes: patch.nodes,
+        edges: patch.edges,
+        thumb,
+      });
+      setSaveState('saved');
+      return null;
+    }
+  }
   const now = Date.now();
   if (!ed.id) {
     ed.id = uid();
@@ -13849,6 +13892,7 @@ export function setGeoGraph(
   opts: { record?: boolean; rebuild?: boolean; silent?: boolean; external?: boolean } = {}
 ) {
   P.geoGraph = JSON.parse(JSON.stringify(graph));
+  if (P.geoGraph?.linkedTextureId) geoTexCache.delete(P.geoGraph.linkedTextureId);
   if (opts.external) {
     geoGraphRev++;
   }
@@ -16526,7 +16570,7 @@ if (typeof window !== 'undefined') {
       saveAsset: () => {
         clearTimeout(saveTimer);
         saveTimer = 0;
-        return saveCurrent(true).id;
+        return saveCurrent(true)?.id || '';
       },
       loadAsset,
       listAssets: () =>

@@ -2295,7 +2295,7 @@ export function evaluateGeoGraph(graph: GeoGraphData, opts: GeoEvalOptions = {})
       ? pv.out
       : Object.values(pv).find((v) => isGeoImageValue(v));
     if (imgOut) {
-      const ev = evalMixedImage(imgOut as GeoImageValue, 256);
+      const ev = evalMixedImage(imgOut as GeoImageValue, opts.previewImageSize ?? 256);
       previewImage = ev?.dataUrl || nodeThumbs[opts.previewNodeId] || null;
     } else if (typeof pv.__thumbUrl === 'string' && pv.__thumbUrl) {
       previewImage = pv.__thumbUrl;

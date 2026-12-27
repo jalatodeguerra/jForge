@@ -8,10 +8,14 @@ import {
 import type {
   TextureGraphEdge,
   TextureGraphNode,
+  TextureGraphRecord,
   TextureNodeDef,
   TextureNodeType,
 } from '../types';
 import type {
+  GeoGraphData,
+  GeoGraphEdge,
+  GeoGraphNode,
   GeoImageValue,
   GeoMaterialSpec,
   GeoNodeCategory,
@@ -19,6 +23,7 @@ import type {
   GeoParamDef,
   GeoParamType,
   GeoPbrChannels,
+  GeoPinnedParam,
 } from './types';
 
 /* ----------------------------------------------------- All Texture Maker Nodes */
@@ -676,3 +681,154 @@ export function buildImageMaterial(
     }
   );
 }
+
+const PBR_OUT_HANDLES = new Set(['albedo', 'normal', 'roughness', 'ao', 'height']);
+
+/** Convert a saved lib.textures record into an editable Studio node graph. */
+export function textureRecordToGeoGraph(rec: TextureGraphRecord): GeoGraphData {
+  const nodes: GeoGraphNode[] = [];
+  let outNode: TextureGraphNode | undefined;
+  for (const n of rec.nodes || []) {
+    if (n.data.nodeType === 'output') {
+      outNode = n;
+      continue;
+    }
+    if (n.data.nodeType === 'group') continue;
+    nodes.push({
+      id: n.id,
+      type: 'geoNode',
+      position: { x: n.position.x, y: n.position.y },
+      data: {
+        nodeType: `${TEX_PREFIX}${n.data.nodeType}`,
+        ...(n.data.label ? { label: n.data.label } : {}),
+        params: JSON.parse(JSON.stringify(n.data.params || {})),
+      },
+    });
+  }
+  const pbrId = outNode?.id || 'pmat';
+  const pbrPos = outNode?.position ? { x: outNode.position.x, y: outNode.position.y } : { x: 640, y: 200 };
+  nodes.push({
+    id: pbrId,
+    type: 'geoNode',
+    position: pbrPos,
+    data: {
+      nodeType: 'pbr_material',
+      label: 'PBR Material',
+      params: { res: '256', filter: 'linear', roughnessVal: 0.72, metalness: 0 },
+    },
+  });
+  const previewId = '__mat_preview';
+  const groupOutId = '__mat_out';
+  nodes.push({
+    id: previewId,
+    type: 'geoNode',
+    position: { x: pbrPos.x + 290, y: pbrPos.y },
+    data: {
+      nodeType: 'material_preview',
+      label: 'Material Preview',
+      params: { shape: 'sphere', tiling: 2, size: 1.8 },
+    },
+  });
+  nodes.push({
+    id: groupOutId,
+    type: 'geoNode',
+    position: { x: pbrPos.x + 580, y: pbrPos.y },
+    data: {
+      nodeType: 'group_output',
+      label: 'Group Output',
+      params: {},
+    },
+  });
+  const validIds = new Set(nodes.map((n) => n.id));
+  const edges: GeoGraphEdge[] = (rec.edges || [])
+    .filter((e) => validIds.has(e.source) && validIds.has(e.target))
+    .map((e) => ({
+      id: e.id,
+      source: e.source,
+      sourceHandle: e.sourceHandle ?? null,
+      target: e.target,
+      targetHandle: e.targetHandle ?? null,
+    }));
+  edges.push(
+    {
+      id: `${pbrId}_to_preview`,
+      source: pbrId,
+      sourceHandle: 'material',
+      target: previewId,
+      targetHandle: 'material',
+    },
+    {
+      id: `${previewId}_to_out`,
+      source: previewId,
+      sourceHandle: 'geometry',
+      target: groupOutId,
+      targetHandle: 'geometry',
+    }
+  );
+  const pinnedParams: GeoPinnedParam[] = [
+    { id: `pin_${previewId}_shape`, nodeId: previewId, paramKey: 'shape', section: 'Preview', label: 'Preview Shape' },
+    { id: `pin_${previewId}_tiling`, nodeId: previewId, paramKey: 'tiling', section: 'Preview', label: 'UV Tiling' },
+    { id: `pin_${pbrId}_res`, nodeId: pbrId, paramKey: 'res', section: 'Material', label: 'Resolution' },
+    { id: `pin_${pbrId}_filter`, nodeId: pbrId, paramKey: 'filter', section: 'Material', label: 'Filter' },
+    { id: `pin_${pbrId}_roughnessVal`, nodeId: pbrId, paramKey: 'roughnessVal', section: 'Material', label: 'Roughness' },
+    { id: `pin_${pbrId}_metalness`, nodeId: pbrId, paramKey: 'metalness', section: 'Material', label: 'Metalness' },
+  ];
+  return {
+    kind: 'texture',
+    linkedTextureId: rec.id,
+    exposedInputs: [],
+    pinnedParams,
+    nodes,
+    edges,
+  };
+}
+
+/** Convert an edited Studio texture graph back into TextureGraphRecord nodes/edges. */
+export function geoGraphToTextureRecordPatch(graph: GeoGraphData): {
+  nodes: TextureGraphNode[];
+  edges: TextureGraphEdge[];
+} {
+  const nodes: TextureGraphNode[] = [];
+  for (const n of graph.nodes || []) {
+    const rawType = rawTexTypeOf(n.data.nodeType);
+    if (!rawType) continue;
+    nodes.push({
+      id: n.id,
+      type: 'textureNode',
+      position: { x: n.position.x, y: n.position.y },
+      data: {
+        nodeType: rawType,
+        ...(n.data.label ? { label: n.data.label } : {}),
+        params: sanitizeTexParams(rawType, n.data.params || {}),
+      },
+    });
+  }
+  const pmat = (graph.nodes || []).find((n) => n.data.nodeType === 'pbr_material');
+  const outId = pmat?.id || 'n_out';
+  nodes.push({
+    id: outId,
+    type: 'textureNode',
+    position: pmat ? { x: pmat.position.x, y: pmat.position.y } : { x: 640, y: 200 },
+    data: {
+      nodeType: 'output',
+      label: 'PBR Output',
+      params: {},
+    },
+  });
+  const validIds = new Set(nodes.map((n) => n.id));
+  const edges: TextureGraphEdge[] = (graph.edges || [])
+    .filter((e) => {
+      if (!validIds.has(e.source) || !validIds.has(e.target)) return false;
+      if (e.target === outId && e.targetHandle && !PBR_OUT_HANDLES.has(e.targetHandle)) return false;
+      return true;
+    })
+    .map((e) => ({
+      id: e.id,
+      source: e.source,
+      sourceHandle: e.sourceHandle ?? null,
+      target: e.target,
+      targetHandle: e.targetHandle ?? null,
+    }));
+  return { nodes, edges };
+}
+
