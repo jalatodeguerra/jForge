@@ -317,6 +317,8 @@ export interface GeoPinnedParam {
 
 export interface GeoGraphData {
   kind?: 'asset' | 'scene' | 'texture';
+  /** When editing a saved lib.textures record inside Studio, sync saves back to this texture id. */
+  linkedTextureId?: string;
   nodes: GeoGraphNode[];
   edges: GeoGraphEdge[];
   exposedInputs?: GeoExposedInput[];
@@ -346,6 +348,8 @@ export interface GeoEvalOptions {
   lod?: number;
   exposedInputs?: Record<string, any>;
   previewNodeId?: string | null;
+  /** Resolution used when rasterizing previewImage for mixed texture nodes (default 256). */
+  previewImageSize?: number;
   activeAssetId?: string;
   visitedAssets?: Set<string>;
   groupDepth?: number;

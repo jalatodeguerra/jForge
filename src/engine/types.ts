@@ -827,7 +827,7 @@ export interface InfoMessage {
   id: number;
 }
 
-export type ScreenName = 'welcome' | 'project' | 'studio' | 'texture';
+export type ScreenName = 'welcome' | 'project' | 'studio';
 
 export type TextureNodeType =
   | 'simplex'

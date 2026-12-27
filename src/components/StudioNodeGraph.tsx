@@ -30,6 +30,7 @@ import {
   buildModularGraphFromAsset,
   createGeoNode,
   defaultValueForSocketType,
+  evaluateGeoGraph,
   GEO_CATEGORIES,
   GEO_CATEGORY_COLORS,
   GEO_NODE_LIST,
@@ -39,6 +40,7 @@ import {
   GEO_TEMPLATES,
   getGeoNodeDef,
   getGeoNodeSubcategory,
+  isMixedTexNodeType,
   loadGeoGroupLibrary,
   removeGeoGroupFromLibrary,
   removeGeoGroupPort,
@@ -1828,6 +1830,52 @@ const StudioNodeGraphInner: React.FC = () => {
     [commitGraph, selectedGeoNodeId, setSelectedGeoNodeId]
   );
 
+  const handleBakeTexNode = useCallback(
+    (nodeId: string) => {
+      const orig = nodesRef.current.find((n) => n.id === nodeId);
+      if (!orig || !isMixedTexNodeType(orig.data.nodeType)) return;
+      const res = evaluateGeoGraph(
+        {
+          nodes: toGraphNodes(nodesRef.current),
+          edges: toGraphEdges(edgesRef.current),
+          exposedInputs: exposedRef.current,
+        },
+        {
+          seed: P.seed,
+          previewNodeId: nodeId,
+          previewImageSize: 512,
+        }
+      );
+      const dataUrl = res.previewImage;
+      if (!dataUrl) {
+        showInfo('Could not bake texture node.', 1800);
+        setCtxMenu(null);
+        return;
+      }
+      const def = getGeoNodeDef(orig.data);
+      const baked = createGeoNode(
+        'tex_image',
+        { x: orig.position.x + 40, y: orig.position.y + 160 },
+        {
+          label: `${orig.data.label || def?.label || 'Texture'} (Baked)`,
+          params: { src: dataUrl, fit: 'cover', channel: 'rgb', repeat: 1 },
+        }
+      );
+      const fn: GeoFlowNode = {
+        id: baked.id,
+        type: 'geoNode',
+        position: baked.position,
+        data: { ...baked.data },
+        selected: true,
+      };
+      setSelectedGeoNodeId(fn.id);
+      commitGraph([...nodesRef.current.map((n) => ({ ...n, selected: false })), fn], edgesRef.current);
+      setCtxMenu(null);
+      showInfo('Baked 512×512 Image node', 1600);
+    },
+    [commitGraph, setSelectedGeoNodeId]
+  );
+
   const applySplice = useCallback(
     (node: GeoFlowNode, candidate: SpliceCandidate, nextNodes: GeoFlowNode[], curEdges: Edge[]) => {
       const e = candidate.edge;
@@ -3067,6 +3115,11 @@ const StudioNodeGraphInner: React.FC = () => {
             {isReroute && (
               <button type="button" onClick={() => handleDissolveReroute(ctxMenu.nodeId)}>
                 Dissolve (Keep Wire)
+              </button>
+            )}
+            {ctxNode && isMixedTexNodeType(ctxNode.data.nodeType) && ctxNode.data.nodeType !== 'tex_image' && (
+              <button type="button" onClick={() => handleBakeTexNode(ctxMenu.nodeId)}>
+                Bake to Image Node (512px)
               </button>
             )}
             {!isReroute && (
