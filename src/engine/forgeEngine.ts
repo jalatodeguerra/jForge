@@ -180,7 +180,7 @@ import { orchardSkeleton, orchardWood } from './orchardTree';
 import { rigTree } from './rigExport';
 import { bakeSprites, type SpriteSheet } from './sprites';
 import { treeCapsules, hullPoints, type CollisionMode } from './colliders';
-import { GODOT_DIR, godotZipFiles, sendToGodot, loadGodotSettings, type GodotAssetInput } from './godotExport';
+import { GODOT_DIR, godotZipFiles, sendToGodot, loadGodotSettings, pingGodot, type GodotAssetInput } from './godotExport';
 import { BRIDGES, liveBridges, pingBridge, sendToBridge, type BridgeAsset, type BridgeId } from './bridges';
 
 export * from './types';
@@ -9218,9 +9218,9 @@ export async function godotInputsForGroup(collisionOverride?: CollisionMode): Pr
 }
 
 /* ---- Blender / Unity / Unreal live links ---- */
-export async function bridgeInputForCurrent(merged: boolean): Promise<BridgeAsset> {
+export async function bridgeInputForCurrent(merged: boolean, fromNode: string | null = null): Promise<BridgeAsset> {
   const meta = { height: 1, tris: [] as number[], width: 0 };
-  const lods = await exportFiles(null, '', meta, false, merged);
+  const lods = await exportFiles(null, '', meta, false, merged, fromNode);
   return { name: P.name, lods, height: meta.height, tris: meta.tris, screen: lodSwitches(meta.height, meta.tris).screen, mode: P.mode };
 }
 
@@ -9236,11 +9236,11 @@ export async function bridgeInputsForGroup(merged: boolean): Promise<BridgeAsset
 }
 
 /** Sends the open asset (or the whole group) to the Blender, Unity or Unreal plugin. */
-export async function exportBridge(id: BridgeId, wholeGroup = false) {
+export async function exportBridge(id: BridgeId, wholeGroup = false, fromNode: string | null = null) {
   busy(true);
   try {
     const merged = BRIDGES[id].merged;
-    const inputs = wholeGroup ? await bridgeInputsForGroup(merged) : [await bridgeInputForCurrent(merged)];
+    const inputs = wholeGroup ? await bridgeInputsForGroup(merged) : [await bridgeInputForCurrent(merged, fromNode)];
     if (!inputs.length) return;
     const names = await sendToBridge(id, inputs);
     note(`Sent to ${BRIDGES[id].label}: ${names.join(', ')}. It imports in the editor now.`);
@@ -11466,12 +11466,22 @@ export function saveCurrent(explicit = false): AssetRecord | null {
   return rec;
 }
 
+function autoSyncLiveLinkNodes() {
+  if (P.mode !== 'nodes' || !P.geoGraph) return [];
+  return P.geoGraph.nodes.filter(
+    (n) =>
+      n.data.nodeType === 'export_live_link' &&
+      Boolean(n.data.params?.autoSync) &&
+      P.geoGraph!.edges.some((e) => e.target === n.id && e.targetHandle === 'geometry')
+  );
+}
+
 /* Live sync to the engine plugins: resend the current asset shortly after each autosave. */
 let liveTimer = 0;
 let liveBusy = false;
 function liveSyncSoon() {
   if (typeof window === 'undefined' || groupMode || scatterMode) return;
-  if (!loadGodotSettings().live && !liveBridges().length) return;
+  if (!loadGodotSettings().live && !liveBridges().length && !autoSyncLiveLinkNodes().length) return;
   clearTimeout(liveTimer);
   liveTimer = window.setTimeout(async () => {
     if (liveBusy || swapLock) return liveSyncSoon();
@@ -11491,6 +11501,21 @@ function liveSyncSoon() {
         const m = BRIDGES[id].merged;
         if (!built.has(m)) built.set(m, await bridgeInputForCurrent(m));
         await sendToBridge(id, [built.get(m)!]).catch(() => {});
+      }
+      // Push any graph Send to Engine nodes with Auto-sync on save enabled.
+      for (const node of autoSyncLiveLinkNodes()) {
+        const eng = String(node.data.params?.engine || 'godot');
+        if (eng === 'godot') {
+          const pg = await pingGodot();
+          if (pg.reachable && pg.auth) {
+            await sendToGodot([await godotInputForCurrent(undefined, node.id)]).catch(() => {});
+          }
+        } else if (eng === 'blender' || eng === 'unity' || eng === 'unreal') {
+          const pg = await pingBridge(eng);
+          if (pg.reachable && pg.auth) {
+            await sendToBridge(eng, [await bridgeInputForCurrent(BRIDGES[eng].merged, node.id)]).catch(() => {});
+          }
+        }
       }
     } catch {
       /* a build failure shows up again on the next explicit export */
@@ -16832,6 +16857,81 @@ function exportsWholeAsset(fromNode: string | null): boolean {
   return sourceOf(fromNode) === sourceOf(out?.id);
 }
 
+export interface VariantExportManifestEntry {
+  index: number;
+  seed: number;
+  files: string[];
+  tris: number[];
+  height: number;
+  width: number;
+}
+
+/** Batch-exports seed variations and LOD chains wired into an export_variants node as a single ZIP with manifest.json. */
+export async function buildVariantsZip(nodeId: string): Promise<{
+  blob: Blob;
+  filename: string;
+  variants: VariantExportManifestEntry[];
+  fileCount: number;
+} | null> {
+  const node = P.geoGraph?.nodes.find((n) => n.id === nodeId);
+  if (P.mode !== 'nodes' || !node) return null;
+  const edge = P.geoGraph!.edges.find((e) => e.target === nodeId && e.targetHandle === 'geometry');
+  if (!edge) return null;
+  const params = node.data.params || {};
+  const count = Math.max(1, Math.min(24, Math.round(Number(params.count ?? 4))));
+  const startSeed = Math.max(1, Math.min(9999, Math.round(Number(params.startSeed ?? 1))));
+  const seedStep = Math.max(1, Math.min(100, Math.round(Number(params.seedStep ?? 1))));
+  const lods = String(params.lods ?? 'all');
+
+  const prevSeed = P.seed;
+  const prevLodCount = P.lodCount;
+  const targetLodCount = lods === 'lod0' ? 1 : lods === 'all' ? 3 : prevLodCount;
+  const allFiles: { name: string; data: Uint8Array }[] = [];
+  const variants: VariantExportManifestEntry[] = [];
+  try {
+    P.lodCount = targetLodCount;
+    for (let i = 0; i < count; i++) {
+      const seed = startSeed + i * seedStep;
+      P.seed = seed;
+      const suffix = `_v${String(i + 1).padStart(2, '0')}_s${seed}`;
+      const meta = { height: 1, tris: [] as number[], width: 0 };
+      const files = await exportFiles(null, suffix, meta, false, false, nodeId);
+      if (!files.length) continue;
+      allFiles.push(...files);
+      variants.push({
+        index: i + 1,
+        seed,
+        files: files.map((f) => f.name),
+        tris: meta.tris,
+        height: Math.round(meta.height * 1000) / 1000,
+        width: Math.round((meta.width || 0) * 1000) / 1000,
+      });
+    }
+  } finally {
+    P.seed = prevSeed;
+    P.lodCount = prevLodCount;
+  }
+  if (!variants.length) return null;
+  const manifest = {
+    version: 1,
+    asset: P.name,
+    nodeId,
+    lodCount: targetLodCount,
+    count: variants.length,
+    variants,
+  };
+  allFiles.push({
+    name: 'manifest.json',
+    data: new TextEncoder().encode(JSON.stringify(manifest, null, 2)),
+  });
+  return {
+    blob: makeZip(allFiles),
+    filename: `${safeName(P.name)}_variants.zip`,
+    variants,
+    fileCount: allFiles.length,
+  };
+}
+
 /** Runs an export node: exports what is wired into it, not the asset's group output. */
 export async function exportFromNode(nodeId: string): Promise<void> {
   const node = P.geoGraph?.nodes.find((n) => n.id === nodeId);
@@ -16871,6 +16971,27 @@ export async function exportFromNode(nodeId: string): Promise<void> {
       },
       nodeId
     );
+  } else if (kind === 'export_live_link') {
+    const engine = String(params.engine || 'godot');
+    if (engine === 'godot') await exportGodot('plugin', false, nodeId);
+    else if (engine === 'blender' || engine === 'unity' || engine === 'unreal') {
+      await exportBridge(engine, false, nodeId);
+    } else note('Unknown target engine: ' + engine);
+  } else if (kind === 'export_variants') {
+    busy(true);
+    try {
+      const res = await buildVariantsZip(nodeId);
+      if (res) {
+        download(res.blob, res.filename);
+        note(
+          `Exported ${res.variants.length} variant${res.variants.length === 1 ? '' : 's'} (${res.fileCount - 1} GLBs + manifest.json) as ${res.filename}`
+        );
+      } else note('Nothing to export from this node.');
+    } catch (err: any) {
+      note('Variant export failed: ' + (err?.message || err));
+    } finally {
+      busy(false);
+    }
   }
 }
 

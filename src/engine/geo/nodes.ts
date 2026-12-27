@@ -2053,6 +2053,53 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
       { key: 'size', label: 'Map px', type: 'select', options: ['256', '512', '1024'].map((v) => ({ value: v, label: v })), default: '1024' },
     ],
   },
+  export_live_link: {
+    type: 'export_live_link',
+    label: 'Send to Engine',
+    category: 'Output',
+    description: 'Push connected geometry over live link to Godot, Blender, Unity, or Unreal',
+    inputs: [{ id: 'geometry', label: 'Geometry', type: 'geometry' }],
+    outputs: [],
+    params: [
+      {
+        key: 'engine',
+        label: 'Engine',
+        type: 'select',
+        options: [
+          { value: 'godot', label: 'Godot' },
+          { value: 'blender', label: 'Blender' },
+          { value: 'unity', label: 'Unity' },
+          { value: 'unreal', label: 'Unreal' },
+        ],
+        default: 'godot',
+      },
+      { key: 'autoSync', label: 'Auto-sync on save', type: 'bool', default: false },
+    ],
+  },
+  export_variants: {
+    type: 'export_variants',
+    label: 'Export Variants / LODs',
+    category: 'Output',
+    description: 'Batch-export seed variations and LOD chains as a single ZIP with manifest.json',
+    inputs: [{ id: 'geometry', label: 'Geometry', type: 'geometry' }],
+    outputs: [],
+    params: [
+      { key: 'count', label: 'Variants', type: 'int', default: 4, min: 1, max: 24, step: 1 },
+      { key: 'startSeed', label: 'Start Seed', type: 'int', default: 1, min: 1, max: 9999, step: 1 },
+      { key: 'seedStep', label: 'Seed Step', type: 'int', default: 1, min: 1, max: 100, step: 1 },
+      {
+        key: 'lods',
+        label: 'LODs',
+        type: 'select',
+        options: [
+          { value: 'all', label: 'LOD0–LOD2 (3)' },
+          { value: 'lod0', label: 'LOD0 only (1)' },
+          { value: 'asset', label: 'Asset LODs' },
+        ],
+        default: 'all',
+      },
+    ],
+  },
   geo_group: {
     type: 'geo_group',
     label: 'Node Group',

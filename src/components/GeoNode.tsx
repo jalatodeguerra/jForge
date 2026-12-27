@@ -578,7 +578,11 @@ export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selec
                 void exportFromNode(id);
               }}
             >
-              Export
+              {data.nodeType === 'export_live_link'
+                ? `Send to ${{ godot: 'Godot', blender: 'Blender', unity: 'Unity', unreal: 'Unreal' }[String(data.params?.engine || 'godot')] || 'Engine'}`
+                : data.nodeType === 'export_variants'
+                  ? 'Export Variants'
+                  : 'Export'}
             </button>
           </div>
         )}
