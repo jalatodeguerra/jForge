@@ -374,50 +374,78 @@ export interface ModularSimpleOpts {
 }
 
 export function buildModularBushGraph(opts: ModularSimpleOpts = {}): GeoGraphData {
-  const preset = opts.preset || 'Rounded';
-  const style = opts.style || 'lowpoly';
   const seed = Math.floor(opts.seed ?? 1);
   const ov = opts.overrides;
 
-  const bushOverrides = pickOverrides(ov, {
-    color: 'tLeafColor',
-    color2: 'tLeafColor2',
-    blobs: 'tBlobs',
-    leafSize: 'bSize',
-    shell: 'bShell',
-    snow: 'tSnow',
-    fruit: 'tFruit',
-  });
-  const size = ov?.bRxz ? Number((ov.bRxz / 0.72).toFixed(2)) : 0.9;
-  const density = ov?.bDensity ?? 1.0;
+  const size = ov?.bRxz ? Number((ov.bRxz / 0.72).toFixed(2)) : 0.85;
+  const clusters = Math.max(4, Math.min(40, Math.round(ov?.tBlobs ?? 14)));
+  const stems = 6;
+  const leafColor = ov?.tLeafColor || '#2f6128';
+  const leafColor2 = ov?.tLeafColor2 || '#6fa33c';
 
-  const gi = createGeoNode('group_input', { x: -240, y: 80 }, { id: 'gi' });
-  const bush = createGeoNode('jforge_bush', { x: 60, y: 80 }, {
-    id: 'bush',
-    params: { preset, style, size, density, seed, color: '', ...bushOverrides },
+  const gi = createGeoNode('group_input', { x: -340, y: 120 }, { id: 'gi' });
+  const shrub = createGeoNode('shrub_frame', { x: -40, y: 80 }, {
+    id: 'shrub',
+    params: {
+      size,
+      stems,
+      clusters,
+      seed,
+      shape: 'rounded',
+      shellBias: ov?.bShell ?? 0.65,
+      blobSize: 0.4,
+      lump: 0.3,
+      leafColor,
+      leafColor2,
+      woodColor: '#4e3824',
+    },
   });
-  const out = createGeoNode('group_output', { x: 360, y: 80 }, { id: 'out' });
+  const berry = createGeoNode('flower_head', { x: -40, y: 400 }, {
+    id: 'berry',
+    params: {
+      kind: 'clover',
+      size: 0.09,
+      petals: 6,
+      petalColor: (ov?.tFruit ?? 0) > 0 ? '#c83a34' : '#e6a8b8',
+      centerColor: '#3f6e2e',
+      droop: 0,
+      seed,
+    },
+  });
+  const inst = createGeoNode('instance_on_points', { x: 280, y: 260 }, {
+    id: 'inst',
+    params: { alignToNormal: true, scale: 1.0 },
+  });
+  const join = createGeoNode('join_geometry', { x: 560, y: 120 }, { id: 'join' });
+  const out = createGeoNode('group_output', { x: 800, y: 120 }, { id: 'out' });
 
   return {
     exposedInputs: [
       { id: 'size', label: 'Size', type: 'float', default: size, min: 0.25, max: 3, step: 0.05 },
-      { id: 'density', label: 'Density', type: 'float', default: density, min: 0.2, max: 3, step: 0.05 },
+      { id: 'clusters', label: 'Clusters', type: 'int', default: clusters, min: 4, max: 40, step: 1 },
+      { id: 'stems', label: 'Woody Stems', type: 'int', default: stems, min: 0, max: 18, step: 1 },
     ],
     pinnedParams: [
-      pin('bush', 'preset', 'Shape'),
-      pin('bush', 'style', 'Shape'),
-      pin('bush', 'shell', 'Shape'),
-      pin('bush', 'blobs', 'Shape'),
-      pin('bush', 'color', 'Foliage'),
-      pin('bush', 'color2', 'Foliage'),
-      pin('bush', 'snow', 'Foliage'),
-      pin('bush', 'fruit', 'Foliage'),
+      pin('shrub', 'shape', 'Shrub'),
+      pin('shrub', 'shellBias', 'Shrub'),
+      pin('shrub', 'blobSize', 'Shrub'),
+      pin('shrub', 'leafColor', 'Colors'),
+      pin('shrub', 'leafColor2', 'Colors'),
+      pin('shrub', 'woodColor', 'Colors'),
+      pin('berry', 'kind', 'Accents'),
+      pin('berry', 'petalColor', 'Accents'),
     ],
-    nodes: [gi, bush, out],
+    nodes: [gi, shrub, berry, inst, join, out],
     edges: [
-      medge('gi', 'size', 'bush', 'size'),
-      medge('gi', 'density', 'bush', 'density'),
-      medge('bush', 'geometry', 'out', 'geometry'),
+      medge('gi', 'size', 'shrub', 'size'),
+      medge('gi', 'clusters', 'shrub', 'clusters'),
+      medge('gi', 'stems', 'shrub', 'stems'),
+      medge('shrub', 'shellPoints', 'inst', 'points'),
+      medge('berry', 'geometry', 'inst', 'instance'),
+      medge('shrub', 'stems', 'join', 'geometry'),
+      medge('shrub', 'foliage', 'join', 'geometry'),
+      medge('inst', 'geometry', 'join', 'geometry'),
+      medge('join', 'geometry', 'out', 'geometry'),
     ],
   };
 }
@@ -428,44 +456,137 @@ export function buildModularGrassGraph(opts: ModularSimpleOpts = {}): GeoGraphDa
   const seed = Math.floor(opts.seed ?? 1);
   const ov = opts.overrides;
 
-  const grassOverrides = pickOverrides(ov, {
-    color: 'gColor',
-    color2: 'gColor2',
-    radius: 'gRadius',
-    width: 'gWidth',
-    lean: 'gLean',
-    bend: 'gBend',
-  });
-  const blades = ov?.gCount ?? 28;
-  const height = ov?.gHMax ? Number((ov.gHMax / 1.15).toFixed(2)) : 0.45;
+  // Keep jforge_grass for plant kits so kit atlases & kit controls continue working seamlessly.
+  if (ov?.kit) {
+    const grassOverrides = pickOverrides(ov, {
+      color: 'gColor',
+      color2: 'gColor2',
+      radius: 'gRadius',
+      width: 'gWidth',
+      lean: 'gLean',
+      bend: 'gBend',
+    });
+    const blades = ov?.gCount ?? 28;
+    const height = ov?.gHMax ? Number((ov.gHMax / 1.15).toFixed(2)) : 0.45;
+    const gi = createGeoNode('group_input', { x: -240, y: 80 }, { id: 'gi' });
+    const grass = createGeoNode('jforge_grass', { x: 60, y: 80 }, {
+      id: 'grass',
+      params: { preset, style, count: blades, height, seed, color: '', ...grassOverrides },
+    });
+    const out = createGeoNode('group_output', { x: 360, y: 80 }, { id: 'out' });
+    return {
+      exposedInputs: [
+        { id: 'blades', label: 'Blades', type: 'int', default: blades, min: 4, max: 120, step: 1 },
+        { id: 'height', label: 'Height', type: 'float', default: height, min: 0.1, max: 2, step: 0.02 },
+      ],
+      pinnedParams: [
+        pin('grass', 'preset', 'Blades'),
+        pin('grass', 'style', 'Blades'),
+        pin('grass', 'radius', 'Blades'),
+        pin('grass', 'width', 'Blades'),
+        pin('grass', 'lean', 'Blades'),
+        pin('grass', 'bend', 'Blades'),
+        pin('grass', 'color', 'Color'),
+        pin('grass', 'color2', 'Color'),
+      ],
+      nodes: [gi, grass, out],
+      edges: [
+        medge('gi', 'blades', 'grass', 'count'),
+        medge('gi', 'height', 'grass', 'height'),
+        medge('grass', 'geometry', 'out', 'geometry'),
+      ],
+    };
+  }
 
-  const gi = createGeoNode('group_input', { x: -240, y: 80 }, { id: 'gi' });
-  const grass = createGeoNode('jforge_grass', { x: 60, y: 80 }, {
-    id: 'grass',
-    params: { preset, style, count: blades, height, seed, color: '', ...grassOverrides },
+  const blades = Math.max(4, Math.min(160, Math.round(ov?.gCount ?? 32)));
+  const height = ov?.gHMax ? Number((ov.gHMax / 1.15).toFixed(2)) : 0.55;
+  const bend = ov?.gBend ?? 28;
+  const radius = ov?.gRadius ?? 0.3;
+
+  const gi = createGeoNode('group_input', { x: -460, y: 120 }, { id: 'gi' });
+  const blade = createGeoNode('grass_blade', { x: -180, y: 40 }, {
+    id: 'blade',
+    params: {
+      kind: 'blade',
+      height,
+      width: ov?.gWidth ?? 0.055,
+      bend,
+      twist: 8,
+      colorBase: ov?.gColor || '#2c5a22',
+      colorTip: ov?.gColor2 || '#8ac044',
+      segments: 4,
+      taper: 0.92,
+      fold: 0.35,
+    },
   });
-  const out = createGeoNode('group_output', { x: 360, y: 80 }, { id: 'out' });
+  const flower = createGeoNode('flower_head', { x: -180, y: 340 }, {
+    id: 'flower',
+    params: {
+      kind: 'daisy',
+      size: 0.095,
+      petals: 7,
+      petalColor: '#f5efe0',
+      centerColor: '#e0a928',
+      droop: 12,
+      seed,
+    },
+  });
+  const instFlw = createGeoNode('instance_on_points', { x: 100, y: 240 }, {
+    id: 'inst_flw',
+    params: { alignToNormal: true, scale: 1.0 },
+  });
+  const stalk = createGeoNode('join_geometry', { x: 340, y: 200 }, { id: 'stalk' });
+  const clump = createGeoNode('grass_clump', { x: 600, y: 100 }, {
+    id: 'clump',
+    params: {
+      count: blades,
+      radius,
+      splay: 26,
+      accentRatio: 0.18,
+      heightVar: 0.28,
+      edgeFalloff: 0.25,
+      colorJitter: 0.12,
+      realize: true,
+      seed,
+    },
+  });
+  const wind = createGeoNode('foliage_wind', { x: 880, y: 100 }, {
+    id: 'wind',
+    params: { strength: 0.28, windAngle: 25, turbulence: 0.22, trampleRadius: 0.75 },
+  });
+  const out = createGeoNode('group_output', { x: 1140, y: 100 }, { id: 'out' });
 
   return {
     exposedInputs: [
-      { id: 'blades', label: 'Blades', type: 'int', default: blades, min: 4, max: 120, step: 1 },
+      { id: 'blades', label: 'Blades', type: 'int', default: blades, min: 4, max: 160, step: 1 },
       { id: 'height', label: 'Height', type: 'float', default: height, min: 0.1, max: 2, step: 0.02 },
+      { id: 'bend', label: 'Bend', type: 'float', default: bend, min: -40, max: 90, step: 1 },
     ],
     pinnedParams: [
-      pin('grass', 'preset', 'Blades'),
-      pin('grass', 'style', 'Blades'),
-      pin('grass', 'radius', 'Blades'),
-      pin('grass', 'width', 'Blades'),
-      pin('grass', 'lean', 'Blades'),
-      pin('grass', 'bend', 'Blades'),
-      pin('grass', 'color', 'Color'),
-      pin('grass', 'color2', 'Color'),
+      pin('blade', 'kind', 'Blade'),
+      pin('blade', 'colorBase', 'Blade'),
+      pin('blade', 'colorTip', 'Blade'),
+      pin('flower', 'kind', 'Flower'),
+      pin('flower', 'petalColor', 'Flower'),
+      pin('clump', 'radius', 'Clump'),
+      pin('clump', 'splay', 'Clump'),
+      pin('clump', 'accentRatio', 'Clump'),
+      pin('wind', 'strength', 'Wind'),
+      pin('wind', 'windAngle', 'Wind'),
     ],
-    nodes: [gi, grass, out],
+    nodes: [gi, blade, flower, instFlw, stalk, clump, wind, out],
     edges: [
-      medge('gi', 'blades', 'grass', 'count'),
-      medge('gi', 'height', 'grass', 'height'),
-      medge('grass', 'geometry', 'out', 'geometry'),
+      medge('gi', 'blades', 'clump', 'count'),
+      medge('gi', 'height', 'blade', 'height'),
+      medge('gi', 'bend', 'blade', 'bend'),
+      medge('blade', 'tip', 'inst_flw', 'points'),
+      medge('flower', 'geometry', 'inst_flw', 'instance'),
+      medge('blade', 'geometry', 'stalk', 'geometry'),
+      medge('inst_flw', 'geometry', 'stalk', 'geometry'),
+      medge('blade', 'geometry', 'clump', 'blade'),
+      medge('stalk', 'geometry', 'clump', 'accent'),
+      medge('clump', 'geometry', 'wind', 'geometry'),
+      medge('wind', 'geometry', 'out', 'geometry'),
     ],
   };
 }

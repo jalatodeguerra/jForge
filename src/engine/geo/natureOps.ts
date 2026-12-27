@@ -1,6 +1,22 @@
 import * as THREE from 'three';
+import { fbm3D } from './fields';
+import {
+  computeMeshNormals,
+  defaultMaterial,
+  joinGeoSets,
+  makeIcosphereMesh,
+  realizeInstances,
+} from './meshOps';
 import { buildTriGrid, findClosestTriangle, raycastTriGrid } from './spatial';
-import { emptyGeoSet, type GeoPoints, type GeoSet, type GeoSkeletonValue, type Vec3 } from './types';
+import {
+  emptyGeoSet,
+  type GeoMaterialSpec,
+  type GeoMesh,
+  type GeoPoints,
+  type GeoSet,
+  type GeoSkeletonValue,
+  type Vec3,
+} from './types';
 
 const DEG = Math.PI / 180;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -705,3 +721,964 @@ export function graftTreeSkeletons(
   recomputeTreeBounds(tA);
   return { ...skelA, treeData: tA, curves: skeletonToCurves(tA) };
 }
+
+/* =========================================================================
+   Modular Grass & Shrubs
+   ========================================================================= */
+
+function parseColorRGB(hex: string | undefined, fallback: string): [number, number, number] {
+  const c = new THREE.Color(hex && hex.trim() ? hex : fallback);
+  return [c.r, c.g, c.b];
+}
+
+function finalizeVertexColorMesh(
+  pos: number[],
+  uvs: number[],
+  cols: number[],
+  idx: number[],
+  mat: GeoMaterialSpec,
+  wind?: number[],
+  partName?: string
+): GeoMesh {
+  const mesh: GeoMesh = {
+    positions: new Float32Array(pos),
+    uvs: new Float32Array(uvs),
+    colors: new Float32Array(cols),
+    indices: new Uint32Array(idx),
+    material: mat,
+    flatShading: mat.flatShading ?? true,
+    attributes: wind ? { wind_weight: new Float32Array(wind) } : {},
+    partName,
+  };
+  mesh.normals = computeMeshNormals(mesh);
+  return mesh;
+}
+
+function appendTaperedTube(
+  pos: number[],
+  uvs: number[],
+  cols: number[],
+  idx: number[],
+  pts: THREE.Vector3[],
+  rads: number[],
+  sides: number,
+  colA: [number, number, number],
+  colB: [number, number, number],
+  wind?: number[]
+): void {
+  if (pts.length < 2) return;
+  const baseV = pos.length / 3;
+  const tangent = new THREE.Vector3();
+  const side = new THREE.Vector3();
+  const binorm = new THREE.Vector3();
+  const ref = new THREE.Vector3();
+  for (let i = 0; i < pts.length; i++) {
+    const t = i / (pts.length - 1);
+    const p = pts[i];
+    const r = rads[i] ?? 0.02;
+    if (i === 0) tangent.subVectors(pts[1], pts[0]);
+    else if (i === pts.length - 1) tangent.subVectors(pts[i], pts[i - 1]);
+    else tangent.subVectors(pts[i + 1], pts[i - 1]);
+    if (tangent.lengthSq() < 1e-10) tangent.set(0, 1, 0);
+    else tangent.normalize();
+    ref.set(Math.abs(tangent.y) < 0.9 ? 0 : 1, Math.abs(tangent.y) < 0.9 ? 1 : 0, 0);
+    side.crossVectors(tangent, ref).normalize();
+    binorm.crossVectors(tangent, side).normalize();
+    const cr = colA[0] + (colB[0] - colA[0]) * t;
+    const cg = colA[1] + (colB[1] - colA[1]) * t;
+    const cb = colA[2] + (colB[2] - colA[2]) * t;
+    for (let s = 0; s < sides; s++) {
+      const a = (s / sides) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      pos.push(
+        p.x + (side.x * ca + binorm.x * sa) * r,
+        p.y + (side.y * ca + binorm.y * sa) * r,
+        p.z + (side.z * ca + binorm.z * sa) * r
+      );
+      uvs.push(s / sides, t);
+      cols.push(cr, cg, cb);
+      if (wind) wind.push(Math.pow(t, 1.5) * 0.5);
+    }
+  }
+  for (let i = 0; i < pts.length - 1; i++) {
+    for (let s = 0; s < sides; s++) {
+      const sNext = (s + 1) % sides;
+      const a = baseV + i * sides + s;
+      const b = baseV + i * sides + sNext;
+      const c = baseV + (i + 1) * sides + s;
+      const d = baseV + (i + 1) * sides + sNext;
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+}
+
+function appendTaperedRibbon(
+  pos: number[],
+  uvs: number[],
+  cols: number[],
+  idx: number[],
+  wind: number[],
+  origin: THREE.Vector3,
+  dir: THREE.Vector3,
+  sideHint: THREE.Vector3,
+  height: number,
+  width: number,
+  segments: number,
+  bendDeg: number,
+  twistDeg: number,
+  taper: number,
+  fold: number,
+  colBase: [number, number, number],
+  colTip: [number, number, number],
+  sCurve = false
+): { tipPos: THREE.Vector3; tipDir: THREE.Vector3 } {
+  const segs = Math.max(1, Math.round(segments));
+  const useMid = Math.abs(fold) > 0.01;
+  const colsPerRow = useMid ? 3 : 2;
+  const baseV = pos.length / 3;
+
+  const up = dir.clone().normalize();
+  const side0 = sideHint.clone().addScaledVector(up, -sideHint.dot(up));
+  if (side0.lengthSq() < 1e-8) side0.set(1, 0, 0).addScaledVector(up, -up.x);
+  side0.normalize();
+  const fwd0 = new THREE.Vector3().crossVectors(side0, up).normalize();
+
+  const cur = origin.clone();
+  const stepLen = height / segs;
+  const lastDir = up.clone();
+
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const bendAng = bendDeg * DEG * (sCurve ? Math.sin(t * Math.PI * 1.15) * 0.65 + t * 0.35 : Math.pow(t, 1.35));
+    const cb = Math.cos(bendAng);
+    const sb = Math.sin(bendAng);
+    const rowDir = up.clone().multiplyScalar(cb).addScaledVector(fwd0, sb).normalize();
+    const rowFwd = fwd0.clone().multiplyScalar(cb).addScaledVector(up, -sb).normalize();
+
+    if (i > 0) cur.addScaledVector(lastDir.clone().lerp(rowDir, 0.5).normalize(), stepLen);
+    lastDir.copy(rowDir);
+
+    const tw = twistDeg * DEG * t;
+    const ct = Math.cos(tw);
+    const st = Math.sin(tw);
+    const rSide = side0.clone().multiplyScalar(ct).addScaledVector(rowFwd, st).normalize();
+    const rFwd = rowFwd.clone().multiplyScalar(ct).addScaledVector(side0, -st).normalize();
+
+    const w = Math.max(i === segs && taper >= 0.9 ? 0.001 : 0.003, width * (1 - taper * Math.pow(t, 1.35)));
+    const cr = colBase[0] + (colTip[0] - colBase[0]) * t;
+    const cg = colBase[1] + (colTip[1] - colBase[1]) * t;
+    const cbCol = colBase[2] + (colTip[2] - colBase[2]) * t;
+    const ww = Math.pow(t, 1.6);
+
+    const us = useMid ? [-0.5, 0, 0.5] : [-0.5, 0.5];
+    for (let k = 0; k < us.length; k++) {
+      const u = us[k];
+      const fOff = useMid && k !== 1 ? -fold * w * 0.38 : 0;
+      pos.push(
+        cur.x + rSide.x * (u * w) + rFwd.x * fOff,
+        cur.y + rSide.y * (u * w) + rFwd.y * fOff,
+        cur.z + rSide.z * (u * w) + rFwd.z * fOff
+      );
+      uvs.push(u + 0.5, t);
+      cols.push(cr, cg, cbCol);
+      wind.push(ww);
+    }
+  }
+
+  for (let i = 0; i < segs; i++) {
+    for (let k = 0; k < colsPerRow - 1; k++) {
+      const a = baseV + i * colsPerRow + k;
+      const b = a + 1;
+      const c = a + colsPerRow;
+      const d = c + 1;
+      idx.push(a, b, c, b, d, c);
+    }
+  }
+
+  return { tipPos: cur.clone(), tipDir: lastDir.clone() };
+}
+
+function appendLowPolySphere(
+  pos: number[],
+  uvs: number[],
+  cols: number[],
+  idx: number[],
+  center: THREE.Vector3,
+  radius: number,
+  col: [number, number, number],
+  sx = 1,
+  sy = 1,
+  sz = 1,
+  subdiv = 0
+): void {
+  const sph = makeIcosphereMesh(radius, subdiv).meshes[0];
+  if (!sph) return;
+  const baseV = pos.length / 3;
+  const vc = sph.positions.length / 3;
+  for (let i = 0; i < vc; i++) {
+    pos.push(
+      center.x + sph.positions[i * 3] * sx,
+      center.y + sph.positions[i * 3 + 1] * sy,
+      center.z + sph.positions[i * 3 + 2] * sz
+    );
+    uvs.push(sph.uvs ? sph.uvs[i * 2] : 0, sph.uvs ? sph.uvs[i * 2 + 1] : 0);
+    cols.push(col[0], col[1], col[2]);
+  }
+  for (let i = 0; i < sph.indices.length; i++) idx.push(baseV + sph.indices[i]);
+}
+
+function appendDiamondPetal(
+  pos: number[],
+  uvs: number[],
+  cols: number[],
+  idx: number[],
+  origin: THREE.Vector3,
+  dir: THREE.Vector3,
+  side: THREE.Vector3,
+  length: number,
+  width: number,
+  col: [number, number, number]
+): void {
+  const baseV = pos.length / 3;
+  const tip = origin.clone().addScaledVector(dir, length);
+  const mid = origin.clone().addScaledVector(dir, length * 0.48);
+  const L = mid.clone().addScaledVector(side, -width * 0.5);
+  const R = mid.clone().addScaledVector(side, width * 0.5);
+  for (const [v, u, vv] of [
+    [origin, 0.5, 0],
+    [L, 0, 0.5],
+    [R, 1, 0.5],
+    [tip, 0.5, 1],
+  ] as [THREE.Vector3, number, number][]) {
+    pos.push(v.x, v.y, v.z);
+    uvs.push(u, vv);
+    cols.push(col[0], col[1], col[2]);
+  }
+  idx.push(baseV, baseV + 2, baseV + 1, baseV + 1, baseV + 2, baseV + 3);
+}
+
+/* ----------------------------------------------------- 6. Grass Blade */
+
+export interface GrassBladeOpts {
+  kind: 'blade' | 'reed' | 'fern' | 'wheat';
+  height: number;
+  width: number;
+  bend: number;
+  twist: number;
+  segments: number;
+  taper: number;
+  fold: number;
+  leaflets: number;
+  colorBase: string;
+  colorTip: string;
+  material?: GeoMaterialSpec;
+}
+
+export function makeGrassBlade(opts: GrassBladeOpts): { geometry: GeoSet; tip: GeoSet } {
+  const height = Math.max(0.05, opts.height);
+  const width = Math.max(0.005, opts.width);
+  const segments = Math.max(1, Math.min(16, Math.round(opts.segments)));
+  const taper = clamp(opts.taper, 0, 1);
+  const fold = clamp(opts.fold, 0, 1);
+  const colBase = parseColorRGB(opts.colorBase, '#2e5c24');
+  const colTip = parseColorRGB(opts.colorTip, '#83b844');
+
+  const pos: number[] = [];
+  const uvs: number[] = [];
+  const cols: number[] = [];
+  const idx: number[] = [];
+  const wind: number[] = [];
+
+  const mainW = opts.kind === 'wheat' ? width * 0.45 : opts.kind === 'fern' ? width * 0.35 : width;
+  const { tipPos, tipDir } = appendTaperedRibbon(
+    pos,
+    uvs,
+    cols,
+    idx,
+    wind,
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(0, 1, 0),
+    new THREE.Vector3(1, 0, 0),
+    height,
+    mainW,
+    segments,
+    opts.bend,
+    opts.twist,
+    taper,
+    opts.kind === 'reed' ? Math.max(0.45, fold) : fold,
+    colBase,
+    colTip,
+    opts.kind === 'reed'
+  );
+
+  if (opts.kind === 'wheat') {
+    for (const [frac, sideSign, lenMul] of [
+      [0.24, 1, 0.42],
+      [0.48, -1, 0.34],
+    ] as [number, number, number][]) {
+      const ang = opts.bend * DEG * Math.pow(frac, 1.35);
+      const o = new THREE.Vector3(0, height * frac * Math.cos(ang * 0.5), height * frac * Math.sin(ang * 0.5));
+      const leafDir = new THREE.Vector3(sideSign * 0.45, 0.85, 0.25).normalize();
+      appendTaperedRibbon(
+        pos,
+        uvs,
+        cols,
+        idx,
+        wind,
+        o,
+        leafDir,
+        new THREE.Vector3(0, 0, 1),
+        height * lenMul,
+        width * 0.85,
+        Math.max(2, Math.round(segments * 0.5)),
+        32 + opts.bend * 0.4,
+        10 * sideSign,
+        0.95,
+        0.35,
+        colBase,
+        colTip
+      );
+    }
+  } else if (opts.kind === 'fern') {
+    const pairs = Math.max(2, Math.min(18, Math.round(opts.leaflets)));
+    for (let i = 0; i < pairs; i++) {
+      const f = 0.14 + (i / Math.max(1, pairs - 1)) * 0.8;
+      const bendA = opts.bend * DEG * Math.pow(f, 1.35);
+      const spineP = new THREE.Vector3(
+        0,
+        height * f * Math.cos(bendA * 0.48),
+        height * f * Math.sin(bendA * 0.48)
+      );
+      const env = Math.sin(Math.pow(clamp((f - 0.08) / 0.9, 0, 1), 0.72) * Math.PI);
+      const leafLen = height * (0.28 + 0.12 * (1 - f)) * Math.max(0.2, env);
+      const leafW = Math.max(width * 0.55, width * 1.1 * env);
+      for (const sgn of [-1, 1]) {
+        const lDir = new THREE.Vector3(sgn * 0.88, 0.34, Math.sin(bendA) * 0.35).normalize();
+        const lSide = new THREE.Vector3(0, -0.35, 1).normalize();
+        const tCol: [number, number, number] = [
+          colBase[0] + (colTip[0] - colBase[0]) * f,
+          colBase[1] + (colTip[1] - colBase[1]) * f,
+          colBase[2] + (colTip[2] - colBase[2]) * f,
+        ];
+        appendTaperedRibbon(
+          pos,
+          uvs,
+          cols,
+          idx,
+          wind,
+          spineP,
+          lDir,
+          lSide,
+          leafLen,
+          leafW,
+          2,
+          18,
+          6 * sgn,
+          0.95,
+          0.2,
+          tCol,
+          colTip
+        );
+      }
+    }
+  }
+
+  const mat =
+    opts.material ||
+    defaultMaterial('GrassBlade', '#ffffff', {
+      vertexColors: true,
+      doubleSide: true,
+      roughness: 0.72,
+      flatShading: true,
+    });
+  const mesh = finalizeVertexColorMesh(pos, uvs, cols, idx, mat, wind, 'GrassBlade');
+  const [rx, ry, rz] = eulerFromDir(tipDir.x, tipDir.y, tipDir.z);
+  const tip: GeoSet = {
+    ...emptyGeoSet(),
+    points: {
+      positions: new Float32Array([tipPos.x, tipPos.y, tipPos.z]),
+      normals: new Float32Array([tipDir.x, tipDir.y, tipDir.z]),
+      rotations: new Float32Array([rx, ry, rz]),
+      scales: new Float32Array([1, 1, 1]),
+      radii: new Float32Array([width]),
+      ids: new Int32Array([0]),
+      attributes: {},
+    },
+  };
+  return { geometry: { ...emptyGeoSet(), meshes: [mesh] }, tip };
+}
+
+/* ----------------------------------------------------- 7. Flower / Seed Head */
+
+export interface FlowerHeadOpts {
+  kind: 'daisy' | 'bell' | 'clover' | 'wheat' | 'cattail';
+  size: number;
+  petals: number;
+  petalColor: string;
+  centerColor: string;
+  droop: number;
+  seed: number;
+  material?: GeoMaterialSpec;
+}
+
+export function makeFlowerHead(opts: FlowerHeadOpts): GeoSet {
+  const size = Math.max(0.02, opts.size);
+  const petals = Math.max(3, Math.min(20, Math.round(opts.petals)));
+  const pCol = parseColorRGB(opts.petalColor, '#f4efe1');
+  const cCol = parseColorRGB(opts.centerColor, '#e0a928');
+  const pos: number[] = [];
+  const uvs: number[] = [];
+  const cols: number[] = [];
+  const idx: number[] = [];
+
+  if (opts.kind === 'daisy') {
+    appendLowPolySphere(pos, uvs, cols, idx, new THREE.Vector3(0, size * 0.08, 0), size * 0.28, cCol, 1, 0.52, 1, 1);
+    const tilt = opts.droop * DEG;
+    for (let i = 0; i < petals; i++) {
+      const a = (i / petals) * Math.PI * 2 + (hash01(opts.seed, i * 11) - 0.5) * 0.08;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const origin = new THREE.Vector3(ca * size * 0.19, size * 0.08, sa * size * 0.19);
+      const dir = new THREE.Vector3(ca * Math.cos(tilt), -Math.sin(tilt), sa * Math.cos(tilt)).normalize();
+      const side = new THREE.Vector3(-sa, 0, ca);
+      appendDiamondPetal(pos, uvs, cols, idx, origin, dir, side, size * 0.78, size * 0.34, pCol);
+    }
+  } else if (opts.kind === 'bell') {
+    const tilt = (45 + opts.droop * 0.5) * DEG;
+    for (let i = 0; i < petals; i++) {
+      const a = (i / petals) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const origin = new THREE.Vector3(ca * size * 0.08, size * 0.12, sa * size * 0.08);
+      const dir = new THREE.Vector3(ca * Math.sin(tilt), -Math.cos(tilt), sa * Math.sin(tilt)).normalize();
+      const side = new THREE.Vector3(-sa, 0, ca);
+      appendDiamondPetal(pos, uvs, cols, idx, origin, dir, side, size * 0.92, size * 0.56, pCol);
+    }
+    appendLowPolySphere(pos, uvs, cols, idx, new THREE.Vector3(0, -size * 0.22, 0), size * 0.16, cCol, 0.7, 1.3, 0.7, 0);
+  } else if (opts.kind === 'clover') {
+    appendLowPolySphere(pos, uvs, cols, idx, new THREE.Vector3(0, size * 0.02, 0), size * 0.24, cCol, 1.1, 0.6, 1.1, 0);
+    for (let i = 0; i < petals; i++) {
+      const f = (i + 0.5) / petals;
+      const ang = i * 2.3999632 + hash01(opts.seed, i * 17) * 0.3;
+      const r = size * 0.44 * Math.sqrt(1 - Math.pow(f * 2 - 1, 2));
+      const y = size * (0.1 + f * 0.58);
+      appendLowPolySphere(
+        pos,
+        uvs,
+        cols,
+        idx,
+        new THREE.Vector3(Math.cos(ang) * r, y, Math.sin(ang) * r),
+        size * 0.22,
+        pCol,
+        1,
+        1,
+        1,
+        0
+      );
+    }
+  } else if (opts.kind === 'wheat') {
+    const rows = Math.max(4, Math.min(12, petals));
+    for (let i = 0; i < rows; i++) {
+      const f = i / (rows - 1);
+      const y = size * f * 2.1;
+      const sc = 1 - Math.abs(f - 0.42) * 0.75;
+      for (const sgn of [-1, 1]) {
+        const a = (i % 2) * Math.PI * 0.5 + (sgn > 0 ? 0 : Math.PI);
+        const cx = Math.cos(a) * size * 0.18 * sc;
+        const cz = Math.sin(a) * size * 0.18 * sc;
+        appendLowPolySphere(pos, uvs, cols, idx, new THREE.Vector3(cx, y, cz), size * 0.2 * sc, pCol, 0.8, 1.55, 0.8, 0);
+        const o = new THREE.Vector3(cx, y + size * 0.18 * sc, cz);
+        const dir = new THREE.Vector3(Math.cos(a) * 0.22, 0.97, Math.sin(a) * 0.22).normalize();
+        const side = new THREE.Vector3(-Math.sin(a), 0, Math.cos(a));
+        appendDiamondPetal(pos, uvs, cols, idx, o, dir, side, size * 0.65, size * 0.05, cCol);
+      }
+    }
+  } else {
+    // cattail
+    const spikePts = [new THREE.Vector3(0, -size * 0.7, 0), new THREE.Vector3(0, size * 0.9, 0)];
+    appendTaperedTube(pos, uvs, cols, idx, spikePts, [size * 0.34, size * 0.31], 7, cCol, cCol);
+    const spearPts = [new THREE.Vector3(0, size * 0.85, 0), new THREE.Vector3(0, size * 2.0, 0)];
+    appendTaperedTube(pos, uvs, cols, idx, spearPts, [size * 0.08, size * 0.015], 5, pCol, pCol);
+  }
+
+  const mat =
+    opts.material ||
+    defaultMaterial('FlowerHead', '#ffffff', {
+      vertexColors: true,
+      doubleSide: true,
+      roughness: 0.62,
+      flatShading: true,
+    });
+  return { ...emptyGeoSet(), meshes: [finalizeVertexColorMesh(pos, uvs, cols, idx, mat, undefined, 'FlowerHead')] };
+}
+
+/* ----------------------------------------------------- 8. Tuft / Clump */
+
+export interface GrassClumpOpts {
+  count: number;
+  radius: number;
+  splay: number;
+  heightVar: number;
+  accentRatio: number;
+  edgeFalloff: number;
+  colorJitter: number;
+  realize: boolean;
+  seed: number;
+}
+
+function appendTransformedMeshes(
+  geo: GeoSet,
+  mat4: THREE.Matrix4,
+  normalMat: THREE.Matrix3,
+  tintMul: [number, number, number],
+  buckets: Map<string, { mat: GeoMaterialSpec; pos: number[]; uvs: number[]; cols: number[]; idx: number[]; wind: number[]; hasWind: boolean; hasCol: boolean; flat: boolean }>
+): void {
+  const flatGeo = geo.instances.length > 0 ? realizeInstances(geo) : geo;
+  const v = new THREE.Vector3();
+  for (const m of flatGeo.meshes) {
+    const key = `${m.material.id}|${m.flatShading ? 1 : 0}|${m.colors ? 1 : 0}|${m.attributes.wind_weight ? 1 : 0}`;
+    let b = buckets.get(key);
+    if (!b) {
+      b = {
+        mat: m.material,
+        pos: [],
+        uvs: [],
+        cols: [],
+        idx: [],
+        wind: [],
+        hasWind: Boolean(m.attributes.wind_weight),
+        hasCol: Boolean(m.colors),
+        flat: Boolean(m.flatShading ?? m.material.flatShading),
+      };
+      buckets.set(key, b);
+    }
+    const baseV = b.pos.length / 3;
+    const vc = m.positions.length / 3;
+    const ww = m.attributes.wind_weight;
+    for (let i = 0; i < vc; i++) {
+      v.set(m.positions[i * 3], m.positions[i * 3 + 1], m.positions[i * 3 + 2]).applyMatrix4(mat4);
+      b.pos.push(v.x, v.y, v.z);
+      b.uvs.push(m.uvs ? m.uvs[i * 2] : 0, m.uvs ? m.uvs[i * 2 + 1] : 0);
+      if (b.hasCol && m.colors) {
+        b.cols.push(
+          clamp(m.colors[i * 3] * tintMul[0], 0, 1.5),
+          clamp(m.colors[i * 3 + 1] * tintMul[1], 0, 1.5),
+          clamp(m.colors[i * 3 + 2] * tintMul[2], 0, 1.5)
+        );
+      }
+      if (b.hasWind && ww) b.wind.push(ww[i]);
+    }
+    for (let i = 0; i < m.indices.length; i++) b.idx.push(baseV + m.indices[i]);
+  }
+  void normalMat;
+}
+
+export function buildGrassClump(
+  bladeGeo: GeoSet | null,
+  accentGeo: GeoSet | null,
+  surfaceGeo: GeoSet | null,
+  opts: GrassClumpOpts
+): { geometry: GeoSet; points: GeoSet } {
+  const hasBlade = bladeGeo && (bladeGeo.meshes.length > 0 || bladeGeo.instances.length > 0);
+  const primary = hasBlade
+    ? bladeGeo!
+    : makeGrassBlade({
+        kind: 'blade',
+        height: 0.5,
+        width: 0.055,
+        bend: 28,
+        twist: 10,
+        segments: 4,
+        taper: 0.92,
+        fold: 0.35,
+        leaflets: 6,
+        colorBase: '#2d5c24',
+        colorTip: '#89bd47',
+      }).geometry;
+  const hasAccent = Boolean(accentGeo && (accentGeo.meshes.length > 0 || accentGeo.instances.length > 0));
+  const count = Math.max(1, Math.min(200, Math.round(opts.count)));
+  const radius = Math.max(0.01, opts.radius);
+  const grid = surfaceGeo && surfaceGeo.meshes.length > 0 ? buildTriGrid(surfaceGeo) : null;
+
+  const positions = new Float32Array(count * 3);
+  const normals = new Float32Array(count * 3);
+  const rotations = new Float32Array(count * 3);
+  const scales = new Float32Array(count * 3);
+  const radii = new Float32Array(count);
+  const ids = new Int32Array(count);
+
+  const instances: GeoSet['instances'] = [];
+  const buckets = new Map<
+    string,
+    { mat: GeoMaterialSpec; pos: number[]; uvs: number[]; cols: number[]; idx: number[]; wind: number[]; hasWind: boolean; hasCol: boolean; flat: boolean }
+  >();
+  const mat4 = new THREE.Matrix4();
+  const quat = new THREE.Quaternion();
+  const euler = new THREE.Euler(0, 0, 0, 'YXZ');
+  const tVec = new THREE.Vector3();
+  const sVec = new THREE.Vector3();
+  const nMat = new THREE.Matrix3();
+
+  for (let i = 0; i < count; i++) {
+    const rFrac = Math.sqrt((i + 0.5) / count);
+    const ang = i * 2.3999632 + (hash01(opts.seed, i * 13) - 0.5) * 0.6;
+    const x = Math.cos(ang) * radius * rFrac;
+    const z = Math.sin(ang) * radius * rFrac;
+    let y = 0;
+    let ny = 1;
+    let nx = 0;
+    let nz = 0;
+    if (grid) {
+      const hit = raycastTriGrid(grid, x, 6, z, 0, -1, 0, 14);
+      if (hit.hit) {
+        y = hit.pos[1];
+        nx = hit.normal[0];
+        ny = hit.normal[1];
+        nz = hit.normal[2];
+      } else {
+        const near = findClosestTriangle(grid, x, 0, z);
+        if (near.triIdx >= 0) {
+          y = near.pos[1];
+          nx = near.normal[0];
+          ny = near.normal[1];
+          nz = near.normal[2];
+        }
+      }
+    }
+    const pitch = opts.splay * (0.35 + 0.65 * rFrac) * DEG;
+    const yaw = -ang + Math.PI * 0.5 + (hash01(opts.seed, i * 19) - 0.5) * 0.55;
+    const sc = Math.max(
+      0.15,
+      (1 - clamp(opts.edgeFalloff, 0, 0.85) * rFrac * rFrac) * (1 + (hash01(opts.seed, i * 29) * 2 - 1) * clamp(opts.heightVar, 0, 0.8))
+    );
+
+    positions[i * 3] = x;
+    positions[i * 3 + 1] = y;
+    positions[i * 3 + 2] = z;
+    normals[i * 3] = nx;
+    normals[i * 3 + 1] = ny;
+    normals[i * 3 + 2] = nz;
+    rotations[i * 3] = pitch;
+    rotations[i * 3 + 1] = yaw;
+    rotations[i * 3 + 2] = 0;
+    scales[i * 3] = sc;
+    scales[i * 3 + 1] = sc;
+    scales[i * 3 + 2] = sc;
+    radii[i] = 0.08;
+    ids[i] = i;
+
+    const chosen = hasAccent && hash01(opts.seed, i * 43 + 7) < clamp(opts.accentRatio, 0, 1) ? accentGeo! : primary;
+    if (opts.realize) {
+      euler.set(pitch, yaw, 0, 'YXZ');
+      quat.setFromEuler(euler);
+      tVec.set(x, y, z);
+      sVec.set(sc, sc, sc);
+      mat4.compose(tVec, quat, sVec);
+      const cj = (hash01(opts.seed, i * 59 + 3) * 2 - 1) * clamp(opts.colorJitter, 0, 0.5);
+      const tint: [number, number, number] = [1 + cj * 0.85, 1 + cj, 1 + cj * 0.5];
+      appendTransformedMeshes(chosen, mat4, nMat, tint, buckets);
+    } else {
+      instances.push({
+        geo: chosen,
+        position: [x, y, z],
+        rotation: [pitch, yaw, 0],
+        scale: [sc, sc, sc],
+        id: i,
+      });
+    }
+  }
+
+  const geometry: GeoSet = opts.realize
+    ? {
+        ...emptyGeoSet(),
+        meshes: [...buckets.values()].map((b) => {
+          const mesh: GeoMesh = {
+            positions: new Float32Array(b.pos),
+            uvs: new Float32Array(b.uvs),
+            colors: b.hasCol ? new Float32Array(b.cols) : undefined,
+            indices: new Uint32Array(b.idx),
+            material: b.mat,
+            flatShading: b.flat,
+            attributes: b.hasWind ? { wind_weight: new Float32Array(b.wind) } : {},
+          };
+          mesh.normals = computeMeshNormals(mesh);
+          return mesh;
+        }),
+      }
+    : { ...emptyGeoSet(), instances };
+
+  const points: GeoSet = {
+    ...emptyGeoSet(),
+    points: { positions, normals, rotations, scales, radii, ids, attributes: {} },
+  };
+  return { geometry, points };
+}
+
+/* ----------------------------------------------------- 9. Wind & Trample */
+
+export interface FoliageWindOpts {
+  strength: number;
+  windAngle: number;
+  turbulence: number;
+  trampleRadius: number;
+  gustScale: number;
+  phase: number;
+  heightPivot: number;
+}
+
+export function deformFoliageWind(
+  geo: GeoSet,
+  collider: GeoSet | null,
+  opts: FoliageWindOpts
+): GeoSet {
+  const src = geo.instances.length > 0 ? realizeInstances(geo) : geo;
+  if (src.meshes.length === 0) return src;
+  const wx = Math.cos(opts.windAngle * DEG);
+  const wz = Math.sin(opts.windAngle * DEG);
+  const gust = Math.max(0.05, opts.gustScale);
+  const colGrid = collider && collider.meshes.length > 0 && opts.trampleRadius > 0.01 ? buildTriGrid(collider) : null;
+
+  const meshes: GeoMesh[] = src.meshes.map((m) => {
+    const pos = new Float32Array(m.positions);
+    const vc = pos.length / 3;
+    for (let i = 0; i < vc; i++) {
+      let x = pos[i * 3];
+      let y = pos[i * 3 + 1];
+      let z = pos[i * 3 + 2];
+      const h = Math.max(0, y - opts.heightPivot);
+      if (h > 1e-4) {
+        const w = (h * h) / (1 + h * 0.5);
+        const wave =
+          0.7 +
+          0.3 * Math.sin((x * wx + z * wz) * gust + opts.phase) +
+          opts.turbulence * (fbm3D(x * gust, y * gust, z * gust, { octaves: 2, seed: 17 }) - 0.5) * 2;
+        const push = opts.strength * w * wave;
+        x += wx * push;
+        z += wz * push;
+        y -= Math.abs(push) * 0.22;
+        if (y < opts.heightPivot + 0.01 && h > 0.02) y = opts.heightPivot + 0.01;
+        if (colGrid) {
+          const near = findClosestTriangle(colGrid, x, y, z);
+          if (near.triIdx >= 0 && near.dist < opts.trampleRadius) {
+            const f = Math.pow(1 - near.dist / opts.trampleRadius, 1.5);
+            let dx = x - near.pos[0];
+            let dz = z - near.pos[2];
+            const dl = Math.hypot(dx, dz);
+            if (dl > 1e-4) {
+              dx /= dl;
+              dz /= dl;
+            } else {
+              dx = wx;
+              dz = wz;
+            }
+            const amt = opts.trampleRadius * f * 0.55;
+            x += dx * amt;
+            z += dz * amt;
+            y = opts.heightPivot + 0.03 + (y - (opts.heightPivot + 0.03)) * (1 - f * 0.85);
+          }
+        }
+      }
+      pos[i * 3] = x;
+      pos[i * 3 + 1] = y;
+      pos[i * 3 + 2] = z;
+    }
+    const out: GeoMesh = {
+      ...m,
+      positions: pos,
+      uvs: m.uvs ? new Float32Array(m.uvs) : undefined,
+      colors: m.colors ? new Float32Array(m.colors) : undefined,
+      indices: new Uint32Array(m.indices),
+      attributes: Object.fromEntries(Object.entries(m.attributes).map(([k, v]) => [k, new Float32Array(v)])),
+    };
+    out.normals = computeMeshNormals(out);
+    return out;
+  });
+
+  return { ...src, meshes, instances: [] };
+}
+
+/* ----------------------------------------------------- 10. Shrub Stems & Shell */
+
+export interface ShrubFrameOpts {
+  size: number;
+  heightRatio: number;
+  stems: number;
+  clusters: number;
+  shape: 'rounded' | 'sprawling' | 'upright' | 'hedge';
+  shellBias: number;
+  blobSize: number;
+  lump: number;
+  leafColor: string;
+  leafColor2: string;
+  woodColor: string;
+  seed: number;
+  woodMat?: GeoMaterialSpec;
+  leafMat?: GeoMaterialSpec;
+}
+
+export function makeShrubFrame(opts: ShrubFrameOpts): {
+  geometry: GeoSet;
+  stems: GeoSet;
+  foliage: GeoSet;
+  shellPoints: GeoSet;
+} {
+  const size = Math.max(0.15, opts.size);
+  const rx = size * (opts.shape === 'sprawling' ? 1.35 : opts.shape === 'upright' ? 0.68 : opts.shape === 'hedge' ? 1.15 : 1.0);
+  const rz = size * (opts.shape === 'sprawling' ? 1.25 : opts.shape === 'upright' ? 0.68 : opts.shape === 'hedge' ? 0.68 : 0.95);
+  const ry = size * clamp(opts.heightRatio, 0.3, 2.2) * (opts.shape === 'sprawling' ? 0.62 : opts.shape === 'upright' ? 1.45 : 0.95);
+  const cy = ry * 0.62;
+
+  const wColA = parseColorRGB(opts.woodColor, '#4e3824');
+  const wColB = [clamp(wColA[0] * 1.25, 0, 1), clamp(wColA[1] * 1.22, 0, 1), clamp(wColA[2] * 1.15, 0, 1)] as [number, number, number];
+  const lColA = parseColorRGB(opts.leafColor, '#2f6128');
+  const lColB = parseColorRGB(opts.leafColor2, '#6fa33c');
+
+  // Woody inner stems
+  const stemCount = Math.max(0, Math.min(20, Math.round(opts.stems)));
+  const sPos: number[] = [];
+  const sUvs: number[] = [];
+  const sCols: number[] = [];
+  const sIdx: number[] = [];
+  const sWind: number[] = [];
+  for (let i = 0; i < stemCount; i++) {
+    const a = (i / Math.max(1, stemCount)) * Math.PI * 2 + (hash01(opts.seed, i * 17) - 0.5) * 0.6;
+    const reach = 0.48 + hash01(opts.seed, i * 29) * 0.35;
+    const tx = Math.cos(a) * rx * reach;
+    const tz = Math.sin(a) * rz * reach;
+    const ty = cy + ry * (0.1 + hash01(opts.seed, i * 31) * 0.45);
+    const p0 = new THREE.Vector3(Math.cos(a) * 0.04, 0, Math.sin(a) * 0.04);
+    const p1 = new THREE.Vector3(tx * 0.42, ty * 0.45, tz * 0.42);
+    const p2 = new THREE.Vector3(tx, ty, tz);
+    const r0 = size * 0.048;
+    appendTaperedTube(sPos, sUvs, sCols, sIdx, [p0, p1, p2], [r0, r0 * 0.68, r0 * 0.28], 5, wColA, wColB, sWind);
+    // Single small fork
+    const fa = a + (hash01(opts.seed, i * 41) < 0.5 ? -0.6 : 0.6);
+    const fp2 = new THREE.Vector3(
+      p1.x + Math.cos(fa) * rx * 0.34,
+      p1.y + ry * 0.28,
+      p1.z + Math.sin(fa) * rz * 0.34
+    );
+    appendTaperedTube(sPos, sUvs, sCols, sIdx, [p1, fp2], [r0 * 0.55, r0 * 0.2], 4, wColA, wColB, sWind);
+  }
+  const woodMat =
+    opts.woodMat ||
+    defaultMaterial('ShrubWood', '#ffffff', {
+      vertexColors: true,
+      roughness: 0.9,
+      flatShading: true,
+    });
+  const stemsGeo: GeoSet =
+    sIdx.length > 0
+      ? { ...emptyGeoSet(), meshes: [finalizeVertexColorMesh(sPos, sUvs, sCols, sIdx, woodMat, sWind, 'ShrubStems')] }
+      : emptyGeoSet();
+
+  // Shell points + lumpy foliage blobs
+  const clusterCount = Math.max(1, Math.min(48, Math.round(opts.clusters)));
+  const positions = new Float32Array(clusterCount * 3);
+  const normals = new Float32Array(clusterCount * 3);
+  const rotations = new Float32Array(clusterCount * 3);
+  const scales = new Float32Array(clusterCount * 3);
+  const radii = new Float32Array(clusterCount);
+  const ids = new Int32Array(clusterCount);
+  const shellAttr = new Float32Array(clusterCount);
+
+  const fPos: number[] = [];
+  const fUvs: number[] = [];
+  const fCols: number[] = [];
+  const fIdx: number[] = [];
+  const baseBlob = makeIcosphereMesh(1, 1).meshes[0];
+
+  for (let i = 0; i < clusterCount; i++) {
+    const phi = Math.acos(1 - 2 * ((i + 0.5) / clusterCount));
+    const theta = i * 2.3999632 + (hash01(opts.seed, i * 19 + 3) - 0.5) * 0.45;
+    let ux = Math.sin(phi) * Math.cos(theta);
+    let uy = Math.cos(phi);
+    let uz = Math.sin(phi) * Math.sin(theta);
+    if (opts.shape === 'hedge') {
+      const m = Math.max(Math.abs(ux), Math.abs(uy), Math.abs(uz), 1e-4);
+      ux /= m;
+      uy /= m;
+      uz /= m;
+    }
+    const rFill = Math.cbrt(hash01(opts.seed, i * 37 + 1));
+    const rShell = clamp(opts.shellBias, 0, 1);
+    const rr = rFill + (1 - rFill) * rShell;
+    const px = ux * rx * rr * 0.85;
+    const py = Math.max(0.08 + size * 0.08, cy + uy * ry * rr * 0.78);
+    const pz = uz * rz * rr * 0.85;
+
+    const bRad = Math.max(0.1, size * opts.blobSize * (0.78 + hash01(opts.seed, i * 47) * 0.42));
+    const nDir = new THREE.Vector3(ux, Math.max(0.1, uy + 0.25), uz).normalize();
+    const [erx, ery, erz] = eulerFromDir(nDir.x, nDir.y, nDir.z);
+
+    const spx = px + nDir.x * bRad * 0.92;
+    const spy = Math.max(0.12, py + nDir.y * bRad * 0.78);
+    const spz = pz + nDir.z * bRad * 0.92;
+    positions[i * 3] = spx;
+    positions[i * 3 + 1] = spy;
+    positions[i * 3 + 2] = spz;
+    normals[i * 3] = nDir.x;
+    normals[i * 3 + 1] = nDir.y;
+    normals[i * 3 + 2] = nDir.z;
+    rotations[i * 3] = erx;
+    rotations[i * 3 + 1] = ery;
+    rotations[i * 3 + 2] = erz;
+    scales[i * 3] = 1;
+    scales[i * 3 + 1] = 1;
+    scales[i * 3 + 2] = 1;
+    radii[i] = bRad;
+    ids[i] = i;
+    shellAttr[i] = rr;
+
+    if (baseBlob) {
+      const baseV = fPos.length / 3;
+      const vc = baseBlob.positions.length / 3;
+      for (let v = 0; v < vc; v++) {
+        const vx = baseBlob.positions[v * 3];
+        const vy = baseBlob.positions[v * 3 + 1];
+        const vz = baseBlob.positions[v * 3 + 2];
+        const lump =
+          1 +
+          opts.lump *
+            (fbm3D(px + vx * 1.4, py + vy * 1.4, pz + vz * 1.4, { octaves: 2, seed: opts.seed + i }) - 0.5) *
+            1.6;
+        const wx = px + vx * bRad * lump;
+        const wy = Math.max(0.02, py + vy * bRad * lump * 0.85);
+        const wz = pz + vz * bRad * lump;
+        fPos.push(wx, wy, wz);
+        fUvs.push(baseBlob.uvs ? baseBlob.uvs[v * 2] : 0, baseBlob.uvs ? baseBlob.uvs[v * 2 + 1] : 0);
+        const shade = clamp(((wy / Math.max(0.2, cy + ry)) * 0.72 + (vy * 0.5 + 0.5) * 0.28), 0, 1);
+        fCols.push(
+          lColA[0] + (lColB[0] - lColA[0]) * shade,
+          lColA[1] + (lColB[1] - lColA[1]) * shade,
+          lColA[2] + (lColB[2] - lColA[2]) * shade
+        );
+      }
+      for (let k = 0; k < baseBlob.indices.length; k++) fIdx.push(baseV + baseBlob.indices[k]);
+    }
+  }
+
+  const leafMat =
+    opts.leafMat ||
+    defaultMaterial('ShrubFoliage', '#ffffff', {
+      vertexColors: true,
+      roughness: 0.78,
+      flatShading: true,
+    });
+  const foliageGeo: GeoSet =
+    fIdx.length > 0
+      ? { ...emptyGeoSet(), meshes: [finalizeVertexColorMesh(fPos, fUvs, fCols, fIdx, leafMat, undefined, 'ShrubFoliage')] }
+      : emptyGeoSet();
+  const shellPoints: GeoSet = {
+    ...emptyGeoSet(),
+    points: { positions, normals, rotations, scales, radii, ids, attributes: { shell_factor: shellAttr } },
+  };
+  return {
+    geometry: joinGeoSets([stemsGeo, foliageGeo]),
+    stems: stemsGeo,
+    foliage: foliageGeo,
+    shellPoints,
+  };
+}
+
