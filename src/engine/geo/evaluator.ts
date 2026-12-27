@@ -1,5 +1,12 @@
 import { makeCurveFn, parseCurve, parseGradient, sampleGradient } from '../rampCurve';
 import {
+  addTreeRoots,
+  bendTreeSkeleton,
+  extractTreeBranchPoints,
+  graftTreeSkeletons,
+  pruneTreeSkeleton,
+} from './natureOps';
+import {
   alignEulerToVector,
   fbm3D,
   gradient3D,
@@ -324,6 +331,19 @@ function canopiesFedBy(
         visited.add(n.id);
         canopiesFedBy(sc, n.id, 'out', out, visited);
       }
+    } else if (
+      (n.data.nodeType === 'tree_prune' || n.data.nodeType === 'tree_bend' || n.data.nodeType === 'tree_roots') &&
+      targetPort === 'skeleton'
+    ) {
+      if (!visited.has(n.id)) {
+        visited.add(n.id);
+        canopiesFedBy(sc, n.id, 'skeleton', out, visited);
+      }
+    } else if (n.data.nodeType === 'tree_graft' && (targetPort === 'skeletonA' || targetPort === 'skeletonB')) {
+      if (!visited.has(n.id)) {
+        visited.add(n.id);
+        canopiesFedBy(sc, n.id, 'skeleton', out, visited);
+      }
     } else if (n.data.nodeType === 'geo_group' && n.data.group) {
       const g = n.data.group;
       const inner: HintScope = { nodes: g.nodes, edges: g.edges, path: `${sc.path}${n.id}/`, parent: { scope: sc, node: n } };
@@ -572,6 +592,10 @@ function evaluateNode(
       }
       const optNum = (k: string) =>
         p[k] !== undefined && p[k] !== '' && Number.isFinite(Number(p[k])) ? Number(p[k]) : undefined;
+      const optInNum = (k: string, def: number) =>
+        isConnected(k) || (p[k] !== undefined && p[k] !== '' && Number.isFinite(Number(p[k]))) ? numIn(k, def) : undefined;
+      const optInInt = (k: string, def: number) =>
+        isConnected(k) || (p[k] !== undefined && p[k] !== '' && Number.isFinite(Number(p[k]))) ? intIn(k, def) : undefined;
       const optStr = (k: string) =>
         typeof p[k] === 'string' && p[k] !== '' ? (p[k] as string) : undefined;
       const res = resolvers.buildTreeSkeleton({
@@ -584,15 +608,15 @@ function evaluateNode(
         age: Math.max(0.1, Math.min(1, age)),
         shape: optStr('shape') as any,
         phyllo: optStr('phyllo') as any,
-        gnarl: optNum('gnarl'),
+        gnarl: optInNum('gnarl', 0.12),
         trunkGnarl: optNum('trunkGnarl'),
-        angle: optNum('angle'),
+        angle: optInNum('angle', 50),
         upPull: optNum('upPull'),
         taper: optNum('taper'),
         flare: optNum('flare'),
-        branchCount: optNum('branchCount'),
+        branchCount: optInInt('branchCount', 8),
         lenRatio: optNum('lenRatio'),
-        droop: optNum('droop'),
+        droop: optInNum('droop', 0),
         trunks: optNum('trunks'),
         roots: optNum('roots'),
         classic: p.classic,
@@ -613,6 +637,10 @@ function evaluateNode(
       }
       const optNum = (k: string) =>
         p[k] !== undefined && p[k] !== '' && Number.isFinite(Number(p[k])) ? Number(p[k]) : undefined;
+      const optInNum = (k: string, def: number) =>
+        isConnected(k) || (p[k] !== undefined && p[k] !== '' && Number.isFinite(Number(p[k]))) ? numIn(k, def) : undefined;
+      const optInInt = (k: string, def: number) =>
+        isConnected(k) || (p[k] !== undefined && p[k] !== '' && Number.isFinite(Number(p[k]))) ? intIn(k, def) : undefined;
       return {
         geometry: resolvers.buildTreeBark(skel, {
           lod,
@@ -623,10 +651,10 @@ function evaluateNode(
           segs: optNum('segs'),
           barkU: optNum('barkU'),
           barkV: optNum('barkV'),
-          flutes: optNum('flutes'),
+          flutes: optInInt('flutes', 0),
           fluteDepth: optNum('fluteDepth'),
           buttress: optNum('buttress'),
-          twist: optNum('twist'),
+          twist: optInNum('twist', 0),
         }),
       };
     }
@@ -644,6 +672,8 @@ function evaluateNode(
       }
       const optNum = (k: string) =>
         p[k] !== undefined && p[k] !== '' && Number.isFinite(Number(p[k])) ? Number(p[k]) : undefined;
+      const optInNum = (k: string, def: number) =>
+        isConnected(k) || (p[k] !== undefined && p[k] !== '' && Number.isFinite(Number(p[k]))) ? numIn(k, def) : undefined;
       const optStr = (k: string) =>
         typeof p[k] === 'string' && p[k] !== '' ? (p[k] as string) : undefined;
       return {
@@ -657,18 +687,98 @@ function evaluateNode(
           blobs: optNum('blobs'),
           blobSize: optNum('blobSize'),
           blobLump: optNum('blobLump'),
-          leafDensity: optNum('leafDensity'),
+          leafDensity: optInNum('leafDensity', 1.6),
           leafCount: optNum('leafCount'),
           leafVar: optNum('leafVar'),
           leafAngle: optNum('leafAngle'),
-          snow: optNum('snow'),
-          fruit: optNum('fruit'),
+          snow: optInNum('snow', 0),
+          fruit: optInNum('fruit', 0),
           fruitKind: optStr('fruitKind') as any,
           fruitColor: optStr('fruitColor'),
           season: optStr('season') as any,
           material: mat,
         }),
       };
+    }
+
+    case 'tree_prune': {
+      const skel = getInput('skeleton');
+      if (!isGeoSkeletonValue(skel)) return { skeleton: null, curves: emptyGeoSet() };
+      const out = pruneTreeSkeleton(skel, {
+        chance: numIn('chance', 0.25),
+        trim: numIn('trim', 0),
+        minHeight: numIn('minHeight', 0),
+        maxHeight: numIn('maxHeight', 99),
+        minLevel: Number(p.minLevel ?? 1),
+        maxLevel: Number(p.maxLevel ?? 3),
+        keepStubs: p.keepStubs !== false,
+        stubFrac: Number(p.stubFrac ?? 0.25),
+        seed: intIn('seed', 1) + globalSeed,
+      });
+      return { skeleton: out, curves: out.curves };
+    }
+
+    case 'tree_bend': {
+      const skel = getInput('skeleton');
+      if (!isGeoSkeletonValue(skel)) return { skeleton: null, curves: emptyGeoSet() };
+      const out = bendTreeSkeleton(skel, {
+        wind: numIn('wind', 0.35),
+        windAngle: numIn('windAngle', 0),
+        gravity: numIn('gravity', 0),
+        twist: numIn('twist', 0),
+        gnarl: numIn('gnarl', 0),
+        minLevel: Number(p.minLevel ?? 0),
+        exponent: Number(p.exponent ?? 1.5),
+        seed: intIn('seed', 1) + globalSeed,
+      });
+      return { skeleton: out, curves: out.curves };
+    }
+
+    case 'tree_roots': {
+      const skel = getInput('skeleton');
+      if (!isGeoSkeletonValue(skel)) return { skeleton: null, curves: emptyGeoSet() };
+      const surf = isConnected('surface') ? asGeoSet(getInput('surface')) : null;
+      const out = addTreeRoots(skel, surf, {
+        count: intIn('count', 5),
+        length: numIn('length', 1.6),
+        thickness: numIn('thickness', 0.55),
+        arch: Number(p.arch ?? 0.45),
+        gnarl: Number(p.gnarl ?? 0.35),
+        bury: Number(p.bury ?? 0.12),
+        subRoots: Number(p.subRoots ?? 1),
+        replace: Boolean(p.replace),
+        seed: intIn('seed', 1) + globalSeed,
+      });
+      return { skeleton: out, curves: out.curves };
+    }
+
+    case 'tree_branch_points': {
+      const skel = getInput('skeleton');
+      if (!isGeoSkeletonValue(skel)) return { points: emptyGeoSet() };
+      const pts = extractTreeBranchPoints(skel, {
+        mode: (p.mode || 'tips') as 'tips' | 'along' | 'joints' | 'crown',
+        minLevel: Number(p.minLevel ?? 1),
+        maxLevel: Number(p.maxLevel ?? 3),
+        density: numIn('density', 1),
+        offsetAlong: numIn('offsetAlong', 1),
+        scaleMul: numIn('scaleMul', 1),
+        seed: intIn('seed', 1) + globalSeed,
+      });
+      return { points: pts };
+    }
+
+    case 'tree_graft': {
+      const rawA = getInput('skeletonA');
+      const rawB = getInput('skeletonB');
+      const skelA = isGeoSkeletonValue(rawA) ? rawA : null;
+      const skelB = isGeoSkeletonValue(rawB) ? rawB : null;
+      const out = graftTreeSkeletons(skelA, skelB, {
+        offset: vecIn('offset', [0, 0, 0]),
+        scale: numIn('scale', 1),
+        rotY: numIn('rotY', 0),
+        asBranches: Boolean(p.asBranches),
+      });
+      return { skeleton: out, curves: out ? out.curves : emptyGeoSet() };
     }
 
     case 'rock_shape': {

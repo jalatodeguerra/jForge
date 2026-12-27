@@ -29,6 +29,77 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
   'Modular Tree': () => buildModularTreeGraph({ preset: 'Oak', style: 'lowpoly', seed: 1 }),
   'Textured Tree': () => buildModularTreeGraph({ preset: 'Oak', style: 'lowpoly', seed: 1, withProceduralBark: true }),
   'Custom Leaf Tree': () => buildCustomLeafTreeGraph({ preset: 'Oak', style: 'cards', seed: 1 }),
+  'Wind-Swept Ancient Tree': () => {
+    const gi = createGeoNode('group_input', { x: -460, y: 120 }, { id: 'gi' });
+    const skel = createGeoNode('tree_skeleton', { x: -200, y: 120 }, {
+      id: 'skel',
+      params: { preset: 'Oak', levels: 2, trunkLen: 3.6, trunkRad: 0.24, age: 1, seed: 7 },
+    });
+    const bend = createGeoNode('tree_bend', { x: 80, y: 120 }, {
+      id: 'bend',
+      params: { wind: 0.55, windAngle: 20, gravity: 0.08, twist: 18, gnarl: 0.14, minLevel: 0, exponent: 1.5, seed: 7 },
+    });
+    const prune = createGeoNode('tree_prune', { x: 340, y: 120 }, {
+      id: 'prune',
+      params: { chance: 0.28, trim: 0.08, minHeight: 0, maxHeight: 99, minLevel: 1, maxLevel: 3, keepStubs: true, stubFrac: 0.28, seed: 11 },
+    });
+    const roots = createGeoNode('tree_roots', { x: 600, y: 120 }, {
+      id: 'roots',
+      params: { count: 5, length: 1.8, thickness: 0.6, arch: 0.55, gnarl: 0.4, bury: 0.12, subRoots: 1, replace: true, seed: 7 },
+    });
+    const bark = createGeoNode('tree_bark', { x: 900, y: -120 }, {
+      id: 'bark',
+      params: { barkStyle: 'dark', barkTint: '', flutes: 4, fluteDepth: 0.16, twist: 25 },
+    });
+    const canopy = createGeoNode('tree_canopy', { x: 900, y: 120 }, {
+      id: 'canopy',
+      params: { style: 'lowpoly', leafSize: 0.65, leafColor: '#4e7d34', leafColor2: '#7a9e3e' },
+    });
+    const bpts = createGeoNode('tree_branch_points', { x: 900, y: 380 }, {
+      id: 'bpts',
+      params: { mode: 'tips', minLevel: 2, maxLevel: 3, density: 0.45, offsetAlong: 1, scaleMul: 1.4, seed: 13 },
+    });
+    const berry = createGeoNode('mesh_icosphere', { x: 900, y: 600 }, {
+      id: 'berry',
+      params: { radius: 0.08, subdivisions: 1 },
+    });
+    const bmat = createGeoNode('set_material', { x: 1140, y: 600 }, {
+      id: 'bmat',
+      params: { color: '#d98a3b', roughness: 0.55, metalness: 0 },
+    });
+    const inst = createGeoNode('instance_on_points', { x: 1180, y: 380 }, {
+      id: 'inst',
+      params: { alignToNormal: true, scale: 1 },
+    });
+    const join = createGeoNode('join_geometry', { x: 1460, y: 120 }, { id: 'join' });
+    const out = createGeoNode('group_output', { x: 1700, y: 120 }, { id: 'out' });
+    return {
+      exposedInputs: [
+        { id: 'wind', label: 'Wind Bend', type: 'float', default: 0.55, min: 0, max: 1.5, step: 0.05 },
+        { id: 'prune', label: 'Prune Chance', type: 'float', default: 0.28, min: 0, max: 0.85, step: 0.02 },
+        { id: 'roots', label: 'Root Count', type: 'int', default: 5, min: 0, max: 12, step: 1 },
+      ],
+      nodes: [gi, skel, bend, prune, roots, bark, canopy, bpts, berry, bmat, inst, join, out],
+      edges: [
+        edge('gi', 'wind', 'bend', 'wind'),
+        edge('gi', 'prune', 'prune', 'chance'),
+        edge('gi', 'roots', 'roots', 'count'),
+        edge('skel', 'skeleton', 'bend', 'skeleton'),
+        edge('bend', 'skeleton', 'prune', 'skeleton'),
+        edge('prune', 'skeleton', 'roots', 'skeleton'),
+        edge('roots', 'skeleton', 'bark', 'skeleton'),
+        edge('roots', 'skeleton', 'canopy', 'skeleton'),
+        edge('roots', 'skeleton', 'bpts', 'skeleton'),
+        edge('berry', 'geometry', 'bmat', 'geometry'),
+        edge('bpts', 'points', 'inst', 'points'),
+        edge('bmat', 'geometry', 'inst', 'instance'),
+        edge('bark', 'geometry', 'join', 'geometry'),
+        edge('canopy', 'geometry', 'join', 'geometry'),
+        edge('inst', 'geometry', 'join', 'geometry'),
+        edge('join', 'geometry', 'out', 'geometry'),
+      ],
+    };
+  },
   'Modular Rock': () => buildModularRockGraph({ preset: 'Boulder', style: 'lowpoly', seed: 3, withProceduralTex: true }),
   'Modular Bush': () => buildModularBushGraph({ preset: 'Rounded', style: 'lowpoly', seed: 2 }),
   'Modular Grass': () => buildModularGrassGraph({ preset: 'Meadow', style: 'lowpoly', seed: 5 }),
