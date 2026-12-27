@@ -10,7 +10,8 @@ export type GeoSocketType =
   | 'vector'
   | 'color'
   | 'material'
-  | 'texture';
+  | 'texture'
+  | 'any';
 
 export const SOCKET_COLORS: Record<GeoSocketType, string> = {
   geometry: '#00D6A3',
@@ -23,6 +24,7 @@ export const SOCKET_COLORS: Record<GeoSocketType, string> = {
   color: '#E8C84A',
   material: '#EB7A70',
   texture: '#F59E42',
+  any: '#CBD5E1',
 };
 
 export type Vec3 = [number, number, number];

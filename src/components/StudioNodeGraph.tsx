@@ -57,6 +57,7 @@ import {
   type GeoGroupOutputPort,
   type GeoNodeCategory,
   type GeoPinnedParam,
+  type GeoPortDef,
   type GeoSocketType,
 } from '../engine/geo';
 import {
@@ -148,13 +149,166 @@ function wouldCreateCycle(edges: Edge[], source: string, target: string): boolea
   return false;
 }
 
+let nodeClipboard: { nodes: GeoGraphNode[]; edges: GeoGraphEdge[] } | null = null;
+let pasteCount = 0;
+
+const isBoundaryNodeType = (t: string) =>
+  t === 'group_output' || t === 'subgraph_in' || t === 'subgraph_out';
+const isSingletonBoundaryType = (t: string) =>
+  isBoundaryNodeType(t) || t === 'group_input';
+
+function deepClone<T>(val: T): T {
+  return JSON.parse(JSON.stringify(val));
+}
+
+function resolveRerouteSocketType(
+  nodeId: string,
+  byId: Map<string, GeoFlowNode>,
+  edges: Edge[],
+  exposedInputs: GeoExposedInput[],
+  dir: 'both' | 'upstream' | 'downstream' = 'both',
+  visited = new Set<string>()
+): GeoSocketType {
+  if (visited.has(nodeId)) return 'any';
+  visited.add(nodeId);
+  if (dir !== 'downstream') {
+    const inEdge = edges.find((e) => e.target === nodeId);
+    if (inEdge) {
+      const sn = byId.get(inEdge.source);
+      if (sn) {
+        if (sn.data.nodeType === 'reroute') {
+          const t = resolveRerouteSocketType(sn.id, byId, edges, exposedInputs, 'upstream', visited);
+          if (t !== 'any') return t;
+        } else if (sn.data.nodeType === 'group_input') {
+          const inp = exposedInputs.find((x) => x.id === inEdge.sourceHandle);
+          if (inp) return inp.type;
+        } else {
+          const def = getGeoNodeDef(sn.data);
+          const port = def?.outputs.find((o) => o.id === inEdge.sourceHandle) || def?.outputs[0];
+          if (port && port.type !== 'any') return port.type;
+        }
+      }
+    }
+  }
+  if (dir !== 'upstream') {
+    for (const outEdge of edges) {
+      if (outEdge.source !== nodeId) continue;
+      const tn = byId.get(outEdge.target);
+      if (!tn) continue;
+      if (tn.data.nodeType === 'reroute') {
+        const t = resolveRerouteSocketType(tn.id, byId, edges, exposedInputs, 'downstream', visited);
+        if (t !== 'any') return t;
+      } else {
+        const def = getGeoNodeDef(tn.data);
+        const port = def?.inputs.find((i) => i.id === outEdge.targetHandle) || def?.inputs[0];
+        if (port && port.type !== 'any') return port.type;
+      }
+    }
+  }
+  return 'any';
+}
+
+interface SpliceCandidate {
+  edge: Edge;
+  inPort: GeoPortDef;
+  outPort: GeoPortDef;
+  dist: number;
+}
+
+function getEdgePortType(
+  node: GeoFlowNode,
+  handleId: string | null | undefined,
+  dir: 'source' | 'target',
+  byId: Map<string, GeoFlowNode>,
+  allEdges: Edge[],
+  exposed: GeoExposedInput[]
+): GeoSocketType | null {
+  if (node.data.nodeType === 'reroute') {
+    return resolveRerouteSocketType(
+      node.id,
+      byId,
+      allEdges,
+      exposed,
+      dir === 'source' ? 'upstream' : 'downstream'
+    );
+  }
+  if (node.data.nodeType === 'group_input' && dir === 'source') {
+    const inp = exposed.find((x) => x.id === handleId);
+    return (inp?.type || 'float') as GeoSocketType;
+  }
+  const def = getGeoNodeDef(node.data);
+  if (!def) return null;
+  const list = dir === 'source' ? def.outputs : def.inputs;
+  const port = list.find((p) => p.id === handleId) || list[0];
+  return port ? port.type : null;
+}
+
+function findSpliceCandidate(
+  node: GeoFlowNode,
+  flowCenter: { x: number; y: number },
+  allNodes: GeoFlowNode[],
+  allEdges: Edge[],
+  exposed: GeoExposedInput[]
+): SpliceCandidate | null {
+  if (isSingletonBoundaryType(node.data.nodeType)) return null;
+  const def = getGeoNodeDef(node.data);
+  if (!def || def.inputs.length === 0 || def.outputs.length === 0) return null;
+  const byId = new Map(allNodes.map((n) => [n.id, n]));
+  let best: SpliceCandidate | null = null;
+  for (const e of allEdges) {
+    if (e.source === node.id || e.target === node.id) continue;
+    const srcNode = byId.get(e.source);
+    const dstNode = byId.get(e.target);
+    if (!srcNode || !dstNode) continue;
+    const srcType = getEdgePortType(srcNode, e.sourceHandle, 'source', byId, allEdges, exposed);
+    const dstType = getEdgePortType(dstNode, e.targetHandle, 'target', byId, allEdges, exposed);
+    if (!srcType || !dstType) continue;
+    const inPort =
+      def.inputs.find((p) => p.type === srcType) ||
+      def.inputs.find((p) => areSocketTypesCompatible(srcType, p.type));
+    const outPort =
+      def.outputs.find((p) => p.type === dstType) ||
+      def.outputs.find((p) => areSocketTypesCompatible(p.type, dstType));
+    if (!inPort || !outPort) continue;
+    const sw = srcNode.measured?.width ?? (srcNode.data.nodeType === 'reroute' ? 22 : 200);
+    const sh = srcNode.measured?.height ?? (srcNode.data.nodeType === 'reroute' ? 22 : 90);
+    const dh = dstNode.measured?.height ?? (dstNode.data.nodeType === 'reroute' ? 22 : 90);
+    const sx = srcNode.position.x + sw;
+    const sy = srcNode.position.y + sh * 0.5;
+    const tx = dstNode.position.x;
+    const ty = dstNode.position.y + dh * 0.5;
+    const dx = Math.max(40, Math.abs(tx - sx) * 0.5);
+    const c1x = sx + dx;
+    const c1y = sy;
+    const c2x = tx - dx;
+    const c2y = ty;
+    let minDist = Infinity;
+    const steps = 16;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const mt = 1 - t;
+      const bx = mt * mt * mt * sx + 3 * mt * mt * t * c1x + 3 * mt * t * t * c2x + t * t * t * tx;
+      const by = mt * mt * mt * sy + 3 * mt * mt * t * c1y + 3 * mt * t * t * c2y + t * t * t * ty;
+      const d = Math.hypot(bx - flowCenter.x, by - flowCenter.y);
+      if (d < minDist) minDist = d;
+    }
+    if (minDist < 38 && (!best || minDist < best.dist)) {
+      best = { edge: e, inPort, outPort, dist: minDist };
+    }
+  }
+  return best;
+}
+
 function styleEdges(rawEdges: Edge[], nodes: GeoFlowNode[], exposedInputs: GeoExposedInput[]): Edge[] {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   return rawEdges.map((e) => {
     const sn = byId.get(e.source);
     let color = '#8b949e';
     if (sn) {
-      if (sn.data.nodeType === 'group_input') {
+      if (sn.data.nodeType === 'reroute') {
+        const st = resolveRerouteSocketType(sn.id, byId, rawEdges, exposedInputs);
+        color = SOCKET_COLORS[st] || color;
+      } else if (sn.data.nodeType === 'group_input') {
         const inp = exposedInputs.find((x) => x.id === e.sourceHandle);
         if (inp) color = SOCKET_COLORS[inp.type] || color;
       } else {
@@ -359,7 +513,8 @@ const StudioNodeGraphInner: React.FC = () => {
   const [addMenuCat, setAddMenuCat] = useState<GeoNodeCategory | 'Groups' | null>(null);
   const [addMenuSubCat, setAddMenuSubCat] = useState<string | null>(null);
   const [addFocusIdx, setAddFocusIdx] = useState(0);
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; nodeId: string } | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; nodeId: string; nodeIds: string[] } | null>(null);
+  const [spliceEdgeId, setSpliceEdgeId] = useState<string | null>(null);
 
   const nodesRef = useRef<GeoFlowNode[]>(nodes);
   const edgesRef = useRef<Edge[]>(edges);
@@ -988,17 +1143,10 @@ const StudioNodeGraphInner: React.FC = () => {
 
   const getPortType = useCallback(
     (nodeId: string, handleId: string | null | undefined, dir: 'source' | 'target'): GeoSocketType | null => {
-      const node = nodesRef.current.find((n) => n.id === nodeId);
+      const byId = new Map(nodesRef.current.map((n) => [n.id, n]));
+      const node = byId.get(nodeId);
       if (!node) return null;
-      if (node.data.nodeType === 'group_input' && dir === 'source') {
-        const inp = exposedRef.current.find((x) => x.id === handleId);
-        return (inp?.type || 'float') as GeoSocketType;
-      }
-      const def = getGeoNodeDef(node.data);
-      if (!def) return null;
-      const list = dir === 'source' ? def.outputs : def.inputs;
-      const port = list.find((p) => p.id === handleId) || list[0];
-      return port ? port.type : null;
+      return getEdgePortType(node, handleId, dir, byId, edgesRef.current, exposedRef.current);
     },
     []
   );
@@ -1536,60 +1684,313 @@ const StudioNodeGraphInner: React.FC = () => {
     [commitGraph, selectedGeoNodeId, setSelectedGeoNodeId]
   );
 
-  const handleDuplicateNode = useCallback(
-    (nodeId: string) => {
-      const orig = nodesRef.current.find((n) => n.id === nodeId);
-      if (
-        !orig ||
-        orig.data.nodeType === 'group_output' ||
-        orig.data.nodeType === 'subgraph_in' ||
-        orig.data.nodeType === 'subgraph_out'
-      ) {
-        return;
-      }
-      const dup = createGeoNode(
-        orig.data.nodeType,
-        { x: orig.position.x + 36, y: orig.position.y + 36 },
-        {
-          label: orig.data.label,
-          params: JSON.parse(JSON.stringify(orig.data.params || {})),
-          group: orig.data.group ? JSON.parse(JSON.stringify(orig.data.group)) : undefined,
-        }
+  const duplicateNodeIds = useCallback(
+    (ids: string[]) => {
+      const idSet = new Set(ids);
+      const origs = nodesRef.current.filter(
+        (n) => idSet.has(n.id) && !isSingletonBoundaryType(n.data.nodeType)
       );
-      const fn: GeoFlowNode = {
-        id: dup.id,
-        type: 'geoNode',
-        position: dup.position,
-        data: { ...dup.data },
-        selected: true,
-      };
-      setSelectedGeoNodeId(fn.id);
-      commitGraph([...nodesRef.current.map((n) => ({ ...n, selected: false })), fn], edgesRef.current);
+      if (origs.length === 0) return;
+      const idMap = new Map<string, string>();
+      const created: GeoFlowNode[] = origs.map((orig) => {
+        const dup = createGeoNode(
+          orig.data.nodeType,
+          { x: orig.position.x + 40, y: orig.position.y + 40 },
+          {
+            label: orig.data.label,
+            params: deepClone(orig.data.params || {}),
+            group: orig.data.group ? deepClone(orig.data.group) : undefined,
+          }
+        );
+        idMap.set(orig.id, dup.id);
+        return {
+          id: dup.id,
+          type: 'geoNode',
+          position: dup.position,
+          data: {
+            ...dup.data,
+            ...(orig.data.muted ? { muted: true } : {}),
+          },
+          selected: true,
+        };
+      });
+      const ts = Date.now().toString(36);
+      const clonedEdges: Edge[] = edgesRef.current
+        .filter((e) => idMap.has(e.source) && idMap.has(e.target))
+        .map((e, idx) => ({
+          id: `ge_dup_${ts}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+          source: idMap.get(e.source)!,
+          sourceHandle: e.sourceHandle ?? null,
+          target: idMap.get(e.target)!,
+          targetHandle: e.targetHandle ?? null,
+        }));
+      setSelectedGeoNodeId(created[0].id);
+      commitGraph(
+        [...nodesRef.current.map((n) => ({ ...n, selected: false })), ...created],
+        [...edgesRef.current, ...clonedEdges]
+      );
       setCtxMenu(null);
     },
     [commitGraph, setSelectedGeoNodeId]
   );
 
-  const handleDeleteNode = useCallback(
-    (nodeId: string) => {
-      const target = nodesRef.current.find((n) => n.id === nodeId);
-      if (
-        !target ||
-        target.data.nodeType === 'group_output' ||
-        target.data.nodeType === 'subgraph_in' ||
-        target.data.nodeType === 'subgraph_out'
-      ) {
-        return;
-      }
-      const nextNodes = nodesRef.current.filter((n) => n.id !== nodeId);
-      const nextEdges = edgesRef.current.filter((e) => e.source !== nodeId && e.target !== nodeId);
-      if (selectedGeoNodeId === nodeId) setSelectedGeoNodeId(null);
-      if (getGeoPreviewNodeId() === nodeId) setGeoPreviewNodeId(null);
+  const handleDuplicateNode = useCallback(
+    (nodeId: string) => duplicateNodeIds([nodeId]),
+    [duplicateNodeIds]
+  );
+
+  const handleDeleteNodes = useCallback(
+    (ids: string[]) => {
+      const idSet = new Set(ids);
+      const removeIds = new Set(
+        nodesRef.current
+          .filter((n) => idSet.has(n.id) && !isBoundaryNodeType(n.data.nodeType))
+          .map((n) => n.id)
+      );
+      if (removeIds.size === 0) return;
+      const nextNodes = nodesRef.current.filter((n) => !removeIds.has(n.id));
+      const nextEdges = edgesRef.current.filter(
+        (e) => !removeIds.has(e.source) && !removeIds.has(e.target)
+      );
+      if (selectedGeoNodeId && removeIds.has(selectedGeoNodeId)) setSelectedGeoNodeId(null);
+      const curPreview = getGeoPreviewNodeId();
+      if (curPreview && removeIds.has(curPreview)) setGeoPreviewNodeId(null);
       commitGraph(nextNodes, nextEdges);
       setCtxMenu(null);
     },
     [commitGraph, selectedGeoNodeId, setSelectedGeoNodeId]
   );
+
+  const handleDeleteNode = useCallback(
+    (nodeId: string) => handleDeleteNodes([nodeId]),
+    [handleDeleteNodes]
+  );
+
+  const handleToggleMuteNodes = useCallback(
+    (ids: string[]) => {
+      const idSet = new Set(ids);
+      const mutable = nodesRef.current.filter(
+        (n) => idSet.has(n.id) && !isSingletonBoundaryType(n.data.nodeType)
+      );
+      if (mutable.length === 0) return;
+      const muteAll = mutable.some((n) => !n.data.muted);
+      const mutableSet = new Set(mutable.map((n) => n.id));
+      const nextNodes = nodesRef.current.map((n) => {
+        if (!mutableSet.has(n.id)) return n;
+        if (muteAll) return { ...n, data: { ...n.data, muted: true } };
+        const { muted: _m, ...rest } = n.data;
+        void _m;
+        return { ...n, data: rest };
+      });
+      commitGraph(nextNodes, edgesRef.current);
+      setCtxMenu(null);
+    },
+    [commitGraph]
+  );
+
+  const handleDissolveReroute = useCallback(
+    (nodeId: string) => {
+      const target = nodesRef.current.find((n) => n.id === nodeId);
+      if (!target || target.data.nodeType !== 'reroute') return;
+      const inEdge = edgesRef.current.find((e) => e.target === nodeId);
+      const outEdges = edgesRef.current.filter((e) => e.source === nodeId);
+      const nextNodes = nodesRef.current.filter((n) => n.id !== nodeId);
+      let nextEdges = edgesRef.current.filter((e) => e.source !== nodeId && e.target !== nodeId);
+      if (inEdge) {
+        const ts = Date.now().toString(36);
+        for (let i = 0; i < outEdges.length; i++) {
+          const oe = outEdges[i];
+          const exists = nextEdges.some(
+            (e) =>
+              e.source === inEdge.source &&
+              (e.sourceHandle ?? null) === (inEdge.sourceHandle ?? null) &&
+              e.target === oe.target &&
+              (e.targetHandle ?? null) === (oe.targetHandle ?? null)
+          );
+          if (!exists && inEdge.source !== oe.target) {
+            nextEdges = [
+              ...nextEdges,
+              {
+                id: `ge_dis_${ts}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+                source: inEdge.source,
+                sourceHandle: inEdge.sourceHandle ?? null,
+                target: oe.target,
+                targetHandle: oe.targetHandle ?? null,
+              },
+            ];
+          }
+        }
+      }
+      if (selectedGeoNodeId === nodeId) setSelectedGeoNodeId(null);
+      commitGraph(nextNodes, nextEdges);
+      setCtxMenu(null);
+    },
+    [commitGraph, selectedGeoNodeId, setSelectedGeoNodeId]
+  );
+
+  const applySplice = useCallback(
+    (node: GeoFlowNode, candidate: SpliceCandidate, nextNodes: GeoFlowNode[], curEdges: Edge[]) => {
+      const e = candidate.edge;
+      const ts = Date.now().toString(36);
+      const splicedEdges: Edge[] = [
+        ...curEdges.filter((x) => x.id !== e.id),
+        {
+          id: `ge_sp_${ts}_a`,
+          source: e.source,
+          sourceHandle: e.sourceHandle ?? null,
+          target: node.id,
+          targetHandle: candidate.inPort.id,
+        },
+        {
+          id: `ge_sp_${ts}_b`,
+          source: node.id,
+          sourceHandle: candidate.outPort.id,
+          target: e.target,
+          targetHandle: e.targetHandle ?? null,
+        },
+      ];
+      const def = getGeoNodeDef(node.data);
+      commitGraph(nextNodes, splicedEdges);
+      showInfo(`Spliced ${node.data.label || def?.label || node.data.nodeType} into wire`, 1400);
+    },
+    [commitGraph]
+  );
+
+  // Ctrl/Cmd+C (Copy), Ctrl/Cmd+V (Paste), Ctrl/Cmd+D (Duplicate)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (k !== 'c' && k !== 'v' && k !== 'd') return;
+      const t = e.target as HTMLElement | null;
+      if (
+        t &&
+        (t.tagName === 'INPUT' ||
+          t.tagName === 'TEXTAREA' ||
+          t.tagName === 'SELECT' ||
+          t.isContentEditable)
+      ) {
+        return;
+      }
+      if (document.querySelector('[aria-modal="true"]')) return;
+      if (k === 'c') {
+        if (window.getSelection()?.toString()) return;
+        let sel = nodesRef.current.filter(
+          (n) => n.selected && !isSingletonBoundaryType(n.data.nodeType)
+        );
+        if (sel.length === 0 && selectedGeoNodeId) {
+          sel = nodesRef.current.filter(
+            (n) => n.id === selectedGeoNodeId && !isSingletonBoundaryType(n.data.nodeType)
+          );
+        }
+        if (sel.length === 0) return;
+        e.preventDefault();
+        const selIds = new Set(sel.map((n) => n.id));
+        const copiedNodes = toGraphNodes(sel);
+        const copiedEdges = toGraphEdges(
+          edgesRef.current.filter((edg) => selIds.has(edg.source) && selIds.has(edg.target))
+        );
+        nodeClipboard = { nodes: copiedNodes, edges: copiedEdges };
+        pasteCount = 0;
+        showInfo(`Copied ${copiedNodes.length} node${copiedNodes.length === 1 ? '' : 's'}`, 1400);
+      } else if (k === 'v') {
+        if (!nodeClipboard || nodeClipboard.nodes.length === 0) return;
+        const ancestorIds = new Set(groupEditStackRef.current.map((f) => f.group.id));
+        const valid = nodeClipboard.nodes.filter((n) => {
+          if (n.data.nodeType === 'geo_group' && n.data.group && ancestorIds.has(n.data.group.id)) {
+            return false;
+          }
+          if (n.data.nodeType === 'jforge_asset') {
+            const aid = String(n.data.params?.assetId || '');
+            if (aid && assetReaches(aid, ed.id)) return false;
+          }
+          return true;
+        });
+        if (valid.length === 0) {
+          showInfo('Copied nodes cannot be pasted here.', 1800);
+          return;
+        }
+        e.preventDefault();
+        const minX = Math.min(...valid.map((n) => n.position.x));
+        const minY = Math.min(...valid.map((n) => n.position.y));
+        const maxX = Math.max(...valid.map((n) => n.position.x));
+        const maxY = Math.max(...valid.map((n) => n.position.y));
+        const cx = (minX + maxX) * 0.5;
+        const cy = (minY + maxY) * 0.5;
+        const rect = wrapRef.current?.getBoundingClientRect();
+        const ptr = pointerRef.current;
+        const ptrInside =
+          rect &&
+          ptr &&
+          ptr.x >= rect.left &&
+          ptr.x <= rect.right &&
+          ptr.y >= rect.top &&
+          ptr.y <= rect.bottom;
+        let dx = (pasteCount + 1) * 40;
+        let dy = (pasteCount + 1) * 40;
+        if (ptrInside && ptr) {
+          const flowPtr = rf.screenToFlowPosition({ x: ptr.x, y: ptr.y });
+          dx = flowPtr.x - cx + pasteCount * 16;
+          dy = flowPtr.y - cy + pasteCount * 16;
+        }
+        pasteCount++;
+        const idMap = new Map<string, string>();
+        const pastedNodes: GeoFlowNode[] = valid.map((orig) => {
+          const created = createGeoNode(
+            orig.data.nodeType,
+            { x: orig.position.x + dx, y: orig.position.y + dy },
+            {
+              label: orig.data.label,
+              params: deepClone(orig.data.params || {}),
+              group: orig.data.group ? deepClone(orig.data.group) : undefined,
+            }
+          );
+          idMap.set(orig.id, created.id);
+          return {
+            id: created.id,
+            type: 'geoNode',
+            position: created.position,
+            data: {
+              ...created.data,
+              ...(orig.data.muted ? { muted: true } : {}),
+            },
+            selected: true,
+          };
+        });
+        const ts = Date.now().toString(36);
+        const pastedEdges: Edge[] = nodeClipboard.edges
+          .filter((edg) => idMap.has(edg.source) && idMap.has(edg.target))
+          .map((edg, idx) => ({
+            id: `ge_pst_${ts}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+            source: idMap.get(edg.source)!,
+            sourceHandle: edg.sourceHandle ?? null,
+            target: idMap.get(edg.target)!,
+            targetHandle: edg.targetHandle ?? null,
+          }));
+        setSelectedGeoNodeId(pastedNodes[0].id);
+        commitGraph(
+          [...nodesRef.current.map((n) => ({ ...n, selected: false })), ...pastedNodes],
+          [...edgesRef.current, ...pastedEdges]
+        );
+        showInfo(`Pasted ${pastedNodes.length} node${pastedNodes.length === 1 ? '' : 's'}`, 1400);
+      } else if (k === 'd') {
+        let ids = nodesRef.current
+          .filter((n) => n.selected && !isSingletonBoundaryType(n.data.nodeType))
+          .map((n) => n.id);
+        if (ids.length === 0 && selectedGeoNodeId) {
+          const single = nodesRef.current.find(
+            (n) => n.id === selectedGeoNodeId && !isSingletonBoundaryType(n.data.nodeType)
+          );
+          if (single) ids = [single.id];
+        }
+        if (ids.length === 0) return;
+        e.preventDefault();
+        duplicateNodeIds(ids);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [commitGraph, duplicateNodeIds, rf, selectedGeoNodeId, setSelectedGeoNodeId]);
 
   // Hydrate eval stats, errors, thumbnails, preview state onto nodes without disturbing positions
   void version;
@@ -1597,6 +1998,7 @@ const StudioNodeGraphInner: React.FC = () => {
   const activePreviewId = P.mode === 'nodes' ? getGeoPreviewNodeId() : null;
 
   const displayNodes = useMemo(() => {
+    const byId = new Map(nodes.map((n) => [n.id, n]));
     const incomingByNode = new Map<string, Set<string>>();
     for (const e of edges) {
       if (!e.targetHandle) continue;
@@ -1617,9 +2019,19 @@ const StudioNodeGraphInner: React.FC = () => {
         isPreviewed: activePreviewId === n.id,
         connectedInputs: [...(incomingByNode.get(n.id) || [])],
         exposedInputs,
+        ...(n.data.nodeType === 'reroute'
+          ? { rerouteSocketType: resolveRerouteSocketType(n.id, byId, edges, exposedInputs) }
+          : {}),
       },
     }));
   }, [nodes, edges, evalRes, activePreviewId, exposedInputs]);
+
+  const displayEdges = useMemo(() => {
+    if (!spliceEdgeId) return edges;
+    return edges.map((e) =>
+      e.id === spliceEdgeId ? { ...e, className: 'geo-edge-splice-target' } : e
+    );
+  }, [edges, spliceEdgeId]);
 
   const filteredAddNodes = useMemo(() => {
     const q = addSearch.trim().toLowerCase();
@@ -2063,6 +2475,7 @@ const StudioNodeGraphInner: React.FC = () => {
           if (!grpId && !assetId && !nodeType) return;
           e.preventDefault();
           const flowPos = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+          let fn: GeoFlowNode | null = null;
           if (grpId) {
             if (groupEditStackRef.current.some((f) => f.group.id === grpId)) {
               showInfo('Cannot nest a group inside itself.', 2200);
@@ -2071,15 +2484,13 @@ const StudioNodeGraphInner: React.FC = () => {
             const grp = loadGeoGroupLibrary(lib.projectId || 'default').find((g) => g.id === grpId);
             if (!grp) return;
             const created = createGeoNode('geo_group', flowPos, { group: grp, label: grp.name });
-            const fn: GeoFlowNode = {
+            fn = {
               id: created.id,
               type: 'geoNode',
               position: created.position,
               data: { ...created.data },
               selected: true,
             };
-            setSelectedGeoNodeId(fn.id);
-            commitGraph([...nodesRef.current.map((n) => ({ ...n, selected: false })), fn], edgesRef.current);
           } else {
             if (assetId && assetReaches(assetId, ed.id)) {
               showInfo('An asset cannot contain itself.', 2200);
@@ -2091,22 +2502,30 @@ const StudioNodeGraphInner: React.FC = () => {
                   label: lib.assets.get(assetId)?.name,
                 })
               : createGeoNode(nodeType, flowPos);
-            const fn: GeoFlowNode = {
+            fn = {
               id: created.id,
               type: 'geoNode',
               position: created.position,
               data: { ...created.data },
               selected: true,
             };
+          }
+          if (fn) {
             setSelectedGeoNodeId(fn.id);
-            commitGraph([...nodesRef.current.map((n) => ({ ...n, selected: false })), fn], edgesRef.current);
+            const nextNodes = [...nodesRef.current.map((n) => ({ ...n, selected: false })), fn];
+            const cand = findSpliceCandidate(fn, flowPos, nodesRef.current, edgesRef.current, exposedRef.current);
+            if (cand) {
+              applySplice(fn, cand, nextNodes, edgesRef.current);
+            } else {
+              commitGraph(nextNodes, edgesRef.current);
+            }
           }
         }}
       >
         <GeoNodeActionsContext.Provider value={(nodeKeysRef.current = nodeActions)}>
           <ReactFlow
             nodes={displayNodes}
-            edges={edges}
+            edges={displayEdges}
             nodeTypes={nodeTypes}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
@@ -2128,6 +2547,85 @@ const StudioNodeGraphInner: React.FC = () => {
                 if (id) useForgeStore.getState().openChildTexture(id);
               }
             }}
+            onEdgeDoubleClick={(evt, edge) => {
+              evt.preventDefault();
+              evt.stopPropagation();
+              const p = rf.screenToFlowPosition({ x: evt.clientX, y: evt.clientY });
+              const rr = createGeoNode('reroute', { x: p.x - 11, y: p.y - 11 });
+              const fn: GeoFlowNode = {
+                id: rr.id,
+                type: 'geoNode',
+                position: rr.position,
+                data: { ...rr.data },
+                selected: true,
+              };
+              const ts = Date.now().toString(36);
+              const nextNodes = [...nodesRef.current.map((n) => ({ ...n, selected: false })), fn];
+              const nextEdges: Edge[] = [
+                ...edgesRef.current.filter((e) => e.id !== edge.id),
+                {
+                  id: `ge_rr_${ts}_a`,
+                  source: edge.source,
+                  sourceHandle: edge.sourceHandle ?? null,
+                  target: fn.id,
+                  targetHandle: 'in',
+                },
+                {
+                  id: `ge_rr_${ts}_b`,
+                  source: fn.id,
+                  sourceHandle: 'out',
+                  target: edge.target,
+                  targetHandle: edge.targetHandle ?? null,
+                },
+              ];
+              setSelectedGeoNodeId(fn.id);
+              commitGraph(nextNodes, nextEdges);
+            }}
+            onNodeDrag={(_evt, draggedNode) => {
+              const selCount = nodesRef.current.filter((n) => n.selected).length;
+              const hasEdges = edgesRef.current.some(
+                (e) => e.source === draggedNode.id || e.target === draggedNode.id
+              );
+              if (selCount > 1 || hasEdges) {
+                setSpliceEdgeId((prev) => (prev ? null : prev));
+                return;
+              }
+              const w = draggedNode.measured?.width ?? (draggedNode.data.nodeType === 'reroute' ? 22 : 200);
+              const h = draggedNode.measured?.height ?? (draggedNode.data.nodeType === 'reroute' ? 22 : 90);
+              const center = { x: draggedNode.position.x + w * 0.5, y: draggedNode.position.y + h * 0.5 };
+              const cand = findSpliceCandidate(
+                draggedNode as GeoFlowNode,
+                center,
+                nodesRef.current,
+                edgesRef.current,
+                exposedRef.current
+              );
+              setSpliceEdgeId(cand ? cand.edge.id : null);
+            }}
+            onNodeDragStop={(_evt, draggedNode) => {
+              setSpliceEdgeId(null);
+              const selCount = nodesRef.current.filter((n) => n.selected).length;
+              const hasEdges = edgesRef.current.some(
+                (e) => e.source === draggedNode.id || e.target === draggedNode.id
+              );
+              if (selCount > 1 || hasEdges) return;
+              const w = draggedNode.measured?.width ?? (draggedNode.data.nodeType === 'reroute' ? 22 : 200);
+              const h = draggedNode.measured?.height ?? (draggedNode.data.nodeType === 'reroute' ? 22 : 90);
+              const center = { x: draggedNode.position.x + w * 0.5, y: draggedNode.position.y + h * 0.5 };
+              const cand = findSpliceCandidate(
+                draggedNode as GeoFlowNode,
+                center,
+                nodesRef.current,
+                edgesRef.current,
+                exposedRef.current
+              );
+              if (cand) {
+                const updatedNodes = nodesRef.current.map((n) =>
+                  n.id === draggedNode.id ? { ...n, position: draggedNode.position } : n
+                );
+                applySplice(draggedNode as GeoFlowNode, cand, updatedNodes, edgesRef.current);
+              }
+            }}
             onPaneClick={() => setSelectedGeoNodeId(null)}
             onPaneContextMenu={(evt) => {
               evt.preventDefault();
@@ -2143,11 +2641,26 @@ const StudioNodeGraphInner: React.FC = () => {
             onNodeContextMenu={(evt, node) => {
               evt.preventDefault();
               setAddMenu(null);
-              setSelectedGeoNodeId(node.id);
+              const selectedIds = nodesRef.current.filter((n) => n.selected).map((n) => n.id);
+              const keepMulti = selectedIds.length > 1 && selectedIds.includes(node.id);
+              if (!keepMulti) setSelectedGeoNodeId(node.id);
               setCtxMenu({
                 x: Math.min(window.innerWidth - 180, evt.clientX),
                 y: Math.min(window.innerHeight - 180, evt.clientY),
                 nodeId: node.id,
+                nodeIds: keepMulti ? selectedIds : [node.id],
+              });
+            }}
+            onSelectionContextMenu={(evt, selNodes) => {
+              evt.preventDefault();
+              setAddMenu(null);
+              const ids = selNodes.map((n) => n.id);
+              if (ids.length === 0) return;
+              setCtxMenu({
+                x: Math.min(window.innerWidth - 180, evt.clientX),
+                y: Math.min(window.innerHeight - 180, evt.clientY),
+                nodeId: ids[0],
+                nodeIds: ids,
               });
             }}
             fitView
@@ -2452,13 +2965,6 @@ const StudioNodeGraphInner: React.FC = () => {
       })()}
 
       {ctxMenu && (() => {
-        const ctxNode = nodesRef.current.find((n) => n.id === ctxMenu.nodeId);
-        const isGroupNode = ctxNode?.data.nodeType === 'geo_group';
-        const isProtectedNode =
-          !ctxNode ||
-          ctxNode.data.nodeType === 'group_output' ||
-          ctxNode.data.nodeType === 'subgraph_in' ||
-          ctxNode.data.nodeType === 'subgraph_out';
         const clampCtxMenu = (el: HTMLDivElement | null) => {
           if (!el) return;
           const pad = 8;
@@ -2466,6 +2972,72 @@ const StudioNodeGraphInner: React.FC = () => {
           el.style.left = `${Math.round(Math.max(pad, Math.min(window.innerWidth - rect.width - pad, ctxMenu.x)))}px`;
           el.style.top = `${Math.round(Math.max(pad, Math.min(window.innerHeight - rect.height - pad, ctxMenu.y)))}px`;
         };
+        if (ctxMenu.nodeIds.length > 1) {
+          const idSet = new Set(ctxMenu.nodeIds);
+          const selNodes = nodesRef.current.filter((n) => idSet.has(n.id));
+          const groupableCount = selNodes.filter(
+            (n) => !isSingletonBoundaryType(n.data.nodeType) && !n.data.nodeType.startsWith('export_')
+          ).length;
+          const mutableCount = selNodes.filter((n) => !isSingletonBoundaryType(n.data.nodeType)).length;
+          const duplicatableCount = mutableCount;
+          const deletableCount = selNodes.filter((n) => !isBoundaryNodeType(n.data.nodeType)).length;
+          return (
+            <div
+              ref={clampCtxMenu}
+              className="menu geo-ctx-menu"
+              style={{ position: 'fixed', left: ctxMenu.x, top: ctxMenu.y }}
+            >
+              <div className="geo-ctx-hdr">{ctxMenu.nodeIds.length} nodes selected</div>
+              <button
+                type="button"
+                disabled={groupableCount === 0}
+                onClick={() => {
+                  setCtxMenu(null);
+                  handleGroupSelected();
+                }}
+              >
+                Group Selection
+              </button>
+              {groupEditStack.length === 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCtxMenu(null);
+                    frameSelected();
+                  }}
+                >
+                  Frame Selection
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={mutableCount === 0}
+                onClick={() => handleToggleMuteNodes(ctxMenu.nodeIds)}
+              >
+                Mute / Unmute All
+              </button>
+              <button
+                type="button"
+                disabled={duplicatableCount === 0}
+                onClick={() => duplicateNodeIds(ctxMenu.nodeIds)}
+              >
+                Duplicate ({duplicatableCount})
+              </button>
+              <button
+                type="button"
+                className="danger"
+                disabled={deletableCount === 0}
+                onClick={() => handleDeleteNodes(ctxMenu.nodeIds)}
+              >
+                Delete ({deletableCount})
+              </button>
+            </div>
+          );
+        }
+        const ctxNode = nodesRef.current.find((n) => n.id === ctxMenu.nodeId);
+        const isGroupNode = ctxNode?.data.nodeType === 'geo_group';
+        const isReroute = ctxNode?.data.nodeType === 'reroute';
+        const isProtectedNode = !ctxNode || isBoundaryNodeType(ctxNode.data.nodeType);
         return (
           <div
             ref={clampCtxMenu}
@@ -2482,24 +3054,33 @@ const StudioNodeGraphInner: React.FC = () => {
                 </button>
               </>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                nodeActions.onPreviewNode(ctxMenu.nodeId);
-                setCtxMenu(null);
-              }}
-            >
-              {activePreviewId === ctxMenu.nodeId ? 'Stop previewing' : 'Preview in Viewport'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                nodeActions.onToggleMute(ctxMenu.nodeId);
-                setCtxMenu(null);
-              }}
-            >
-              Mute / Unmute
-            </button>
+            {isReroute && (
+              <button type="button" onClick={() => handleDissolveReroute(ctxMenu.nodeId)}>
+                Dissolve (Keep Wire)
+              </button>
+            )}
+            {!isReroute && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    nodeActions.onPreviewNode(ctxMenu.nodeId);
+                    setCtxMenu(null);
+                  }}
+                >
+                  {activePreviewId === ctxMenu.nodeId ? 'Stop previewing' : 'Preview in Viewport'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    nodeActions.onToggleMute(ctxMenu.nodeId);
+                    setCtxMenu(null);
+                  }}
+                >
+                  Mute / Unmute
+                </button>
+              </>
+            )}
             <button type="button" onClick={() => handleDuplicateNode(ctxMenu.nodeId)}>
               Duplicate
             </button>
