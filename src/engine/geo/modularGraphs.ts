@@ -724,29 +724,35 @@ export function buildModularGraphFromAsset(
   params: ForgeParams
 ): GeoGraphData {
   const graph = buildModularGraphForMode(mode, { preset, style: params.style, seed: params.seed, overrides: params });
-  const find = (type: string) => graph.nodes.find((n) => n.data.nodeType === type)!.data.params;
+  const find = (type: string) => graph.nodes.find((n) => n.data.nodeType === type)?.data.params;
   const [main, defaults, presets, always] = (
     {
       tree: ['tree_skeleton', { ...TREE_DEFAULTS, ...KIT_DEFAULTS }, PRESETS, []],
       rock: ['rock_shape', { ...ROCK_DEFAULTS, ...KIT_DEFAULTS }, ROCK_PRESETS, []],
-      bush: ['jforge_bush', BUSH_DEFAULTS, BUSH_PRESETS, ['bRxz', 'bRy', 'bLift']],
-      grass: ['jforge_grass', { ...GRASS_DEFAULTS, ...KIT_DEFAULTS }, GRASS_PRESETS, ['gHMin', 'gHMax']],
+      bush: ['shrub_frame', BUSH_DEFAULTS, BUSH_PRESETS, ['bRxz', 'bRy', 'bLift']],
+      grass: [params.kit ? 'jforge_grass' : 'grass_clump', { ...GRASS_DEFAULTS, ...KIT_DEFAULTS }, GRASS_PRESETS, ['gHMin', 'gHMax']],
     } as Record<string, [string, Partial<ForgeParams>, Record<string, Partial<ForgeParams>>, (keyof ForgeParams)[]]>
   )[mode];
   const node = find(main);
-  // The evaluator adds the asset's own seed to the node's
-  node.seed = 0;
-  const ref = mode === 'bush' ? node.size : mode === 'grass' ? node.height : undefined;
-  node.classic = {
-    preset,
-    params: changedFrom({ ...defaults, ...(presets[preset] || {}) }, params, always),
-    ...(ref !== undefined ? { ref } : {}),
-  };
+  if (node) {
+    // The evaluator adds the asset's own seed to the node's
+    node.seed = 0;
+    if (main === 'tree_skeleton' || main === 'rock_shape' || main === 'jforge_grass') {
+      const ref = mode === 'grass' ? node.height : undefined;
+      node.classic = {
+        preset,
+        params: changedFrom({ ...defaults, ...(presets[preset] || {}) }, params, always),
+        ...(ref !== undefined ? { ref } : {}),
+      };
+    }
+  }
   if (mode === 'tree' && params.style !== 'cards' && !params.tSolidTex) {
     // Plain-coloured trunks have their own segment count and colour
     const bark = find('tree_bark');
-    bark.radial = params.style === 'lowpoly' ? params.tRadialLow : params.tRadialSty;
-    bark.barkTint = '';
+    if (bark) {
+      bark.radial = params.style === 'lowpoly' ? params.tRadialLow : params.tRadialSty;
+      bark.barkTint = '';
+    }
   }
   return graph;
 }

@@ -216,10 +216,14 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
   'Desert Scene': () => buildBiomeSceneGraph('desert'),
   'Meadow Scene': () => buildBiomeSceneGraph('meadow'),
   'Mossy Rock': () => {
-    const inp = createGeoNode('group_input', { x: -160, y: 60 }, { id: 'gi' });
-    const rock = createGeoNode('jforge_rock', { x: 100, y: -40 }, {
+    const inp = createGeoNode('group_input', { x: -420, y: 60 }, { id: 'gi' });
+    const rshape = createGeoNode('rock_shape', { x: -160, y: -40 }, {
+      id: 'rshape',
+      params: { preset: 'Boulder', style: 'lowpoly', size: 1.8, seed: 3 },
+    });
+    const rock = createGeoNode('rock_surface', { x: 100, y: -40 }, {
       id: 'rock',
-      params: { preset: 'Boulder', style: 'lowpoly', size: 1.8, moss: 0.45, seed: 3 },
+      params: { moss: 0.45, snow: 0 },
     });
     const normal = createGeoNode('input_normal', { x: -160, y: 260 }, { id: 'nrm' });
     const sep = createGeoNode('separate_xyz', { x: 80, y: 260 }, { id: 'sep' });
@@ -231,9 +235,13 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
       id: 'dist',
       params: { mode: 'poisson', density: 28, distanceMin: 0.16, seed: 7 },
     });
-    const grass = createGeoNode('jforge_grass', { x: 320, y: 460 }, {
+    const gblade = createGeoNode('grass_blade', { x: 80, y: 460 }, {
+      id: 'gblade',
+      params: { height: 0.34, width: 0.045, bend: 24 },
+    });
+    const grass = createGeoNode('grass_clump', { x: 340, y: 460 }, {
       id: 'grass',
-      params: { preset: 'Meadow', style: 'lowpoly', count: 24, height: 0.34, seed: 11 },
+      params: { count: 20, radius: 0.16, splay: 28, realize: true, seed: 11 },
     });
     const rScale = createGeoNode('random_value', { x: 560, y: 460 }, {
       id: 'rscl',
@@ -252,9 +260,10 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
         { id: 'grass_density', label: 'Grass Density', type: 'float', default: 28, min: 2, max: 80, step: 1 },
         { id: 'moss_slope', label: 'Moss Slope', type: 'float', default: 0.62, min: 0, max: 0.95, step: 0.02 },
       ],
-      nodes: [inp, rock, normal, sep, cmp, dist, grass, rScale, inst, join, out],
+      nodes: [inp, rshape, rock, normal, sep, cmp, dist, gblade, grass, rScale, inst, join, out],
       edges: [
-        edge('gi', 'rock_size', 'rock', 'size'),
+        edge('gi', 'rock_size', 'rshape', 'size'),
+        edge('rshape', 'geometry', 'rock', 'geometry'),
         edge('gi', 'grass_density', 'dist', 'density'),
         edge('gi', 'moss_slope', 'cmp', 'b'),
         edge('nrm', 'normal', 'sep', 'vector'),
@@ -262,6 +271,7 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
         edge('rock', 'geometry', 'dist', 'mesh'),
         edge('cmp', 'result', 'dist', 'selection'),
         edge('dist', 'points', 'inst', 'points'),
+        edge('gblade', 'geometry', 'grass', 'blade'),
         edge('grass', 'geometry', 'inst', 'instance'),
         edge('rscl', 'value', 'inst', 'scale'),
         edge('rock', 'geometry', 'join', 'geometry'),
@@ -272,10 +282,18 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
   },
 
   'Vine-Wrapped Tree': () => {
-    const inp = createGeoNode('group_input', { x: -280, y: 120 }, { id: 'gi' });
-    const tree = createGeoNode('jforge_tree', { x: 20, y: -20 }, {
-      id: 'tree',
-      params: { preset: 'Oak', style: 'lowpoly', levels: 2, trunkLen: 3.4, trunkRad: 0.2, leafSize: 0.7, age: 1, seed: 5 },
+    const inp = createGeoNode('group_input', { x: -560, y: 120 }, { id: 'gi' });
+    const skel = createGeoNode('tree_skeleton', { x: -280, y: -20 }, {
+      id: 'skel',
+      params: { preset: 'Oak', levels: 2, trunkLen: 3.4, trunkRad: 0.2, age: 1, seed: 5 },
+    });
+    const bark = createGeoNode('tree_bark', { x: 20, y: -120 }, {
+      id: 'bark',
+      params: { barkStyle: 'brown' },
+    });
+    const canopy = createGeoNode('tree_canopy', { x: 20, y: 100 }, {
+      id: 'canopy',
+      params: { style: 'lowpoly', leafSize: 0.7 },
     });
     const vines = createGeoNode('surface_vines', { x: 340, y: 220 }, {
       id: 'vines',
@@ -325,11 +343,13 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
         { id: 'vine_count', label: 'Vine Count', type: 'int', default: 7, min: 1, max: 24, step: 1 },
         { id: 'vine_thickness', label: 'Vine Thickness', type: 'float', default: 0.045, min: 0.015, max: 0.15, step: 0.005 },
       ],
-      nodes: [inp, tree, vines, sp, taper, mulRad, setRad, toMesh, vineMat, setVineMat, c2p, bud, budMat, setBudMat, inst, join, out],
+      nodes: [inp, skel, bark, canopy, vines, sp, taper, mulRad, setRad, toMesh, vineMat, setVineMat, c2p, bud, budMat, setBudMat, inst, join, out],
       edges: [
         edge('gi', 'vine_count', 'vines', 'count'),
         edge('gi', 'vine_thickness', 'mulrad', 'b'),
-        edge('tree', 'bark', 'vines', 'target'),
+        edge('skel', 'skeleton', 'bark', 'skeleton'),
+        edge('skel', 'skeleton', 'canopy', 'skeleton'),
+        edge('bark', 'geometry', 'vines', 'target'),
         edge('vines', 'curves', 'setrad', 'curve'),
         edge('sp', 'factor', 'taper', 'value'),
         edge('taper', 'value', 'mulrad', 'a'),
@@ -342,7 +362,8 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
         edge('bmat', 'material', 'sbmat', 'material'),
         edge('c2p', 'points', 'inst', 'points'),
         edge('sbmat', 'geometry', 'inst', 'instance'),
-        edge('tree', 'geometry', 'join', 'geometry'),
+        edge('bark', 'geometry', 'join', 'geometry'),
+        edge('canopy', 'geometry', 'join', 'geometry'),
         edge('svmat', 'geometry', 'join', 'geometry'),
         edge('inst', 'instances', 'join', 'geometry'),
         edge('join', 'geometry', 'out', 'geometry'),
@@ -577,9 +598,13 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
       id: 'distg',
       params: { mode: 'poisson', density: 1.8, distanceMin: 0.55, seed: 10 },
     });
-    const grass = createGeoNode('jforge_grass', { x: 900, y: 380 }, {
+    const gblade = createGeoNode('grass_blade', { x: 640, y: 380 }, {
+      id: 'gblade',
+      params: { height: 0.45, width: 0.05, bend: 24 },
+    });
+    const grass = createGeoNode('grass_clump', { x: 900, y: 380 }, {
       id: 'grass',
-      params: { preset: 'Meadow', style: 'lowpoly', count: 22, height: 0.45, seed: 4 },
+      params: { count: 16, radius: 0.2, splay: 26, realize: true, seed: 4 },
     });
     const instG = createGeoNode('instance_on_points', { x: 1360, y: 220 }, {
       id: 'instg',
@@ -590,9 +615,13 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
       id: 'distr',
       params: { mode: 'poisson', density: 0.25, distanceMin: 1.4, seed: 22 },
     });
-    const rock = createGeoNode('jforge_rock', { x: 900, y: 680 }, {
+    const rshape = createGeoNode('rock_shape', { x: 640, y: 680 }, {
+      id: 'rshape',
+      params: { preset: 'Boulder', style: 'lowpoly', size: 0.7, seed: 15 },
+    });
+    const rock = createGeoNode('rock_surface', { x: 900, y: 680 }, {
       id: 'rock',
-      params: { preset: 'Boulder', style: 'lowpoly', size: 0.7, moss: 0.2, seed: 15 },
+      params: { moss: 0.2, snow: 0 },
     });
     const instR = createGeoNode('instance_on_points', { x: 1360, y: 520 }, {
       id: 'instr',
@@ -613,7 +642,7 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
           default: defaultMaterialInputValue({ color: '#4c6638', roughness: 0.94, metalness: 0 }),
         },
       ],
-      nodes: [inp, grid, noise, mul, comb, setPos, setMat, distG, grass, instG, distR, rock, instR, join, out],
+      nodes: [inp, grid, noise, mul, comb, setPos, setMat, distG, gblade, grass, instG, distR, rshape, rock, instR, join, out],
       edges: [
         edge('gi', 'noise_scale', 'noise', 'scale'),
         edge('gi', 'height', 'mul', 'b'),
@@ -625,9 +654,11 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
         edge('setpos', 'geometry', 'setmat', 'geometry'),
         edge('setmat', 'geometry', 'distg', 'mesh'),
         edge('distg', 'points', 'instg', 'points'),
+        edge('gblade', 'geometry', 'grass', 'blade'),
         edge('grass', 'geometry', 'instg', 'instance'),
         edge('setmat', 'geometry', 'distr', 'mesh'),
         edge('distr', 'points', 'instr', 'points'),
+        edge('rshape', 'geometry', 'rock', 'geometry'),
         edge('rock', 'geometry', 'instr', 'instance'),
         edge('setmat', 'geometry', 'join', 'geometry'),
         edge('instg', 'instances', 'join', 'geometry'),
@@ -719,10 +750,14 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
   },
 
   'Metaball Stylized Tree': () => {
-    const inp = createGeoNode('group_input', { x: -280, y: 80 }, { id: 'gi' });
-    const tree = createGeoNode('jforge_tree', { x: 20, y: 0 }, {
-      id: 'tree',
-      params: { preset: 'Oak', style: 'lowpoly', levels: 2, trunkLen: 3.0, trunkRad: 0.24, leafSize: 0.78, age: 1, seed: 3 },
+    const inp = createGeoNode('group_input', { x: -320, y: 80 }, { id: 'gi' });
+    const skel = createGeoNode('tree_skeleton', { x: -40, y: -40 }, {
+      id: 'skel',
+      params: { preset: 'Oak', levels: 2, trunkLen: 3.0, trunkRad: 0.24, age: 1, seed: 3 },
+    });
+    const canopy = createGeoNode('tree_canopy', { x: 260, y: -120 }, {
+      id: 'canopy',
+      params: { style: 'lowpoly', leafSize: 0.78 },
     });
     const c2p = createGeoNode('curve_to_points', { x: 340, y: 180 }, {
       id: 'c2p',
@@ -763,12 +798,13 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
         { id: 'leaf_size', label: 'Leaf Size', type: 'float', default: 0.78, min: 0.35, max: 1.3, step: 0.05 },
         { id: 'bark_bump', label: 'Bark Noise Scale', type: 'float', default: 2.2, min: 0.5, max: 8.0, step: 0.1 },
       ],
-      nodes: [inp, tree, c2p, remesh, noise, mr, nrm, vscl, setPos, ramp, vcol, join, out],
+      nodes: [inp, skel, canopy, c2p, remesh, noise, mr, nrm, vscl, setPos, ramp, vcol, join, out],
       edges: [
-        edge('gi', 'trunk_len', 'tree', 'trunkLen'),
-        edge('gi', 'leaf_size', 'tree', 'leafSize'),
+        edge('gi', 'trunk_len', 'skel', 'trunkLen'),
+        edge('gi', 'leaf_size', 'canopy', 'leafSize'),
         edge('gi', 'bark_bump', 'noise', 'scale'),
-        edge('tree', 'skeleton', 'c2p', 'curve'),
+        edge('skel', 'skeleton', 'canopy', 'skeleton'),
+        edge('skel', 'curves', 'c2p', 'curve'),
         edge('c2p', 'points', 'remesh', 'geometry'),
         edge('noise', 'fac', 'mr', 'value'),
         edge('nrm', 'normal', 'vscl', 'a'),
@@ -779,7 +815,7 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
         edge('setpos', 'geometry', 'vcol', 'geometry'),
         edge('ramp', 'color', 'vcol', 'color'),
         edge('vcol', 'geometry', 'join', 'geometry'),
-        edge('tree', 'leaves', 'join', 'geometry'),
+        edge('canopy', 'geometry', 'join', 'geometry'),
         edge('join', 'geometry', 'out', 'geometry'),
       ],
     };
@@ -801,9 +837,13 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
     });
     const comb = createGeoNode('combine_xyz', { x: 620, y: 220 }, { id: 'comb' });
     const setPos = createGeoNode('set_position', { x: 920, y: 0 }, { id: 'setpos' });
-    const rock = createGeoNode('jforge_rock', { x: 20, y: 540 }, {
+    const rshape = createGeoNode('rock_shape', { x: -260, y: 540 }, {
+      id: 'rshape',
+      params: { preset: 'Boulder', style: 'lowpoly', size: 1.6, seed: 4 },
+    });
+    const rock = createGeoNode('rock_surface', { x: 20, y: 540 }, {
       id: 'rock',
-      params: { preset: 'Boulder', style: 'lowpoly', size: 1.6, moss: 0.3, seed: 4 },
+      params: { moss: 0.3, snow: 0 },
     });
     const rockX = createGeoNode('transform_geometry', { x: 340, y: 540 }, {
       id: 'rockx',
@@ -833,9 +873,13 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
       id: 'dist',
       params: { mode: 'poisson', density: 12, distanceMin: 0.45, seed: 6 },
     });
-    const grass = createGeoNode('jforge_grass', { x: 1560, y: 780 }, {
+    const gblade = createGeoNode('grass_blade', { x: 1280, y: 820 }, {
+      id: 'gblade',
+      params: { height: 0.42, width: 0.05, bend: 24 },
+    });
+    const grass = createGeoNode('grass_clump', { x: 1560, y: 780 }, {
       id: 'grass',
-      params: { preset: 'Meadow', style: 'lowpoly', count: 18, height: 0.42, seed: 8 },
+      params: { count: 16, radius: 0.18, splay: 26, realize: true, seed: 8 },
     });
     const inst = createGeoNode('instance_on_points', { x: 1880, y: 500 }, {
       id: 'inst',
@@ -849,7 +893,7 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
         { id: 'clearing_radius', label: 'Clearing Radius', type: 'float', default: 1.8, min: 0.6, max: 4.0, step: 0.1 },
         { id: 'grass_density', label: 'Grass Density', type: 'float', default: 12, min: 2, max: 36, step: 1 },
       ],
-      nodes: [inp, grid, noise, mul, comb, setPos, rock, rockX, prox, mr, ramp, vcol, cmp, dist, grass, inst, join, out],
+      nodes: [inp, grid, noise, mul, comb, setPos, rshape, rock, rockX, prox, mr, ramp, vcol, cmp, dist, gblade, grass, inst, join, out],
       edges: [
         edge('gi', 'clearing_radius', 'mr', 'fromMax'),
         edge('gi', 'grass_density', 'dist', 'density'),
@@ -857,6 +901,7 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
         edge('mul', 'value', 'comb', 'y'),
         edge('grid', 'geometry', 'setpos', 'geometry'),
         edge('comb', 'vector', 'setpos', 'offset'),
+        edge('rshape', 'geometry', 'rock', 'geometry'),
         edge('rock', 'geometry', 'rockx', 'geometry'),
         edge('rockx', 'geometry', 'prox', 'target'),
         edge('prox', 'distance', 'mr', 'value'),
@@ -867,6 +912,7 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
         edge('vcol', 'geometry', 'dist', 'mesh'),
         edge('cmp', 'result', 'dist', 'selection'),
         edge('dist', 'points', 'inst', 'points'),
+        edge('gblade', 'geometry', 'grass', 'blade'),
         edge('grass', 'geometry', 'inst', 'instance'),
         edge('vcol', 'geometry', 'join', 'geometry'),
         edge('rockx', 'geometry', 'join', 'geometry'),

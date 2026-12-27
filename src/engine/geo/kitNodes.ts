@@ -12,10 +12,8 @@ export type KitNodeKind = 'tree' | 'grass' | 'rock';
 
 const KIT_NODE_KINDS: Record<string, KitNodeKind> = {
   tree_skeleton: 'tree',
-  jforge_tree: 'tree',
   jforge_grass: 'grass',
   rock_shape: 'rock',
-  jforge_rock: 'rock',
 };
 
 /** The piece role a kit needs to dress each kind of node. */
@@ -40,7 +38,7 @@ export function kitParamsOf(params: Record<string, any>): Partial<ForgeParams> {
 export function nodeSetting<K extends keyof ForgeParams>(data: KitNodeData, key: K): ForgeParams[K] {
   const p = data.params || {};
   const kind = KIT_NODE_KINDS[data.nodeType];
-  const classic: Partial<ForgeParams> = p.classic && p.classic.preset === (p.preset || '') && data.nodeType !== 'jforge_tree' && data.nodeType !== 'jforge_rock' ? p.classic.params : {};
+  const classic: Partial<ForgeParams> = p.classic && p.classic.preset === (p.preset || '') ? p.classic.params : {};
   const preset: Partial<ForgeParams> = (kind && PRESETS_OF[kind][p.preset]) || {};
   return ((p as Partial<ForgeParams>)[key] ?? classic[key] ?? preset[key] ?? P0[key]) as ForgeParams[K];
 }

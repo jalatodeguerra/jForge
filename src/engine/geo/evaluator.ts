@@ -451,65 +451,6 @@ function evaluateNode(
       return { out: getInput('in') };
     }
     /* ----------------------------------------------------------- jForge */
-    case 'jforge_tree': {
-      const seed = intIn('seed', 1) + globalSeed;
-      const trunkLen = numIn('trunkLen', 3.4);
-      const trunkRad = numIn('trunkRad', 0.16);
-      const leafSize = numIn('leafSize', 0.65);
-      const age = numIn('age', 1);
-      if (!resolvers) {
-        const trunk = makeCylinderMesh(trunkRad * 0.4, trunkRad, trunkLen, 10);
-        const crown = transformGeoSet(makeIcosphereMesh(leafSize * 2.2, 2), [0, trunkLen * 0.9, 0], [0, 0, 0], [1, 0.85, 1]);
-        const bark = setMaterialGeoSet(trunk, defaultMaterial('Bark', '#6b4a32'));
-        const leaves = setMaterialGeoSet(crown, defaultMaterial('Leaves', p.leafColor || '#3f7d2e'));
-        const sk = makeCurveLine([0, 0, 0], [0, trunkLen, 0], 8);
-        return { geometry: joinGeoSets([bark, leaves]), bark, leaves, skeleton: sk };
-      }
-      const res = resolvers.buildTree({
-        preset: p.preset,
-        style: p.style,
-        seed,
-        lod,
-        trunkLen: isConnected('trunkLen') || p.trunkLen !== undefined ? trunkLen : undefined,
-        trunkRad: isConnected('trunkRad') || p.trunkRad !== undefined ? trunkRad : undefined,
-        levels: Number.isFinite(Number(p.levels)) ? Number(p.levels) : undefined,
-        leafSize: isConnected('leafSize') || p.leafSize !== undefined ? leafSize : undefined,
-        leafColor: p.leafColor || undefined,
-        age: Math.max(0.1, Math.min(1, age)),
-        kitParams: kitParamsOf(p),
-      });
-      if (res.branches) {
-        res.full.skeleton = res.branches;
-      }
-      return { geometry: res.full, bark: res.bark, leaves: res.leaves, skeleton: res.skeleton };
-    }
-
-    case 'jforge_rock': {
-      const size = numIn('size', 1.2);
-      const moss = numIn('moss', 0.25);
-      const seed = intIn('seed', 1) + globalSeed;
-      if (!resolvers) {
-        const base = makeIcosphereMesh(size * 0.5, 2);
-        const deformed = setPositionGeoSet(base, true, undefined, makeField('vector', (ctx) => {
-          const n = (fbm3D(ctx.position[0] * 1.6, ctx.position[1] * 1.6, ctx.position[2] * 1.6, { octaves: 3, seed }) - 0.5) * size * 0.35;
-          return [ctx.normal[0] * n, ctx.normal[1] * n * 0.7, ctx.normal[2] * n];
-        }));
-        return { geometry: setMaterialGeoSet(deformed, defaultMaterial('Rock', p.color || '#7a7d80', { flatShading: true })) };
-      }
-      return {
-        geometry: resolvers.buildRock({
-          preset: p.preset,
-          style: p.style,
-          seed,
-          lod,
-          size,
-          moss,
-          color: p.color || undefined,
-          kitParams: kitParamsOf(p),
-        }),
-      };
-    }
-
     case 'jforge_grass': {
       const count = intIn('count', 28);
       const height = numIn('height', 0.45);
@@ -546,39 +487,6 @@ function evaluateNode(
         material: isConnected('material') ? resolveMaterialInput(getInput('material'), 'Grass', resolvers) : undefined,
       });
       return { geometry: res };
-    }
-
-    case 'jforge_bush': {
-      const size = numIn('size', 0.85);
-      const density = numIn('density', 1.0);
-      const seed = intIn('seed', 1) + globalSeed;
-      if (!resolvers) {
-        const sph = transformGeoSet(makeIcosphereMesh(size * 0.5, 2), [0, size * 0.4, 0], [0, 0, 0], [1.2, 0.85, 1.1]);
-        return { geometry: setMaterialGeoSet(sph, defaultMaterial('Bush', p.color || '#3c6e2f', { flatShading: true })) };
-      }
-      const optNum = (k: string) =>
-        p[k] !== undefined && p[k] !== '' && Number.isFinite(Number(p[k])) ? Number(p[k]) : undefined;
-      const optStr = (k: string) =>
-        typeof p[k] === 'string' && p[k] !== '' ? (p[k] as string) : undefined;
-      return {
-        geometry: resolvers.buildBush({
-          preset: p.preset,
-          style: p.style,
-          seed,
-          lod,
-          size,
-          density,
-          color: optStr('color'),
-          color2: optStr('color2'),
-          blobs: optNum('blobs'),
-          leafSize: optNum('leafSize'),
-          shell: optNum('shell'),
-          snow: optNum('snow'),
-          fruit: optNum('fruit'),
-          classic: p.classic,
-          material: isConnected('material') ? resolveMaterialInput(getInput('material'), 'Bush', resolvers) : undefined,
-        }),
-      };
     }
 
     case 'tree_skeleton': {
