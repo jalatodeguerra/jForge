@@ -1969,6 +1969,8 @@ function evaluateNode(
     case 'export_glb':
     case 'export_godot':
     case 'export_sprites':
+    case 'export_live_link':
+    case 'export_variants':
       return { geometry: asGeoSet(getInput('geometry')) };
     case 'geo_group': {
       const grp = node.data.group;
