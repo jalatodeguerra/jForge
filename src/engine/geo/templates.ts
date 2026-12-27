@@ -103,6 +103,60 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
   'Modular Rock': () => buildModularRockGraph({ preset: 'Boulder', style: 'lowpoly', seed: 3, withProceduralTex: true }),
   'Modular Bush': () => buildModularBushGraph({ preset: 'Rounded', style: 'lowpoly', seed: 2 }),
   'Modular Grass': () => buildModularGrassGraph({ preset: 'Meadow', style: 'lowpoly', seed: 5 }),
+  'Wildflower Meadow Patch': () => {
+    const gi = createGeoNode('group_input', { x: -460, y: 120 }, { id: 'gi' });
+    const blade = createGeoNode('grass_blade', { x: -180, y: 0 }, {
+      id: 'blade',
+      params: { kind: 'blade', height: 0.65, width: 0.06, bend: 32, twist: 10, colorBase: '#285420', colorTip: '#93c84a', segments: 4, taper: 0.92, fold: 0.4 },
+    });
+    const flw = createGeoNode('flower_head', { x: -180, y: 320 }, {
+      id: 'flw',
+      params: { kind: 'bell', size: 0.11, petals: 6, petalColor: '#9b7ef2', centerColor: '#f2d45c', droop: 18, seed: 3 },
+    });
+    const inst = createGeoNode('instance_on_points', { x: 100, y: 220 }, {
+      id: 'inst',
+      params: { alignToNormal: true, scale: 1.0 },
+    });
+    const stalk = createGeoNode('join_geometry', { x: 340, y: 160 }, { id: 'stalk' });
+    const clump = createGeoNode('grass_clump', { x: 600, y: 80 }, {
+      id: 'clump',
+      params: { count: 72, radius: 1.15, splay: 22, accentRatio: 0.24, heightVar: 0.34, edgeFalloff: 0.28, colorJitter: 0.16, realize: true, seed: 5 },
+    });
+    const stone = createGeoNode('rock_shape', { x: 600, y: 420 }, {
+      id: 'stone',
+      params: { preset: 'Boulder', style: 'lowpoly', size: 0.85, seed: 11 },
+    });
+    const wind = createGeoNode('foliage_wind', { x: 900, y: 80 }, {
+      id: 'wind',
+      params: { strength: 0.45, windAngle: 30, turbulence: 0.25, trampleRadius: 0.65 },
+    });
+    const join = createGeoNode('join_geometry', { x: 1180, y: 140 }, { id: 'join' });
+    const out = createGeoNode('group_output', { x: 1420, y: 140 }, { id: 'out' });
+    return {
+      exposedInputs: [
+        { id: 'count', label: 'Blade Count', type: 'int', default: 72, min: 10, max: 160, step: 2 },
+        { id: 'wind', label: 'Wind Strength', type: 'float', default: 0.45, min: 0, max: 1.5, step: 0.05 },
+        { id: 'trample', label: 'Stone Parting', type: 'float', default: 0.65, min: 0, max: 2, step: 0.05 },
+      ],
+      nodes: [gi, blade, flw, inst, stalk, clump, stone, wind, join, out],
+      edges: [
+        edge('gi', 'count', 'clump', 'count'),
+        edge('gi', 'wind', 'wind', 'strength'),
+        edge('gi', 'trample', 'wind', 'trampleRadius'),
+        edge('blade', 'tip', 'inst', 'points'),
+        edge('flw', 'geometry', 'inst', 'instance'),
+        edge('blade', 'geometry', 'stalk', 'geometry'),
+        edge('inst', 'geometry', 'stalk', 'geometry'),
+        edge('blade', 'geometry', 'clump', 'blade'),
+        edge('stalk', 'geometry', 'clump', 'accent'),
+        edge('clump', 'geometry', 'wind', 'geometry'),
+        edge('stone', 'geometry', 'wind', 'collider'),
+        edge('wind', 'geometry', 'join', 'geometry'),
+        edge('stone', 'geometry', 'join', 'geometry'),
+        edge('join', 'geometry', 'out', 'geometry'),
+      ],
+    };
+  },
   'Oak Bark Material': () => buildMaterialTextureGraph('oak_bark'),
   'Mossy Stone Material': () => buildMaterialTextureGraph('mossy_stone'),
   'Forest Floor Material': () => buildMaterialTextureGraph('forest_floor'),

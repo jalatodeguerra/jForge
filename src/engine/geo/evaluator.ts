@@ -2,8 +2,13 @@ import { makeCurveFn, parseCurve, parseGradient, sampleGradient } from '../rampC
 import {
   addTreeRoots,
   bendTreeSkeleton,
+  buildGrassClump,
+  deformFoliageWind,
   extractTreeBranchPoints,
   graftTreeSkeletons,
+  makeFlowerHead,
+  makeGrassBlade,
+  makeShrubFrame,
   pruneTreeSkeleton,
 } from './natureOps';
 import {
@@ -779,6 +784,94 @@ function evaluateNode(
         asBranches: Boolean(p.asBranches),
       });
       return { skeleton: out, curves: out ? out.curves : emptyGeoSet() };
+    }
+
+    case 'grass_blade': {
+      const mat = isConnected('material') ? resolveMaterialInput(getInput('material'), 'GrassBlade', resolvers) : undefined;
+      return makeGrassBlade({
+        kind: (p.kind || 'blade') as 'blade' | 'reed' | 'fern' | 'wheat',
+        height: numIn('height', 0.55),
+        width: numIn('width', 0.06),
+        bend: numIn('bend', 28),
+        twist: numIn('twist', 8),
+        segments: Number(p.segments ?? 4),
+        taper: Number(p.taper ?? 0.92),
+        fold: Number(p.fold ?? 0.35),
+        leaflets: Number(p.leaflets ?? 7),
+        colorBase: String(p.colorBase || '#2c5a22'),
+        colorTip: String(p.colorTip || '#8ac044'),
+        material: mat,
+      });
+    }
+
+    case 'flower_head': {
+      const mat = isConnected('material') ? resolveMaterialInput(getInput('material'), 'FlowerHead', resolvers) : undefined;
+      return {
+        geometry: makeFlowerHead({
+          kind: (p.kind || 'daisy') as 'daisy' | 'bell' | 'clover' | 'wheat' | 'cattail',
+          size: numIn('size', 0.1),
+          petals: intIn('petals', 7),
+          petalColor: String(p.petalColor || '#f5efe0'),
+          centerColor: String(p.centerColor || '#e0a928'),
+          droop: numIn('droop', 12),
+          seed: intIn('seed', 1) + globalSeed,
+          material: mat,
+        }),
+      };
+    }
+
+    case 'grass_clump': {
+      const blade = isConnected('blade') ? asGeoSet(getInput('blade')) : null;
+      const accent = isConnected('accent') ? asGeoSet(getInput('accent')) : null;
+      const surface = isConnected('surface') ? asGeoSet(getInput('surface')) : null;
+      return buildGrassClump(blade, accent, surface, {
+        count: intIn('count', 28),
+        radius: numIn('radius', 0.28),
+        splay: numIn('splay', 26),
+        heightVar: Number(p.heightVar ?? 0.28),
+        accentRatio: numIn('accentRatio', 0.2),
+        edgeFalloff: Number(p.edgeFalloff ?? 0.25),
+        colorJitter: Number(p.colorJitter ?? 0.12),
+        realize: p.realize !== false,
+        seed: intIn('seed', 1) + globalSeed,
+      });
+    }
+
+    case 'foliage_wind': {
+      const geo = asGeoSet(getInput('geometry'));
+      const collider = isConnected('collider') ? asGeoSet(getInput('collider')) : null;
+      return {
+        geometry: deformFoliageWind(geo, collider, {
+          strength: numIn('strength', 0.35),
+          windAngle: numIn('windAngle', 25),
+          turbulence: Number(p.turbulence ?? 0.25),
+          trampleRadius: numIn('trampleRadius', 0.75),
+          gustScale: Number(p.gustScale ?? 1.4),
+          phase: Number(p.phase ?? 0),
+          heightPivot: Number(p.heightPivot ?? 0),
+        }),
+      };
+    }
+
+    case 'shrub_frame': {
+      const woodMat = isConnected('woodMat') ? resolveMaterialInput(getInput('woodMat'), 'ShrubWood', resolvers) : undefined;
+      const leafMat = isConnected('leafMat') ? resolveMaterialInput(getInput('leafMat'), 'ShrubFoliage', resolvers) : undefined;
+      return makeShrubFrame({
+        size: numIn('size', 0.85),
+        heightRatio: Number(p.heightRatio ?? 0.85),
+        stems: intIn('stems', 6),
+        clusters: intIn('clusters', 14),
+        shape: (p.shape || 'rounded') as 'rounded' | 'sprawling' | 'upright' | 'hedge',
+        shellBias: Number(p.shellBias ?? 0.65),
+        blobSize: Number(p.blobSize ?? 0.4),
+        lump: Number(p.lump ?? 0.3),
+        leafColor: String(p.leafColor || '#2f6128'),
+        leafColor2: String(p.leafColor2 || '#6fa33c'),
+        woodColor: String(p.woodColor || '#4e3824'),
+        seed: intIn('seed', 1) + globalSeed,
+        woodMat,
+        leafMat,
+      });
     }
 
     case 'rock_shape': {
