@@ -44,6 +44,7 @@ import {
   getCamAngle,
   getCamProj,
   getEnvName,
+  getGeoGizmoState,
   getGeoPreviewNodeId,
   getInfoMessage,
   getLastGeoEval,
@@ -80,6 +81,9 @@ import {
   setCamAngle,
   setCamProj,
   setEnv,
+  setGeoGizmoEnabled,
+  setGeoGizmoMode,
+  setGeoGizmoPoint,
   setGeoPreviewNodeId,
   setPreviewLod,
   setRockImage,
@@ -90,10 +94,14 @@ import {
   showInfo,
   stripAtlas,
   STYLES,
+  subscribeGeoGizmo,
+  syncGeoGizmo,
   togglePiece,
   togglePs1Look,
   VIEWS,
   viewState,
+  type GizmoMode,
+  type GizmoTargetInfo,
 } from '../engine/forgeEngine';
 import { getGeoNodeDef } from '../engine/geo';
 import { getHistory, historyJump, redo, undo } from '../engine/history';
@@ -133,7 +141,7 @@ const readAsDataURL = (file: File): Promise<string> =>
   });
 
 export const StudioView: React.FC = () => {
-  useForgeStore((s) => s.version);
+  const version = useForgeStore((s) => s.version);
   const setScreen = useForgeStore((s) => s.setScreen);
   const studioViewLayout = useForgeStore((s) => s.studioViewLayout);
   const setStudioViewLayout = useForgeStore((s) => s.setStudioViewLayout);
@@ -187,6 +195,50 @@ export const StudioView: React.FC = () => {
   const seedDoneRef = useRef(false);
   const [histOpen, setHistOpen] = useState(false);
   const histRef = useRef<HTMLDivElement>(null);
+  const selectedGeoNodeId = useForgeStore((s) => s.selectedGeoNodeId);
+  const [gizmoInfo, setGizmoInfo] = useState<GizmoTargetInfo | null>(() => getGeoGizmoState());
+
+  useEffect(() => subscribeGeoGizmo(() => setGizmoInfo(getGeoGizmoState())), []);
+
+  const isScatterActive = Boolean(scatterMode);
+  useEffect(() => {
+    syncGeoGizmo(
+      selectedGeoNodeId,
+      P.mode === 'nodes' ? P.geoGraph || null : null,
+      P.mode === 'nodes' && !isScatterActive
+    );
+  }, [selectedGeoNodeId, version, isScatterActive]);
+
+  useEffect(() => () => syncGeoGizmo(null, null, false), []);
+
+  useEffect(() => {
+    if (!gizmoInfo?.enabled) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      const t = e.target as HTMLElement | null;
+      if (
+        t &&
+        (t.tagName === 'INPUT' ||
+          t.tagName === 'TEXTAREA' ||
+          t.tagName === 'SELECT' ||
+          t.isContentEditable)
+      ) {
+        return;
+      }
+      if (document.querySelector('[aria-modal="true"]')) return;
+      const k = e.key.toLowerCase();
+      let mode: GizmoMode | null = null;
+      if (k === 'g') mode = 'translate';
+      else if (k === 'r') mode = 'rotate';
+      else if (k === 's') mode = 'scale';
+      if (mode && gizmoInfo.modes.includes(mode)) {
+        e.preventDefault();
+        setGeoGizmoMode(mode);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [gizmoInfo]);
 
   // Horizontal split drag
   useEffect(() => {
@@ -903,6 +955,62 @@ export const StudioView: React.FC = () => {
                   onClick={() => setGeoPreviewNodeId(null)}
                 >
                   Reset ×
+                </button>
+              </div>
+            )}
+
+            {gizmoInfo && (
+              <div className="vp-gizmo-bar glass" role="toolbar" aria-label="3D Gizmo controls">
+                <span className="vp-gizmo-lbl">{gizmoInfo.label}</span>
+                {gizmoInfo.enabled && gizmoInfo.modes.length > 0 && (
+                  <>
+                    <span className="vp-gizmo-sep" />
+                    <div className="vp-gizmo-seg" role="group" aria-label="Gizmo mode">
+                      {gizmoInfo.modes.map((m) => {
+                        const lbl = m === 'translate' ? 'Move' : m === 'rotate' ? 'Rotate' : 'Scale';
+                        const hk = m === 'translate' ? 'G' : m === 'rotate' ? 'R' : 'S';
+                        return (
+                          <button
+                            key={m}
+                            type="button"
+                            className={`vp-gizmo-btn${gizmoInfo.mode === m ? ' on' : ''}`}
+                            aria-pressed={gizmoInfo.mode === m}
+                            title={`${lbl} (${hk})`}
+                            onClick={() => setGeoGizmoMode(m)}
+                          >
+                            {lbl}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+                {gizmoInfo.enabled && gizmoInfo.points && gizmoInfo.points.length > 0 && (
+                  <>
+                    <span className="vp-gizmo-sep" />
+                    <div className="vp-gizmo-seg" role="group" aria-label="Curve control point">
+                      {gizmoInfo.points.map((pt) => (
+                        <button
+                          key={pt.key}
+                          type="button"
+                          className={`vp-gizmo-btn${gizmoInfo.activePointKey === pt.key ? ' on' : ''}`}
+                          aria-pressed={gizmoInfo.activePointKey === pt.key}
+                          onClick={() => setGeoGizmoPoint(pt.key)}
+                        >
+                          {pt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+                <span className="vp-gizmo-sep" />
+                <button
+                  type="button"
+                  className={`vp-gizmo-btn${gizmoInfo.enabled ? ' on' : ''}`}
+                  aria-pressed={gizmoInfo.enabled}
+                  onClick={() => setGeoGizmoEnabled(!gizmoInfo.enabled)}
+                >
+                  {gizmoInfo.enabled ? 'Hide' : 'Show'}
                 </button>
               </div>
             )}

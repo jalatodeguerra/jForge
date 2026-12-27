@@ -5452,3 +5452,61 @@ body.scatter #segMode, body.scatter #segStyle { opacity: .35; pointer-events: no
 .kit-settings-title { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
 .kit-settings .row { padding-left: 0; padding-right: 0; }
 .geo-node-kit { padding: 0 10px 4px; }
+
+.vp-gizmo-bar {
+  position: absolute;
+  left: 14px;
+  bottom: 72px;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 7px;
+  border-radius: 8px;
+  font-size: 11px;
+  color: var(--text);
+  max-width: calc(100% - 28px);
+  flex-wrap: wrap;
+}
+.node-dock .vp-gizmo-bar {
+  top: 10px;
+  left: 10px;
+  bottom: auto;
+}
+.vp-gizmo-lbl {
+  font-weight: 600;
+  color: #cfd5dd;
+  padding: 0 3px;
+  white-space: nowrap;
+}
+.vp-gizmo-sep {
+  width: 1px;
+  height: 14px;
+  background: rgba(255, 255, 255, 0.14);
+  margin: 0 1px;
+}
+.vp-gizmo-seg {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.vp-gizmo-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 2px 7px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.vp-gizmo-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+.vp-gizmo-btn.on {
+  background: rgba(182, 243, 107, 0.16);
+  border-color: rgba(182, 243, 107, 0.55);
+  color: var(--accent);
+}
+
