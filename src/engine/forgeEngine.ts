@@ -8,6 +8,28 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
+  getGeoGizmoState,
+  initGeoGizmo,
+  setGeoGizmoCamera,
+  setGeoGizmoEnabled,
+  setGeoGizmoMode,
+  setGeoGizmoPoint,
+  subscribeGeoGizmo,
+  syncGeoGizmo,
+  type GizmoMode,
+  type GizmoTargetInfo,
+} from './geoGizmo';
+export {
+  getGeoGizmoState,
+  setGeoGizmoEnabled,
+  setGeoGizmoMode,
+  setGeoGizmoPoint,
+  subscribeGeoGizmo,
+  syncGeoGizmo,
+  type GizmoMode,
+  type GizmoTargetInfo,
+};
+import {
   BUSH_DEFAULTS,
   CANOPY_DEFAULTS,
   CARD_DEFAULTS,
@@ -7911,6 +7933,21 @@ export const selBox = new THREE.Box3Helper(new THREE.Box3(), '#B6F36B');
 selBox.visible = false;
 scene.add(selBox);
 
+initGeoGizmo({
+  scene,
+  getCamera: () => camera,
+  renderer,
+  orbitControls: controls,
+  updateNodeParams(nodeId, patch, record) {
+    if (P.mode !== 'nodes' || !P.geoGraph) return;
+    const nextGraph = JSON.parse(JSON.stringify(P.geoGraph));
+    const target = nextGraph.nodes.find((n: any) => n.id === nodeId);
+    if (!target) return;
+    target.data.params = { ...(target.data.params || {}), ...patch };
+    setGeoGraph(nextGraph, { record, rebuild: true, external: true });
+  },
+});
+
 let swapLock = false;
 let deferredRebuild = false;
 
@@ -7966,6 +8003,7 @@ export function setCamProj(mode: CamProj) {
     camProj = 'persp';
   }
   controls.object = camera;
+  setGeoGizmoCamera(camera);
   if (scatterMode) {
     perspCam.near = 0.1;
     perspCam.far = 2500;
@@ -15810,6 +15848,7 @@ export async function enterScatter(gid?: string) {
     S.sel = g.members.length ? g.members[0].assetId : null;
     groupRoot.visible = false;
     selBox.visible = false;
+    syncGeoGizmo(null, null, false);
     ground.visible = false;
     if (grid) grid.visible = false;
     scene.add(scRoot, skyDome);
