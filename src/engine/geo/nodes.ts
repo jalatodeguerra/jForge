@@ -68,53 +68,11 @@ const BARK_STYLE_OPTS: GeoParamOption[] = [
 
 export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
   /* ------------------------------------------------------------- jForge */
-  jforge_tree: {
-    type: 'jforge_tree',
-    label: 'jForge Tree',
-    category: 'jForge',
-    description: 'Procedural tree with separate bark, leaves, and skeleton curve outputs',
-    inputs: [
-      { id: 'seed', label: 'Seed', type: 'int', default: 1, min: 0, max: 9999, step: 1 },
-      { id: 'trunkLen', label: 'Trunk Len', type: 'float', default: 3.4, min: 0.5, max: 12, step: 0.1 },
-      { id: 'trunkRad', label: 'Trunk Rad', type: 'float', default: 0.16, min: 0.03, max: 1.2, step: 0.01 },
-      { id: 'leafSize', label: 'Leaf Size', type: 'float', default: 0.65, min: 0.1, max: 2.5, step: 0.05 },
-      { id: 'age', label: 'Age', type: 'float', default: 1, min: 0.1, max: 1, step: 0.05 },
-    ],
-    outputs: [
-      { id: 'geometry', label: 'Full', type: 'geometry' },
-      { id: 'bark', label: 'Bark', type: 'geometry' },
-      { id: 'leaves', label: 'Leaves', type: 'geometry' },
-      { id: 'skeleton', label: 'Skeleton', type: 'geometry' },
-    ],
-    params: [
-      { key: 'preset', label: 'Preset', type: 'select', options: TREE_PRESET_OPTS, default: TREE_PRESET_OPTS[0]?.value || 'Oak' },
-      { key: 'style', label: 'Style', type: 'select', options: STYLE_OPTS, default: 'lowpoly' },
-      { key: 'levels', label: 'Levels', type: 'int', min: 1, max: 3, step: 1, default: 2 },
-      { key: 'leafColor', label: 'Leaf Color', type: 'color', default: '' },
-    ],
-  },
-  jforge_rock: {
-    type: 'jforge_rock',
-    label: 'jForge Rock',
-    category: 'jForge',
-    description: 'Procedural faceted, column, or weathered rock generator',
-    inputs: [
-      { id: 'size', label: 'Size', type: 'float', default: 1.2, min: 0.1, max: 8, step: 0.05 },
-      { id: 'moss', label: 'Moss', type: 'float', default: 0.25, min: 0, max: 1, step: 0.05 },
-      { id: 'seed', label: 'Seed', type: 'int', default: 1, min: 0, max: 9999, step: 1 },
-    ],
-    outputs: [{ id: 'geometry', label: 'Geometry', type: 'geometry' }],
-    params: [
-      { key: 'preset', label: 'Preset', type: 'select', options: ROCK_PRESET_OPTS, default: ROCK_PRESET_OPTS[0]?.value || 'Boulder' },
-      { key: 'style', label: 'Style', type: 'select', options: STYLE_OPTS, default: 'lowpoly' },
-      { key: 'color', label: 'Color', type: 'color', default: '' },
-    ],
-  },
   jforge_grass: {
     type: 'jforge_grass',
-    label: 'jForge Grass',
+    label: 'Grass Kit Patch',
     category: 'jForge',
-    description: 'Procedural grass tuft generator',
+    description: 'Plant-kit grass patch generator (for custom grass GLB kits)',
     inputs: [
       { id: 'count', label: 'Blades', type: 'int', default: 28, min: 4, max: 120, step: 1 },
       { id: 'height', label: 'Height', type: 'float', default: 0.45, min: 0.1, max: 2, step: 0.02 },
@@ -131,30 +89,6 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
       { key: 'width', label: 'Blade Width', type: 'range', min: 0.01, max: 0.25, step: 0.005, default: 0.05, inspectorOnly: true },
       { key: 'lean', label: 'Lean', type: 'range', min: 0, max: 60, step: 1, default: 18, inspectorOnly: true },
       { key: 'bend', label: 'Bend', type: 'range', min: 0, max: 90, step: 1, default: 35, inspectorOnly: true },
-    ],
-  },
-  jforge_bush: {
-    type: 'jforge_bush',
-    label: 'jForge Bush',
-    category: 'jForge',
-    description: 'Procedural shrub / bush generator',
-    inputs: [
-      { id: 'size', label: 'Size', type: 'float', default: 0.85, min: 0.2, max: 3, step: 0.05 },
-      { id: 'density', label: 'Density', type: 'float', default: 1.0, min: 0.2, max: 3, step: 0.05 },
-      { id: 'seed', label: 'Seed', type: 'int', default: 1, min: 0, max: 9999, step: 1 },
-      { id: 'material', label: 'Material', type: 'material' },
-    ],
-    outputs: [{ id: 'geometry', label: 'Geometry', type: 'geometry' }],
-    params: [
-      { key: 'preset', label: 'Preset', type: 'select', options: BUSH_PRESET_OPTS, default: BUSH_PRESET_OPTS[0]?.value || 'Rounded' },
-      { key: 'style', label: 'Style', type: 'select', options: STYLE_OPTS, default: 'lowpoly' },
-      { key: 'color', label: 'Color', type: 'color', default: '' },
-      { key: 'color2', label: 'Color 2', type: 'color', default: '', inspectorOnly: true },
-      { key: 'blobs', label: 'Blobs', type: 'int', min: 3, max: 40, step: 1, default: 14, inspectorOnly: true },
-      { key: 'leafSize', label: 'Leaf Size', type: 'range', min: 0.1, max: 1.5, step: 0.02, default: 0.42, inspectorOnly: true },
-      { key: 'shell', label: 'Shell Bias', type: 'range', min: 0, max: 1, step: 0.05, default: 0.55, inspectorOnly: true },
-      { key: 'snow', label: 'Snow', type: 'range', min: 0, max: 1, step: 0.05, default: 0, inspectorOnly: true },
-      { key: 'fruit', label: 'Berries / Fruit', type: 'range', min: 0, max: 1, step: 0.05, default: 0, inspectorOnly: true },
     ],
   },
   grass_blade: {
@@ -2484,7 +2418,6 @@ export const GEO_NODE_LIST: GeoNodeDef[] = Object.values(GEO_NODE_DEFS).filter(
 
 const GEO_NODE_SUBCATEGORY_MAP: Record<string, string> = {
   // jForge
-  jforge_tree: 'Trees',
   tree_skeleton: 'Trees',
   tree_bark: 'Trees',
   tree_canopy: 'Trees',
@@ -2494,8 +2427,6 @@ const GEO_NODE_SUBCATEGORY_MAP: Record<string, string> = {
   tree_branch_points: 'Trees',
   tree_graft: 'Trees',
   branch_sketch: 'Trees',
-  jforge_bush: 'Foliage & Plants',
-  jforge_grass: 'Foliage & Plants',
   grass_blade: 'Foliage & Plants',
   flower_head: 'Foliage & Plants',
   grass_clump: 'Foliage & Plants',
@@ -2503,7 +2434,6 @@ const GEO_NODE_SUBCATEGORY_MAP: Record<string, string> = {
   shrub_frame: 'Foliage & Plants',
   draw_leaf: 'Foliage & Plants',
   surface_vines: 'Foliage & Plants',
-  jforge_rock: 'Rocks',
   rock_shape: 'Rocks',
   rock_fracture: 'Rocks',
   rock_strata: 'Rocks',
@@ -2512,6 +2442,7 @@ const GEO_NODE_SUBCATEGORY_MAP: Record<string, string> = {
   rock_surface: 'Rocks',
   jforge_asset: 'Library & Assets',
   jforge_texture: 'Library & Assets',
+  jforge_grass: 'Library & Assets',
   sprite_atlas: 'Library & Assets',
   // Texture (native)
   material_preview: 'Materials & Maps',
@@ -2693,7 +2624,6 @@ const PRESET_INHERIT_NODES = new Set([
   'rock_shape',
   'rock_surface',
   'jforge_grass',
-  'jforge_bush',
 ]);
 
 export function isPresetInheritedNode(nodeType: string): boolean {
@@ -2776,15 +2706,6 @@ const NODE_PARAM_TO_FORGE_KEY: Record<string, Record<string, string>> = {
     lean: 'gLean',
     bend: 'gBend',
   },
-  jforge_bush: {
-    color: 'tLeafColor',
-    color2: 'tLeafColor2',
-    blobs: 'tBlobs',
-    leafSize: 'bSize',
-    shell: 'bShell',
-    snow: 'tSnow',
-    fruit: 'tFruit',
-  },
 };
 
 /** Tree Bark's radial segments are separate settings for realistic, low poly and stylized trunks. */
@@ -2829,7 +2750,6 @@ function resolvePresetPatchForNode(node: GeoGraphNode, graph?: GeoGraphData): Re
   }
   if (nt === 'rock_shape') return presetPatchOf(node, ROCK_PRESETS);
   if (nt === 'jforge_grass') return presetPatchOf(node, GRASS_PRESETS);
-  if (nt === 'jforge_bush') return presetPatchOf(node, BUSH_PRESETS);
   return {};
 }
 
