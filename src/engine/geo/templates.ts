@@ -101,6 +101,55 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
     };
   },
   'Modular Rock': () => buildModularRockGraph({ preset: 'Boulder', style: 'lowpoly', seed: 3, withProceduralTex: true }),
+  'Stratified Canyon Rock': () => {
+    const gi = createGeoNode('group_input', { x: -520, y: 120 }, { id: 'gi' });
+    const sphere = createGeoNode('mesh_icosphere', { x: -260, y: 120 }, {
+      id: 'base',
+      params: { radius: 0.95, subdivisions: 2 },
+    });
+    const frac = createGeoNode('rock_fracture', { x: -10, y: 120 }, {
+      id: 'frac',
+      params: { planes: 14, depth: 0.24, chips: 5, bevel: 0.06, flatTop: 0.14, flatBottom: true, seed: 3 },
+    });
+    const strata = createGeoNode('rock_strata', { x: 250, y: 120 }, {
+      id: 'strata',
+      params: { layers: 3.8, strength: 0.28, tilt: 10, sharpness: 0.62, noise: 0.32, bandColor: '#b36b43', bandAmt: 0.5, seed: 3 },
+    });
+    const erode = createGeoNode('rock_erode', { x: 520, y: 120 }, {
+      id: 'erode',
+      params: { cracks: 0.42, crackScale: 1.9, crackWidth: 0.18, wear: 0.18, darken: 0.62, wetLevel: -10, seed: 5 },
+    });
+    const pile = createGeoNode('rock_pile', { x: 790, y: 120 }, {
+      id: 'pile',
+      params: { count: 3, radius: 1.2, stackHeight: 0.4, pebbles: 14, scaleFalloff: 0.42, embed: 0.16, realize: true, seed: 7 },
+    });
+    const surf = createGeoNode('rock_surface', { x: 1060, y: 120 }, {
+      id: 'surf',
+      params: { moss: 0.18, snow: 0, edgeWear: 0.28, mossColor: '#6d7a36', mossHeight: 0.55 },
+    });
+    const out = createGeoNode('group_output', { x: 1320, y: 120 }, { id: 'out' });
+    return {
+      exposedInputs: [
+        { id: 'strata', label: 'Strata Strength', type: 'float', default: 0.28, min: 0, max: 0.8, step: 0.02 },
+        { id: 'cracks', label: 'Cracks', type: 'float', default: 0.42, min: 0, max: 1, step: 0.02 },
+        { id: 'pebbles', label: 'Scree Pebbles', type: 'int', default: 14, min: 0, max: 40, step: 1 },
+        { id: 'moss', label: 'Moss', type: 'float', default: 0.18, min: 0, max: 1, step: 0.05 },
+      ],
+      nodes: [gi, sphere, frac, strata, erode, pile, surf, out],
+      edges: [
+        edge('gi', 'strata', 'strata', 'strength'),
+        edge('gi', 'cracks', 'erode', 'cracks'),
+        edge('gi', 'pebbles', 'pile', 'pebbles'),
+        edge('gi', 'moss', 'surf', 'moss'),
+        edge('base', 'geometry', 'frac', 'geometry'),
+        edge('frac', 'geometry', 'strata', 'geometry'),
+        edge('strata', 'geometry', 'erode', 'geometry'),
+        edge('erode', 'geometry', 'pile', 'rock'),
+        edge('pile', 'geometry', 'surf', 'geometry'),
+        edge('surf', 'geometry', 'out', 'geometry'),
+      ],
+    };
+  },
   'Modular Bush': () => buildModularBushGraph({ preset: 'Rounded', style: 'lowpoly', seed: 2 }),
   'Modular Grass': () => buildModularGrassGraph({ preset: 'Meadow', style: 'lowpoly', seed: 5 }),
   'Wildflower Meadow Patch': () => {

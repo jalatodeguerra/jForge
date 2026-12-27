@@ -3,13 +3,17 @@ import {
   addTreeRoots,
   bendTreeSkeleton,
   buildGrassClump,
+  buildRockPile,
   deformFoliageWind,
+  erodeRockMesh,
   extractTreeBranchPoints,
+  fractureRockMesh,
   graftTreeSkeletons,
   makeFlowerHead,
   makeGrassBlade,
   makeShrubFrame,
   pruneTreeSkeleton,
+  strataRockMesh,
 } from './natureOps';
 import {
   alignEulerToVector,
@@ -887,6 +891,8 @@ function evaluateNode(
       }
       const optNum = (k: string) =>
         p[k] !== undefined && p[k] !== '' && Number.isFinite(Number(p[k])) ? Number(p[k]) : undefined;
+      const optInNum = (k: string, def: number) =>
+        isConnected(k) || (p[k] !== undefined && p[k] !== '' && Number.isFinite(Number(p[k]))) ? numIn(k, def) : undefined;
       const optStr = (k: string) =>
         typeof p[k] === 'string' && p[k] !== '' ? (p[k] as string) : undefined;
       return {
@@ -906,9 +912,9 @@ function evaluateNode(
           depth: optNum('depth'),
           chips: optNum('chips'),
           bevel: optNum('bevel'),
-          cracks: optNum('cracks'),
-          strata: optNum('strata'),
-          warp: optNum('warp'),
+          cracks: optInNum('cracks', 0),
+          strata: optInNum('strata', 0),
+          warp: optInNum('warp', 0),
           count: optNum('count'),
           pileR: optNum('pileR'),
           classic: p.classic,
@@ -927,6 +933,8 @@ function evaluateNode(
       }
       const optNum = (k: string) =>
         p[k] !== undefined && p[k] !== '' && Number.isFinite(Number(p[k])) ? Number(p[k]) : undefined;
+      const optInNum = (k: string, def: number) =>
+        isConnected(k) || (p[k] !== undefined && p[k] !== '' && Number.isFinite(Number(p[k]))) ? numIn(k, def) : undefined;
       const optStr = (k: string) =>
         typeof p[k] === 'string' && p[k] !== '' ? (p[k] as string) : undefined;
       return {
@@ -937,11 +945,73 @@ function evaluateNode(
           snow,
           topColor: optStr('topColor'),
           topAmt: optNum('topAmt'),
-          edgeWear: optNum('edgeWear'),
+          edgeWear: optInNum('edgeWear', 0),
           roughness: optNum('roughness'),
           material: mat,
         }),
       };
+    }
+
+    case 'rock_fracture': {
+      const geo = asGeoSet(getInput('geometry'));
+      return {
+        geometry: fractureRockMesh(geo, {
+          planes: intIn('planes', 14),
+          depth: numIn('depth', 0.22),
+          chips: intIn('chips', 4),
+          bevel: numIn('bevel', 0.06),
+          flatTop: Number(p.flatTop ?? 0.1),
+          flatBottom: p.flatBottom !== false,
+          seed: intIn('seed', 1) + globalSeed,
+        }),
+      };
+    }
+
+    case 'rock_strata': {
+      const geo = asGeoSet(getInput('geometry'));
+      return {
+        geometry: strataRockMesh(geo, {
+          layers: numIn('layers', 3.5),
+          strength: numIn('strength', 0.25),
+          tilt: numIn('tilt', 8),
+          noise: Number(p.noise ?? 0.35),
+          sharpness: numIn('sharpness', 0.55),
+          bandColor: String(p.bandColor || '#9e6240'),
+          bandAmt: Number(p.bandAmt ?? 0.35),
+          seed: intIn('seed', 1) + globalSeed,
+        }),
+      };
+    }
+
+    case 'rock_erode': {
+      const geo = asGeoSet(getInput('geometry'));
+      return {
+        geometry: erodeRockMesh(geo, {
+          cracks: numIn('cracks', 0.45),
+          crackScale: Number(p.crackScale ?? 1.8),
+          crackWidth: Number(p.crackWidth ?? 0.18),
+          wear: numIn('wear', 0.15),
+          darken: numIn('darken', 0.65),
+          wetLevel: numIn('wetLevel', -10),
+          seed: intIn('seed', 1) + globalSeed,
+        }),
+      };
+    }
+
+    case 'rock_pile': {
+      const rock = isConnected('rock') ? asGeoSet(getInput('rock')) : null;
+      const pebble = isConnected('pebble') ? asGeoSet(getInput('pebble')) : null;
+      const surface = isConnected('surface') ? asGeoSet(getInput('surface')) : null;
+      return buildRockPile(rock, pebble, surface, {
+        count: intIn('count', 3),
+        radius: numIn('radius', 1.15),
+        stackHeight: numIn('stackHeight', 0.35),
+        pebbles: intIn('pebbles', 12),
+        scaleFalloff: Number(p.scaleFalloff ?? 0.42),
+        embed: Number(p.embed ?? 0.14),
+        realize: p.realize !== false,
+        seed: intIn('seed', 1) + globalSeed,
+      });
     }
 
     case 'branch_sketch': {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { fbm3D } from './fields';
+import { fbm3D, voronoi3D } from './fields';
 import {
   computeMeshNormals,
   defaultMaterial,
@@ -1681,4 +1681,630 @@ export function makeShrubFrame(opts: ShrubFrameOpts): {
     shellPoints,
   };
 }
+
+/* =========================================================================
+   Modular Rocks
+   ========================================================================= */
+
+function meshBounds(m: GeoMesh): {
+  cx: number;
+  cy: number;
+  cz: number;
+  minX: number;
+  minY: number;
+  minZ: number;
+  maxX: number;
+  maxY: number;
+  maxZ: number;
+  rad: number;
+} {
+  let minX = Infinity,
+    minY = Infinity,
+    minZ = Infinity;
+  let maxX = -Infinity,
+    maxY = -Infinity,
+    maxZ = -Infinity;
+  const p = m.positions;
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i],
+      y = p[i + 1],
+      z = p[i + 2];
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (z < minZ) minZ = z;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+    if (z > maxZ) maxZ = z;
+  }
+  if (!Number.isFinite(minX)) {
+    return { cx: 0, cy: 0, cz: 0, minX: 0, minY: 0, minZ: 0, maxX: 0, maxY: 0, maxZ: 0, rad: 1 };
+  }
+  const cx = (minX + maxX) * 0.5;
+  const cy = (minY + maxY) * 0.5;
+  const cz = (minZ + maxZ) * 0.5;
+  const rad = Math.max(0.05, Math.hypot(maxX - cx, maxY - cy, maxZ - cz));
+  return { cx, cy, cz, minX, minY, minZ, maxX, maxY, maxZ, rad };
+}
+
+function geoSetBounds(geo: GeoSet): { minY: number; maxY: number; height: number; rad: number } {
+  let minY = Infinity,
+    maxY = -Infinity,
+    maxR = 0.25;
+  for (const m of geo.meshes) {
+    const b = meshBounds(m);
+    if (b.minY < minY) minY = b.minY;
+    if (b.maxY > maxY) maxY = b.maxY;
+    const hr = Math.hypot(b.maxX - b.minX, b.maxZ - b.minZ) * 0.5;
+    if (hr > maxR) maxR = hr;
+  }
+  if (!Number.isFinite(minY)) return { minY: 0, maxY: 1, height: 1, rad: 0.5 };
+  return { minY, maxY, height: Math.max(0.1, maxY - minY), rad: maxR };
+}
+
+function ensureVertexColors(m: GeoMesh): Float32Array {
+  const vc = m.positions.length / 3;
+  if (m.colors && m.colors.length === vc * 3) return new Float32Array(m.colors);
+  const c = new THREE.Color(m.material.color || '#8c8f92');
+  const out = new Float32Array(vc * 3);
+  for (let i = 0; i < vc; i++) {
+    out[i * 3] = c.r;
+    out[i * 3 + 1] = c.g;
+    out[i * 3 + 2] = c.b;
+  }
+  return out;
+}
+
+function cloneMeshGeom(m: GeoMesh, pos: Float32Array, colors?: Float32Array): GeoMesh {
+  const out: GeoMesh = {
+    ...m,
+    positions: pos,
+    uvs: m.uvs ? new Float32Array(m.uvs) : undefined,
+    colors: colors ?? (m.colors ? new Float32Array(m.colors) : undefined),
+    indices: new Uint32Array(m.indices),
+    material: colors ? { ...m.material, vertexColors: true } : m.material,
+    attributes: Object.fromEntries(Object.entries(m.attributes).map(([k, v]) => [k, new Float32Array(v)])),
+  };
+  return out;
+}
+
+/* ----------------------------------------------------- 11. Chisel / Facet Cuts */
+
+export interface RockFractureOpts {
+  planes: number;
+  depth: number;
+  chips: number;
+  bevel: number;
+  flatTop: number;
+  flatBottom: boolean;
+  seed: number;
+}
+
+export function fractureRockMesh(geo: GeoSet, opts: RockFractureOpts): GeoSet {
+  const src = geo.instances.length > 0 ? realizeInstances(geo) : geo;
+  if (src.meshes.length === 0) return src;
+
+  const nPlanes = Math.max(0, Math.min(48, Math.round(opts.planes)));
+  const nChips = Math.max(0, Math.min(24, Math.round(opts.chips)));
+  const depth = clamp(opts.depth, 0, 0.75);
+  const flatTop = clamp(opts.flatTop, 0, 0.65);
+
+  const meshes = src.meshes.map((m) => {
+    const b = meshBounds(m);
+    const pos = new Float32Array(m.positions);
+    const vc = pos.length / 3;
+    const wearAttr = new Float32Array(vc);
+    const bev = Math.max(1e-4, clamp(opts.bevel, 0, 0.35) * b.rad);
+
+    // Build deterministic cut planes in local space centered on mesh bounds.
+    const cuts: { nx: number; ny: number; nz: number; d: number }[] = [];
+    for (let k = 0; k < nPlanes; k++) {
+      const phi = Math.acos(1 - 2 * ((k + 0.5) / Math.max(1, nPlanes)));
+      const theta = k * 2.3999632 + (hash01(opts.seed, k * 13 + 1) - 0.5) * 0.55;
+      const nx = Math.sin(phi) * Math.cos(theta);
+      const ny = Math.cos(phi);
+      const nz = Math.sin(phi) * Math.sin(theta);
+      const d = b.rad * (1 - depth * (0.45 + 0.55 * hash01(opts.seed, k * 17 + 5)));
+      cuts.push({ nx, ny, nz, d });
+    }
+    for (let k = 0; k < nChips; k++) {
+      const u = hash01(opts.seed, k * 23 + 101) * 2 - 1;
+      const theta = hash01(opts.seed, k * 29 + 107) * Math.PI * 2;
+      const s = Math.sqrt(Math.max(0, 1 - u * u));
+      const d = b.rad * (1 - depth * (0.9 + 0.35 * hash01(opts.seed, k * 31 + 113)));
+      cuts.push({ nx: s * Math.cos(theta), ny: u, nz: s * Math.sin(theta), d });
+    }
+    if (flatTop > 0.005) {
+      cuts.push({ nx: 0, ny: 1, nz: 0, d: Math.max(0.05, (b.maxY - b.cy) * (1 - flatTop)) });
+    }
+
+    for (let i = 0; i < vc; i++) {
+      let rx = pos[i * 3] - b.cx;
+      let ry = pos[i * 3 + 1] - b.cy;
+      let rz = pos[i * 3 + 2] - b.cz;
+      let wear = 0;
+      for (let c = 0; c < cuts.length; c++) {
+        const pl = cuts[c];
+        const ex = rx * pl.nx + ry * pl.ny + rz * pl.nz - pl.d;
+        if (ex > -bev) {
+          // C1 smooth-clamp bevel: 0 at ex = -bev, ex at ex >= bev
+          const push = ex >= bev ? ex : ((ex + bev) * (ex + bev)) / (4 * bev);
+          rx -= push * pl.nx;
+          ry -= push * pl.ny;
+          rz -= push * pl.nz;
+          wear += push / (b.rad * 0.25);
+        }
+      }
+      const wx = rx + b.cx;
+      let wy = ry + b.cy;
+      const wz = rz + b.cz;
+      if (opts.flatBottom && wy < b.minY + b.rad * 0.08) {
+        wy = b.minY + Math.max(0, wy - b.minY) * 0.2;
+      }
+      pos[i * 3] = wx;
+      pos[i * 3 + 1] = wy;
+      pos[i * 3 + 2] = wz;
+      wearAttr[i] = Math.min(1, wear);
+    }
+
+    const out = cloneMeshGeom(m, pos);
+    out.attributes.facet_wear = wearAttr;
+    out.normals = computeMeshNormals(out);
+    return out;
+  });
+
+  return { ...src, meshes, instances: [] };
+}
+
+/* ----------------------------------------------------- 12. Strata / Terraces */
+
+export interface RockStrataOpts {
+  layers: number;
+  strength: number;
+  tilt: number;
+  noise: number;
+  sharpness: number;
+  bandColor: string;
+  bandAmt: number;
+  seed: number;
+}
+
+export function strataRockMesh(geo: GeoSet, opts: RockStrataOpts): GeoSet {
+  const src = geo.instances.length > 0 ? realizeInstances(geo) : geo;
+  if (src.meshes.length === 0) return src;
+
+  const layers = Math.max(0.25, opts.layers);
+  const strength = opts.strength;
+  const ct = Math.cos(opts.tilt * DEG);
+  const st = Math.sin(opts.tilt * DEG);
+  const sharp = clamp(opts.sharpness, 0, 1);
+  const bandAmt = clamp(opts.bandAmt, 0, 1);
+  const hasBand = Boolean(opts.bandColor && opts.bandColor.trim() && bandAmt > 0.005);
+  const bandRGB = hasBand ? parseColorRGB(opts.bandColor, '#9e6240') : null;
+
+  const meshes = src.meshes.map((m) => {
+    const b = meshBounds(m);
+    const pos = new Float32Array(m.positions);
+    const vc = pos.length / 3;
+    const cols = bandRGB ? ensureVertexColors(m) : undefined;
+    const strataAttr = new Float32Array(vc);
+    const baseAmp = Math.max(0.001, Math.abs(strength) * b.rad * 0.25);
+
+    for (let i = 0; i < vc; i++) {
+      const x = pos[i * 3];
+      const y = pos[i * 3 + 1];
+      const z = pos[i * 3 + 2];
+      const h = (y - b.cy) * ct + (x - b.cx) * st;
+      const wNoise =
+        opts.noise > 0 ? (fbm3D(x * 0.9, y * 0.9, z * 0.9, { octaves: 2, seed: opts.seed }) - 0.5) * opts.noise * 0.6 : 0;
+      const ph = (h + wNoise) * layers + opts.seed * 0.19;
+      const sWave = Math.sin(ph * Math.PI * 2);
+      const frac = ph - Math.floor(ph);
+      const tWave = Math.tanh(sWave * 4.5) * 0.7 + (frac * 2 - 1) * 0.3;
+      const disp = (sWave * (1 - sharp) + tWave * sharp) * strength * b.rad * 0.25;
+
+      let dx = x - b.cx;
+      let dz = z - b.cz;
+      const dl = Math.hypot(dx, dz);
+      if (dl > 1e-4) {
+        dx /= dl;
+        dz /= dl;
+      } else {
+        dx = 0;
+        dz = 0;
+      }
+      const ny = m.normals ? Math.abs(m.normals[i * 3 + 1]) : 0;
+      const sideW = 1 - ny * 0.65;
+      pos[i * 3] = x + dx * disp * sideW;
+      pos[i * 3 + 1] = y + disp * 0.15 * sharp;
+      pos[i * 3 + 2] = z + dz * disp * sideW;
+
+      const sVal = clamp(0.5 + (disp / baseAmp) * 0.5, 0, 1);
+      strataAttr[i] = sVal;
+      if (cols && bandRGB && sVal < 0.5) {
+        const w = (1 - sVal * 2) * bandAmt;
+        cols[i * 3] = cols[i * 3] * (1 - w) + bandRGB[0] * w;
+        cols[i * 3 + 1] = cols[i * 3 + 1] * (1 - w) + bandRGB[1] * w;
+        cols[i * 3 + 2] = cols[i * 3 + 2] * (1 - w) + bandRGB[2] * w;
+      }
+    }
+
+    const out = cloneMeshGeom(m, pos, cols);
+    out.attributes.strata = strataAttr;
+    out.normals = computeMeshNormals(out);
+    return out;
+  });
+
+  return { ...src, meshes, instances: [] };
+}
+
+/* ----------------------------------------------------- 13. Cracks & Water Wear */
+
+export interface RockErodeOpts {
+  cracks: number;
+  crackScale: number;
+  crackWidth: number;
+  wear: number;
+  darken: number;
+  wetLevel: number;
+  seed: number;
+}
+
+export function erodeRockMesh(geo: GeoSet, opts: RockErodeOpts): GeoSet {
+  const src = geo.instances.length > 0 ? realizeInstances(geo) : geo;
+  if (src.meshes.length === 0) return src;
+
+  const wear = clamp(opts.wear, 0, 1);
+  const cracks = clamp(opts.cracks, 0, 1);
+  const crackScale = Math.max(0.1, opts.crackScale);
+  const crackWidth = Math.max(0.01, opts.crackWidth);
+  const darken = clamp(opts.darken, 0, 1);
+
+  const meshes = src.meshes.map((m) => {
+    const pos = new Float32Array(m.positions);
+    const vc = pos.length / 3;
+
+    // 1. Welded Laplacian smoothing so flat-shaded split vertices never tear
+    if (wear > 0.005 && vc > 0) {
+      const keyToGroup = new Map<string, number>();
+      const vertGroup = new Int32Array(vc);
+      const groups: number[][] = [];
+      for (let i = 0; i < vc; i++) {
+        const key = `${Math.round(pos[i * 3] * 1000)}_${Math.round(pos[i * 3 + 1] * 1000)}_${Math.round(pos[i * 3 + 2] * 1000)}`;
+        let gid = keyToGroup.get(key);
+        if (gid === undefined) {
+          gid = groups.length;
+          keyToGroup.set(key, gid);
+          groups.push([]);
+        }
+        vertGroup[i] = gid;
+        groups[gid].push(i);
+      }
+      const nGroups = groups.length;
+      const adj: Set<number>[] = Array.from({ length: nGroups }, () => new Set<number>());
+      const idx = m.indices;
+      for (let t = 0; t + 2 < idx.length; t += 3) {
+        const a = vertGroup[idx[t]];
+        const b = vertGroup[idx[t + 1]];
+        const c = vertGroup[idx[t + 2]];
+        if (a !== b) {
+          adj[a].add(b);
+          adj[b].add(a);
+        }
+        if (b !== c) {
+          adj[b].add(c);
+          adj[c].add(b);
+        }
+        if (c !== a) {
+          adj[c].add(a);
+          adj[a].add(c);
+        }
+      }
+      const gPos = new Float32Array(nGroups * 3);
+      const nextPos = new Float32Array(nGroups * 3);
+      for (let g = 0; g < nGroups; g++) {
+        const vi = groups[g][0];
+        gPos[g * 3] = pos[vi * 3];
+        gPos[g * 3 + 1] = pos[vi * 3 + 1];
+        gPos[g * 3 + 2] = pos[vi * 3 + 2];
+      }
+      const iters = Math.max(1, Math.min(4, Math.ceil(wear * 3)));
+      const lambda = wear * 0.32;
+      for (let it = 0; it < iters; it++) {
+        for (let g = 0; g < nGroups; g++) {
+          const nb = adj[g];
+          if (nb.size === 0) {
+            nextPos[g * 3] = gPos[g * 3];
+            nextPos[g * 3 + 1] = gPos[g * 3 + 1];
+            nextPos[g * 3 + 2] = gPos[g * 3 + 2];
+            continue;
+          }
+          let ax = 0,
+            ay = 0,
+            az = 0;
+          for (const j of nb) {
+            ax += gPos[j * 3];
+            ay += gPos[j * 3 + 1];
+            az += gPos[j * 3 + 2];
+          }
+          ax /= nb.size;
+          ay /= nb.size;
+          az /= nb.size;
+          nextPos[g * 3] = gPos[g * 3] + (ax - gPos[g * 3]) * lambda;
+          nextPos[g * 3 + 1] = gPos[g * 3 + 1] + (ay - gPos[g * 3 + 1]) * lambda;
+          nextPos[g * 3 + 2] = gPos[g * 3 + 2] + (az - gPos[g * 3 + 2]) * lambda;
+        }
+        gPos.set(nextPos);
+      }
+      for (let g = 0; g < nGroups; g++) {
+        const gx = gPos[g * 3],
+          gy = gPos[g * 3 + 1],
+          gz = gPos[g * 3 + 2];
+        for (const vi of groups[g]) {
+          pos[vi * 3] = gx;
+          pos[vi * 3 + 1] = gy;
+          pos[vi * 3 + 2] = gz;
+        }
+      }
+    }
+
+    // 2. Voronoi fissure carving
+    const b = meshBounds({ ...m, positions: pos });
+    const crevAttr = new Float32Array(vc);
+    if (cracks > 0.005) {
+      for (let i = 0; i < vc; i++) {
+        const x = pos[i * 3];
+        const y = pos[i * 3 + 1];
+        const z = pos[i * 3 + 2];
+        const vor = voronoi3D(x * crackScale, y * crackScale, z * crackScale, { randomness: 0.95, seed: opts.seed });
+        if (vor.edgeDistance < crackWidth) {
+          const crev = Math.pow(1 - vor.edgeDistance / crackWidth, 1.8);
+          crevAttr[i] = crev;
+          let dx = b.cx - x;
+          let dy = b.cy - y;
+          let dz = b.cz - z;
+          const dl = Math.hypot(dx, dy, dz);
+          if (dl > 1e-4) {
+            dx /= dl;
+            dy /= dl;
+            dz /= dl;
+          }
+          if (m.normals) {
+            dx = dx * 0.55 - m.normals[i * 3] * 0.45;
+            dy = dy * 0.55 - m.normals[i * 3 + 1] * 0.45;
+            dz = dz * 0.55 - m.normals[i * 3 + 2] * 0.45;
+            const nl = Math.hypot(dx, dy, dz);
+            if (nl > 1e-4) {
+              dx /= nl;
+              dy /= nl;
+              dz /= nl;
+            }
+          }
+          const push = cracks * 0.14 * b.rad * crev;
+          pos[i * 3] = x + dx * push;
+          pos[i * 3 + 1] = y + dy * push;
+          pos[i * 3 + 2] = z + dz * push;
+        }
+      }
+    }
+
+    // 3. Crevice AO darkening & wet waterline tint
+    const needColors = (cracks > 0.005 && darken > 0.005) || opts.wetLevel > -9;
+    const cols = needColors ? ensureVertexColors(m) : undefined;
+    if (cols) {
+      for (let i = 0; i < vc; i++) {
+        let mul = 1;
+        if (cracks > 0.005 && darken > 0.005 && crevAttr[i] > 0) {
+          mul *= 1 - darken * 0.72 * crevAttr[i];
+        }
+        if (opts.wetLevel > -9) {
+          const y = pos[i * 3 + 1];
+          if (y < opts.wetLevel + 0.15) {
+            const wf = clamp((opts.wetLevel + 0.15 - y) / 0.15, 0, 1);
+            mul *= 1 - 0.42 * wf;
+          }
+        }
+        cols[i * 3] = clamp(cols[i * 3] * mul, 0, 1);
+        cols[i * 3 + 1] = clamp(cols[i * 3 + 1] * mul, 0, 1);
+        cols[i * 3 + 2] = clamp(cols[i * 3 + 2] * mul, 0, 1);
+      }
+    }
+
+    const out = cloneMeshGeom(m, pos, cols);
+    out.attributes.crevice = crevAttr;
+    out.normals = computeMeshNormals(out);
+    return out;
+  });
+
+  return { ...src, meshes, instances: [] };
+}
+
+/* ----------------------------------------------------- 14. Boulder Stack / Talus */
+
+export interface RockPileOpts {
+  count: number;
+  radius: number;
+  stackHeight: number;
+  pebbles: number;
+  scaleFalloff: number;
+  embed: number;
+  realize: boolean;
+  seed: number;
+}
+
+export function buildRockPile(
+  rockGeo: GeoSet | null,
+  pebbleGeo: GeoSet | null,
+  surfaceGeo: GeoSet | null,
+  opts: RockPileOpts
+): { geometry: GeoSet; points: GeoSet } {
+  const hasRock = rockGeo && (rockGeo.meshes.length > 0 || rockGeo.instances.length > 0);
+  const primary = hasRock
+    ? rockGeo!
+    : fractureRockMesh(makeIcosphereMesh(0.75, 2), {
+        planes: 14,
+        depth: 0.18,
+        chips: 4,
+        bevel: 0.08,
+        flatTop: 0.1,
+        flatBottom: true,
+        seed: opts.seed,
+      });
+  const hasPebble = pebbleGeo && (pebbleGeo.meshes.length > 0 || pebbleGeo.instances.length > 0);
+  const pebbleSrc = hasPebble ? pebbleGeo! : primary;
+
+  const baseBounds = geoSetBounds(primary);
+  const pebbleBounds = geoSetBounds(pebbleSrc);
+  const count = Math.max(1, Math.min(20, Math.round(opts.count)));
+  const pebbleCount = Math.max(0, Math.min(60, Math.round(opts.pebbles)));
+  const radius = Math.max(0.1, opts.radius);
+  const stackH = clamp(opts.stackHeight, 0, 1);
+  const falloff = clamp(opts.scaleFalloff, 0, 0.75);
+  const embed = clamp(opts.embed, 0, 0.6);
+  const grid = surfaceGeo && surfaceGeo.meshes.length > 0 ? buildTriGrid(surfaceGeo) : null;
+
+  const sampleGroundY = (x: number, z: number): number => {
+    if (!grid) return 0;
+    const hit = raycastTriGrid(grid, x, 10, z, 0, -1, 0, 24);
+    if (hit.hit) return hit.pos[1];
+    const near = findClosestTriangle(grid, x, 0, z);
+    return near.triIdx >= 0 ? near.pos[1] : 0;
+  };
+
+  const totalPts = count + pebbleCount;
+  const positions = new Float32Array(totalPts * 3);
+  const normals = new Float32Array(totalPts * 3);
+  const rotations = new Float32Array(totalPts * 3);
+  const scales = new Float32Array(totalPts * 3);
+  const radii = new Float32Array(totalPts);
+  const ids = new Int32Array(totalPts);
+
+  const instances: GeoSet['instances'] = [];
+  const buckets = new Map<
+    string,
+    { mat: GeoMaterialSpec; pos: number[]; uvs: number[]; cols: number[]; idx: number[]; wind: number[]; hasWind: boolean; hasCol: boolean; flat: boolean }
+  >();
+  const mat4 = new THREE.Matrix4();
+  const quat = new THREE.Quaternion();
+  const euler = new THREE.Euler(0, 0, 0, 'YXZ');
+  const tVec = new THREE.Vector3();
+  const sVec = new THREE.Vector3();
+  const nMat = new THREE.Matrix3();
+
+  const placeItem = (
+    idxPt: number,
+    src: GeoSet,
+    x: number,
+    y: number,
+    z: number,
+    rx: number,
+    ry: number,
+    rz: number,
+    sc: number,
+    rad: number,
+    tint: [number, number, number]
+  ) => {
+    positions[idxPt * 3] = x;
+    positions[idxPt * 3 + 1] = y;
+    positions[idxPt * 3 + 2] = z;
+    normals[idxPt * 3] = 0;
+    normals[idxPt * 3 + 1] = 1;
+    normals[idxPt * 3 + 2] = 0;
+    rotations[idxPt * 3] = rx;
+    rotations[idxPt * 3 + 1] = ry;
+    rotations[idxPt * 3 + 2] = rz;
+    scales[idxPt * 3] = sc;
+    scales[idxPt * 3 + 1] = sc;
+    scales[idxPt * 3 + 2] = sc;
+    radii[idxPt] = rad;
+    ids[idxPt] = idxPt;
+
+    if (opts.realize) {
+      euler.set(rx, ry, rz, 'YXZ');
+      quat.setFromEuler(euler);
+      tVec.set(x, y, z);
+      sVec.set(sc, sc, sc);
+      mat4.compose(tVec, quat, sVec);
+      appendTransformedMeshes(src, mat4, nMat, tint, buckets);
+    } else {
+      instances.push({
+        geo: src,
+        position: [x, y, z],
+        rotation: [rx, ry, rz],
+        scale: [sc, sc, sc],
+        id: idxPt,
+      });
+    }
+  };
+
+  // Main stacked/clustered boulders
+  for (let i = 0; i < count; i++) {
+    let x = 0,
+      z = 0,
+      sc = 1,
+      y = 0;
+    let rx = 0,
+      ry = hash01(opts.seed, i * 19) * Math.PI * 2,
+      rz = 0;
+    if (i === 0) {
+      const gy = sampleGroundY(0, 0);
+      y = gy - baseBounds.minY * sc - baseBounds.height * sc * embed;
+    } else {
+      const rFrac = Math.sqrt(i / count) * (1 - stackH * 0.45);
+      const ang = i * 2.3999632 + (hash01(opts.seed, i * 13) - 0.5) * 0.5;
+      x = Math.cos(ang) * radius * rFrac;
+      z = Math.sin(ang) * radius * rFrac;
+      sc = Math.max(0.25, 1 - falloff * (i / Math.max(1, count - 1))) * (0.85 + hash01(opts.seed, i * 29) * 0.3);
+      const gy = sampleGroundY(x, z);
+      const stackLift = stackH > 0.05 ? stackH * baseBounds.height * (1 - rFrac) * 0.65 : 0;
+      y = gy + stackLift - baseBounds.minY * sc - baseBounds.height * sc * embed;
+      rx = (hash01(opts.seed, i * 37) - 0.5) * 0.32;
+      rz = (hash01(opts.seed, i * 41) - 0.5) * 0.32;
+    }
+    const cj = (hash01(opts.seed, i * 53) * 2 - 1) * 0.08;
+    placeItem(i, primary, x, y, z, rx, ry, rz, sc, baseBounds.rad * sc, [1 + cj, 1 + cj, 1 + cj]);
+  }
+
+  // Scree pebbles scattered around outer skirt
+  for (let p = 0; p < pebbleCount; p++) {
+    const k = count + p;
+    const ang = (p / Math.max(1, pebbleCount)) * Math.PI * 2 + (hash01(opts.seed, k * 17) - 0.5) * 0.9;
+    const dist = radius * (0.55 + hash01(opts.seed, k * 23) * 0.85);
+    const x = Math.cos(ang) * dist;
+    const z = Math.sin(ang) * dist;
+    const sc = 0.08 + hash01(opts.seed, k * 31) * 0.16;
+    const gy = sampleGroundY(x, z);
+    const y = gy - pebbleBounds.minY * sc - pebbleBounds.height * sc * embed;
+    const rx = (hash01(opts.seed, k * 43) - 0.5) * 0.6;
+    const ry = hash01(opts.seed, k * 47) * Math.PI * 2;
+    const rz = (hash01(opts.seed, k * 59) - 0.5) * 0.6;
+    const cj = (hash01(opts.seed, k * 61) * 2 - 1) * 0.12;
+    placeItem(k, pebbleSrc, x, y, z, rx, ry, rz, sc, pebbleBounds.rad * sc, [1 + cj, 1 + cj, 1 + cj]);
+  }
+
+  const geometry: GeoSet = opts.realize
+    ? {
+        ...emptyGeoSet(),
+        meshes: [...buckets.values()].map((b) => {
+          const mesh: GeoMesh = {
+            positions: new Float32Array(b.pos),
+            uvs: new Float32Array(b.uvs),
+            colors: b.hasCol ? new Float32Array(b.cols) : undefined,
+            indices: new Uint32Array(b.idx),
+            material: b.mat,
+            flatShading: b.flat,
+            attributes: b.hasWind ? { wind_weight: new Float32Array(b.wind) } : {},
+          };
+          mesh.normals = computeMeshNormals(mesh);
+          return mesh;
+        }),
+      }
+    : { ...emptyGeoSet(), instances };
+
+  const points: GeoSet = {
+    ...emptyGeoSet(),
+    points: { positions, normals, rotations, scales, radii, ids, attributes: {} },
+  };
+  return { geometry, points };
+}
+
 
