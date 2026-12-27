@@ -116,7 +116,7 @@ import {
   type Vec3,
 } from './types';
 
-const MAX_CACHE = 240;
+const MAX_CACHE = 480;
 
 interface CacheEntry {
   outputs: Record<string, any>;
@@ -235,13 +235,21 @@ function pickBestOutput(outputs: Record<string, any>): GeoSet | null {
 function getExternalStamp(node: GeoGraphNode): string {
   const resolvers = getGeoResolvers();
   if (!resolvers) return '';
+  const parts: string[] = [];
   if (node.data.nodeType === 'jforge_asset') {
-    return resolvers.getAssetStamp(String(node.data.params?.assetId || ''));
+    parts.push(resolvers.getAssetStamp(String(node.data.params?.assetId || '')));
+  } else if (node.data.nodeType === 'jforge_texture') {
+    parts.push(resolvers.getTextureStamp(String(node.data.params?.textureId || '')));
   }
-  if (node.data.nodeType === 'jforge_texture') {
-    return resolvers.getTextureStamp(String(node.data.params?.textureId || ''));
+  const params = node.data.params;
+  if (params && typeof params === 'object') {
+    for (const [k, v] of Object.entries(params)) {
+      if (v && typeof v === 'object' && v.mode === 'texture' && v.textureId) {
+        parts.push(`${k}:${resolvers.getTextureStamp(String(v.textureId))}`);
+      }
+    }
   }
-  return '';
+  return parts.join('|');
 }
 
 function isCacheableOutput(outputs: Record<string, any>): boolean {
@@ -357,10 +365,11 @@ function collectCanopyHints(scope: HintScope, out = new Map<string, GeoCanopyHin
 }
 
 /** Cache key part: the canopy hints a skeleton node, or any skeleton inside a group node, depends on. */
-function canopyHintKey(node: GeoGraphNode, hints: Map<string, GeoCanopyHint>): string {
+function canopyHintKey(node: GeoGraphNode, hints: Map<string, GeoCanopyHint>, prefix = ''): string {
   if (hints.size === 0) return '';
-  if (node.data.nodeType !== 'geo_group') return hints.has(node.id) ? stableHash(hints.get(node.id)) : '';
-  return [...hints].filter(([k]) => k.startsWith(`${node.id}/`)).map(([k, h]) => k + stableHash(h)).join(',');
+  const path = `${prefix}${node.id}`;
+  if (node.data.nodeType !== 'geo_group') return hints.has(path) ? stableHash(hints.get(path)) : '';
+  return [...hints].filter(([k]) => k.startsWith(`${path}/`)).map(([k, h]) => k + stableHash(h)).join(',');
 }
 
 function withCanopyHint(skeleton: GeoSkeletonValue, nodeId: string, opts: GeoEvalOptions): GeoSkeletonValue {
@@ -1971,6 +1980,7 @@ function evaluateNode(
       const subNodes: GeoGraphNode[] = JSON.parse(JSON.stringify(grp.nodes));
       const subEdges: GeoGraphEdge[] = JSON.parse(JSON.stringify(grp.edges));
       const subVals = new Map<string, Record<string, any>>();
+      const subKeys = new Map<string, string>();
       for (const gi of grp.inputs) {
         const targets = gi.targets?.length
           ? gi.targets
@@ -1980,15 +1990,19 @@ function evaluateNode(
         if (targets.length === 0) continue;
         const connected = isConnected(gi.id);
         let val: any;
+        let portKey: string;
         if (connected) {
           val = getInput(gi.id);
+          portKey = opts.outerInPortKeys?.[gi.id] || hashString(stableHash(val));
         } else {
           const raw = node.data.params?.[gi.id] ?? gi.default;
           if (raw === undefined) continue;
           val = gi.type === 'color' && typeof raw === 'string' ? hexToRgba(raw) : raw;
+          portKey = hashString(`${gi.id}|${gi.type}|${stableHash(raw)}`);
         }
         const synthId = `__grp_in_${gi.id}`;
         subVals.set(synthId, { out: val });
+        subKeys.set(synthId, portKey);
         for (let ti = 0; ti < targets.length; ti++) {
           const tgt = targets[ti];
           if (!tgt.nodeId) continue;
@@ -2005,8 +2019,29 @@ function evaluateNode(
       let lastThumb: string | undefined;
       let lastPbrChannels: any;
       let lastPbrSources: any;
+      const hintMap = subOpts.canopyHints || new Map<string, GeoCanopyHint>();
+      const gPrefix = subOpts.groupPath || '';
       for (const sn of order) {
         const sInEdges = subEdges.filter((e) => e.target === sn.id);
+        const sInKey = sInEdges
+          .map((e) => `${e.targetHandle}:${subKeys.get(e.source) || e.source}:${e.sourceHandle || ''}`)
+          .join('|');
+        const subCacheKey = `${sn.data.nodeType}|${sn.data.muted ? 1 : 0}|${subOpts.seed ?? 0}|${subOpts.lod ?? 0}|${getExternalStamp(sn)}|${stableHash(sn.data.params || {})}|${sn.data.group ? stableHash(sn.data.group) : ''}|${canopyHintKey(sn, hintMap, gPrefix)}|${sInKey}`;
+        subKeys.set(sn.id, `${sn.id}:${subCacheKey.length}:${hashString(subCacheKey)}`);
+        const subFullKey = `${gPrefix}${sn.id}::${subCacheKey}`;
+        const cached = nodeCache.get(subFullKey);
+        if (cached) {
+          nodeCache.delete(subFullKey);
+          nodeCache.set(subFullKey, cached);
+          const res = cached.outputs;
+          if (res?.__thumbUrl) lastThumb = res.__thumbUrl;
+          else if (cached.thumbUrl) lastThumb = cached.thumbUrl;
+          if (res?.__pbrChannels) lastPbrChannels = res.__pbrChannels;
+          if (res?.__pbrSources) lastPbrSources = res.__pbrSources;
+          subVals.set(sn.id, res);
+          if (subOpts.cacheCounters) subOpts.cacheCounters.hits++;
+          continue;
+        }
         const sGetIn = (pid: string) => {
           const e = sInEdges.find((x) => x.targetHandle === pid);
           if (!e) return undefined;
@@ -2023,7 +2058,36 @@ function evaluateNode(
               return e.sourceHandle && e.sourceHandle in src ? src[e.sourceHandle] : Object.values(src)[0];
             });
         const sIsConn = (pid: string) => sInEdges.some((x) => x.targetHandle === pid);
-        const res = evaluateNode(sn, sGetIn, sGetMulti, sIsConn, graph, subOpts);
+        let nestedOuterInPortKeys: Record<string, string> | undefined;
+        if (sn.data.nodeType === 'geo_group') {
+          nestedOuterInPortKeys = {};
+          for (const e of sInEdges) {
+            if (e.targetHandle) {
+              nestedOuterInPortKeys[e.targetHandle] = subKeys.get(e.source) || e.source;
+            }
+          }
+        }
+        const res = evaluateNode(
+          sn,
+          sGetIn,
+          sGetMulti,
+          sIsConn,
+          graph,
+          nestedOuterInPortKeys ? { ...subOpts, outerInPortKeys: nestedOuterInPortKeys } : subOpts
+        );
+        if (subOpts.cacheCounters) subOpts.cacheCounters.misses++;
+        const thumbUrl = typeof res?.__thumbUrl === 'string' && res.__thumbUrl ? res.__thumbUrl : undefined;
+        if (isCacheableOutput(res)) {
+          if (nodeCache.size >= MAX_CACHE) {
+            const firstKey = nodeCache.keys().next().value;
+            if (firstKey !== undefined) nodeCache.delete(firstKey);
+          }
+          nodeCache.set(subFullKey, {
+            outputs: res,
+            stats: computeGeoStats(pickBestOutput(res), 0),
+            thumbUrl,
+          });
+        }
         if (res?.__thumbUrl) lastThumb = res.__thumbUrl;
         if (res?.__pbrChannels) lastPbrChannels = res.__pbrChannels;
         if (res?.__pbrSources) lastPbrSources = res.__pbrSources;
@@ -2074,16 +2138,16 @@ export function evaluateGeoGraph(graph: GeoGraphData, opts: GeoEvalOptions = {})
   const nodes = graph?.nodes || [];
   const edges = graph?.edges || [];
   const canopyHints = collectCanopyHints({ nodes, edges, path: '' });
-  opts = { ...opts, canopyHints, groupPath: '' };
+  const cacheCounters = { hits: 0, misses: 0 };
+  opts = { ...opts, canopyHints, groupPath: '', cacheCounters };
   const order = topoSort(nodes, edges);
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const values = new Map<string, Record<string, any>>();
   const keys = new Map<string, string>();
+  const portKeys = new Map<string, string>();
   const nodeStats: Record<string, GeoNodeStats> = {};
   const nodeThumbs: Record<string, string> = {};
   const errors: Record<string, string> = {};
-  let cacheHits = 0;
-  let cacheMisses = 0;
 
   const incomingByTarget = new Map<string, GeoGraphEdge[]>();
   for (const e of edges) {
@@ -2107,16 +2171,34 @@ export function evaluateGeoGraph(graph: GeoGraphData, opts: GeoEvalOptions = {})
   for (const node of order) {
     const inEdges = incomingByTarget.get(node.id) || [];
     const extStamp = getExternalStamp(node);
-    const inKey = inEdges.map((e) => `${e.targetHandle}:${keys.get(e.source) || e.source}:${e.sourceHandle || ''}`).join('|');
+    const inKey = inEdges
+      .map((e) => {
+        const srcKey =
+          (e.sourceHandle && portKeys.get(`${e.source}::${e.sourceHandle}`)) ||
+          keys.get(e.source) ||
+          e.source;
+        return `${e.targetHandle}:${srcKey}:${e.sourceHandle || ''}`;
+      })
+      .join('|');
     const resolvers = getGeoResolvers();
     let exposedMatStamps = '';
-    if (node.data.nodeType === 'group_input' && resolvers) {
+    if (node.data.nodeType === 'group_input') {
       for (const inp of graph.exposedInputs || []) {
-        if (inp.type !== 'material') continue;
         const raw = opts.exposedInputs?.[inp.id] ?? inp.default;
-        if (raw && typeof raw === 'object' && raw.mode === 'texture' && raw.textureId) {
-          exposedMatStamps += `|${resolvers.getTextureStamp(String(raw.textureId))}`;
-        }
+        const matStamp =
+          inp.type === 'material' &&
+          resolvers &&
+          raw &&
+          typeof raw === 'object' &&
+          raw.mode === 'texture' &&
+          raw.textureId
+            ? resolvers.getTextureStamp(String(raw.textureId))
+            : '';
+        if (matStamp) exposedMatStamps += `|${matStamp}`;
+        portKeys.set(
+          `${node.id}::${inp.id}`,
+          hashString(`${inp.id}|${inp.type}|${stableHash(raw)}|${matStamp}`)
+        );
       }
     }
     const exposedSig =
@@ -2133,13 +2215,13 @@ export function evaluateGeoGraph(graph: GeoGraphData, opts: GeoEvalOptions = {})
       nodeCache.delete(fullKey);
       nodeCache.set(fullKey, cached);
       values.set(node.id, cached.outputs);
-      nodeStats[node.id] = { ...cached.stats, ms: 0 };
+      nodeStats[node.id] = { ...cached.stats, ms: 0, cached: true };
       if (cached.thumbUrl) nodeThumbs[node.id] = cached.thumbUrl;
-      cacheHits++;
+      cacheCounters.hits++;
       continue;
     }
 
-    cacheMisses++;
+    cacheCounters.misses++;
     const nt0 = performance.now();
     const getInput = (portId: string) => {
       const edge = inEdges.find((e) => e.targetHandle === portId);
@@ -2162,14 +2244,26 @@ export function evaluateGeoGraph(graph: GeoGraphData, opts: GeoEvalOptions = {})
         })
         .filter((v) => v !== undefined);
     const isConnected = (portId: string) => inEdges.some((e) => e.targetHandle === portId);
+    let nodeOpts = opts;
+    if (node.data.nodeType === 'geo_group') {
+      const outerInPortKeys: Record<string, string> = {};
+      for (const e of inEdges) {
+        if (!e.targetHandle) continue;
+        outerInPortKeys[e.targetHandle] =
+          (e.sourceHandle && portKeys.get(`${e.source}::${e.sourceHandle}`)) ||
+          keys.get(e.source) ||
+          e.source;
+      }
+      nodeOpts = { ...opts, outerInPortKeys };
+    }
 
     try {
-      const out = evaluateNode(node, getInput, getMultiInput, isConnected, graph, opts);
+      const out = evaluateNode(node, getInput, getMultiInput, isConnected, graph, nodeOpts);
       values.set(node.id, out);
       const ms = Math.round((performance.now() - nt0) * 100) / 100;
       const previewGeo = pickBestOutput(out);
       const stats = computeGeoStats(previewGeo, ms);
-      nodeStats[node.id] = stats;
+      nodeStats[node.id] = { ...stats, cached: false };
       const thumbUrl = typeof out.__thumbUrl === 'string' && out.__thumbUrl ? out.__thumbUrl : undefined;
       if (thumbUrl) nodeThumbs[node.id] = thumbUrl;
 
@@ -2245,8 +2339,8 @@ export function evaluateGeoGraph(graph: GeoGraphData, opts: GeoEvalOptions = {})
     nodeStats,
     errors,
     totalMs: Math.round((performance.now() - tStart) * 100) / 100,
-    cacheHits,
-    cacheMisses,
+    cacheHits: cacheCounters.hits,
+    cacheMisses: cacheCounters.misses,
   };
 }
 

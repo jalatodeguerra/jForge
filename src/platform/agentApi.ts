@@ -26,6 +26,7 @@ import {
   exportGodotMaterial,
   exportGroupFiles,
   exportTexturePack,
+  flushPendingRebuild,
   getLastGeoEval,
   getSaveState,
   getStatsSnapshot,
@@ -460,6 +461,7 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
     }
 
     case 'get_state': {
+      flushPendingRebuild();
       const includeParams = params?.includeParams !== false;
       const includeGeoGraph = params?.includeGeoGraph === true;
       const st = useForgeStore.getState();
