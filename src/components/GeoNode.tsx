@@ -458,7 +458,8 @@ export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selec
     else if (st.curves > 0) statParts.push(`${st.curves} crv`);
     else if (st.points > 0) statParts.push(`${fmtCount(st.points)} pts`);
     else if (st.instances > 0) statParts.push(`${fmtCount(st.instances)} inst`);
-    if (st.ms > 0) statParts.push(`${st.ms.toFixed(st.ms < 10 ? 1 : 0)}ms`);
+    if (st.cached) statParts.push('cached');
+    else if (st.ms > 0) statParts.push(`${st.ms.toFixed(st.ms < 10 ? 1 : 0)}ms`);
   }
 
   return (
@@ -724,7 +725,7 @@ export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selec
       )}
 
       {!data.error && statParts.length > 0 && (
-        <div className="geo-node-stats">{statParts.join(' · ')}</div>
+        <div className={`geo-node-stats${st?.cached ? ' cached' : ''}`}>{statParts.join(' · ')}</div>
       )}
     </div>
   );

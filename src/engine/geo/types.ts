@@ -338,6 +338,7 @@ export interface GeoNodeStats {
   points: number;
   instances: number;
   ms: number;
+  cached?: boolean;
 }
 
 export interface GeoEvalOptions {
@@ -352,6 +353,10 @@ export interface GeoEvalOptions {
   groupPath?: string;
   /** Canopy settings per skeleton node path (set by evaluateGeoGraph) */
   canopyHints?: Map<string, GeoCanopyHint>;
+  /** Shared cache hit/miss counters across nested subgraph evaluation */
+  cacheCounters?: { hits: number; misses: number };
+  /** Per-port upstream cache keys injected into a geo_group evaluation */
+  outerInPortKeys?: Record<string, string>;
 }
 
 export interface GeoPbrChannels {

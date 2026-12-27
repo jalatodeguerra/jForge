@@ -2223,8 +2223,18 @@ const StudioNodeGraphInner: React.FC = () => {
             </button>
           </div>
         ) : (
-          <span className="studio-node-stats mono">
+          <span
+            className="studio-node-stats mono"
+            title={
+              evalRes
+                ? `Incremental eval cache: ${evalRes.cacheHits} hits, ${evalRes.cacheMisses} computed`
+                : undefined
+            }
+          >
             {nodes.length} nodes · {evalRes ? `${evalRes.totalMs.toFixed(1)} ms` : 'ready'}
+            {evalRes && evalRes.cacheHits > 0
+              ? ` · ${evalRes.cacheHits}/${evalRes.cacheHits + evalRes.cacheMisses} cached`
+              : ''}
           </span>
         )}
       </div>

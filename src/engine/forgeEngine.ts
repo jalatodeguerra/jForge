@@ -8527,9 +8527,15 @@ export function clearCompare() {
 export function schedule(quiet?: boolean) {
   if (!pending) {
     pending = true;
-    requestAnimationFrame(() => rebuild());
+    requestAnimationFrame(() => {
+      if (pending) rebuild();
+    });
   }
   if (quiet !== true) onEdited();
+}
+
+export function flushPendingRebuild() {
+  if (pending) rebuild();
 }
 
 export function resize() {
