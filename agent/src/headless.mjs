@@ -417,7 +417,9 @@ export class HeadlessSession {
     const persistent = !!this.dataDir;
     const srv = await startStaticServer(this.distDir, persistent ? PERSISTENT_PORT : 0);
     this.server = srv.server;
-    this.serverUrl = srv.url;
+    // IndexedDB belongs to the origin, including its port. Keep the original URL
+    // even when a concurrent session needs a different loopback listener.
+    this.serverUrl = persistent ? `http://127.0.0.1:${PERSISTENT_PORT}/` : srv.url;
 
     const userDataDir = persistent
       ? path.resolve(this.dataDir)
@@ -443,6 +445,9 @@ export class HeadlessSession {
     if (process.platform === 'linux') {
       args.push('--no-sandbox', '--disable-dev-shm-usage');
     }
+    if (persistent && srv.port !== PERSISTENT_PORT) {
+      args.push(`--host-resolver-rules=MAP 127.0.0.1:${PERSISTENT_PORT} 127.0.0.1:${srv.port}`);
+    }
     args.push(this.serverUrl);
 
     this.proc = spawn(chrome, args, { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -459,7 +464,7 @@ export class HeadlessSession {
     await this.cdp.send('Runtime.enable');
 
     const deadline = Date.now() + 30000;
-    let readyErr = null;
+    let readyErr = new Error('Timed out waiting for the jForge agent API.');
     while (Date.now() < deadline) {
       try {
         const ok = await this.cdp.evaluate(

@@ -17,7 +17,7 @@ Commands:
   biome --key <key> [--open] [--scene-graph]
   preview [--angle 3/4|front|side|top|back] [--view-mode shaded|wireframe|overdraw|uv] [--lod <n>] [--size <px>] [--bg <hex>] [--out <path>]
   export --format glb|lod_bundle|godot_zip|skinned_glb|sprites|texture_pack|godot_material --out <path> [--group] [--collision none|trunk|limbs] [--texture-id <id>] [--texture-size <px>]
-           texture_pack also: [--name-pattern T_{name}_{map}] [--orm] [--normal-format graph|opengl|directx]
+           texture_pack also: [--name-pattern T_{name}_{map}] [--orm] [--height16] [--normal-format graph|opengl|directx]
   send --target godot|blender|unity|unreal [--group] [--port <p>] [--token <t>]
        Unreal textures: (--texture-id <id> | --textures) [--texture-size <px>] [--tile-size <m>]
            [--graph-normal auto|opengl|directx] [--name-pattern T_{name}_{map}] [--no-height]
@@ -249,6 +249,7 @@ async function main() {
             textureId: flags['texture-id'],
             textureSize: toNum(flags['texture-size'], '--texture-size'),
             namePattern: flags['name-pattern'],
+            height16: flags.height16 ? true : undefined,
             orm: flags.orm ? true : undefined,
             normalFormat: flags['normal-format'],
           })

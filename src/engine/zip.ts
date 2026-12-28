@@ -68,6 +68,21 @@ export async function encodePNG(W: number, H: number, rgba: Uint8Array) {
   const stride = W * 4 + 1;
   const raw = new Uint8Array(stride * H);
   for (let y = 0; y < H; y++) raw.set(rgba.subarray(y * W * 4, (y + 1) * W * 4), y * stride + 1);
+  return pngRows(W, H, raw, 8, 6);
+}
+
+/** PNG stores each grayscale sample most significant byte first. */
+export function encodeHeightPNG(size: number, height: Uint16Array) {
+  const stride = 2 * size + 1;
+  const raw = new Uint8Array(size * stride);
+  const view = new DataView(raw.buffer);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) view.setUint16(y * stride + 1 + x * 2, height[y * size + x]);
+  }
+  return pngRows(size, size, raw, 16, 0);
+}
+
+async function pngRows(W: number, H: number, raw: Uint8Array<ArrayBuffer>, depth: number, color: number) {
   const z = new Uint8Array(
     await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer()
   );
@@ -85,8 +100,8 @@ export async function encodePNG(W: number, H: number, rgba: Uint8Array) {
   const v = new DataView(ih.buffer);
   v.setUint32(0, W);
   v.setUint32(4, H);
-  ih[8] = 8;
-  ih[9] = 6;
+  ih[8] = depth;
+  ih[9] = color;
   chunk('IHDR', ih);
   chunk('IDAT', z);
   chunk('IEND', new Uint8Array(0));

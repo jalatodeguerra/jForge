@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import {
   evaluateTextureGraph,
-  getDefaultParams,
-  NODE_DEFS,
   withDefaults,
+  NODE_DEFS,
 } from '../textureGraph';
 import type {
   TextureGraphEdge,
@@ -283,7 +282,7 @@ function sanitizeTexParams(rawType: TextureNodeType, params: Record<string, any>
       if (val !== undefined && val !== null) {
         out[p.key] = typeof val === 'number' || typeof val === 'string' ? val : String(val);
       } else {
-        out[p.key] = p.default;
+        out[p.key] = p.fallback?.(params) ?? p.default;
       }
     }
   } else {
@@ -312,25 +311,11 @@ export function composeMixedImage(
   const edgeById = new Map<string, TextureGraphEdge>();
   const upstreamSigParts: string[] = [];
 
-  const def = NODE_DEFS[rawTexType];
-  let selfNodeType: TextureNodeType = rawTexType;
-  let cleanParams = sanitizeTexParams(rawTexType, params);
-  let isMultiPort = false;
-
-  const pt = def?.portTypes?.[outputPort];
-  if (pt) {
-    isMultiPort = true;
-    selfNodeType = pt.type;
-    const own = withDefaults(rawTexType, cleanParams);
-    const mapped: Record<string, number | string> = {};
-    for (const [from, to] of Object.entries(pt.map || {})) {
-      if (own[from] !== undefined) mapped[to] = own[from];
-    }
-    cleanParams = { ...getDefaultParams(pt.type), ...(pt.params || {}), ...mapped };
-  } else if (def?.portParams && outputPort && def.portParams[outputPort]) {
-    isMultiPort = true;
-    Object.assign(cleanParams, def.portParams[outputPort]);
-  }
+  // Keep the original port on every edge. The texture evaluator expands references,
+  // groups and multi-output generators together, including shared upstream nodes.
+  const cleanParams = sanitizeTexParams(rawTexType, params);
+  const targetId = nodeId;
+  const sourceHandle = outputPort === 'out' ? NODE_DEFS[rawTexType]?.outputs[0]?.id ?? 'out' : outputPort;
 
   // Merge upstream DAGs
   const sortedInKeys = Object.keys(inputMap).sort();
@@ -349,21 +334,10 @@ export function composeMixedImage(
       edgeById.set(edgeId, {
         id: edgeId,
         source: img.targetId,
-        sourceHandle: 'out',
+        sourceHandle: img.sourceHandle,
         target: nodeId,
         targetHandle,
       });
-    }
-  }
-
-  const targetId = isMultiPort ? `${nodeId}__${outputPort}` : nodeId;
-
-  const finalEdges: TextureGraphEdge[] = [];
-  for (const e of edgeById.values()) {
-    if (isMultiPort && e.target === nodeId) {
-      finalEdges.push({ ...e, id: `${e.id}_${outputPort}`, target: targetId });
-    } else {
-      finalEdges.push(e);
     }
   }
 
@@ -372,14 +346,14 @@ export function composeMixedImage(
     type: 'texNode',
     position: { x: 0, y: 0 },
     data: {
-      nodeType: selfNodeType,
+      nodeType: rawTexType,
       params: cleanParams,
     },
   };
   nodeById.set(targetId, selfNode);
 
   const hash = hashStr(
-    `${selfNodeType}|${rawTexType}|${outputPort}|${JSON.stringify(cleanParams)}|${upstreamSigParts.join(',')}`
+    `${rawTexType}|${sourceHandle}|${JSON.stringify(cleanParams)}|${upstreamSigParts.join(',')}`
   );
 
   return {
@@ -387,7 +361,8 @@ export function composeMixedImage(
     hash,
     targetId,
     nodes: [...nodeById.values()],
-    edges: finalEdges,
+    sourceHandle,
+    edges: [...edgeById.values()],
   };
 }
 
@@ -478,13 +453,16 @@ export function evalMixedImage(img: GeoImageValue, size = 256): EvalMixedImageRe
   };
 
   try {
+    // A thumbnail defaults to the first output. Wire the selected socket to a
+    // temporary colour output so masks, data channels and alpha survive intact.
+    const sink = '__mixed_preview';
     const res = evaluateTextureGraph(
-      img.nodes as TextureGraphNode[],
-      img.edges as TextureGraphEdge[],
+      [...img.nodes, { id: sink, position: { x: 0, y: 0 }, data: { nodeType: 'output', params: {} } }],
+      [...img.edges, { id: sink, source: img.targetId, sourceHandle: img.sourceHandle, target: sink, targetHandle: 'albedo' }],
       clampedSize,
-      { thumbs: false, targetNodeId: img.targetId, onImageReady: onReady }
+      { thumbs: false, onImageReady: onReady }
     );
-    const srcCanvas = res.nodeCanvases[img.targetId];
+    const srcCanvas = res.channels.albedo;
     if (!srcCanvas) return null;
     const canvas = cloneCanvas(srcCanvas);
     const ctx = canvas.getContext('2d');
@@ -701,7 +679,7 @@ export function textureRecordToGeoGraph(rec: TextureGraphRecord): GeoGraphData {
       data: {
         nodeType: `${TEX_PREFIX}${n.data.nodeType}`,
         ...(n.data.label ? { label: n.data.label } : {}),
-        params: JSON.parse(JSON.stringify(n.data.params || {})),
+        params: withDefaults(n.data.nodeType, n.data.params),
       },
     });
   }

@@ -289,6 +289,7 @@ export const TOOLS = [
           description: 'texture_pack file names, e.g. "T_{name}_{map}" (map: BC, N, ORM, R, AO, H). Default: albedo.png, normal.png …',
         },
         orm: { type: 'boolean', description: 'texture_pack: pack AO, roughness and metalness into one ORM map (R, G, B).' },
+        height16: { type: 'boolean', description: 'Export the height channel as a 16-bit grayscale PNG (texture_pack).' },
         normalFormat: {
           type: 'string',
           enum: ['graph', 'opengl', 'directx'],

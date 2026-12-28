@@ -11,6 +11,7 @@ import type { TextureNodeDef, TextureNodeType } from './types';
 import { FOLIAGE_NODES } from './textureNodesFoliage';
 import { DEFAULT_CURVE, GLSL_LUT, LUT_N, curveLut, serializeCurve } from './rampCurve';
 import { NEW_NODES } from './textureNodesNew';
+import { SURFACE_NODES } from './surfaceNodes';
 import { TILING_NODES } from './textureNodesTiling';
 
 /** Curves node saves from before the curve widget: outputs at x = 0, .25, .5, .75, 1. */
@@ -282,34 +283,6 @@ void main() {
     c.rgb = l > 1.0e-4 ? c.rgb * (nl / l) : vec3(nl);
   }
   outColor = clamp(c, 0.0, 1.0);
-}
-`;
-
-const FS_DISTANCE = `${HEAD}
-uniform sampler2D u_in;
-uniform int u_mode; // 0 inside, 1 outside, 2 signed
-uniform float u_maxDist;
-uniform float u_thr;
-void main() {
-  vec4 c = texture(u_in, v_uv);
-  float maxR = max(1.0, u_maxDist * u_size / 256.0);
-  bool inside = c.a >= u_thr;
-  float best = 1.0e9;
-  for (int r = 1; r <= 16; r++) {
-    float d = maxR * float(r) / 16.0;
-    for (int k = 0; k < 16; k++) {
-      float a = float(k) * 0.39269908 + float(r) * 0.17;
-      bool sIn = texture(u_in, v_uv + vec2(cos(a), sin(a)) * d / u_size).a >= u_thr;
-      if (sIn != inside) { best = min(best, d); }
-    }
-    if (best < 1.0e8) break;
-  }
-  float t = best > 1.0e8 ? 1.0 : clamp(best / maxR, 0.0, 1.0);
-  float v;
-  if (u_mode == 0) v = inside ? t : 0.0;
-  else if (u_mode == 1) v = inside ? 0.0 : t;
-  else v = inside ? 0.5 + 0.5 * t : 0.5 - 0.5 * t;
-  outColor = vec4(vec3(v), 1.0);
 }
 `;
 
@@ -865,17 +838,12 @@ export const EXTRA_NODES: Partial<Record<TextureNodeType, ExtraNodeSpec>> = {
           ],
           default: 'inside',
         },
+        { key: 'source', label: 'Source', type: 'select', default: 'luma', fallback: () => 'alpha',
+          options: [{ value: 'luma', label: 'Luminance' }, { value: 'alpha', label: 'Alpha' }] },
         { key: 'maxDist', label: 'Max Distance', type: 'range', min: 2, max: 96, step: 1, default: 24 },
-        { key: 'threshold', label: 'Alpha Threshold', type: 'range', min: 0.05, max: 0.95, step: 0.05, default: 0.5 },
+        { key: 'threshold', label: 'Threshold', type: 'range', min: 0.05, max: 0.95, step: 0.05, default: 0.5 },
       ],
     },
-    fs: FS_DISTANCE,
-    samplers: [['u_in', 'in']],
-    uniforms: (p) => ({
-      u_mode: { i: str(p, 'mode', 'inside') === 'outside' ? 1 : str(p, 'mode', 'inside') === 'signed' ? 2 : 0 },
-      u_maxDist: num(p, 'maxDist', 24),
-      u_thr: num(p, 'threshold', 0.5),
-    }),
   },
   mask_select: {
     def: {
@@ -1168,6 +1136,7 @@ void main() {
       },
     }),
   },
+  ...SURFACE_NODES,
   ...(FOLIAGE_NODES as Partial<Record<TextureNodeType, ExtraNodeSpec>>),
   ...(NEW_NODES as Partial<Record<TextureNodeType, ExtraNodeSpec>>),
   ...(TILING_NODES as Partial<Record<TextureNodeType, ExtraNodeSpec>>),

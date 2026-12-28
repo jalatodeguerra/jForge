@@ -118,6 +118,7 @@ import {
   type KitUse,
 } from './geo/kitNodes';
 import { dressKit, type LeafLook } from './kitColour';
+import { crownLeaves, hedge, palmFruit, solidPatch } from './solidPlants';
 import { buildKitBush, buildKitConifer, buildKitPalm, buildKitPatch, palmTrunk } from './kitPlants';
 import type {
   ArrangeMode,
@@ -2209,6 +2210,7 @@ export const mats = {
   solidTex: new THREE.MeshStandardMaterial({ name: 'SolidFoliage', vertexColors: true, roughness: 0.88, metalness: 0, side: THREE.DoubleSide }),
   solidGrass: new THREE.MeshStandardMaterial({ name: 'SolidGrass', vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide }),
   core: new THREE.MeshStandardMaterial({ name: 'CanopyCore', vertexColors: true, roughness: 0.9, metalness: 0 }),
+  palmTrunk: new THREE.MeshStandardMaterial({ name: 'Trunk', vertexColors: true, roughness: 0.9, metalness: 0 }),
   trunk: new THREE.MeshStandardMaterial({ name: 'Trunk', roughness: 0.9, metalness: 0 }),
   rock: new THREE.MeshStandardMaterial({ name: 'Rock', vertexColors: true, roughness: 0.92, metalness: 0 }),
   moss: new THREE.MeshStandardMaterial({ name: 'RockMoss', vertexColors: true, roughness: 0.92, metalness: 0 }),
@@ -6710,7 +6712,8 @@ function sphereUV(p: THREE.Vector3, c: THREE.Vector3, n?: THREE.Vector3): [numbe
 }
 
 function addBlobs(mb: MeshBuilder, blobs: { c: THREE.Vector3; r: number; seed: number }[], lod: number) {
-  const flat = shadeFlat('tFoliageShade', P.style === 'lowpoly');
+  const leafy = P.mode === 'tree' && P.tCanopy === 'leafy';
+  const flat = leafy || shadeFlat('tFoliageShade', P.style === 'lowpoly');
   const tex = !!P.tSolidTex;
   const base = P.tBlobAuto ? (flat ? [1, 1, 0][lod] : [2, 1, 1][lod]) : Math.max(0, Math.round(P.tBlobSub) - lod);
   const detail = Math.max(0, base + detailSub());
@@ -6721,6 +6724,7 @@ function addBlobs(mb: MeshBuilder, blobs: { c: THREE.Vector3; r: number; seed: n
   const grow = Math.pow(blobs.length / keepN, 0.3);
   for (const b0 of blobs.slice(0, keepN)) {
     const b = { ...b0, r: b0.r * grow };
+    if (leafy) crownLeaves(mb, P, b.c, b.r, b.seed, lod);
     const { pos, faces } = icosphere(detail);
     const noise = makeNoise(b.seed);
     const rng = new RNG(b.seed);
@@ -6738,6 +6742,9 @@ function addBlobs(mb: MeshBuilder, blobs: { c: THREE.Vector3; r: number; seed: n
         if (tex) {
           const s = shade * lerp(0.76, 1.02, clamp(fn.y * 0.5 + 0.5, 0, 1));
           col.setRGB(s, s * 1.01, Math.min(1, s * 1.03));
+        } else if (leafy) {
+          const tone = fn.y > 0.55 ? 1 : fn.y > -0.3 ? 0.43 : 0;
+          col.set(P.tLeafColor).lerp(new THREE.Color(P.tLeafColor2), tone);
         } else canopyColor(col, cy, (cy - b.c.y) / (b.r * 1.64) + 0.5, shade, box);
         const uv0 = tex ? sphereUV(pts[a], b.c, fn) : [0, 0];
         for (const [idx, i] of [a, c2, d].entries()) {
@@ -7278,6 +7285,20 @@ function addSolidFronds(mb: MeshBuilder, cards: CardSpec[], lod: number) {
     for (let i = 0; i < segs; i++) {
       const [l0, m0, r0, t0] = rows[i];
       const [l1, m1, r1, t1] = rows[i + 1];
+      if (!tex && lod < 2) {
+        // Leave the central rib joined. Separate the outer leaflets with real cuts.
+        for (const [a, b, u] of [[l0, l1, 0], [r0, r1, 1]] as const) {
+          const root = m0.clone().lerp(a, 0.09);
+          const next = m1.clone().lerp(b, 0.09);
+          const tip = b.clone().lerp(a, 0.15);
+          const edge = a.clone().lerp(b, 0.48);
+          tri(m0,.5,t0,root,u,t0,m1,.5,t1,t0);
+          tri(root,u,t0,next,u,t1,m1,.5,t1,t0);
+          tri(root,u,t0,edge,u,t0,tip,u,t1,t0);
+          tri(root,u,t0,tip,u,t1,next,u,t1,t0);
+        }
+        continue;
+      }
       tri(l0, 0, t0, m0, 0.5, t0, m1, 0.5, t1, t0);
       tri(l0, 0, t0, m1, 0.5, t1, l1, 0, t1, t0);
       tri(m0, 0.5, t0, r0, 1, t0, r1, 1, t1, t0);
@@ -7392,6 +7413,21 @@ function buildTrunkSolid(t: ReturnType<typeof genTree>, lod: number) {
       flat: shadeFlat('tTrunkShade', P.style === 'lowpoly'),
     }
   );
+  if (!kit && P.tKind === 'palm' && !P.tSolidTex) {
+    const rings = palmTrunk(t.branches.filter(b => b.level === 0), P.style === 'lowpoly' ? P.tRadialLow : P.tRadialSty, lod);
+    const colors = new Float32Array(rings.attributes.position.count * 3);
+    const base = new THREE.Color(P.tTrunkColor);
+    rings.userData.stripe.forEach((v: number, i: number) => {
+      const col = base.clone().multiplyScalar(0.7 + 0.48 * v);
+      for (let j = 0; j < 3; j++) col.toArray(colors, 9*i + j*3);
+    });
+    rings.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    delete rings.userData.stripe;
+    bark.geometry.dispose();
+    bark.geometry = rings;
+    bark.material = mats.palmTrunk;
+    partsOf.set(bark, { trunk: colors.length / 9 });
+  }
   // A plant kit colours the trunk from its own atlas, so the whole tree is one material
   if (fromAtlas) {
     // A kit palm's stem is built of rings
@@ -7424,7 +7460,7 @@ function backFromEnd(b: BranchSpec, d: number) {
 }
 
 /** Trunk, clumps, fruit and blossoms of a tree dressed with a plant kit. */
-function buildTreeKit(kit: PlantKit, t: ReturnType<typeof genTree>, lod: number, ageK: number) {
+function buildTreeKit(kit: PlantKit, t: ReturnType<typeof genTree>, lod: number, ageK: number, triangleTarget: number) {
   const levels = P.tLevels;
   // The branches that are drawn: clumps hide the ends of all of them
   const shown = t.branches.filter((b) => !b.bare && !b.stub && (b.drawn || !(P.tLeaves > 0 && levels >= 2) || b.level < levels));
@@ -7458,6 +7494,7 @@ function buildTreeKit(kit: PlantKit, t: ReturnType<typeof genTree>, lod: number,
     seed: P.seed,
     lod,
     anchors,
+    triangleTarget,
     wood,
     radius: size,
     native: crown.length ? ageK : 0,
@@ -7495,14 +7532,17 @@ function kitLook(): LeafLook {
 }
 
 /** A kit palm: a crown of fronds on every trunk, with fruit bunches under it. */
-function buildTreePalm(kit: PlantKit, t: ReturnType<typeof genTree>, lod: number, ageK: number) {
+function buildTreePalm(kit: PlantKit, t: ReturnType<typeof genTree>, lod: number, ageK: number, triangleTarget: number) {
   const crowns = t.branches.filter((b) => b.level === 0).map((b) => ({ top: b.pts[b.pts.length - 1], rad: b.rad[b.rad.length - 1] }));
   const season = seasonBearing();
+  const fronds = piecesOf(kit, 'frond');
+  const cost = fronds.reduce((sum, p) => sum + p.tris, 0) * (kit.twoSided ? 2 : 1) / fronds.length;
+  const affordable = Math.floor(triangleTarget / Math.max(1, cost * crowns.length));
   return buildKitPalm(kit, {
     seed: P.seed,
     lod,
     crowns,
-    count: Math.max(16, P.tFronds * 1.8) * P.kitDensity,
+    count: Math.min(affordable, Math.max(16, P.tFronds * 1.8) * P.kitDensity),
     length: P.tFrondLen * P.kitClumpSize * ageK,
     rise: P.tFrondRise,
     droop: P.tFrondDroop * 0.8,
@@ -7513,12 +7553,13 @@ function buildTreePalm(kit: PlantKit, t: ReturnType<typeof genTree>, lod: number
 }
 
 /** A kit conifer: tiers or whorls of branches shrinking up every trunk. */
-function buildTreeConifer(kit: PlantKit, t: ReturnType<typeof genTree>, lod: number, ageK: number) {
+function buildTreeConifer(kit: PlantKit, t: ReturnType<typeof genTree>, lod: number, ageK: number, triangleTarget: number) {
   return t.branches
     .filter((b) => b.level === 0 && !b.stub)
-    .flatMap((b, i) => {
+    .flatMap((b, i, stems) => {
       const top = b.pts[b.pts.length - 1].y;
       return buildKitConifer(kit, {
+        triangleTarget: triangleTarget / stems.length,
         seed: P.seed + i * 17,
         lod,
         path: b.pts,
@@ -7538,21 +7579,43 @@ function buildTreeConifer(kit: PlantKit, t: ReturnType<typeof genTree>, lod: num
 function buildTreeSolid(t: ReturnType<typeof genTree>, lod: number) {
   const levels = P.tKind === 'palm' ? 0 : P.tLevels;
   const { bare, canopy } = solidCanopy();
+  const kit = activeKit();
+  // Reserve the same amount of wood at each LOD. Distant trees must not
+  // grow extra clumps just because their trunk has fewer radial segments.
+  let woodTris = 0;
+  if (kit && !bare && lod > 0) {
+    const full = buildTrunkSolid(t, 0);
+    woodTris = stats(full).tris;
+    disposeObj(full);
+  }
   const bark = buildTrunkSolid(t, lod);
   if (bare) return [bark];
   // A young tree has a smaller canopy
   const ageK = (P.tAge ?? 1) < 1 ? lerp(0.35, 1, clamp(P.tAge, 0.05, 1)) : 1;
-  const kit = activeKit();
   if (kit && (P.tLeaves > 0 || P.tKind === 'palm')) {
     const shape = kitShape();
-    const crown = (shape === 'palm' ? buildTreePalm : shape === 'conifer' ? buildTreeConifer : buildTreeKit)(kit, t, lod, ageK);
+    const make = shape === 'palm' ? buildTreePalm : shape === 'conifer' ? buildTreeConifer : buildTreeKit;
+    const target = Math.max(1, (P.kitTriangleTarget || 12000) - (woodTris || stats(bark).tris));
+    const crown = make(P.kitSingleLayer ? { ...kit, twoSided: false } : kit, t, lod, ageK, target);
     dressKit(kit, crown, kitLook());
+    if (P.kitSingleLayer && crown.length) {
+      // All of the dressed pieces use the same atlas. Keep one material for
+      // the entire crown, without changing the trunk or other assets.
+      const mat = (crown[0].material as THREE.Material).clone();
+      mat.side = THREE.DoubleSide;
+      mat.userData.own = true;
+      for (const mesh of crown) mesh.material = mat;
+    }
     return [bark, ...crown];
   }
   const mb = new MeshBuilder(true);
   const rng = new RNG(P.seed + 5);
-  if (P.tKind === 'palm') addSolidFronds(mb, t.cards, lod);
-  else if (P.tLeaves > 0) {
+  if (P.tKind === 'palm') {
+    addSolidFronds(mb, t.cards, lod);
+    if (!P.tSolidTex && P.tFruit > 0) {
+      for (const b of t.branches) if (b.level === 0) palmFruit(mb, P, b.pts[b.pts.length - 1], lod);
+    }
+  } else if (P.tLeaves > 0) {
     if (canopy === 'skirts') {
       addSkirts(mb, t, lod, ageK);
     } else if (canopy === 'pads') {
@@ -7616,6 +7679,14 @@ function buildTreeSolid(t: ReturnType<typeof genTree>, lod: number) {
 }
 
 function buildBushSolid(b: ReturnType<typeof genBush>, lod: number) {
+  if (P.bForm === 'fern') return solidPatch(P, lod, true);
+  if (P.bForm && P.bForm !== 'shrub') {
+    const mb = new MeshBuilder(true);
+    hedge(mb, P, lod);
+    const mesh = new THREE.Mesh(mb.build(), mats.solid);
+    mesh.name = 'Boxwood';
+    return [mesh];
+  }
   const rng = new RNG(P.seed + 5);
   const mb = new MeshBuilder(true);
   const k = clamp(Math.round(P.bCount / 12), 3, 30);
@@ -7854,6 +7925,7 @@ export function fitTriTarget(pieceOverride: number | null = null): TriFit {
 /** Grass of the current asset: a patch of kit pieces, or generated blades. */
 function buildGrassOrKit(rng: RNG, lod: number, pieces: Parameters<typeof genGrass>[1]): (THREE.Mesh | null)[] {
   const kit = activeKit();
+  if (!kit && solidStyle() && P.gForm === 'reed') return solidPatch(P, lod, false);
   if (!kit) return buildGrass(genGrass(rng, pieces), lod, pieces);
   const at = {
     seed: P.seed,
@@ -14272,6 +14344,9 @@ function kitControls(): ControlDef[] {
         ]
       : []),
     ...(shape ? sliders(KIT_SLIDERS[shape]) : []),
+    BO('kitSingleLayer', 'Single layer, two-sided material', { show: () => has() && P.mode === 'tree' }),
+    IN('kitBudget', `Asset has ${engineStats.tris.toLocaleString()} triangles, above the ${(P.kitTriangleTarget ?? 12000).toLocaleString()} target.`,
+      { show: () => has() && P.mode === 'tree' && engineStats.tris > P.kitTriangleTarget }),
     BO('kitBark', 'Colour trunk from the kit', { show: () => has() && P.mode === 'tree' && piecesOf(activeKit()!, 'trunk').length > 0 }),
     // Trees have their season under Age & season
     ...(plant && P.mode !== 'tree'
@@ -14518,6 +14593,7 @@ export const SECTIONS: SectionDef[] = [
     show: () => P.mode === 'grass' && !activeKit(),
     open: true,
     controls: [
+      OP('gForm', 'Plant', { Blades: 'blade', Reeds: 'reed' }, { show: solidStyle }),
       SL('gCount', 'Blades', 1, 400, 1),
       SL('gRadius', 'Clump radius', 0, 1.5, 0.01),
       SL('gHMin', 'Height min', 0.02, 3, 0.01),
@@ -14549,6 +14625,8 @@ export const SECTIONS: SectionDef[] = [
     show: () => P.mode === 'bush',
     open: true,
     controls: [
+      OP('bForm', 'Form', { Shrub: 'shrub', Fern: 'fern', 'Straight hedge': 'straight', Corner: 'corner', End: 'end' }, { show: () => solidStyle() && !activeKit() }),
+      SL('kitLength', 'Hedge length', 0.5, 12, 0.1, { show: () => solidStyle() && !activeKit() && ['straight','corner','end'].includes(P.bForm) }),
       SL('bCount', 'Cards', 1, 1500, 1),
       SL('bRxz', 'Width radius', 0.05, 4, 0.01),
       SL('bRy', 'Height radius', 0.05, 4, 0.01),
@@ -14809,7 +14887,7 @@ export const SECTIONS: SectionDef[] = [
       AC('loadSnow', 'Load snow texture…', actions.loadSnow, { show: () => P.tSnow > 0 || !!state.snowTex }),
       AC('resetSnow', 'Reset snow texture', actions.resetSnow, { show: () => !!state.snowTex }),
       // A plant kit brings its own fruit and blossoms (see its section)
-      SL('tFruit', 'Fruit / blossoms', 0, 1, 0.01, { show: () => !isPalm() && !activeKit() }),
+      SL('tFruit', 'Fruit / blossoms', 0, 1, 0.01, { show: () => (!isPalm() || (solidStyle() && !P.tSolidTex)) && !activeKit() }),
       OP('tFruitKind', 'Kind', { Fruit: 'fruit', Blossoms: 'blossom' }, { show: () => !isPalm() && !activeKit() && P.tFruit > 0 }),
       CO('tFruitColor', 'Colour', { show: () => !isPalm() && !activeKit() && P.tFruit > 0 }),
       SL('tFruitSize', 'Size', 0.02, 0.4, 0.005, { show: () => !isPalm() && !activeKit() && P.tFruit > 0 }),
@@ -15080,9 +15158,10 @@ export const SECTIONS: SectionDef[] = [
         OP(
           'tCanopy',
           'Canopy form',
-          { Auto: 'auto', 'Round clumps': 'blobs', 'Single crown': 'hull', 'Cone tiers': 'cones', 'Conifer skirts': 'skirts', 'Layered pads': 'pads' },
+          { Auto: 'auto', 'Round clumps': 'blobs', 'Leafy clumps': 'leafy', 'Single crown': 'hull', 'Cone tiers': 'cones', 'Conifer skirts': 'skirts', 'Layered pads': 'pads' },
           { show: t }
         ),
+        SL('tWeep', 'Hanging branches', 0, 1.5, 0.05, { show: () => t() && P.tCanopy === 'leafy' }),
         SL('tSkirtJagged', 'Skirt / pad jaggedness', 0, 1, 0.01, { show: () => t() && (P.tCanopy === 'skirts' || P.tCanopy === 'pads') }),
         SL('tBlobs', 'Clumps', 1, 60, 1, { show: t }),
         SL('tBlobSize', 'Clump size', 0.1, 4, 0.01, { show: tb }),
@@ -16995,7 +17074,7 @@ export function studioTextureSource(materialNodeId: string | null = null): Textu
     if (!img) continue;
     for (const n of img.nodes as TextureGraphNode[]) nodes.set(n.id, n);
     for (const e of img.edges as TextureGraphEdge[]) edges.set(e.id, e);
-    edges.set('jf_' + ch, { id: 'jf_' + ch, source: img.targetId, target: 'jf_out', targetHandle: ch });
+    edges.set('jf_' + ch, { id: 'jf_' + ch, source: img.targetId, sourceHandle: img.sourceHandle, target: 'jf_out', targetHandle: ch });
   }
   if (!nodes.size) return null;
   nodes.set('jf_out', { id: 'jf_out', type: 'textureNode', position: { x: 0, y: 0 }, data: { nodeType: 'output', params: {} } });
@@ -17101,7 +17180,7 @@ export async function sendTexturesToUnreal(
 /** A zip of the texture set with the chosen names, packing and normal convention. */
 export async function buildTextureZip(
   textureId: string | null,
-  opts: { size?: number; names?: 'jforge' | 'pattern'; pattern?: string; orm?: boolean; normal?: 'graph' | NormalConvention } = {}
+  opts: { size?: number; names?: 'jforge' | 'pattern'; pattern?: string; orm?: boolean; height16?: boolean; normal?: 'graph' | NormalConvention } = {}
 ) {
   const settings = loadTexExportSettings();
   const src = textureSource(textureId);
@@ -17112,6 +17191,7 @@ export async function buildTextureZip(
     pattern: opts.pattern ?? settings.pattern,
     orm: opts.orm ?? settings.zipOrm,
     normal: opts.normal ?? settings.zipNormal,
+    height16: opts.height16 ?? settings.height16,
     ...(studio ? { studioName: safeName(src.name) } : {}),
   });
   const zip = makeZip(out.files);

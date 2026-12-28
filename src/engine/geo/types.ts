@@ -142,6 +142,7 @@ export interface GeoImageValue {
   readonly __image: true;
   hash: string;
   targetId: string;
+  sourceHandle: string;
   nodes: any[];
   edges: any[];
 }

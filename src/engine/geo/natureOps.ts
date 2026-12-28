@@ -1045,11 +1045,15 @@ export function makeGrassBlade(opts: GrassBladeOpts): { geometry: GeoSet; tip: G
     for (let i = 0; i < pairs; i++) {
       const f = 0.14 + (i / Math.max(1, pairs - 1)) * 0.8;
       const bendA = opts.bend * DEG * Math.pow(f, 1.35);
-      const spineP = new THREE.Vector3(
-        0,
-        height * f * Math.cos(bendA * 0.48),
-        height * f * Math.sin(bendA * 0.48)
-      );
+      // Attach to the actual curved midrib, including its discrete segment bends.
+      const stride = fold > 0.01 ? 3 : 2;
+      const centre = (row: number) => {
+        const first = row * stride * 3;
+        if (stride === 3) return new THREE.Vector3().fromArray(pos, first + 3);
+        return new THREE.Vector3().fromArray(pos, first).lerp(new THREE.Vector3().fromArray(pos, first + 3), 0.5);
+      };
+      const j = Math.floor(f * segments);
+      const spineP = centre(j).lerp(centre(j + 1), f * segments - j);
       const env = Math.sin(Math.pow(clamp((f - 0.08) / 0.9, 0, 1), 0.72) * Math.PI);
       const leafLen = height * (0.28 + 0.12 * (1 - f)) * Math.max(0.2, env);
       const leafW = Math.max(width * 0.55, width * 1.1 * env);

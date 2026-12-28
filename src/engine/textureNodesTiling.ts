@@ -10,7 +10,7 @@
 import type { ExtraNodeSpec } from './textureNodesExtra';
 import { hex, num, str, pick, SEED } from './textureNodesFoliage';
 
-const TILING_HEAD = `#version 300 es
+export const TILING_HEAD = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 outColor;
@@ -521,6 +521,8 @@ uniform float u_posRand;
 uniform float u_lumRand;
 uniform float u_gap;
 uniform float u_bevel;
+uniform float u_roundness;
+uniform float u_roundRand;
 uniform float u_tiltRand;
 uniform vec3 u_bgColor;
 uniform float u_bgAlpha;
@@ -529,7 +531,7 @@ uniform int u_layerMode; // 0 height, 1 alpha, 2 random
 uniform int u_seed;
 uniform int u_out; // 0 color, 1 height, 2 normal, 3 id, 4 edge
 
-vec4 builtinTile(vec2 uv, float roundness, out vec2 grad) {
+vec4 builtinTile(vec2 uv, vec2 extent, float roundness, out vec2 grad) {
   vec2 p = uv - 0.5;
   vec2 q = abs(p) * 2.0;
   float sd = 0.0;
@@ -557,11 +559,18 @@ vec4 builtinTile(vec2 uv, float roundness, out vec2 grad) {
     grad = sg * 0.7071;
   } else {
     // Rounded brick
-    float r = mix(0.08, 0.35, roundness);
-    vec2 b = max(q - (1.0 - r), 0.0);
-    sd = length(b) - r;
-    if (length(b) > 1e-4) grad = sg * normalize(b);
-    else grad = sg * vec2(step(q.y, q.x), step(q.x, q.y));
+    // Signed distance in units of half the shorter side, including the flat interior.
+    float r = clamp(u_roundness + (roundness - 0.5) * 2.0 * u_roundRand, 0.0, 1.0);
+    vec2 d = (q - 1.0) * extent + r;
+    vec2 b = max(d, 0.0);
+    sd = length(b) + min(max(d.x, d.y), 0.0) - r;
+    grad = length(b) > 1e-5 ? sg * normalize(b) : (d.x > d.y ? vec2(sg.x, 0.0) : vec2(0.0, sg.y));
+  }
+  if (u_shape != 0) {
+    // Convert the implicit shape distance along its local normal to texture units.
+    vec2 n = grad / extent;
+    sd /= max(length(n), 1e-5);
+    grad = n / max(length(n), 1e-5);
   }
   float g = u_gap;
   float bev = max(0.02, u_bevel);
@@ -571,11 +580,11 @@ vec4 builtinTile(vec2 uv, float roundness, out vec2 grad) {
   return vec4(vec3(h), m);
 }
 
-vec4 samplePattern(int pickIdx, vec2 uv, float roundness, out vec2 grad, out bool isProc) {
+vec4 samplePattern(int pickIdx, vec2 uv, vec2 extent, float roundness, out vec2 grad, out bool isProc) {
   int count = u_has_p1 + u_has_p2 + u_has_p3 + u_has_p4;
   if (count == 0) {
     isProc = true;
-    return builtinTile(uv, roundness, grad);
+    return builtinTile(uv, extent, roundness, grad);
   }
   isProc = false;
   grad = vec2(0.0);
@@ -586,7 +595,7 @@ vec4 samplePattern(int pickIdx, vec2 uv, float roundness, out vec2 grad, out boo
   if (u_has_p3 == 1) { if (seen == slot) return textureLod(u_p3, uv, 0.0); seen++; }
   if (u_has_p4 == 1) { if (seen == slot) return textureLod(u_p4, uv, 0.0); }
   isProc = true;
-  return builtinTile(uv, roundness, grad);
+  return builtinTile(uv, extent, roundness, grad);
 }
 
 void main() {
@@ -594,6 +603,8 @@ void main() {
   float ty = max(1.0, round(u_tileY));
   // Keep vertical stagger seamless across top/bottom borders
   if (u_stagger > 0.001) ty = max(2.0, round(ty * 0.5) * 2.0);
+  vec2 aspect = max(tx, ty) / vec2(tx, ty);
+  bool builtin = u_has_p1 + u_has_p2 + u_has_p3 + u_has_p4 == 0;
   vec2 g = v_uv * vec2(tx, ty);
   vec2 baseCell = floor(g);
 
@@ -604,8 +615,14 @@ void main() {
   float bestEdge = 0.0;
   vec3 bestNorm = vec3(0.5, 0.5, 1.0);
 
-  for (int dy = -1; dy <= 1; dy++) {
-    for (int dx = -1; dx <= 1; dx++) {
+  // A rotated plank may cross several rows. Bound the search using the
+  // largest possible projected half-extents in grid cells, including jitter.
+  vec2 largest = aspect + (u_scale * (1.0 + u_scaleRand) - 1.0);
+  float swing = sin(min(0.5, u_rotRand) * 3.14159265);
+  vec2 reach = 0.5 * (largest + largest.yx * swing) / aspect;
+  ivec2 radius = builtin ? max(ivec2(1), ivec2(reach + 0.5 + 0.5*u_posRand + vec2(u_stagger,0.0))) : ivec2(1);
+  for (int dy = -radius.y; dy <= radius.y; dy++) {
+    for (int dx = -radius.x; dx <= radius.x; dx++) {
       vec2 cell = baseCell + vec2(float(dx), float(dy));
       float rowIdx = mod(cell.y, ty);
       float rowOff = mod(rowIdx, 2.0) * u_stagger;
@@ -615,25 +632,31 @@ void main() {
       vec2 r3 = hash22t(wcell + 43.1, u_seed + 131);
       vec2 center = cell + vec2(0.5 + rowOff, 0.5) + (r1 - 0.5) * u_posRand;
       vec2 d = g - center;
-      if (d.x > tx * 0.5) d.x -= tx;
-      if (d.x < -tx * 0.5) d.x += tx;
+      // Procedural tiles visit each periodic copy in its actual position.
+      if (!builtin) {
+        if (d.x > tx * 0.5) d.x -= tx;
+        if (d.x < -tx * 0.5) d.x += tx;
+      }
       float sc = max(0.1, u_scale * (1.0 + (r2.x - 0.5) * 2.0 * u_scaleRand));
       float ang = (r2.y - 0.5) * 6.2831853 * u_rotRand;
       float ca = cos(ang), sa = sin(ang);
-      vec2 suv = vec2(d.x * ca + d.y * sa, -d.x * sa + d.y * ca) / sc + 0.5;
+      // Scale insets are also equal on all four sides. Keep image stamps in their own UVs.
+      vec2 extent = builtin ? aspect + (sc - 1.0) : vec2(sc);
+      if (builtin) d *= aspect;
+      vec2 suv = vec2(d.x * ca + d.y * sa, -d.x * sa + d.y * ca) / extent + 0.5;
       if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) continue;
 
       int pickIdx = int(floor(r1.x * 16.0));
       vec2 pGrad;
       bool isProc;
-      vec4 s = samplePattern(pickIdx, suv, r2.x, pGrad, isProc);
+      vec4 s = samplePattern(pickIdx, suv, extent / sc, r2.x, pGrad, isProc);
       if (s.a <= 0.01) continue;
 
       float lum = dot(s.rgb, vec3(0.299, 0.587, 0.114));
       vec2 tilt = (r3 - 0.5) * u_tiltRand * 1.4;
       float tiltH = dot(suv - 0.5, tilt);
       float h = clamp(lum * s.a * (1.0 + (r1.y - 0.5) * u_lumRand) + tiltH * s.a, 0.0, 1.0);
-      float order = u_layerMode == 2 ? r3.x : u_layerMode == 1 ? float(dy * 3 + dx) : h;
+      float order = u_layerMode == 2 ? r3.x : u_layerMode == 1 ? float((dy + radius.y) * (2 * radius.x + 1) + dx + radius.x) : h;
 
       if (order >= bestOrder) {
         bestOrder = order;
@@ -649,7 +672,7 @@ void main() {
         bestId = hash21t(wcell + 3.1, u_seed + 97);
         vec2 ed = min(suv, 1.0 - suv) * 2.0;
         bestEdge = isProc ? h : clamp(min(ed.x, ed.y) * s.a, 0.0, 1.0);
-        vec2 slope = isProc ? (-pGrad * (1.0 - h) * 1.4 - tilt) : (-tilt);
+        vec2 slope = isProc ? (pGrad * (1.0 - s.r) * 1.4 - tilt * sc / extent) : (-tilt);
         vec2 rotSlope = vec2(slope.x * ca - slope.y * sa, slope.x * sa + slope.y * ca);
         bestNorm = normalize(vec3(rotSlope, 1.0)) * 0.5 + 0.5;
       }
@@ -707,6 +730,8 @@ const tileGrid: ExtraNodeSpec = {
       { key: 'scale', label: 'Scale', type: 'range', min: 0.3, max: 1.5, step: 0.05, default: 0.92 },
       { key: 'gap', label: 'Grout / Gap', type: 'range', min: 0, max: 0.35, step: 0.01, default: 0.06 },
       { key: 'bevel', label: 'Edge Bevel', type: 'range', min: 0.02, max: 0.6, step: 0.02, default: 0.18 },
+      { key: 'roundness', label: 'Corner Roundness', type: 'range', min: 0, max: 1, step: 0.005, default: 0.215 },
+      { key: 'roundRand', label: 'Roundness Rand', type: 'range', min: 0, max: 0.5, step: 0.005, default: 0.135 },
       { key: 'tiltRand', label: 'Tilt Rand', type: 'range', min: 0, max: 1, step: 0.05, default: 0.2 },
       { key: 'scaleRand', label: 'Scale Rand', type: 'range', min: 0, max: 0.5, step: 0.05, default: 0.12 },
       { key: 'rotRand', label: 'Rot Rand', type: 'range', min: 0, max: 1, step: 0.05, default: 0.08 },
@@ -765,6 +790,8 @@ const tileGrid: ExtraNodeSpec = {
     u_scale: num(p, 'scale', 0.92),
     u_gap: num(p, 'gap', 0.06),
     u_bevel: num(p, 'bevel', 0.18),
+    u_roundness: num(p, 'roundness', 0.215),
+    u_roundRand: num(p, 'roundRand', 0.135),
     u_tiltRand: num(p, 'tiltRand', 0.2),
     u_scaleRand: num(p, 'scaleRand', 0.12),
     u_rotRand: num(p, 'rotRand', 0.08),

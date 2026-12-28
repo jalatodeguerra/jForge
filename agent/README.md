@@ -95,7 +95,7 @@ pass `textureId` (a saved texture), `textures: true` (the maps of the open PBR M
 
 ```bash
 node agent/bin/jforge-cli.mjs send --target unreal --token <t> --texture-id <id> --texture-size 2048 --tile-size 2
-node agent/bin/jforge-cli.mjs export --format texture_pack --texture-id <id> --orm --name-pattern "T_{name}_{map}" --normal-format directx --out maps.zip
+node agent/bin/jforge-cli.mjs export --format texture_pack --texture-id <id> --orm --height16 --name-pattern "T_{name}_{map}" --normal-format directx --out maps.zip
 ```
 
 ## Kits
@@ -137,3 +137,22 @@ node agent/bin/jforge-cli.mjs --mode headless --data-dir ./.jforge-agent export 
 
 - The desktop control server binds strictly to `127.0.0.1`, requires a per-launch 32-byte random `X-JForge-Token`, writes `<app_config_dir>/agent-api.json` with `0600` permissions on Unix, removes it on exit, and intentionally omits CORS headers so browser tabs cannot call it.
 - Headless mode serves only files inside `dist/` on `127.0.0.1` with strict path traversal protection.
+
+### Texture precision and kit budgets
+
+For `jforge_export` with `format: "texture_pack"`, set `height16: true` to write a 16-bit grayscale height PNG. The CLI switch is `--height16`. Use `--normal-format graph`, `opengl` or `directx` to keep or convert the final normal map. **Grass to Dirt** is a ready-to-export transition strip.
+
+Tree kits accept `kitTriangleTarget` (default 12000) and `kitSingleLayer` (default false). The target is approximate when the trunk or the minimum set of pieces is too large.
+
+Use a separate `--data-dir` for each simultaneous headless session. Reuse that directory on later commands to open the same library.
+
+### Focused regression tests
+
+After `npm run build`, run these from the repository root with the same Chromium configuration as `npm run test:agent`.
+
+```sh
+node agent/test/surfaces.mjs
+node agent/test/studioTexture.mjs
+node agent/test/solidPlants.mjs
+node agent/test/parallelLibraries.mjs
+```

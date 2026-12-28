@@ -970,7 +970,7 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
       if (format === 'texture_pack' || format === 'godot_material') {
         const size = Math.max(16, Math.min(4096, Math.round(Number(params?.textureSize) || 1024)));
         // A file name pattern, ORM packing or a normal convention goes through the texture set export
-        const packing = params?.namePattern !== undefined || params?.orm === true || params?.normalFormat !== undefined;
+        const packing = params?.height16 === true || params?.namePattern !== undefined || params?.orm === true || params?.normalFormat !== undefined;
         if (format === 'texture_pack' && packing) {
           const open = !params?.textureId && studioTextureSource();
           const id = params?.textureId
@@ -983,6 +983,7 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
           const pack = await buildTextureZip(id, {
             size,
             orm: params.orm === true,
+            height16: params.height16 === true,
             normal,
             names: params.namePattern !== undefined ? 'pattern' : 'jforge',
             ...(params.namePattern !== undefined ? { pattern: String(params.namePattern) } : {}),

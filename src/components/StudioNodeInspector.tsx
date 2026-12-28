@@ -1,3 +1,4 @@
+import { brickRows } from '../engine/textureGraph';
 import React, { useState } from 'react';
 import {
   defaultValueForSocketType,
@@ -410,7 +411,7 @@ const GeoParamControlRow: React.FC<RenderControlOpts> = ({
   }
 
   // range | int
-  const num = Number(val ?? meta.default ?? 0);
+  const num = node.data.nodeType === 'tex_brick' && paramKey === 'rows' ? brickRows(node.data.params) : Number(val ?? meta.default ?? 0);
   const safe = Number.isFinite(num) ? num : 0;
   const min = meta.min ?? (safe < 0 ? Math.floor(safe) - 2 : 0);
   const max = meta.max ?? Math.max(10, Math.ceil(safe) + 5);

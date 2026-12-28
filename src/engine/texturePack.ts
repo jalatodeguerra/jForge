@@ -4,7 +4,7 @@
  *   <Asset>/<file>.png  and  <Asset>/<Asset>.jforge.json  with kind 'texture'.
  */
 import { evaluateTextureGraph, preloadGraphImages, traceNormalConvention, type NormalTrace } from './textureGraph';
-import { encodePNG } from './zip';
+import { encodeHeightPNG, encodePNG } from './zip';
 import { godotSafe } from './godotExport';
 import type { TextureGraphEdge, TextureGraphNode, TextureOutputChannel } from './types';
 import type { GeoPbrValues } from './geo/types';
@@ -21,6 +21,7 @@ export interface TexExportSettings {
   height: boolean;
   zipNames: 'jforge' | 'pattern';
   zipOrm: boolean;
+  height16: boolean;
   zipNormal: 'graph' | NormalConvention;
 }
 
@@ -37,6 +38,7 @@ export function loadTexExportSettings(): TexExportSettings {
     height: s.height !== false,
     zipNames: s.zipNames === 'pattern' ? 'pattern' : 'jforge',
     zipOrm: !!s.zipOrm,
+    height16: !!s.height16,
     zipNormal: s.zipNormal === 'opengl' || s.zipNormal === 'directx' ? s.zipNormal : 'graph',
   };
 }
@@ -80,6 +82,7 @@ export interface BakedTexture {
   size: number;
   maps: Record<TextureOutputChannel, Uint8ClampedArray>;
   connected: Set<TextureOutputChannel>;
+  height16?: Uint16Array;
   /** What the graph says about its normal map. */
   traced: NormalTrace;
   /** The convention the baked normal map is taken to be in. */
@@ -102,10 +105,10 @@ export function sourceNormal(src: TextureSource): { traced: NormalTrace; normal:
   };
 }
 
-export async function bakeTextureMaps(src: TextureSource, size: number): Promise<BakedTexture> {
+export async function bakeTextureMaps(src: TextureSource, size: number, height16 = false): Promise<BakedTexture> {
   const px = Math.max(16, Math.min(4096, Math.round(size) || 1024));
   await preloadGraphImages(src.nodes);
-  const res = evaluateTextureGraph(src.nodes, src.edges, px, { selfId: src.selfId, thumbs: false, raw: true });
+  const res = evaluateTextureGraph(src.nodes, src.edges, px, { selfId: src.selfId, thumbs: false, raw: true, height16 });
   const out = src.nodes.find((n) => n.data.nodeType === 'output');
   const connected = new Set(CHANNELS.filter((ch) => out && src.edges.some((e) => e.target === out.id && e.targetHandle === ch)));
   const maps = {} as BakedTexture['maps'];
@@ -113,7 +116,7 @@ export async function bakeTextureMaps(src: TextureSource, size: number): Promise
     const raw = res.channelRaw?.[ch] ?? res.channels[ch].getContext('2d')!.getImageData(0, 0, px, px).data;
     maps[ch] = new Uint8ClampedArray(raw);
   }
-  return { size: px, maps, connected, ...sourceNormal(src) };
+  return { size: px, maps, connected, height16: res.height16, ...sourceNormal(src) };
 }
 
 const png = (b: BakedTexture, rgba: Uint8ClampedArray) => encodePNG(b.size, b.size, new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength));
@@ -195,9 +198,9 @@ const ZIP_MAPS: [ch: TextureOutputChannel | 'orm', short: string][] = [
  */
 export async function texturePackFiles(
   src: TextureSource,
-  opts: { size: number; names: 'jforge' | 'pattern'; pattern: string; orm: boolean; normal: 'graph' | NormalConvention; studioName?: string }
+  opts: { size: number; names: 'jforge' | 'pattern'; pattern: string; orm: boolean; normal: 'graph' | NormalConvention; height16?: boolean; studioName?: string }
 ) {
-  const baked = await bakeTextureMaps(src, opts.size);
+  const baked = await bakeTextureMaps(src, opts.size, opts.height16);
   const studio = opts.studioName !== undefined;
   const prefix = studio ? opts.studioName + '_' : '';
   const files: { name: string; data: Uint8Array }[] = [];
@@ -206,7 +209,8 @@ export async function texturePackFiles(
     if (ch === 'orm' ? !opts.orm : (opts.orm && (ch === 'roughness' || ch === 'ao')) || (studio && !baked.connected.has(ch))) continue;
     const rgba = ch === 'orm' ? ormMap(baked, src.values) : ch === 'normal' ? normalAs(baked, opts.normal) : baked.maps[ch];
     const name = opts.names === 'pattern' ? textureFileName(opts.pattern, src.name, short) : prefix + ch;
-    files.push({ name: name + '.png', data: await png(baked, rgba) });
+    const data = ch === 'height' && baked.height16 ? await encodeHeightPNG(baked.size, baked.height16) : await png(baked, rgba);
+    files.push({ name: name + '.png', data });
     channels.push(ch);
   }
   return { files, channels, baked };

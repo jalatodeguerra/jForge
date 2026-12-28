@@ -1,3 +1,4 @@
+import { brickRows } from '../engine/textureGraph';
 import React, { memo, useContext, useEffect } from 'react';
 import { Handle, Position, useUpdateNodeInternals, type Node, type NodeProps } from '@xyflow/react';
 import {
@@ -410,7 +411,7 @@ export const GeoNode: React.FC<NodeProps<GeoFlowNode>> = memo(({ id, data, selec
     const max = meta.max ?? (isInt ? 100 : 10);
     const step = meta.step ?? (isInt ? 1 : 0.05);
     const dec = isInt ? 0 : decimalsOf(step);
-    const num = Number(val);
+    const num = data.nodeType === 'tex_brick' && key === 'rows' ? brickRows(data.params) : Number(val);
     const safeVal = Number.isFinite(num) ? num : Number(meta.default ?? 0);
     const clamped = Math.min(max, Math.max(min, safeVal));
     const pct = max > min ? ((clamped - min) / (max - min)) * 100 : 0;

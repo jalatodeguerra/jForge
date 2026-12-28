@@ -1,0 +1,132 @@
+import {
+  createTextureNode,
+  evaluateTextureGraph,
+  setTextureResolver,
+  TEXTURE_TEMPLATES,
+  SURFACE_TEMPLATES,
+} from '../../src/engine/textureGraph';
+import { composeMixedImage, evalMixedImage } from '../../src/engine/geo/mixedTexture';
+import { texturePackFiles } from '../../src/engine/texturePack';
+import { distanceField } from '../../src/engine/distanceField';
+
+window.__jforgeAgent = { ready: Promise.resolve() };
+const check = (v, message) => {
+  if (!v) throw Error(message);
+};
+const node = (id, type, params) => createTextureNode(type, { x: 0, y: 0 }, params, id);
+const edge = (source, target, targetHandle, sourceHandle = 'out') => ({
+  id: source + target + targetHandle,
+  source,
+  target,
+  targetHandle,
+  sourceHandle,
+});
+const out = node('out', 'output');
+const draw = (nodes, edges, size = 128) => {
+  const result = evaluateTextureGraph(nodes, edges, size, { thumbs: false, raw: true, height16: true });
+  check(!result.usedFallback, 'WebGL failed for ' + nodes.map((n) => n.data.nodeType));
+  return result;
+};
+const render = (type, p, port = 'out', size = 256) =>
+  draw([node('a', type, p), out], [edge('a', 'out', 'height', port)], size).channelRaw.height;
+const at = (data, x, y, ch = 0, n = 256) => data[(y * n + x) * 4 + ch];
+const distinct = (data) => new Set(data.filter((_, i) => i % 4 === 0)).size;
+
+window.runChecks = async () => {
+  const mask = new Uint8Array(32 * 32);
+  mask[0] = 1;
+  const d = distanceField(mask, 32, { mode: 'outside', maxDist: 96 }, false);
+  check(Math.abs(d[29 * 32 + 28] - 5 / 12) < 1e-6, 'wrapped 3-4-5 distance');
+  const brick = render('brick', { rows: 5, cols: 2, offset: 0 }, 'id');
+  check(new Set(Array.from({ length: 256 }, (_, i) => at(brick, 37, i))).size === 5, 'five brick courses');
+  const flat = { scale: 1, scaleRand: 0, tiltRand: 0, posRand: 0, rotRand: 0, lumRand: 0, gap: 0.05, bevel: 0.14, seed: 3 };
+  const grid = render('tile_grid', { ...flat, tileX: 4, tileY: 8, stagger: 0.5 }, 'height');
+  for (let y = 0; y < 8; ++y)
+    for (let x = 0; x < 4; ++x) check(at(grid, x * 64 + (y % 2 ? 32 : 0), y * 32 + 16) === 255, 'rounded brick plateau');
+  const normals = render('tile_grid', { ...flat, tileX: 2, tileY: 2, stagger: 0 }, 'normal');
+  check(at(normals, 7, 64) < 100 && at(normals, 120, 64) > 155 && at(normals, 64, 7, 1) > 155, 'outward normals');
+  for (const type of ['brick', 'tile_grid']) {
+    const img = render(
+      type,
+      { ...flat, rows: 12, cols: 1, offset: 0, variation: 0, tileX: 1, tileY: 12, stagger: 0 },
+      type === 'brick' ? 'out' : 'height',
+      384
+    );
+    for (let i = 0; i < 10; i++) check(Math.abs(at(img, i, 16, 0, 384) - at(img, 192, i, 0, 384)) < 2, 'joint width ' + type);
+  }
+  for (const type of ['bevel', 'distance_field']) {
+    const r = draw(
+      [
+        node('s', 'brick', { rows: 1, cols: 1, offset: 0, mortarSize: 0.15, variation: 0 }),
+        node('d', type, { source: 'luma', radius: 16, maxDist: 16 }),
+        out,
+      ],
+      [edge('s', 'd', 'in'), edge('d', 'out', 'height')],
+      type === 'bevel' ? 2048 : 1024
+    );
+    check(distinct(r.channelRaw.height) > 50, type + ' distances are coarsely quantized');
+  }
+  const ref = { ...TEXTURE_TEMPLATES['Short Grass'](), id: 'grass' };
+  const dirt = { ...TEXTURE_TEMPLATES['Packed Dirt Path'](), id: 'dirt' };
+  setTextureResolver((id) => (id === 'grass' ? ref : dirt));
+  const a = draw(ref.nodes, ref.edges);
+  const b = draw(dirt.nodes, dirt.edges);
+  check(new Set(a.height16).size > 256, 'height quantized before export');
+  const pack = await texturePackFiles(ref, { size: 128, height16: true, normal: 'directx' });
+  const png = pack.files.find((f) => f.name === 'height.png').data;
+  check(png[24] === 16 && png[25] === 0, '16-bit grayscale PNG');
+  // Read the actual zip payload. Both export choices must work without changing a DirectX graph.
+  const planks = {
+    nodes: [node('wood', 'planks', { normalFormat: 'directx' }), out],
+    edges: [edge('wood', 'out', 'normal', 'normal')],
+  };
+  for (const normal of ['opengl', 'directx']) {
+    const { files, baked } = await texturePackFiles(planks, { size: 128, normal });
+    const data = files.find((f) => f.name === 'normal.png').data;
+    const bitmap = await createImageBitmap(new Blob([data], { type: 'image/png' }));
+    const ctx = new OffscreenCanvas(128, 128).getContext('2d');
+    ctx.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    const pixels = ctx.getImageData(0, 0, 128, 128).data;
+    check(baked.traced === 'directx', 'pre-flipped graph was misidentified');
+    check(
+      pixels.every((x, i) => x === (i % 4 === 1 && normal === 'opengl' ? 255 - baked.maps.normal[i] : baked.maps.normal[i])),
+      'incorrect normal conversion for ' + normal
+    );
+  }
+  for (const port of ['out', 'height', 'normal', 'id', 'edge']) {
+    const masonry = render('masonry', { rows: 7, cols: 4, span: 0.55 }, port);
+    check(distinct(masonry) > 5, 'flat masonry ' + port);
+  }
+  for (const name of SURFACE_TEMPLATES) {
+    const { nodes, edges } = TEXTURE_TEMPLATES[name]();
+    if (name === 'Transition Strip')
+      Object.assign(nodes.find((n) => n.id === 'mix').data.params, { matA: 'grass', matB: 'dirt' });
+    const { channelRaw, height16 } = draw(nodes, edges);
+    for (const [channel, data] of Object.entries(channelRaw)) {
+      check(distinct(data) > 2, name + ' flat ' + channel);
+      if (name === 'Transition Strip' || name === 'Grass to Dirt') {
+        for (let y = 0; y < 128; y += 7)
+          for (const x of [0, 127]) {
+            const refMap = (x === 0 ? a : b).channelRaw[channel];
+            check(Math.abs(at(data, x, y, 0, 128) - at(refMap, x, y, 0, 128)) < 3, name + ' mismatched edge ' + channel);
+          }
+      }
+    }
+    check(
+      height16.every((x) => x >= 13000 && x <= 52500),
+      name + ' height out of range'
+    );
+  }
+  for (const type of ['tex_ref', 'material_mix']) {
+    for (const channel of Object.keys(a.channelRaw)) {
+      const img = composeMixedImage('src', type, { tex: 'grass', matA: 'grass', matB: 'dirt', mix: 0 }, {}, channel);
+      const data = evalMixedImage(img, 128).rgba;
+      check(
+        data.every((x, i) => Math.abs(x - a.channelRaw[channel][i]) < 3),
+        type + ' socket ' + channel
+      );
+    }
+  }
+  return 'Surface checks passed';
+};

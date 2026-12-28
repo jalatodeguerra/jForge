@@ -8,7 +8,7 @@ import {
   buildModularRockGraph,
   buildModularTreeGraph,
 } from './modularGraphs';
-import { TEXTURE_TEMPLATES } from '../textureGraph';
+import { SURFACE_TEMPLATES, TEXTURE_TEMPLATES } from '../textureGraph';
 import { textureRecordToGeoGraph } from './mixedTexture';
 import { createGeoNode } from './nodes';
 import { defaultMaterialInputValue, type GeoGraphData, type GeoGraphEdge } from './types';
@@ -220,6 +220,7 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
   'Oak Bark Material': () => buildMaterialTextureGraph('oak_bark'),
   'Mossy Stone Material': () => buildMaterialTextureGraph('mossy_stone'),
   'Forest Floor Material': () => buildMaterialTextureGraph('forest_floor'),
+  ...Object.fromEntries(SURFACE_TEMPLATES.map(name => [name + ' Material', () => textureTemplateGraph(name)])),
   'Wood Floor Material': () => textureTemplateGraph('Wood Floor'),
   'Wood Wall Material': () => textureTemplateGraph('Wood Wall'),
   'Forest Scene': () => buildBiomeSceneGraph('forest'),
