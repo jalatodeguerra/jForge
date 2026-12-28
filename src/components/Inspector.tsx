@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   applyBushPreset,
   cutoutBushWarning,
+  grassAtlasSize,
   switchBushToCards,
   applyGeoTemplate,
   applyGrassPreset,
@@ -234,6 +235,7 @@ export const Inspector: React.FC = () => {
     );
   }
 
+  const grassSize = grassAtlasSize();
   const saveState = getSaveState();
   const displayName = nameDraft !== null ? nameDraft : P.name;
 
@@ -516,6 +518,7 @@ export const Inspector: React.FC = () => {
         </div>
       )}
 
+      {grassSize && <div className="kit-hint" data-grass-size>Grass texture export · {grassSize} px</div>}
       {cutoutBushWarning() && (
         <div className="kit-note" role="alert">
           {cutoutBushWarning()}{' '}
