@@ -8641,6 +8641,72 @@ export function removeGroupFromLibrary(id: string) {
 }
 
 
+/* ---- Which way the normal map's green channel points */
+/** 'flat' has no slopes, so fits either convention. 'unknown': loaded, painted or recoloured maps. */
+export type NormalTrace = 'opengl' | 'directx' | 'flat' | 'unknown';
+/** Nodes that move, blur or composite pixels but leave a normal map's convention as it was. */
+const KEEPS_NORMAL = new Set([
+  'blur', 'dir_blur', 'slope_blur', 'warp', 'vector_warp', 'transform', 'pixelate', 'edge_bleed', 'premultiply',
+  'alpha_cutout', 'offset_wrap', 'make_tileable', 'stochastic_tile', 'tile_transform', 'hex_tile', 'mirror_tile',
+  'sprite_frame', 'tile_sampler',
+]);
+/**
+ * Follows the normal channel (or `targetNodeId`) back to whatever made it. Groups and saved textures
+ * are opened up first, the same way evaluation does it.
+ */
+export function traceNormalConvention(
+  rawNodes: TextureGraphNode[],
+  rawEdges: TextureGraphEdge[],
+  opts: { selfId?: string; targetNodeId?: string } = {}
+): NormalTrace {
+  const g0 = expandGroupNodes(rawNodes, rawEdges);
+  const rx = expandTextureRefs(g0.nodes, g0.edges, [], opts.selfId);
+  const gx = expandGroupNodes(rx.nodes, rx.edges);
+  const ex = expandMultiOutputNodes(gx.nodes, gx.edges);
+  const byId = new Map(ex.nodes.map((n) => [n.id, n]));
+  const into = (id: string, port: string) => ex.edges.find((e) => e.target === id && (e.targetHandle || 'in') === port)?.source;
+  // Flat inputs fit anything; the rest must all agree
+  const merge = (list: NormalTrace[]): NormalTrace => {
+    const kinds = new Set(list.filter((k) => k !== 'flat'));
+    return kinds.size === 0 ? 'flat' : kinds.size === 1 ? [...kinds][0] : 'unknown';
+  };
+  const seen = new Set<string>();
+  const memo = new Map<string, NormalTrace>();
+  const trace = (id: string | undefined): NormalTrace => {
+    if (!id) return 'flat';
+    const hit = memo.get(id);
+    if (hit) return hit;
+    const n = byId.get(id);
+    if (!n || seen.has(id)) return 'unknown';
+    seen.add(id);
+    const type = n.data.nodeType;
+    const p = withDefaults(type, n.data.params);
+    const from = (...ports: string[]) => merge(ports.map((port) => trace(into(id, port))));
+    let out: NormalTrace = 'unknown';
+    if (type === 'normal') out = p.invertY === 'yes' ? 'directx' : 'opengl';
+    else if (type === 'tile_grid' || type === 'mesh_bake') out = p.output === 'normal' ? 'opengl' : 'unknown';
+    else if (type === 'solid_color') out = /^#(7f|80)(7f|80)ff$/i.test(String(p.color)) ? 'flat' : 'unknown';
+    else if (type === 'clone_stamp') out = p.output === 'normal' ? from('normal') : p.output === 'out' || !p.output ? from('in') : 'unknown';
+    else if (type === 'material_mix') out = p._ch === 'normal' ? from('a_ch', 'b_ch') : 'unknown';
+    else if (type === 'blend' || type === 'height_blend') out = from('a', 'b');
+    else if (type === 'atlas_packer') out = from('in1', 'in2', 'in3', 'in4', 'in5', 'in6', 'in7', 'in8', 'in9');
+    else if (type === 'smart_seam') out = p.output === 'seam' ? 'unknown' : from('in');
+    else if (type === 'emboss_sharpen') out = p.mode === 'sharpen' ? from('in') : 'unknown';
+    else if (KEEPS_NORMAL.has(type)) out = from('in');
+    seen.delete(id);
+    memo.set(id, out);
+    return out;
+  };
+  if (opts.targetNodeId) {
+    const g = g0.primary.get(opts.targetNodeId) ?? opts.targetNodeId;
+    const ref = rx.primary.get(g) ?? g;
+    const inner = gx.primary.get(ref) ?? ref;
+    return trace(ex.primary.get(inner) ?? inner);
+  }
+  const out = ex.nodes.find((n) => n.data.nodeType === 'output');
+  return out ? trace(into(out.id, 'normal')) : 'flat';
+}
+
 export function evaluateTextureGraph(
   rawNodes: TextureGraphNode[],
   rawEdges: TextureGraphEdge[],
