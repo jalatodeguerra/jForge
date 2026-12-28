@@ -55,6 +55,7 @@ export interface Atlas {
 }
 
 export interface ForgeParams {
+  unreal: Partial<import('./unrealLink').UnrealOptions>;
   mode: ForgeMode;
   style: ForgeStyle;
   tLeafColor: string;
@@ -74,6 +75,11 @@ export interface ForgeParams {
   kitTint: number;
   /** Colour the generated trunk from the kit atlas */
   kitBark: boolean;
+  kitTrunk: 'generated' | 'kit' | 'segments';
+  kitWindDirection: number;
+  kitArch: number;
+  kitPetals: number;
+  kitTopLeaves: number;
   kitTufts: number;
   kitRadius: number;
   kitTuftSize: number;

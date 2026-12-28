@@ -11,6 +11,7 @@ import type {
 } from './types';
 
 export const P0: ForgeParams = {
+  unreal: {},
   mode: 'tree',
   style: 'lowpoly',
   tLeafColor: '#3f7d2e',
@@ -43,6 +44,11 @@ export const P0: ForgeParams = {
   kitBlossomSize: 1,
   kitTint: 0.3,
   kitBark: true,
+  kitTrunk: 'generated',
+  kitWindDirection: 0,
+  kitArch: 0,
+  kitPetals: 0.4,
+  kitTopLeaves: 0.45,
   kitTufts: 40,
   kitRadius: 1,
   kitTuftSize: 1,

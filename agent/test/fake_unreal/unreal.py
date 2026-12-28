@@ -52,8 +52,13 @@ TextureCompressionSettings = _enum("TextureCompressionSettings", "TC_DEFAULT TC_
 TextureFilter = _enum("TextureFilter", "TF_NEAREST TF_BILINEAR TF_TRILINEAR TF_DEFAULT")
 MaterialSamplerType = _enum("MaterialSamplerType", "SAMPLERTYPE_COLOR SAMPLERTYPE_NORMAL SAMPLERTYPE_MASKS")
 MaterialProperty = _enum(
-    "MaterialProperty", "MP_BASE_COLOR MP_METALLIC MP_ROUGHNESS MP_NORMAL MP_AMBIENT_OCCLUSION"
+    "MaterialProperty", "MP_WORLD_POSITION_OFFSET MP_OPACITY_MASK MP_SUBSURFACE_COLOR MP_BASE_COLOR MP_METALLIC MP_ROUGHNESS MP_NORMAL MP_AMBIENT_OCCLUSION"
 )
+
+
+MaterialShadingModel = _enum("MaterialShadingModel", "MSM_TWO_SIDED_FOLIAGE")
+BlendMode = _enum("BlendMode", "BLEND_MASKED")
+CustomMaterialOutputType = _enum("CustomMaterialOutputType", "CMOT_FLOAT3")
 
 
 class LinearColor:
@@ -94,9 +99,23 @@ class Texture2D(_Object):
 
 
 class StaticMesh(_Object):
+    PROPS = ("body_setup",)
+
+    def set_material(self, slot, material):
+        self.materials[slot] = material.path
+
+    def get_num_sections(self, lod):
+        return max(1, len(self.materials))
+
     def __init__(self):
         super().__init__()
         self.lods = [None]
+        self.materials = {}
+        self.shadows = {}
+        self.nanite = {}
+        self.collision = None
+        self.props["body_setup"] = BodySetup()
+        self.props["body_setup"].props["agg_geom"] = KAggregateGeom()
 
 
 class _Expression(_Object):
@@ -109,7 +128,10 @@ def _expression(name, props="", inputs=(), outputs=("",)):
     globals()[full] = type(full, (_Expression,), {"PROPS": tuple(props.split()), "INPUTS": inputs, "OUTPUTS": outputs})
 
 
-_expression("TextureCoordinate")
+_expression("TextureCoordinate", "coordinate_index")
+_expression("Time")
+_expression("Custom", "inputs code output_type")
+_expression("CollectionParameter", "collection parameter_name")
 _expression("ScalarParameter", "parameter_name default_value")
 _expression("VectorParameter", "parameter_name default_value", outputs=("", "R", "G", "B", "A"))
 _expression("TextureSampleParameter2D", "parameter_name texture sampler_type", ("UVs",), ("RGB", "R", "G", "B", "A"))
@@ -122,6 +144,8 @@ _expression("StaticSwitchParameter", "parameter_name default_value", ("True", "F
 
 
 class Material(_Object):
+    PROPS = ("two_sided", "shading_model", "blend_mode")
+
     def __init__(self):
         super().__init__()
         self.expressions = []
@@ -154,6 +178,109 @@ class MaterialFactoryNew(Factory):
 
 class MaterialInstanceConstantFactoryNew(Factory):
     pass
+
+
+class MaterialParameterCollectionFactoryNew(Factory):
+    pass
+
+
+class FoliageType_InstancedStaticMeshFactory(Factory):
+    pass
+
+
+class MaterialParameterCollection(_Object):
+    PROPS = ("scalar_parameters", "vector_parameters")
+
+
+class CollectionScalarParameter(_Object):
+    PROPS = ("parameter_name", "default_value")
+
+
+class CollectionVectorParameter(CollectionScalarParameter):
+    pass
+
+
+class FoliageType_InstancedStaticMesh(_Object):
+    PROPS = ("mesh", "scale_x", "ground_slope_angle", "density", "cull_distance", "cast_shadow")
+
+
+class FloatInterval(_Object):
+    PROPS = ("min", "max")
+
+
+class Int32Interval(FloatInterval):
+    pass
+
+
+class CustomInput(_Object):
+    PROPS = ("input_name",)
+
+
+class MeshNaniteSettings(_Object):
+    PROPS = ("enabled", "preserve_area")
+
+
+class KSphylElem(_Object):
+    PROPS = ("center", "rotation", "length", "radius")
+
+
+class KBoxElem(_Object):
+    PROPS = ("center", "rotation", "x", "y", "z")
+
+
+class KAggregateGeom(_Object):
+    PROPS = ("sphyl_elems", "box_elems")
+
+
+class BodySetup(_Object):
+    PROPS = ("agg_geom",)
+
+
+class MathLibrary:
+    @staticmethod
+    def make_rot_from_z(direction):
+        return direction
+
+
+def Vector(x, y, z):
+    return [x, y, z]
+
+
+def Quat(x, y, z, w):
+    return [x, y, z, w]
+
+
+class Transform(_Object):
+    PROPS = ("translation", "rotation", "scale3d")
+
+
+class ScopedEditorTransaction:
+    def __init__(self, title):
+        self.title = title
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class UnrealEditorSubsystem:
+    def get_editor_world(self):
+        return "Test"
+
+
+class InstancedFoliageActor:
+    layers = {}
+
+    @classmethod
+    def remove_all_instances(cls, world, ft):
+        cls.layers.pop(ft.path, None)
+
+    @classmethod
+    def add_instances(cls, world, ft, transforms):
+        cls.layers.setdefault(ft.path, []).extend([t.props for t in transforms])
+
 
 
 def _asset_path(p):
@@ -202,6 +329,8 @@ class _AssetTools:
 
     def create_asset(self, asset_name, package_path, asset_class, factory):
         want = {Material: MaterialFactoryNew, MaterialInstanceConstant: MaterialInstanceConstantFactoryNew}
+        want.update({MaterialParameterCollection: MaterialParameterCollectionFactoryNew,
+                     FoliageType_InstancedStaticMesh: FoliageType_InstancedStaticMeshFactory})
         assert isinstance(factory, want[asset_class]), "wrong factory"
         path = "%s/%s" % (package_path, asset_name)
         if path in ASSETS:
@@ -258,6 +387,8 @@ class MaterialEditingLibrary:
 
     @staticmethod
     def connect_material_expressions(a, out, b, inp):
+        if isinstance(b, MaterialExpressionCustom):
+            b.INPUTS = [i.props["input_name"] for i in b.props["inputs"]]
         if out not in a.OUTPUTS or inp not in b.INPUTS:
             return False
         b_mat = next(m for m in ASSETS.values() if isinstance(m, Material) and b in m.expressions)
@@ -302,6 +433,11 @@ class MaterialEditingLibrary:
         return False
 
     @staticmethod
+    def set_material_instance_vector_parameter_value(instance, name, value):
+        assert name in instance.parent.parameters("VectorParameter")
+        instance.vectors[name] = value.rgba
+
+    @staticmethod
     def set_material_instance_scalar_parameter_value(instance, name, value):
         assert name in instance.parent.parameters("ScalarParameter")
         instance.scalars[name] = float(value)
@@ -319,7 +455,28 @@ class MaterialEditingLibrary:
 
 
 class StaticMeshEditorSubsystem:
+    def get_nanite_settings(self, mesh):
+        return MeshNaniteSettings()
+
+    def set_nanite_settings(self, mesh, settings, apply_changes):
+        mesh.nanite = settings.props
+
+    def get_lod_count(self, mesh):
+        return len(mesh.lods)
+
+    def enable_section_cast_shadow(self, mesh, cast_shadow, lod, section):
+        mesh.shadows[str((lod, section))] = cast_shadow
+
+    def remove_collisions(self, mesh):
+        mesh.collision = None
+        mesh.props["body_setup"].props["agg_geom"] = KAggregateGeom()
+
+    def set_convex_decomposition_collisions(self, mesh, count, verts, precision):
+        mesh.collision = "convex"
+        return True
+
     def set_lods_with_notification(self, mesh, options, apply):
+        mesh.screen = [st.screen_size for st in options.reduction_settings]
         mesh.lods = [None] * len(options.reduction_settings)
         return len(mesh.lods)
 
@@ -366,5 +523,14 @@ def state():
             o["vectors"] = a.vectors
         elif isinstance(a, StaticMesh):
             o["lods"] = a.lods
+            o.update(nanite=a.nanite, materials=a.materials, shadows=a.shadows, screen=getattr(a, "screen", []))
+            geom = a.props["body_setup"].props["agg_geom"].props
+            o["collision"] = a.collision or {k: [shape.props for shape in v] for k, v in geom.items()}
+        elif isinstance(a, MaterialParameterCollection):
+            o["parameters"] = [p.props["parameter_name"] for arr in a.props.values() for p in arr]
+        elif isinstance(a, FoliageType_InstancedStaticMesh):
+            o["density"] = a.props["density"]
+            o["mesh"] = a.props["mesh"].path
+            o["instances"] = InstancedFoliageActor.layers.get(path, [])
         out[path] = o
     return json.loads(json.dumps({"assets": out, "imports": IMPORTS, "created": CREATED, "log": LOG}))

@@ -1,0 +1,96 @@
+// Fast geometry tests. Run with node agent/test/plantGrowth.mjs.
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { createServer } from 'vite';
+import { Shape, writeGlb } from './kitFixture.mjs';
+
+const vite = await createServer({configFile:false,server:{middlewareMode:true},appType:'custom',optimizeDeps:{noDiscovery:true}});
+const load = name => vite.ssrLoadModule('/src/engine/'+name+'.ts');
+const V = THREE.Vector3;
+try {
+  const {guessRole,emit} = await load('plantKit');
+  const {kitTrunks,buildKitPatch,buildKitConifer} = await load('kitPlants');
+  const {climb} = await load('geo/climber');
+  const {readSupport} = await load('geo/supportGlb');
+  const {unrealTransform,unrealOptions,unrealLayers} = await load('unrealLink');
+  const {addWindData} = await load('windData');
+  for (const [name,role] of Object.entries({
+    Wisteria_Leaves_Clump_A:'clump', SM_Palm_Trunk_Segment_A:'segment', SM_Lotus_Petal_B:'petal',
+    SM_Pine_Top_A:'leader', Fir_Tip:'leader', Spruce_Leader:'leader',
+  })) assert.equal(guessRole(name),role,name);
+
+  function piece(guess,pos,idx=[0,1,2],uv=0) {
+    const box=new THREE.Box3().setFromArray(pos);
+    const nor = new Float32Array(pos.length);
+    for(let i=2;i<nor.length;i+=3) nor[i]=1;
+    return {name:guess,guess,pos:Float32Array.from(pos),nor,idx:Uint32Array.from(idx),min:box.min,max:box.max,mid:box.getCenter(new V()),
+      uv:new Float32Array(pos.length/3*2).fill(uv),maps:new Uint8Array(idx.length/3),tris:idx.length/3,col:new Float32Array(pos.length).fill(1)};
+  }
+  const leaf = role=>piece(role,[-.04,0,0,.04,0,0,0,.1,0]);
+  const trunk = role=>piece(role,[-.1,0,0,.1,0,0,-.1,.5,0,.1,.5,0,-.1,1,0,.1,1,0],[0,1,2,2,1,3,2,3,4,4,3,5]);
+  const kit={rev:1,record:{roles:{}},material:new THREE.MeshStandardMaterial(),maps:[],twoSided:true,
+    pieces:[leaf('clump'),leaf('blossom'),leaf('leader'),trunk('trunk'),trunk('segment'),
+      piece('pad',[-.1,0,0,0,0,.1,.1,0,0]),piece('waterflower',[0,-.4,0,.06,.03,0,-.06,.03,0]),
+      leaf('petal'),piece('vine',[-.02,0,0,.02,0,0,0,-1,0]),leaf('reed')]};
+  const solo = role=>emit(kit,role,[{piece:kit.pieces.find(p=>p.guess===role),m:new THREE.Matrix4(),scale:1,tint:[1,1,1]}],role).geometry;
+  assert.equal(solo('pad').index.count,3);
+  const reed = solo('reed');
+  assert.equal(reed.index.count,6);
+  assert.equal(reed.attributes.normal.getZ(reed.index.getX(3)),-1);
+  const common = {target:6000,count:12,radius:1,flowers:1,tint:0,size:1,seed:12,lod:0};
+  const pads = buildKitPatch(kit,'pads',{...common,petals:1});
+  assert.ok(pads.find(m=>m.name==='KitWaterFlowers').geometry.boundingBox.min.y<-.3);
+  assert.ok(pads.some(m=>m.name==='KitPetals'));
+  const vines = buildKitPatch(kit,'vines',{...common,width:2,height:2,density:1,drop:1,arch:1,topLeaves:1});
+  assert.ok(vines.find(m=>m.name==='KitVineLeaves').geometry.boundingBox.max.y>2.9);
+  const stems = [{pts:[new V(),new V(.6,1,0),new V(0,2,0)],rad:[.1,.1,.1]}];
+  for (const mode of ['kit','segments']) {
+    const g = kitTrunks(kit,stems,mode,12,0,6000).geometry;
+    assert.ok(g.boundingBox.max.x>.55);
+    assert.ok(g.boundingBox.max.y>1.92);
+    assert.equal(g.index.count,mode==='kit'?12:24);
+  }
+  const branch = len=>piece('conifer',[0,0,0,len,0,.1,len,0,-.1],[0,1,2],len);
+  kit.pieces.push(branch(.4),branch(1.6));
+  const conifer=buildKitConifer(kit,{...common,triangleTarget:9000,tiers:6,path:stems[0].pts,rad:stems[0].rad,from:.3,top:2,density:1,radius:1.6});
+  assert.ok(conifer.some(m=>m.name==='KitConiferTop'));
+  const geo=conifer[0].geometry;
+  const lengths=new Set(Array.from(geo.attributes.uv.array,x=>x.toFixed(1)));
+  assert.ok(lengths.has('0.4') && lengths.has('1.6'),'short and long branches both chosen');
+
+  const opts={kitParams:{},length:4,cover:1,mask:{eval:()=>1},branching:0,upward:1,gravity:.2,
+    count:3,clearance:.07,lod:0,seed:7};
+  const support=await readSupport(new File([writeGlb([{name:'Wall',at:[8,0,0],shape:new Shape()
+    .tri([-1,0,0],[1,0,0],[1,2,0],'light').tri([-1,0,0],[1,2,0],[-1,2,0],'light')}])],'wall.glb'));
+  const plants=climb(kit,{...opts,support},9000);
+  assert.ok(plants.some(m=>m.name==='Climber_vine'));
+  assert.ok(plants.every(m=>m.geometry.boundingBox.min.x>6.8 && m.name!=='Wall'));
+  assert.deepEqual(climb(kit,{...opts,mask:{eval:()=>0}},9000),[]);
+  const masked=climb(kit,{...opts,mask:{eval:({position})=>position[1]<.9?1:0}},9000);
+  assert.ok(masked[0].geometry.boundingBox.max.y<.92);
+  const target={meshes:[],curves:{splines:[{points:[-2,0,1,0,2,1,2,0,1]}]}};
+  const arc=climb(kit,{...opts,target,length:6},9000);
+  assert.ok(arc[0].geometry.boundingBox.max.x>1.9 && arc[0].geometry.boundingBox.max.y>1.9);
+  const wall=(low,high)=>({positions:[-1,low,0,1,low,0,1,high,0,-1,high,0],indices:[0,1,2,0,2,3]});
+  const opening=climb(kit,{...opts,target:{meshes:[wall(0,1),wall(1.3,2)]},starts:{points:{positions:[0,0,0]}}},9000);
+  assert.ok(opening[0].geometry.boundingBox.max.y<.95,'keeps clear of the opening');
+  const grp = new THREE.Group();
+  grp.add(...plants);
+  addWindData(grp);
+  for(const m of grp.children) for(const key of ['uv2','uv3']) {
+    const a=m.geometry.attributes[key];
+    assert.equal(a.count,m.geometry.attributes.position.count);
+    assert.ok(a.array.every(n=>n>=0 && n<=1));
+  }
+  assert.throws(()=>unrealOptions({variants:7}));
+  assert.throws(()=>unrealOptions({screen:[.1,.8]}));
+  const proto={meshes:[{}],instances:[]};
+  const instance={geo:proto,position:[1,2,3],rotation:[0,0,0],scale:[1,2,3]};
+  const layers=unrealLayers({meshes:[],instances:[instance,instance]});
+  assert.equal(layers.get(proto).length,2);
+  assert.deepEqual(layers.get(proto)[0].slice(0,3),[100,300,200]);
+  assert.deepEqual(unrealTransform(new THREE.Matrix4().makeScale(1,2,3)).slice(-3),[1,3,2]);
+  console.log('Plant growth and placement checks passed.');
+} finally {
+  await vite.close();
+}

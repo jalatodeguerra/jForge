@@ -71,6 +71,7 @@ export const liveBridges = () => BRIDGE_IDS.filter((id) => typeof localStorage !
 
 /** The first Unreal plugin that imports texture sets; older ones would accept the zip and do nothing. */
 export const UNREAL_TEXTURE_VERSION = 2;
+export const UNREAL_PLANT_VERSION = 3;
 
 export type BridgePing = { reachable: boolean; auth: boolean; version: number };
 export async function pingBridge(id: BridgeId, s = loadBridgeSettings(id)): Promise<BridgePing> {
@@ -84,6 +85,7 @@ export async function pingBridge(id: BridgeId, s = loadBridgeSettings(id)): Prom
 }
 
 export interface BridgeAsset {
+  unreal?: import('./unrealLink').UnrealSetup;
   name: string;
   /** One GLB per LOD, LOD0 first. */
   lods: { name: string; data: Uint8Array }[];
@@ -105,7 +107,7 @@ export function bridgeZipFiles(assets: BridgeAsset[]) {
     used.add(dir.toLowerCase());
     const names = a.lods.map((_, i) => dir + (a.lods.length > 1 ? '_LOD' + i : '') + '.glb');
     a.lods.forEach((f, i) => files.push({ name: `${dir}/${names[i]}`, data: f.data }));
-    const meta = { version: 1, name: a.name, mode: a.mode, files: names, height: a.height, tris: a.tris, screen: a.screen, units: 'metres', up: 'Y' };
+    const meta = { version: a.unreal ? 3 : 1, unreal: a.unreal, name: a.name, mode: a.mode, files: names, height: a.height, tris: a.tris, screen: a.screen, units: 'metres', up: 'Y' };
     files.push({ name: `${dir}/${dir}.jforge.json`, data: enc.encode(JSON.stringify(meta, null, 1)) });
   }
   return files;

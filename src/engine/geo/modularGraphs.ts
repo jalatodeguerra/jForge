@@ -17,6 +17,17 @@ import { buildDefaultPathMaskDataUrl } from './maskCache';
 import { createGeoNode } from './nodes';
 import type { GeoGraphData, GeoGraphEdge, GeoPinnedParam } from './types';
 
+export function buildClimberGraph(kit: string): GeoGraphData {
+  return {
+    exposedInputs: [],
+    nodes: [
+      createGeoNode('kit_climber', { x: 40, y: 80 }, { id: 'climber', params: {kit} }),
+      createGeoNode('group_output', { x: 380, y: 80 }, { id: 'out' }),
+    ],
+    edges: [medge('climber', 'geometry', 'out', 'geometry')],
+  };
+}
+
 let _mEdgeSeq = 1;
 const medge = (
   source: string,

@@ -81,6 +81,7 @@ import {
   buildBiomeSceneGraph,
   buildGroupSceneGraph,
   buildModularGraphForMode,
+  buildClimberGraph,
   buildModularGraphFromAsset,
   clearGeoEvalCache,
   cloneGeoSet,
@@ -120,7 +121,9 @@ import {
 } from './geo/kitNodes';
 import { dressKit, type LeafLook } from './kitColour';
 import { crownLeaves, hedge, palmFruit, solidPatch } from './solidPlants';
-import { buildKitBush, buildKitConifer, buildKitPalm, buildKitPatch, palmTrunk } from './kitPlants';
+import { unrealKind, unrealLayers, unrealOptions, unrealSetup, unrealTransform, type UnrealOptions, type UnrealSetup } from './unrealLink';
+import { climb } from './geo/climber';
+import { buildKitBush, buildKitConifer, buildKitPalm, buildKitPatch, kitTrunks, palmTrunk } from './kitPlants';
 import type {
   ArrangeMode,
   AssetImages,
@@ -205,6 +208,7 @@ import {
   postToBridge,
   sendToBridge,
   UNREAL_TEXTURE_VERSION,
+  UNREAL_PLANT_VERSION,
   type BridgeAsset,
   type BridgeId,
   type BridgeSettings,
@@ -7402,6 +7406,30 @@ function buildTrunkSolid(t: ReturnType<typeof genTree>, lod: number) {
     ? t.branches.filter((b) => b.level === 0 || isDeadOrBare(b))
     : t.branches;
   const kit = activeKit();
+  const model = kit && kitTrunks(kit, barkBranches.filter(b => b.level === 0), P.kitTrunk, P.seed, lod, patchTarget(lod));
+  if (model) {
+    const limbs = [...barkBranches.filter(b => b.level > 0), ...t.roots];
+    const parts = { trunk: stats(model).tris, branches: 0, roots: 0 };
+    if (limbs.length) {
+      const wood = buildBark(limbs, lod, { skipTwigs: !bare && P.tLeaves > 0 && levels >= 2 });
+      const painted = paintTrunk(kit, wood.geometry, P.seed);
+      if (painted?.attributes.position.count) {
+        const stem = model.geometry.toNonIndexed();
+        const merged = mergeGeometries([stem, painted]);
+        if (merged) {
+          model.geometry.dispose();
+          model.geometry = merged;
+          Object.assign(parts, partsOf.get(wood), { trunk: parts.trunk });
+        }
+        stem.dispose();
+      }
+      painted?.dispose();
+      wood.geometry.dispose();
+    }
+    partsOf.set(model, parts);
+    dressKit(kit, [model], kitLook());
+    return model;
+  }
   const fromAtlas = !!kit && P.kitBark && piecesOf(kit, 'trunk').length > 0;
   const bark = buildWood(
     t,
@@ -7540,6 +7568,7 @@ function buildTreePalm(kit: PlantKit, t: ReturnType<typeof genTree>, lod: number
   const cost = fronds.reduce((sum, p) => sum + p.tris, 0) * (kit.twoSided ? 2 : 1) / fronds.length;
   const affordable = Math.floor(triangleTarget / Math.max(1, cost * crowns.length));
   return buildKitPalm(kit, {
+    target: triangleTarget,
     seed: P.seed,
     lod,
     crowns,
@@ -7939,6 +7968,10 @@ function buildGrassOrKit(rng: RNG, lod: number, pieces: Parameters<typeof genGra
     seed: P.seed,
     target: patchTarget(lod),
     lod: Math.max(0, Math.min(2, lod)),
+    wind: P.kitWindDirection,
+    petals: P.kitPetals,
+    arch: P.kitArch,
+    topLeaves: P.kitTopLeaves,
     count: P.kitTufts,
     radius: P.kitRadius,
     flowers: P.kitFlowers,
@@ -9393,7 +9426,7 @@ export async function exportGroupGLB() {
 export async function exportFiles(
   pieceOverride: number | null = null,
   suffix = '',
-  meta?: { height: number; tris: number[]; width?: number },
+  meta?: { height: number; tris: number[]; width?: number; unreal?: UnrealSetup },
   wind = false,
   merge = false,
   fromNode: string | null = null,
@@ -9404,7 +9437,13 @@ export async function exportFiles(
     syncMaterials(false);
     const files: { name: string; data: Uint8Array }[] = [];
     for (let l = 0; l < lodCount; l++) {
-      let o: THREE.Object3D = buildObject(l, pieceOverride, fromNode);
+      const seed = meta?.unreal?.seed ?? P.seed;
+      let o: THREE.Object3D = seed === P.seed ? buildObject(l,pieceOverride,fromNode) :
+        withTempForgeParams({seed}, () => buildObject(l,pieceOverride,fromNode));
+      if (!l && meta?.unreal && ['capsule','box'].includes(meta.unreal.collision)) {
+        const branches = skeletonOf.get(o);
+        if (branches?.length && branches[0].rad) meta.unreal.capsules = treeCapsules(branches, 'trunk');
+      }
       if (wind && P.mode !== 'rock') addWindData(o, skeletonOf.get(o));
       o.name = safeName(P.name) + suffix + (lodCount > 1 ? '_LOD' + l : '');
       if (merge) o = mergeForExport(o);
@@ -9473,29 +9512,107 @@ export async function godotInputsForGroup(collisionOverride?: CollisionMode): Pr
 }
 
 /* ---- Blender / Unity / Unreal live links ---- */
-export async function bridgeInputForCurrent(merged: boolean, fromNode: string | null = null): Promise<BridgeAsset> {
-  const meta = { height: 1, tris: [] as number[], width: 0 };
-  const lods = await exportFiles(null, '', meta, false, merged, fromNode);
-  return { name: P.name, lods, height: meta.height, tris: meta.tris, screen: lodSwitches(meta.height, meta.tris).screen, mode: P.mode };
+export async function bridgeInputForCurrent(merged: boolean, fromNode: string | null = null, options?: UnrealOptions, seed = P.seed): Promise<BridgeAsset> {
+  const unreal = options && unrealSetup(options,unrealKind(P),seed);
+  const meta = { height: 1, tris: [] as number[], width: 0, unreal };
+  const suffix = options?.variants > 1 ? '_S' + seed : '';
+  const name = P.name + suffix;
+  const lods = await exportFiles(null, suffix, meta, !!unreal?.wind, merged, fromNode);
+  const screen = options?.screen.length ? options.screen.slice(0,lods.length-1) : lodSwitches(meta.height,meta.tris).screen;
+  if (screen.length !== lods.length-1) throw new Error('Provide one screen size for each LOD after LOD0.');
+  return { name, lods, height: meta.height, tris: meta.tris, screen, mode: P.mode, unreal };
 }
 
-export async function bridgeInputsForGroup(merged: boolean): Promise<BridgeAsset[]> {
+export async function bridgeInputsForGroup(merged: boolean, unreal?: Partial<UnrealOptions>): Promise<BridgeAsset[]> {
   if (!groupMode) return [];
   flushSave();
   const out: BridgeAsset[] = [];
   for (const m of groupMode.group.members) {
     const a = lib.assets.get(m.assetId);
-    if (a) out.push(await withAsset(a, () => bridgeInputForCurrent(merged)));
+    if (a) out.push(await withAsset(a, () => bridgeInputForCurrent(merged,null,
+      unreal && unrealOptions({...P.unreal,...unreal,variants:1}))));
   }
   return out;
 }
 
+async function scenePrototype(obj: THREE.Object3D, name: string, setup: UnrealSetup): Promise<BridgeAsset> {
+  const height = new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3()).y;
+  obj.name = name;
+  obj = mergeForExport(obj);
+  const tris = [stats(obj).tris];
+  try {
+    const data = new Uint8Array(await exporter.parseAsync(obj,{binary:true}) as ArrayBuffer);
+    return {name, lods:[{name:name+'.glb',data}], height, tris, screen:[], mode:setup.kind, unreal:setup};
+  } finally { obj.traverse((m:any)=>m.geometry?.dispose()); }
+}
+
+async function unrealBiome(options: UnrealOptions) {
+  const scene = godotSafe(P.name);
+  const geo = evaluateGeoGraph(P.geoGraph,{seed:P.seed,lod:0,exposedInputs:P.geoInputs || {},activeAssetId:ed.id}).output;
+  const inputs: BridgeAsset[] = [];
+  for (const [layer,transforms] of unrealLayers(geo)) {
+    const obj = geoSetToThreeGroup({...layer,instances:[],points:null,curves:null});
+    const names = layer.meshes.map(m=>m.partName+' '+m.material.name).join(' ');
+    const kind = layer === geo ? 'other' : /rock|stone/i.test(names) ? 'rock' :
+      layer.skeleton?.length || /trunk|bark/i.test(names) ? 'tree' : 'grass';
+    const setup = unrealSetup(options,kind,P.seed);
+    if (setup.wind) addWindData(obj,layer.skeleton);
+    if (kind==='tree' && layer.skeleton?.[0]?.rad) setup.capsules = treeCapsules(layer.skeleton,'trunk');
+    inputs.push(await scenePrototype(obj,scene+'_Layer'+inputs.length,{...setup,scene,transforms}));
+  }
+  return inputs;
+}
+
+export async function unrealInputs(wholeGroup = false, fromNode: string | null = null, over: Partial<UnrealOptions> = {}) {
+  if (wholeGroup) return bridgeInputsForGroup(true,over);
+  const o = unrealOptions({...P.unreal,...over});
+  if (!fromNode && P.mode === 'nodes' && P.geoGraph?.kind === 'scene') return unrealBiome(o);
+  const inputs: BridgeAsset[] = [];
+  const seed = P.seed;
+  for (let i=0; i<o.variants; i++) inputs.push(await bridgeInputForCurrent(true,fromNode,o,seed+i));
+  return inputs;
+}
+
+export async function unrealScatterInputs(over: Partial<UnrealOptions> = {}) {
+  const S = scatterMode;
+  if (!S?.terr) throw new Error('Open a scatter scene before sending it.');
+  flushSave();
+  const scene = godotSafe(S.group.name)+'_scatter';
+  const inputs: BridgeAsset[] = [];
+  for (const m of S.group.members) {
+    const a = lib.assets.get(m.assetId);
+    const ly = S.layers.get(m.assetId);
+    if (!a || !ly?.pl) continue;
+    const input = await withAsset(a, () => bridgeInputForCurrent(true,null,unrealOptions({...P.unreal,...over,variants:1})));
+    const transforms = [];
+    const mat = new THREE.Matrix4();
+    for (let i=0; ly.L.on && i<ly.pl.n; i++) transforms.push(unrealTransform(mat.fromArray(ly.pl.m,i*16)));
+    input.unreal.scene = scene;
+    input.unreal.transforms = transforms;
+    inputs.push(input);
+  }
+  const terrain = new THREE.Mesh(S.terr.geo.clone(),new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,name:'Terrain'}));
+  inputs.push(await scenePrototype(terrain,scene+'_Terrain',{
+    ...unrealSetup(unrealOptions(),'other',0),scene,transforms:[unrealTransform(new THREE.Matrix4())],
+  }));
+  (terrain.material as THREE.Material).dispose();
+  return inputs;
+}
+
+export async function requireUnrealLink() {
+  const ping = await pingBridge('unreal');
+  if (!ping.auth || !ping.reachable) throw new Error('Connect and pair the Unreal link in Export first.');
+  if (ping.version < UNREAL_PLANT_VERSION) throw new Error('Update the Unreal plugin to version 3 to send plants and instances.');
+}
+
 /** Sends the open asset (or the whole group) to the Blender, Unity or Unreal plugin. */
-export async function exportBridge(id: BridgeId, wholeGroup = false, fromNode: string | null = null) {
+export async function exportBridge(id: BridgeId, wholeGroup = false, fromNode: string | null = null, scatter = false) {
   busy(true);
   try {
     const merged = BRIDGES[id].merged;
-    const inputs = wholeGroup ? await bridgeInputsForGroup(merged) : [await bridgeInputForCurrent(merged, fromNode)];
+    if (id === 'unreal') await requireUnrealLink();
+    const inputs = id === 'unreal' ? (scatter ? await unrealScatterInputs() : await unrealInputs(wholeGroup,fromNode))
+      : wholeGroup ? await bridgeInputsForGroup(merged) : [await bridgeInputForCurrent(merged, fromNode)];
     if (!inputs.length) return;
     const names = await sendToBridge(id, inputs);
     note(`Sent to ${BRIDGES[id].label}: ${names.join(', ')}. It imports in the editor now.`);
@@ -10341,6 +10458,21 @@ setGeoResolvers({
     return out;
   },
 
+  buildClimber(opts) {
+    const kit = plantKits.get(opts.kitParams.kit);
+    if (!kit) return emptyGeoSet();
+    return withTempForgeParams({ mode: 'grass', ...kitDefaults('grass'), ...opts.kitParams }, () => {
+      const meshes = climb(P.kitSingleLayer ? { ...kit, twoSided: false } : kit, opts, patchTarget(opts.lod));
+      if (!meshes.length) return emptyGeoSet();
+      finishKitPlant(kit, meshes);
+      const grp = new THREE.Group();
+      grp.add(...meshes);
+      const result = threeObjectToGeoSet(grp);
+      for (const mesh of meshes) mesh.geometry.dispose();
+      return result;
+    });
+  },
+
   buildGrass(opts) {
     const presetPatch = (opts.preset && GRASS_PRESETS[opts.preset]) || {};
     const patch: Partial<ForgeParams> = {
@@ -10651,7 +10783,7 @@ function kitShape(): KitShape | null {
 
 /** Patches that only a kit can make say so even before one is chosen. */
 const needsKit = (use: KitUse) =>
-  ['fern', 'reed', 'pads', 'mushroom', 'vines'].includes(use.shape) ? `This patch is made from a kit with a ${use.piece} piece; without one ${use.instead}.` : '';
+  ['fern', 'reed', 'pads', 'mushroom', 'vines', 'climber'].includes(use.shape) ? `This patch is made from a kit with a ${use.piece} piece; without one ${use.instead}.` : '';
 
 /** Why the current asset is built without the kit it asks for ('' when nothing is wrong). */
 export function kitNotice(): string {
@@ -10696,25 +10828,28 @@ export const KIT_MAKES = [
   { id: 'pads', label: 'Lily pads', mode: 'grass', preset: 'Lily pads', role: 'pad' },
   { id: 'mushroom', label: 'Mushrooms', mode: 'grass', preset: 'Mushroom group', role: 'mushroom' },
   { id: 'vines', label: 'Hanging vines', mode: 'grass', preset: 'Hanging vines', role: 'vine' },
+  { id: 'climber', label: 'Climbing plants', mode: 'grass', preset: 'Hanging vines', role: 'vine' },
   { id: 'boulder', label: 'Boulder', mode: 'rock', preset: 'River boulder', role: 'rock' },
   { id: 'stones', label: 'Stones', mode: 'rock', preset: 'River stones', role: 'rock' },
   { id: 'cluster', label: 'Rock cluster', mode: 'rock', preset: 'River rock cluster', role: 'rock' },
   { id: 'ledge', label: 'Ledge', mode: 'rock', preset: 'River ledge', role: 'rock' },
 ] as const;
 export type KitMakeId = (typeof KIT_MAKES)[number]['id'];
-export const kitMakes = (kit: PlantKit) => KIT_MAKES.filter((m) => kitHas(kit, m.role));
+export const kitMakes = (kit: PlantKit) => KIT_MAKES.filter(m => m.id === 'climber'
+  ? fits(kit, nodeKitUse({nodeType:'kit_climber', params:{}})!)
+  : kitHas(kit, m.role));
 
 /** A new node-graph asset in the current project, built from a kit preset with this kit. */
 export function newKitAsset(kitId: string, makeId: KitMakeId): boolean {
   const kit = plantKits.get(kitId);
   const make = KIT_MAKES.find((m) => m.id === makeId);
-  if (!kit || !make || !kitHas(kit, make.role)) return false;
+  if (!kit || !make || !kitMakes(kit).includes(make)) return false;
   newAsset();
   const [defaults, presets] = (
     { tree: [TREE_DEFAULTS, PRESETS], bush: [BUSH_DEFAULTS, BUSH_PRESETS], grass: [GRASS_DEFAULTS, GRASS_PRESETS], rock: [ROCK_DEFAULTS, ROCK_PRESETS] } as const
   )[make.mode];
   const params = { ...P, ...defaults, ...kitDefaults(make.mode), ...presets[make.preset], mode: make.mode, kit: kitId } as ForgeParams;
-  const graph = buildModularGraphFromAsset(make.mode, make.preset, params);
+  const graph = make.id === 'climber' ? buildClimberGraph(kitId) : buildModularGraphFromAsset(make.mode, make.preset, params);
   // The kit is a setting of the main node, so it can be changed there and outlives a preset change
   for (const n of graph.nodes) {
     if (n.data.params.classic) {
@@ -11806,11 +11941,15 @@ function liveSyncSoon() {
       const ids: BridgeId[] = [];
       for (const id of liveBridges()) {
         const pg = await pingBridge(id);
-        if (pg.reachable && pg.auth) ids.push(id);
+        if (pg.reachable && pg.auth && (id !== 'unreal' || pg.version >= UNREAL_PLANT_VERSION)) ids.push(id);
       }
       // Build once per mesh layout: Unreal wants merged meshes, Blender and Unity the parts.
       const built = new Map<boolean, BridgeAsset>();
       for (const id of ids) {
+        if (id === 'unreal') {
+          if (P.geoGraph?.kind !== 'scene' || P.mode !== 'nodes') await sendToBridge(id,await unrealInputs()).catch(() => {});
+          continue;
+        }
         const m = BRIDGES[id].merged;
         if (!built.has(m)) built.set(m, await bridgeInputForCurrent(m));
         await sendToBridge(id, [built.get(m)!]).catch(() => {});
@@ -11826,7 +11965,9 @@ function liveSyncSoon() {
         } else if (eng === 'blender' || eng === 'unity' || eng === 'unreal') {
           const pg = await pingBridge(eng);
           if (pg.reachable && pg.auth) {
-            await sendToBridge(eng, [await bridgeInputForCurrent(BRIDGES[eng].merged, node.id)]).catch(() => {});
+            if (eng === 'unreal' && pg.version < UNREAL_PLANT_VERSION) continue;
+            const inputs = eng === 'unreal' ? await unrealInputs(false,node.id) : [await bridgeInputForCurrent(false,node.id)];
+            await sendToBridge(eng, inputs).catch(() => {});
           }
         }
       }
@@ -14416,7 +14557,11 @@ function kitControls(): ControlDef[] {
     BO('kitSingleLayer', 'Single layer, two-sided material', { show: () => has() && plant }),
     IN('kitBudget', `Asset has ${engineStats.tris.toLocaleString()} triangles, above the ${(P.kitTriangleTarget ?? 12000).toLocaleString()} target.`,
       { show: () => has() && plant && engineStats.tris > P.kitTriangleTarget }),
-    BO('kitBark', 'Colour trunk from the kit', { show: () => has() && P.mode === 'tree' && piecesOf(activeKit()!, 'trunk').length > 0 }),
+    OP('kitTrunk', 'Trunk', { Generated: 'generated',
+      ...(has() && kitHas(activeKit()!, 'trunk') ? { 'From kit': 'kit' } : {}),
+      ...(has() && kitHas(activeKit()!, 'segment') ? { 'Kit segments': 'segments' } : {}),
+    }, { show: () => has() && P.mode === 'tree' && (kitHas(activeKit()!, 'trunk') || kitHas(activeKit()!, 'segment')) }),
+    BO('kitBark', 'Colour trunk from the kit', { show: () => has() && P.mode === 'tree' && P.kitTrunk === 'generated' && piecesOf(activeKit()!, 'trunk').length > 0 }),
     // Trees have their season under Age & season
     ...(plant && P.mode !== 'tree'
       ? [OP('tSeason', 'Season', SEASON_OPTIONS), SL('tAutumnRed', 'Red leaves', 0, 1, 0.01, { show: () => P.tSeason === 'autumn' })]

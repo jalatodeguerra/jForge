@@ -10,6 +10,7 @@ import {
   scApplyScene,
   scClearPaint,
   scExportGodot,
+  exportBridge,
   scStartPaint,
   paintState,
   setPaint,
@@ -242,6 +243,9 @@ export const ScatterPanel: React.FC = () => {
         </button>
         <button type="button" className="abtn" id="btnScGodot" onClick={() => void scExportGodot()}>
           Export Godot scene (.zip)
+        </button>
+        <button type="button" className="abtn" id="btnScUnreal" onClick={() => void exportBridge('unreal', false, null, true)}>
+          Send instances to Unreal level
         </button>
       </div>
 

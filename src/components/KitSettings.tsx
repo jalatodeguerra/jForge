@@ -1,4 +1,5 @@
 import React from 'react';
+import { readSupport } from '../engine/geo/supportGlb';
 import {
   getStatsSnapshot,
   kitHas,
@@ -80,7 +81,7 @@ export const NodeKitSettings: React.FC<{ graph: GeoGraphData; node: GeoGraphNode
     if (shape !== 'rock') {
       controls.push(toggle('kitSingleLayer', 'Single layer, two-sided material'));
     }
-    if (node.data.nodeType === 'tree_skeleton' && kitHas(kit, 'trunk')) controls.push(toggle('kitBark', 'Colour trunk from the kit'));
+    if (node.data.nodeType === 'tree_skeleton' && nodeSetting(node.data, 'kitTrunk') === 'generated' && kitHas(kit, 'trunk')) controls.push(toggle('kitBark', 'Colour trunk from the kit'));
     if (shape === 'rock') {
       // Rock nodes keep their moss under their own names
       const key = node.data.nodeType === 'rock_shape' ? 'riverMoss' : 'moss';
@@ -126,6 +127,28 @@ export const NodeKitSettings: React.FC<{ graph: GeoGraphData; node: GeoGraphNode
           {id && !kits.some((k) => k.id === id) && <option value={id}>{kit ? kit.name : 'Missing kit'}</option>}
         </select>
       </div>
+      {node.data.nodeType === 'kit_climber' && (
+        <div className="kit-note">
+          {graph.edges.some(e => e.target === node.id && e.targetHandle === 'target') ? 'Using the connected mesh or curve.' : <>
+            <label className="btn sm">
+              Load support GLB…
+              <input hidden type="file" accept=".glb" onChange={async e => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                const current = P.geoGraph;
+                try {
+                  const support = await readSupport(file);
+                  if (current === P.geoGraph) write(node.id, 'support', support);
+                } catch (error) { window.alert(String(error)); }
+              }} />
+            </label>
+            {node.data.params.support ? <button className="btn sm" onClick={() => write(node.id, 'support', null)}>
+              Remove {node.data.params.support.name}
+            </button> : ' Preview wall · 3 × 2.4 m'}
+          </>}
+        </div>
+      )}
       {target > 0 && triangles > target && (
         <div className="kit-note" role="alert">Asset has {triangles.toLocaleString()} triangles, above the {target.toLocaleString()} target.</div>
       )}
@@ -134,6 +157,17 @@ export const NodeKitSettings: React.FC<{ graph: GeoGraphData; node: GeoGraphNode
         <button type="button" className="btn sm accent" onClick={loadHere}>
           Load kit (GLB)…
         </button>
+      )}
+      {kit && !notice && node.data.nodeType === 'tree_skeleton' && (kitHas(kit, 'trunk') || kitHas(kit, 'segment')) && (
+        <div className="geo-insp-row">
+          <span>Trunk</span>
+          <select className="tex-node-select" aria-label="Trunk" value={nodeSetting(node.data, 'kitTrunk')}
+            onChange={e => write(node.id, 'kitTrunk', e.target.value)}>
+            <option value="generated">Generated</option>
+            {kitHas(kit, 'trunk') && <option value="kit">From kit</option>}
+            {kitHas(kit, 'segment') && <option value="segments">Kit segments</option>}
+          </select>
+        </div>
       )}
       {controls.map((c) => (
         <ControlRow key={c.key} control={c} />

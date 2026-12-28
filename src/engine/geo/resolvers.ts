@@ -199,6 +199,7 @@ export interface GeoResolvers {
   buildRock: (opts: GeoRockBuildOpts) => GeoSet;
   buildRockShape: (opts: GeoRockShapeOpts) => GeoSet;
   buildRockSurface: (geo: GeoSet, opts: GeoRockSurfaceOpts) => GeoSet;
+  buildClimber: (opts: import('./climber').ClimberOptions) => GeoSet;
   buildGrass: (opts: GeoGrassBuildOpts) => GeoSet;
   buildBush: (opts: GeoBushBuildOpts) => GeoSet;
   buildLibraryAsset: (

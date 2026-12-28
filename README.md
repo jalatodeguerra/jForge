@@ -20,6 +20,8 @@ The desktop builds are unsigned. Windows SmartScreen and macOS Gatekeeper may sh
 
 The following changes are available when [building from source](#run). The desktop downloads above contain v0.2.0.
 
+- **Unreal link v3** sends wind, collision, brush-ready Foliage Types, Nanite and shadow settings. Send up to six seeds or place a scatter scene in the open level. [Update the receiver](plugins/README.md) before sending meshes.
+- **Climbing plants** follow a wall, an imported support GLB or a curve. Kit trees can use modelled trunks, repeated segments and conifer leaders.
 - **Kits** keep their asset links and matching piece roles when you reload an edited GLB under the same name. Palm trunks face outwards, fronds keep their relative lengths and whole ferns stay upright.
 - **Bushes, hedges and patches** now have a 4,000-triangle target and the same single-layer option as trees. Smooth pieces share vertices across triangles.
 - **Ground materials** have a **Large Variation** slider and a separate **Variation** output for tiling the broad colour changes at a different scale. Choose a painted finish for two to four tones with soft edges and flat height.
@@ -67,8 +69,18 @@ Low poly and Stylized shade facets by height and orientation. A rock kit supplie
 ## Kits
 
 1. In a project or the Studio sidebar, choose **+ Load kit** or drop a `.glb` onto **Kits**.
-2. Open **Pieces** to review the inferred roles. The kit card offers **Make** buttons for the assets those pieces can produce, including hedges, conifers, fern patches, reed beds, lily pads, mushrooms, hanging vines and river rocks.
+2. Open **Pieces** to review the inferred roles. The kit card offers **Make** buttons for the assets those pieces can produce, including climbing plants, hedges, conifers, fern patches, reed beds, lily pads, mushrooms, hanging vines and river rocks.
 3. Open **Asset → Kit settings** to adjust size, spacing, fruit, blossoms and leaf colour. Try a season or change hue, saturation, brightness and colour variation. The export includes the recoloured atlas.
+
+Choose **Trunk → From kit** for a single model or **Kit segments** for a repeated section. Model the piece along +Y with its centre line at X = Z = 0. jForge bends the wood along the generated stem and attaches the crown at its tip. Conifers select branches by reach, limit uneven scaling and bring the upper tiers closer together.
+
+**Hanging vines** can follow an arch and carry leaves along the top. Set **Wind direction** on reed and grass patches to align the tufts. For lily pads, model a water flower with its origin on the waterline and its stem below it. Floating leaves and petals omit generated backs.
+
+### Grow plants on a support
+
+Choose **Climbing plants** on a kit card or add **Kit Climber** to a graph. Load a support GLB in Kit settings, or connect geometry to **Mesh or curve**. A connected input takes priority. With neither, a 3 × 2.4 m wall serves as a guide. To draw an arch, connect the curves from **Branch Sketch**.
+
+On a mesh, use **Roots** or wire a point cloud into **Start points**. Adjust length, branching, upward pull, gravity and cover. **Mask** accepts a field, including the selection of a painted mask. **Keep clear** leaves space near open edges and sharp returns. Drawn paths follow the supplied strokes directly. Export only the plant and place it at the support's origin. The support geometry stays in the project.
 
 For kit trees, **Triangle target** starts at 12,000. jForge removes hidden clumps, spreads larger clumps over the crown and limits fruit and blossoms. The trunk or minimum crown can exceed the target, so check the LOD0 count. **Single layer, two-sided material** omits generated leaf backs and can add a separate crown material.
 
@@ -91,13 +103,16 @@ Use metres and +Y up. Give each piece a top-level object with its meshes underne
 | Palm frond | frond, palm leaf | `SM_Palm_Frond_A` |
 | Palm fruit bunch | bunch with palm, coconut, date, banana or fruit, or dates | `SM_Date_Bunch` |
 | Conifer branch or tier | conifer or bough, or a branch, tier, skirt or whorl with spruce, pine, fir or cedar | `SM_Pine_Branch_A` |
+| Conifer top | tip, top, leader | `SM_Spruce_Leader` |
 | Fern frond or plant | fern, bracken | `SM_Fern_A` |
 | Hanging strand | vine, ivy, wisteria, liana, creeper, strand | `SM_Ivy_Strand_A` |
 | Floating leaf | lilypad, pad, lily or lotus leaf | `SM_LilyPad_A` |
+| Floating petal | petal | `SM_Lotus_Petal` |
 | Water flower | waterlily, lotus, water flower | `SM_Lotus_Flower` |
 | Reed or seed head | reed, cattail, bulrush, wheat, seed head | `SM_Cattail_A` |
 | Mushroom | mushroom, toadstool, fungus | `SM_Mushroom_A` |
-| Trunk (colour) | trunk, bark, stump | `SM_PlumTree_Trunk_A` |
+| Trunk segment | trunk with segment or section | `SM_Palm_Trunk_Segment_A` |
+| Trunk | trunk, bark, stump | `SM_PlumTree_Trunk_A` |
 | Rock (colour) | rock, boulder, pebble, stone, cliff, ledge | `SM_Creek_Boulder_A` |
 | Moss (colour) | moss, lichen (without a rock word) | `SM_Creek_Moss_A` |
 | Not used | full, half, stalk, stem, sprig, bank, water, waterfall, foam, anything else | `SM_Plum_Half` |
@@ -144,7 +159,7 @@ Pair the local editor plugin with its token in jForge. **Live sync** resends cha
 | [Godot 4.2+](godot/README.md) | Scenes with distance-based LOD cross-fades, cutout leaves, wind, colliders and optional impostors. |
 | [Blender 4.0+](plugins/README.md) | A collection per asset with LOD meshes. Resending preserves placement. |
 | [Unity 2021.3+](plugins/README.md) | A prefab with an LODGroup, imported through glTFast. |
-| [Unreal Engine 5.1+](plugins/README.md) | Static meshes with LODs. **Send to Unreal** also creates or updates material instances from base colour, DirectX normals and ORM, with optional height. |
+| [Unreal Engine 5.1+](plugins/README.md) | Static meshes with LODs, shared wind, Foliage Types and instanced scenes. **Send to Unreal** also creates or updates material instances from base colour, DirectX normals and ORM, with optional height. |
 
 ### Godot 4
 
