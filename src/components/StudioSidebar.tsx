@@ -161,6 +161,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
   useForgeStore((s) => s.version);
   const activeTextureId = useForgeStore((s) => s.activeTextureId);
   const openTextureMaker = useForgeStore((s) => s.openTextureMaker);
+  const openTextureSend = useForgeStore((s) => s.openTextureSend);
   const openNewTextureInMaker = useForgeStore((s) => s.openNewTextureInMaker);
   const openNewTextureFromImage = useForgeStore((s) => s.openNewTextureFromImage);
   const openNewAssetInStudio = useForgeStore((s) => s.openNewAssetInStudio);
@@ -1570,6 +1571,16 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
                         onClick={() => openTextureMaker(tex.id)}
                       >
                         Edit
+                      </button>
+
+                      <button
+                        type="button"
+                        className="btn sm"
+                        data-k="unreal"
+                        title="Send to Unreal, or export a zip"
+                        onClick={() => openTextureSend(tex.id)}
+                      >
+                        Unreal…
                       </button>
                     </div>
                   </div>

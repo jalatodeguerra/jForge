@@ -152,6 +152,7 @@ export const StudioView: React.FC = () => {
     Math.max(200, Math.min(440, Math.round(window.innerHeight * 0.38)))
   );
   const activeNodeEditor = useForgeStore((s) => s.activeNodeEditor);
+  const openTextureSend = useForgeStore((s) => s.openTextureSend);
   const setActiveNodeEditor = useForgeStore((s) => s.setActiveNodeEditor);
 
   const viewRef = useRef<HTMLDivElement>(null);
@@ -833,6 +834,19 @@ export const StudioView: React.FC = () => {
             >
               Blender, Unity and Unreal…
             </button>
+            {P.mode === 'nodes' && getLastGeoEval()?.pbrChannels && (
+              <button
+                type="button"
+                role="menuitem"
+                data-k="textures"
+                onClick={() => {
+                  setExportMenuOpen(false);
+                  openTextureSend(null);
+                }}
+              >
+                Textures: send to Unreal or zip…
+              </button>
+            )}
             {inGroup && (
               <>
                 <hr data-k="groupsep" />

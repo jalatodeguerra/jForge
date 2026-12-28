@@ -383,6 +383,18 @@ export function buildModularBushGraph(opts: ModularSimpleOpts = {}): GeoGraphDat
   const leafColor = ov?.tLeafColor || '#2f6128';
   const leafColor2 = ov?.tLeafColor2 || '#6fa33c';
 
+  // A bush or hedge of a plant kit's clumps
+  if (ov?.kit) {
+    const bush = createGeoNode('jforge_bush', { x: 60, y: 80 }, { id: 'bush', params: { preset: opts.preset || 'Shrub', style: opts.style || 'stylized', seed } });
+    const out = createGeoNode('group_output', { x: 360, y: 80 }, { id: 'out' });
+    return {
+      exposedInputs: [],
+      pinnedParams: [pin('bush', 'preset', 'Bush'), pin('bush', 'style', 'Bush'), pin('bush', 'season', 'Bush'), pin('bush', 'scale', 'Bush')],
+      nodes: [bush, out],
+      edges: [medge('bush', 'geometry', 'out', 'geometry')],
+    };
+  }
+
   const gi = createGeoNode('group_input', { x: -340, y: 120 }, { id: 'gi' });
   const shrub = createGeoNode('shrub_frame', { x: -40, y: 80 }, {
     id: 'shrub',
@@ -450,6 +462,9 @@ export function buildModularBushGraph(opts: ModularSimpleOpts = {}): GeoGraphDat
   };
 }
 
+/** Grass that keeps its kit node: it has a kit, or is a patch only a kit can make. */
+const isKitGrass = (p: Partial<ForgeParams>) => !!p.kit || (!!p.kitPatch && p.kitPatch !== 'grass');
+
 export function buildModularGrassGraph(opts: ModularSimpleOpts = {}): GeoGraphData {
   const preset = opts.preset || 'Meadow';
   const style = opts.style || 'lowpoly';
@@ -457,7 +472,9 @@ export function buildModularGrassGraph(opts: ModularSimpleOpts = {}): GeoGraphDa
   const ov = opts.overrides;
 
   // Keep jforge_grass for plant kits so kit atlases & kit controls continue working seamlessly.
-  if (ov?.kit) {
+  if (ov && isKitGrass(ov)) {
+    // A patch of its own kind is sized by the kit settings, not by blades
+    const patch = !!ov.kitPatch && ov.kitPatch !== 'grass';
     const grassOverrides = pickOverrides(ov, {
       color: 'gColor',
       color2: 'gColor2',
@@ -476,23 +493,28 @@ export function buildModularGrassGraph(opts: ModularSimpleOpts = {}): GeoGraphDa
     const out = createGeoNode('group_output', { x: 360, y: 80 }, { id: 'out' });
     return {
       exposedInputs: [
-        { id: 'blades', label: 'Blades', type: 'int', default: blades, min: 4, max: 120, step: 1 },
-        { id: 'height', label: 'Height', type: 'float', default: height, min: 0.1, max: 2, step: 0.02 },
+        ...(patch
+          ? []
+          : [
+              { id: 'blades', label: 'Blades', type: 'int' as const, default: blades, min: 4, max: 120, step: 1 },
+              { id: 'height', label: 'Height', type: 'float' as const, default: height, min: 0.1, max: 2, step: 0.02 },
+            ]),
       ],
-      pinnedParams: [
-        pin('grass', 'preset', 'Blades'),
-        pin('grass', 'style', 'Blades'),
-        pin('grass', 'radius', 'Blades'),
-        pin('grass', 'width', 'Blades'),
-        pin('grass', 'lean', 'Blades'),
-        pin('grass', 'bend', 'Blades'),
-        pin('grass', 'color', 'Color'),
-        pin('grass', 'color2', 'Color'),
-      ],
+      pinnedParams: patch
+        ? [pin('grass', 'preset', 'Patch'), pin('grass', 'style', 'Patch')]
+        : [
+            pin('grass', 'preset', 'Blades'),
+            pin('grass', 'style', 'Blades'),
+            pin('grass', 'radius', 'Blades'),
+            pin('grass', 'width', 'Blades'),
+            pin('grass', 'lean', 'Blades'),
+            pin('grass', 'bend', 'Blades'),
+            pin('grass', 'color', 'Color'),
+            pin('grass', 'color2', 'Color'),
+          ],
       nodes: [gi, grass, out],
       edges: [
-        medge('gi', 'blades', 'grass', 'count'),
-        medge('gi', 'height', 'grass', 'height'),
+        ...(patch ? [] : [medge('gi', 'blades', 'grass', 'count'), medge('gi', 'height', 'grass', 'height')]),
         medge('grass', 'geometry', 'out', 'geometry'),
       ],
     };
@@ -729,15 +751,15 @@ export function buildModularGraphFromAsset(
     {
       tree: ['tree_skeleton', { ...TREE_DEFAULTS, ...KIT_DEFAULTS }, PRESETS, []],
       rock: ['rock_shape', { ...ROCK_DEFAULTS, ...KIT_DEFAULTS }, ROCK_PRESETS, []],
-      bush: ['shrub_frame', BUSH_DEFAULTS, BUSH_PRESETS, ['bRxz', 'bRy', 'bLift']],
-      grass: [params.kit ? 'jforge_grass' : 'grass_clump', { ...GRASS_DEFAULTS, ...KIT_DEFAULTS }, GRASS_PRESETS, ['gHMin', 'gHMax']],
+      bush: [params.kit ? 'jforge_bush' : 'shrub_frame', { ...BUSH_DEFAULTS, ...KIT_DEFAULTS }, BUSH_PRESETS, ['bRxz', 'bRy', 'bLift']],
+      grass: [isKitGrass(params) ? 'jforge_grass' : 'grass_clump', { ...GRASS_DEFAULTS, ...KIT_DEFAULTS }, GRASS_PRESETS, ['gHMin', 'gHMax']],
     } as Record<string, [string, Partial<ForgeParams>, Record<string, Partial<ForgeParams>>, (keyof ForgeParams)[]]>
   )[mode];
   const node = find(main);
   if (node) {
     // The evaluator adds the asset's own seed to the node's
     node.seed = 0;
-    if (main === 'tree_skeleton' || main === 'rock_shape' || main === 'jforge_grass') {
+    if (main === 'tree_skeleton' || main === 'rock_shape' || main === 'jforge_grass' || main === 'jforge_bush') {
       const ref = mode === 'grass' ? node.height : undefined;
       node.classic = {
         preset,

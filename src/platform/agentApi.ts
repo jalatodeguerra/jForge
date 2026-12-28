@@ -14,12 +14,18 @@ import {
   buildLODBundleZip,
   buildSkinnedGLB,
   buildStudioTexturePackZip,
+  buildTextureZip,
   BUSH_PRESETS,
   CLUMP_KEYS,
   CLUMP_PRESETS,
   createBiomeGroup,
   createBiomeSceneAsset,
   createTexture,
+  sendTexturesToUnreal,
+  setTextureExportProps,
+  studioTextureSource,
+  textureSource,
+  tileSizeOf,
   ed,
   encodePNG,
   exportFiles,
@@ -39,6 +45,7 @@ import {
   isSceneAsset,
   isTextureAsset,
   kitList,
+  kitNotice,
   lib,
   loadAsset,
   makeZip,
@@ -129,7 +136,14 @@ function assetSummary() {
     draft: !!rec?.draft,
     saveState: getSaveState(),
     stats: getStatsSnapshot(),
+    // Set when the asset asks for a kit it cannot be built from
+    ...kitProblem(),
   };
+}
+
+function kitProblem() {
+  const msg = kitNotice();
+  return msg ? { kitNotice: msg } : {};
 }
 
 function ensureStudioScreen() {
@@ -328,10 +342,10 @@ function extractParamsCatalog(mode?: ForgeMode) {
 
 async function pingAllEditors() {
   const [godot, blender, unity, unreal] = await Promise.all([
-    pingGodot().catch(() => ({ reachable: false, auth: false })),
-    pingBridge('blender').catch(() => ({ reachable: false, auth: false })),
-    pingBridge('unity').catch(() => ({ reachable: false, auth: false })),
-    pingBridge('unreal').catch(() => ({ reachable: false, auth: false })),
+    pingGodot().catch(() => ({ reachable: false, auth: false, version: 0 })),
+    pingBridge('blender').catch(() => ({ reachable: false, auth: false, version: 0 })),
+    pingBridge('unity').catch(() => ({ reachable: false, auth: false, version: 0 })),
+    pingBridge('unreal').catch(() => ({ reachable: false, auth: false, version: 0 })),
   ]);
   return { godot, blender, unity, unreal };
 }
@@ -504,6 +518,7 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
       if (includeGeoGraph) {
         out.geoGraph = P.geoGraph || null;
       }
+      Object.assign(out, kitProblem());
       return out;
     }
 
@@ -550,6 +565,7 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
           projectId: t.projectId,
           name: t.name,
           updated: t.updated,
+          tileSize: tileSizeOf(t.tileSize),
           nodeCount: t.nodes?.length ?? 0,
         }));
       const nodeGroups = loadGeoGroupLibrary(filterPid).map((g) => ({
@@ -772,6 +788,7 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
         throw new Error(`Unknown texture template "${template}". Valid templates: ${Object.keys(TEXTURE_TEMPLATES).join(', ')}`);
       }
       const rec = createTexture(template, params?.name);
+      if (params?.tileSize !== undefined) rec.tileSize = tileSizeOf(params.tileSize);
       if (Array.isArray(params?.nodes)) rec.nodes = params.nodes;
       if (Array.isArray(params?.edges)) rec.edges = params.edges;
       saveTexture(rec);
@@ -952,6 +969,33 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
 
       if (format === 'texture_pack' || format === 'godot_material') {
         const size = Math.max(16, Math.min(4096, Math.round(Number(params?.textureSize) || 1024)));
+        // A file name pattern, ORM packing or a normal convention goes through the texture set export
+        const packing = params?.namePattern !== undefined || params?.orm === true || params?.normalFormat !== undefined;
+        if (format === 'texture_pack' && packing) {
+          const open = !params?.textureId && studioTextureSource();
+          const id = params?.textureId
+            ? String(params.textureId)
+            : open
+              ? null
+              : ([...lib.textures.values()].sort((a, b) => (b.updated || 0) - (a.updated || 0))[0]?.id ?? null);
+          const normal = params.normalFormat ?? 'graph';
+          if (!['graph', 'opengl', 'directx'].includes(normal)) throw new Error('normalFormat must be graph, opengl or directx.');
+          const pack = await buildTextureZip(id, {
+            size,
+            orm: params.orm === true,
+            normal,
+            names: params.namePattern !== undefined ? 'pattern' : 'jforge',
+            ...(params.namePattern !== undefined ? { pattern: String(params.namePattern) } : {}),
+          });
+          return {
+            filename: pack.filename,
+            mimeType: 'application/zip',
+            byteLength: pack.bytes.byteLength,
+            base64: bytesToBase64(pack.bytes),
+            files: pack.files,
+            meta: { ...(id ? { textureId: id } : { assetId: ed.id, assetName: P.name }), channels: pack.channels, size: pack.size },
+          };
+        }
         if (format === 'texture_pack' && !params?.textureId && P.mode === 'nodes' && P.geoGraph) {
           const pack = await buildStudioTexturePackZip(size);
           if (pack) {
@@ -1006,6 +1050,38 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
         const inputs = wholeGroup && groupMode ? await godotInputsForGroup() : [await godotInputForCurrent()];
         const scene = await sendToGodot(inputs, cfg);
         return { target, imported: scene ? [scene] : inputs.map((i) => i.name) };
+      }
+
+      // Texture sets: asked for with textureId, textureSize or textures; otherwise meshes as before
+      const wantsTextures = !!params?.textureId || params?.textureSize !== undefined || params?.textures === true;
+      if (wantsTextures) {
+        if (target !== 'unreal') throw new Error('Sending textures works with target "unreal" only. For other editors use jforge_export.');
+        const textureId = params.textureId ? String(params.textureId) : null;
+        const graphNormal = params.graphNormal;
+        if (graphNormal !== undefined && !['auto', 'opengl', 'directx'].includes(graphNormal)) {
+          throw new Error('graphNormal must be auto, opengl or directx.');
+        }
+        textureSource(textureId); // fail early when there is nothing to send
+        if (params.tileSize !== undefined || graphNormal !== undefined) {
+          setTextureExportProps(textureId, {
+            ...(params.tileSize !== undefined ? { tileSize: Number(params.tileSize) } : {}),
+            ...(graphNormal !== undefined ? { normalConvention: graphNormal === 'auto' ? null : graphNormal } : {}),
+          });
+          await lib.pending;
+        }
+        const baseCfg = loadBridgeSettings('unreal');
+        const res = await sendTexturesToUnreal(textureId, {
+          ...(params.textureSize !== undefined ? { size: Number(params.textureSize) } : {}),
+          ...(params.namePattern !== undefined ? { pattern: String(params.namePattern) } : {}),
+          ...(params.height !== undefined ? { height: params.height !== false } : {}),
+          bridge: {
+            ...baseCfg,
+            ...(params.port ? { port: Number(params.port) } : {}),
+            ...(params.token !== undefined ? { token: String(params.token) } : {}),
+          },
+        });
+        const { imported, ...textures } = res;
+        return { target, imported, textures };
       }
 
       if (target === 'blender' || target === 'unity' || target === 'unreal') {

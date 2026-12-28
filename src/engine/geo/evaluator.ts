@@ -126,6 +126,7 @@ import {
   type GeoMaterialSpec,
   type GeoNodeStats,
   type GeoPbrChannels,
+  type GeoPbrValues,
   type GeoSet,
   type GeoSkeletonValue,
   type RGBA,
@@ -484,7 +485,24 @@ function evaluateNode(
         bend: optNum('bend'),
         classic: p.classic,
         kitParams: kitParamsOf(p),
+        season: optStr('season') as any,
         material: isConnected('material') ? resolveMaterialInput(getInput('material'), 'Grass', resolvers) : undefined,
+      });
+      return { geometry: res };
+    }
+
+    case 'jforge_bush': {
+      if (!resolvers) return { geometry: emptyGeoSet() };
+      const res = resolvers.buildBush({
+        preset: p.preset,
+        style: p.style,
+        seed: intIn('seed', 1) + globalSeed,
+        lod,
+        scale: Number(p.scale) || 1,
+        season: p.season || undefined,
+        classic: p.classic,
+        kitParams: kitParamsOf(p),
+        material: isConnected('material') ? resolveMaterialInput(getInput('material'), 'Leaf', resolvers) : undefined,
       });
       return { geometry: res };
     }
@@ -1059,6 +1077,7 @@ function evaluateNode(
         __thumbUrl: built.previewUrl || undefined,
         __pbrChannels: built.channels,
         __pbrSources: built.sources,
+        __pbrValues: { color: built.material.color, roughness: built.material.roughness, metalness: built.material.metalness },
       };
     }
 
@@ -2202,6 +2221,7 @@ function evaluateNode(
       let lastThumb: string | undefined;
       let lastPbrChannels: any;
       let lastPbrSources: any;
+      let lastPbrValues: any;
       const hintMap = subOpts.canopyHints || new Map<string, GeoCanopyHint>();
       const gPrefix = subOpts.groupPath || '';
       for (const sn of order) {
@@ -2221,6 +2241,7 @@ function evaluateNode(
           else if (cached.thumbUrl) lastThumb = cached.thumbUrl;
           if (res?.__pbrChannels) lastPbrChannels = res.__pbrChannels;
           if (res?.__pbrSources) lastPbrSources = res.__pbrSources;
+          if (res?.__pbrValues) lastPbrValues = res.__pbrValues;
           subVals.set(sn.id, res);
           if (subOpts.cacheCounters) subOpts.cacheCounters.hits++;
           continue;
@@ -2274,6 +2295,7 @@ function evaluateNode(
         if (res?.__thumbUrl) lastThumb = res.__thumbUrl;
         if (res?.__pbrChannels) lastPbrChannels = res.__pbrChannels;
         if (res?.__pbrSources) lastPbrSources = res.__pbrSources;
+        if (res?.__pbrValues) lastPbrValues = res.__pbrValues;
         subVals.set(sn.id, res);
       }
       const out: Record<string, any> = {};
@@ -2286,6 +2308,7 @@ function evaluateNode(
       if (!out.__thumbUrl && lastThumb) out.__thumbUrl = lastThumb;
       if (lastPbrChannels) out.__pbrChannels = lastPbrChannels;
       if (lastPbrSources) out.__pbrSources = lastPbrSources;
+      if (lastPbrValues) out.__pbrValues = lastPbrValues;
       return out;
     }
     default: {
@@ -2496,14 +2519,17 @@ export function evaluateGeoGraph(graph: GeoGraphData, opts: GeoEvalOptions = {})
 
   let pbrChannels: GeoPbrChannels | null = null;
   let pbrSources: Record<string, GeoImageValue> | undefined = undefined;
+  let pbrValues: GeoPbrValues | undefined = undefined;
   if (opts.previewNodeId && values.get(opts.previewNodeId)?.__pbrChannels) {
     pbrChannels = values.get(opts.previewNodeId)!.__pbrChannels as GeoPbrChannels;
     pbrSources = values.get(opts.previewNodeId)!.__pbrSources as Record<string, GeoImageValue>;
+    pbrValues = values.get(opts.previewNodeId)!.__pbrValues as GeoPbrValues;
   } else {
     for (const v of values.values()) {
       if (v && v.__pbrChannels && Object.keys(v.__pbrChannels).length > 0) {
         pbrChannels = v.__pbrChannels as GeoPbrChannels;
         pbrSources = v.__pbrSources as Record<string, GeoImageValue>;
+        pbrValues = v.__pbrValues as GeoPbrValues;
       }
     }
   }
@@ -2518,6 +2544,10 @@ export function evaluateGeoGraph(graph: GeoGraphData, opts: GeoEvalOptions = {})
     previewImage,
     pbrChannels,
     pbrSources,
+    pbrValues,
+    previewPbrValues: opts.previewNodeId
+      ? (values.get(opts.previewNodeId)?.__pbrValues as GeoPbrValues | undefined)
+      : undefined,
     nodeThumbs,
     nodeStats,
     errors,

@@ -1,26 +1,134 @@
-import { GRASS_PRESETS, KIT_DEFAULTS, KIT_PRESETS, P0, PRESETS, ROCK_PRESETS } from '../presets';
+import { BUSH_PRESETS, GRASS_PRESETS, KIT_DEFAULTS, KIT_PRESETS, P0, PRESETS, ROCK_PRESETS } from '../presets';
 import { isRiverForm } from '../riverRock';
+import type { KitRole } from '../plantKit';
 import type { ForgeParams } from '../types';
 
 /*
- * How graph nodes carry a kit. The `kit` node param is a library kit id ('' = none); the other kit
- * settings (clump size, fruit, moss...) are node params of the same name as in ForgeParams. A node
- * without them keeps what its preset (and, for a converted asset, `classic`) says.
+ * What a kit can dress, and how graph nodes carry it. The `kit` node param is a library kit id
+ * ('' = none); the other kit settings (clump size, fruit, moss...) are node params of the same name as
+ * in ForgeParams. A node without them keeps what its preset (and, for a converted asset, `classic`) says.
  */
 
-export type KitNodeKind = 'tree' | 'grass' | 'rock';
+/* ------------------------------------------------------------ what needs which pieces */
+
+/** The kind of plant (or rock) that is built from a kit. */
+export type KitShape = 'tree' | 'palm' | 'conifer' | 'bush' | 'grass' | 'fern' | 'reed' | 'pads' | 'mushroom' | 'vines' | 'rock';
+
+export interface KitUse {
+  shape: KitShape;
+  /** A kit needs a piece of one of these */
+  roles: KitRole[];
+  /** What that piece is called, and what is built without it, for messages */
+  piece: string;
+  instead: string;
+}
+
+const USES: Record<KitShape, Omit<KitUse, 'shape'>> = {
+  tree: { roles: ['clump'], piece: 'leaf clump', instead: 'the ordinary canopy is built' },
+  palm: { roles: ['frond'], piece: 'palm frond', instead: 'the ordinary fronds are built' },
+  // Without conifer pieces, clumps dress it as they do any tree
+  conifer: { roles: ['conifer', 'clump'], piece: 'conifer branch or leaf clump', instead: 'the ordinary canopy is built' },
+  bush: { roles: ['clump'], piece: 'leaf clump', instead: 'the ordinary bush is built' },
+  grass: { roles: ['grass', 'fern', 'reed'], piece: 'grass tuft', instead: 'the ordinary grass is built' },
+  fern: { roles: ['fern'], piece: 'fern', instead: 'plain grass is built' },
+  reed: { roles: ['reed'], piece: 'reed or seed head', instead: 'plain grass is built' },
+  pads: { roles: ['pad'], piece: 'floating leaf', instead: 'plain grass is built' },
+  mushroom: { roles: ['mushroom'], piece: 'mushroom', instead: 'plain grass is built' },
+  vines: { roles: ['vine'], piece: 'hanging strand', instead: 'plain grass is built' },
+  rock: { roles: ['rock'], piece: 'rock', instead: 'the built-in colours are used' },
+};
+
+/** The settings that decide what a tree, bush, grass or rock is. */
+export type KitSettingsOf = Pick<ForgeParams, 'tKind' | 'tHabit' | 'tShape' | 'tCanopy' | 'tLeafSheet' | 'kitPatch' | 'rKind'> & { mode: string };
+
+/** Spruces, firs, pines: trees that conifer branches or tiers dress. */
+const isConifer = (s: KitSettingsOf) =>
+  s.tHabit !== 'orchard' && (s.tShape === 'conical' || s.tCanopy === 'cones' || s.tCanopy === 'skirts' || (s.tLeafSheet === 'needles' && s.tShape !== 'inverse'));
+
+/** How a kit applies to these settings, or null when kits do nothing for them. */
+export function kitUseOf(s: KitSettingsOf): KitUse | null {
+  const shape: KitShape | null =
+    s.mode === 'tree'
+      ? s.tKind === 'palm'
+        ? 'palm'
+        : isConifer(s)
+          ? 'conifer'
+          : 'tree'
+      : s.mode === 'bush'
+        ? 'bush'
+        : s.mode === 'grass'
+          ? s.kitPatch || 'grass'
+          : s.mode === 'rock' && isRiverForm(s.rKind)
+            ? 'rock'
+            : null;
+  return shape ? { shape, ...USES[shape] } : null;
+}
+
+/* ------------------------------------------------------------ settings shown for each */
+
+export type KitSlider = [key: keyof ForgeParams & string, label: string, min: number, max: number, step: number];
+
+const size = (label: string): KitSlider => ['kitClumpSize', label, 0.4, 2.5, 0.01];
+const density = (label: string): KitSlider => ['kitDensity', label, 0.4, 2, 0.05];
+const tint: KitSlider = ['kitTint', 'Colour variation', 0, 1, 0.01];
+const fruit: KitSlider[] = [
+  ['kitFruit', 'Fruit amount', 0, 1, 0.01],
+  ['kitFruitSize', 'Fruit size', 0.3, 3, 0.01],
+  ['kitBlossom', 'Blossom amount', 0, 1, 0.01],
+  ['kitBlossomSize', 'Blossom size', 0.3, 3, 0.01],
+];
+const patch = (flowers: string | null, count = 'Plants in patch'): KitSlider[] => [
+  ['kitTufts', count, 1, 300, 1],
+  ['kitRadius', 'Patch radius', 0.1, 6, 0.05],
+  ['kitTuftSize', 'Plant size', 0.3, 3, 0.01],
+  ...(flowers ? ([['kitFlowers', flowers, 0, 1, 0.01]] as KitSlider[]) : []),
+  tint,
+];
+
+export const KIT_SLIDERS: Record<KitShape, KitSlider[]> = {
+  tree: [size('Clump size'), ...fruit, tint],
+  palm: [size('Frond size'), density('Fronds'), ['kitFruit', 'Fruit bunches', 0, 1, 0.01], ['kitFruitSize', 'Bunch size', 0.3, 3, 0.01], tint],
+  conifer: [size('Crown width'), density('Branches'), tint],
+  bush: [size('Clump size'), density('Clumps'), ...fruit, ['kitBushFlower', 'Flower amount', 0, 1, 0.01], tint],
+  grass: patch('Flowers'),
+  fern: patch('Flowers', 'Ferns in patch'),
+  reed: patch('Flowers', 'Reeds in bed'),
+  pads: patch('Water flowers', 'Leaf pads'),
+  mushroom: patch(null, 'Mushrooms'),
+  vines: [
+    ['kitWidth', 'Width', 0.2, 12, 0.1],
+    ['kitHeight', 'Hang from height', 0.3, 10, 0.05],
+    ['kitDrop', 'Length', 0.2, 8, 0.05],
+    size('Strand size'),
+    density('Strands'),
+    tint,
+  ],
+  rock: [tint],
+};
+
+/** The Leaf colour settings, for every plant of a kit. */
+export const LEAF_SLIDERS: KitSlider[] = [
+  ['kitHue', 'Leaf hue shift °', -180, 180, 1],
+  ['kitSat', 'Leaf saturation', 0, 2, 0.01],
+  ['kitLight', 'Leaf brightness', 0.4, 1.6, 0.01],
+  ['kitVary', 'Leaf colour variation', 0, 1, 0.01],
+];
+
+export const SEASON_OPTIONS = { Summer: 'summer', Spring: 'spring', 'Blossom (pink)': 'blossom', Autumn: 'autumn', Winter: 'winter' } as const;
+
+/* ------------------------------------------------------------ graph nodes */
+
+export type KitNodeKind = 'tree' | 'bush' | 'grass' | 'rock';
 
 const KIT_NODE_KINDS: Record<string, KitNodeKind> = {
   tree_skeleton: 'tree',
+  jforge_bush: 'bush',
   jforge_grass: 'grass',
   rock_shape: 'rock',
 };
 
-/** The piece role a kit needs to dress each kind of node. */
-export const KIT_NODE_ROLE = { tree: 'clump', grass: 'grass', rock: 'rock' } as const;
-
 const KIT_KEYS = Object.keys(KIT_DEFAULTS);
-const PRESETS_OF: Record<KitNodeKind, Record<string, Partial<ForgeParams>>> = { tree: PRESETS, grass: GRASS_PRESETS, rock: ROCK_PRESETS };
+const PRESETS_OF: Record<KitNodeKind, Record<string, Partial<ForgeParams>>> = { tree: PRESETS, bush: BUSH_PRESETS, grass: GRASS_PRESETS, rock: ROCK_PRESETS };
 
 interface KitNodeData {
   nodeType: string;
@@ -43,13 +151,27 @@ export function nodeSetting<K extends keyof ForgeParams>(data: KitNodeData, key:
   return ((p as Partial<ForgeParams>)[key] ?? classic[key] ?? preset[key] ?? P0[key]) as ForgeParams[K];
 }
 
-/** What a kit can dress this node as, or null when a kit does nothing for it. */
+/** How a kit applies to a node, or null when a kit does nothing for it. */
+export function nodeKitUse(data: KitNodeData): KitUse | null {
+  const kind = KIT_NODE_KINDS[data.nodeType];
+  if (!kind) return null;
+  const of = <K extends keyof ForgeParams>(k: K) => nodeSetting(data, k);
+  return kitUseOf({
+    mode: kind,
+    tKind: of('tKind'),
+    tHabit: of('tHabit'),
+    tShape: data.params?.shape || of('tShape'),
+    tCanopy: of('tCanopy'),
+    tLeafSheet: of('tLeafSheet'),
+    kitPatch: of('kitPatch'),
+    // A rock shape's own Kind param wins over its preset
+    rKind: data.params?.kind || of('rKind'),
+  });
+}
+
+/** The kind of node this is when a kit can dress it, else null. */
 export function kitNodeKind(data: KitNodeData): KitNodeKind | null {
-  const kind = KIT_NODE_KINDS[data.nodeType] ?? null;
-  if (kind === 'tree' && nodeSetting(data, 'tKind') === 'palm') return null;
-  // A rock shape's own Kind param wins over its preset
-  if (kind === 'rock' && !isRiverForm(data.params?.kind || nodeSetting(data, 'rKind'))) return null;
-  return kind;
+  return nodeKitUse(data) ? KIT_NODE_KINDS[data.nodeType] : null;
 }
 
 const isKitPreset = (kind: KitNodeKind, preset: string) =>
@@ -59,6 +181,7 @@ const isKitPreset = (kind: KitNodeKind, preset: string) =>
 const PRESET_SIZES: Record<KitNodeKind, [string, keyof ForgeParams][]> = {
   tree: [['trunkLen', 'tTrunkLen'], ['trunkRad', 'tTrunkRad']],
   rock: [['size', 'rSize']],
+  bush: [],
   grass: [],
 };
 
@@ -78,12 +201,13 @@ export interface PresetChange {
 /**
  * Picking a preset on a node. As in the classic inspector the kit settings start over, and a preset made
  * for kits takes one: the node's current kit if it suits, else `fallback` (the last used or only one).
+ * Bushes, palms and conifers keep a kit they already have, when it has their pieces.
  */
 export function changeNodePreset(
   data: KitNodeData,
   preset: string,
-  suits: (kitId: string, kind: KitNodeKind) => boolean,
-  fallback: (kind: KitNodeKind) => string
+  suits: (kitId: string, use: KitUse) => boolean,
+  fallback: (use: KitUse) => string
 ): PresetChange {
   const params: Record<string, any> = { ...data.params, preset };
   const sizes: PresetChange['sizes'] = {};
@@ -94,9 +218,12 @@ export function changeNodePreset(
   for (const k of KIT_KEYS) delete params[k];
   delete params.riverMoss;
   const enters = isKitPreset(kind, preset);
+  const use = nodeKitUse({ nodeType: data.nodeType, params });
   if (enters) {
-    const kit = current && suits(current, kind) ? current : fallback(kind);
+    const kit = use && (current && suits(current, use) ? current : fallback(use));
     if (kit) params.kit = kit;
+  } else if (current && use && ['bush', 'palm', 'conifer'].includes(use.shape) && suits(current, use)) {
+    params.kit = current;
   }
   // Into or out of a kit preset the shape changes too: its rock form and sizes are the preset's
   if (enters || isKitPreset(kind, before)) {

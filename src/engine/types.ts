@@ -76,6 +76,24 @@ export interface ForgeParams {
   kitRadius: number;
   kitTuftSize: number;
   kitFlowers: number;
+  /** Leaf colour of kit plants: degrees of hue, factors of saturation and brightness, difference between clumps */
+  kitHue: number;
+  kitSat: number;
+  kitLight: number;
+  kitVary: number;
+  /** How many clumps, fronds, branches or strands a kit plant gets (factor) */
+  kitDensity: number;
+  /** Share of flowers on a kit bush */
+  kitBushFlower: number;
+  /** A kit bush built as a straight hedge of kitLength along X */
+  kitHedge: boolean;
+  kitLength: number;
+  /** What a grass asset is made of when it has a kit */
+  kitPatch: 'grass' | 'fern' | 'reed' | 'pads' | 'mushroom' | 'vines';
+  /** Hanging strands: the line they hang from and how far down they reach */
+  kitWidth: number;
+  kitHeight: number;
+  kitDrop: number;
   tBlobs: number;
   tBlobSize: number;
   tBlobVar: number;
@@ -909,6 +927,7 @@ export type TextureNodeType =
   | 'stochastic_tile'
   | 'smart_seam'
   | 'tile_grid'
+  | 'planks'
   | 'tile_transform'
   | 'clone_stamp'
   | 'output';
@@ -1015,6 +1034,10 @@ export interface TextureGraphRecord {
   exportRes?: number;
   /** Sampling for previews, applied ground textures and the Godot material. */
   filter?: 'linear' | 'nearest';
+  /** Real-world size of one tile in metres (default 2). Sets the tiling in Unreal. */
+  tileSize?: number;
+  /** Overrides which way the normal map's green channel is read on export (absent: worked out from the graph). */
+  normalConvention?: 'opengl' | 'directx';
 }
 
 export type TextureApplyTarget = 'bark' | 'rock' | 'ground' | 'leaf' | 'grass' | 'clump' | 'card' | 'core' | 'snow' | 'fruit' | 'moss';

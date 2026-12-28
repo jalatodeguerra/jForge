@@ -776,6 +776,8 @@ export function textureRecordToGeoGraph(rec: TextureGraphRecord): GeoGraphData {
   return {
     kind: 'texture',
     linkedTextureId: rec.id,
+    ...(rec.tileSize !== undefined ? { tileSize: rec.tileSize } : {}),
+    ...(rec.normalConvention ? { normalConvention: rec.normalConvention } : {}),
     exposedInputs: [],
     pinnedParams,
     nodes,

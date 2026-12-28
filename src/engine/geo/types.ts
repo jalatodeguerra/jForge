@@ -319,6 +319,9 @@ export interface GeoGraphData {
   kind?: 'asset' | 'scene' | 'texture';
   /** When editing a saved lib.textures record inside Studio, sync saves back to this texture id. */
   linkedTextureId?: string;
+  /** Texture graphs without a saved texture record keep these here (see TextureGraphRecord). */
+  tileSize?: number;
+  normalConvention?: 'opengl' | 'directx';
   nodes: GeoGraphNode[];
   edges: GeoGraphEdge[];
   exposedInputs?: GeoExposedInput[];
@@ -371,6 +374,12 @@ export interface GeoPbrChannels {
   height?: string;
 }
 
+export interface GeoPbrValues {
+  color: string;
+  roughness: number;
+  metalness: number;
+}
+
 export interface GeoEvalResult {
   output: GeoSet;
   preview: GeoSet | null;
@@ -380,6 +389,9 @@ export interface GeoEvalResult {
   pbrSources?: Record<string, GeoImageValue>;
   /** Maps of the preview node itself only, with no fallback to other materials. */
   previewPbrSources?: Record<string, GeoImageValue>;
+  /** Tint, roughness and metalness of the material `pbrSources` came from. */
+  pbrValues?: GeoPbrValues;
+  previewPbrValues?: GeoPbrValues;
   nodeThumbs?: Record<string, string>;
   nodeStats: Record<string, GeoNodeStats>;
   errors: Record<string, string>;
