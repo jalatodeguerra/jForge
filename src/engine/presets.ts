@@ -46,6 +46,7 @@ export const P0: ForgeParams = {
   kitBark: true,
   kitTrunkThickness: 1,
   kitTrunk: 'generated',
+  kitClumpAxis: 'auto',
   kitWindDirection: 0,
   kitArch: 0,
   kitPetals: 0.4,

@@ -72,6 +72,8 @@ export interface KitPiece {
   name: string;
   /** Role guessed from the name */
   guess: KitRole;
+  /** Optional Crown_* empties in the same pivot space as pos. */
+  crowns?: THREE.Vector3[];
   pos: Float32Array;
   nor: Float32Array;
   uv: Float32Array;
@@ -210,18 +212,22 @@ export async function parseKit(record: KitRecord): Promise<PlantKit> {
   const gltf = await new GLTFLoader().parseAsync(record.data.slice(0), '');
   gltf.scene.updateMatrixWorld(true);
   const warnings: string[] = [];
-  const found: { name: string; meshes: THREE.Mesh[]; origin: THREE.Vector3 }[] = [];
+  const found: { name: string; crowns: THREE.Vector3[]; meshes: THREE.Mesh[]; origin: THREE.Vector3 }[] = [];
   // Which material carries the atlas: the textured one that covers the most triangles
   const use = new Map<THREE.MeshStandardMaterial, number>();
+  const looseCrowns: THREE.Vector3[] = [];
   for (const node of gltf.scene.children) {
     const meshes: THREE.Mesh[] = [];
+    const crowns: THREE.Vector3[] = [];
     node.traverse((o: any) => {
+      if (!o.isMesh && /^Crown_/i.test(o.name)) crowns.push(new THREE.Vector3().setFromMatrixPosition(o.matrixWorld));
       if (!o.isMesh || !o.geometry?.attributes?.position) return;
       meshes.push(o);
       const m = (Array.isArray(o.material) ? o.material[0] : o.material) as THREE.MeshStandardMaterial;
       use.set(m, (use.get(m) || 0) + (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3);
     });
-    if (meshes.length) found.push({ name: node.name || `Piece_${found.length + 1}`, meshes, origin: new THREE.Vector3().setFromMatrixPosition(node.matrixWorld) });
+    if (meshes.length) found.push({ name: node.name || `Piece_${found.length + 1}`, meshes, crowns, origin: new THREE.Vector3().setFromMatrixPosition(node.matrixWorld) });
+    else looseCrowns.push(...crowns);
   }
   if (!found.length) throw new Error('No mesh found in that GLB');
   const ranked = [...use].sort((a, b) => b[1] - a[1]);
@@ -255,7 +261,9 @@ export async function parseKit(record: KitRecord): Promise<PlantKit> {
 
   const v = new THREE.Vector3();
   const nm = new THREE.Matrix3();
-  const pieces: KitPiece[] = found.map(({ name, meshes, origin }) => {
+  const trunks = found.filter(f => (record.roles?.[f.name] ?? guessRole(f.name, !record.v)) === 'trunk');
+  if (trunks.length === 1 && !trunks[0].crowns.length) trunks[0].crowns.push(...looseCrowns);
+  const pieces: KitPiece[] = found.map(({ name, meshes, origin, crowns }) => {
     const P: number[] = [];
     const N: number[] = [];
     const U: number[] = [];
@@ -321,6 +329,7 @@ export async function parseKit(record: KitRecord): Promise<PlantKit> {
     return {
       name,
       guess: guessRole(name, !record.v),
+      crowns: crowns.map(c => c.sub(origin)),
       pos,
       nor: Float32Array.from(N),
       uv: Float32Array.from(U),
@@ -1552,8 +1561,18 @@ export function placeBlossoms(kit: PlantKit, bodies: Body[], o: KitTreeOptions, 
   return groups;
 }
 
+export const patchLodShare = (lod: number) => [1, 0.65, 0.4][Math.min(2,lod)];
+
+export function omissionNote(plant: string, requested: number, placed: number, required: number, lod: number) {
+  const fit = Math.ceil(required / patchLodShare(lod) / 500) * 500;
+  return `Left out ${requested-placed} of ${requested} pieces. A triangle target of ${fit.toLocaleString()} fits the full ${plant}.`;
+}
+
 export function pieceCost(kit: PlantKit, it: Inst, role: KitRole) {
-  return (kit.twoSided ? sheetOf(it.piece, role) : it.piece).idx.length / 3;
+  if (!kit.twoSided) return it.piece.idx.length / 3;
+  const sheet = sheetOf(it.piece, role);
+  if (!it.hidden || !sheet.back) return sheet.idx.length / 3;
+  return sheet.tris - sheet.back.reduce((n, t) => n + (t >= 0 && it.hidden![t] ? 1 : 0), 0);
 }
 
 /** Spend the triangle target on complete pieces, then decorations. Sample
@@ -1562,11 +1581,7 @@ export function plantBudget(kit: PlantKit, target: number) {
   let left = target;
   return (role: KitRole, list: Inst[], required = false): Inst[] => {
     if (!list.length) return [];
-    const costs = list.map(it => {
-      if (!kit.twoSided || !it.hidden) return pieceCost(kit, it, role);
-      const sheet = sheetOf(it.piece, role);
-      return sheet.tris - (sheet.back?.reduce((n, t) => n + (t >= 0 && it.hidden![t] ? 1 : 0), 0) ?? 0);
-    });
+    const costs = list.map(it => pieceCost(kit, it, role));
     const sum = costs.reduce((a, b) => a + b, 0);
     if (sum <= left) {
       left -= sum;

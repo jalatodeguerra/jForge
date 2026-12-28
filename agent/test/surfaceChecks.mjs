@@ -34,7 +34,53 @@ const render = (type, p, port = 'out', size = 256) =>
 const at = (data, x, y, ch = 0, n = 256) => data[(y * n + x) * 4 + ch];
 const distinct = (data) => new Set(data.filter((_, i) => i % 4 === 0)).size;
 
+window.checkSheet = (cpu = false) => {
+  const c=document.createElement('canvas');
+  c.width=c.height=64;
+  const x=c.getContext('2d');
+  // The left leaf reaches into the right cell and vice versa.
+  x.fillStyle='lime'; x.fillRect(5,10,33,10);
+  x.fillStyle='yellow'; x.fillRect(34,10,4,10);
+  x.fillStyle='red'; x.fillRect(29,23,30,8);
+  x.fillStyle='blue'; x.fillRect(4,25,1,1);
+  registerCachedImageData('uneven',64,64,x.getImageData(0,0,64,64).data,c);
+  const cell = (params,processed=false)=>{
+    const nodes = [node('src','image',{src:'uneven'})];
+    const edges = [edge('sel','out','albedo')];
+    if (processed) {
+      nodes.push(node('pass','edge_bleed',{radius:1}));
+      edges.push(edge('src','pass','in'));
+    }
+    nodes.push(node('sel','sheet_cell',{rows:1,columns:2,cell:1,...params}),out);
+    edges.push(edge(processed?'pass':'src','sel','in'));
+    const res = evaluateTextureGraph(nodes,edges,64,{thumbs:false,raw:true});
+    check(!!res.usedFallback===cpu,'wrong sheet backend');
+    return res.channelRaw.albedo;
+  };
+  for (const processed of [false,true]) {
+    const leaf=cell({removeCrumbs:'on',expand:'on',trim:'on'},processed);
+    check(at(leaf,60,32,0,64)>240 && at(leaf,60,32,1,64)>240,'lost yellow tip across cell border');
+    check(at(leaf,32,32,1,64)>240 && at(leaf,32,16,3,64)===0,'trim did not centre or preserve aspect');
+    for(let i=0;i<leaf.length;i+=4) if (leaf[i+3]>128)
+      check(leaf[i+1]>200 && leaf[i+2]<10,'neighbour or crumb leaked');
+    const other=cell({mode:'piece',cell:2,margin:3},processed);
+    check(at(other,32,32,0,64)>240 && at(other,32,32,1,64)<5 && !at(other,1,32,3,64),'detected red piece and padding');
+    check(cell({mode:'piece',cell:3},processed).every(v=>!v),'missing piece should be transparent');
+  }
+  const clipped=cell({removeCrumbs:'on'});
+  check(!at(clipped,62,24,3,64) && !at(clipped,8,25,3,64),'foreign tip or speck retained');
+  check(at(clipped,60,15,1,64)>200 && at(clipped,60,15,0,64)<5,'unexpected expansion');
+  check(at(cell({removeCrumbs:'on',minSize:0}),8,25,2,64)>100,'min piece setting ignored');
+  const many=new Uint8ClampedArray(80*64*4);
+  for(let i=0;i<80;i++) {
+    const j=4*(Math.floor(i/10)*8*80 + (i%10)*8);
+    many[j]=i+1; many[j+3]=255;
+  }
+  registerCachedImageData('uneven',80,64,many);
+  check(at(cell({mode:'piece',cell:80}),32,32,0,64)===80,'detected pieces capped or stale');
+};
 window.runChecks = async () => {
+  window.checkSheet();
   const canvas = document.createElement('canvas');
   canvas.width=80;
   canvas.height=64;

@@ -77,7 +77,8 @@ export interface ForgeParams {
   /** Colour the generated trunk from the kit atlas */
   kitBark: boolean;
   kitTrunkThickness: number;
-  kitTrunk: 'generated' | 'kit' | 'segments';
+  kitTrunk: 'generated' | 'kit' | 'segments' | 'modelled';
+  kitClumpAxis: 'auto' | 'up' | 'front';
   kitWindDirection: number;
   kitArch: number;
   kitPetals: number;

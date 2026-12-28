@@ -125,6 +125,10 @@ export function writeGlb(pieces, card = false) {
       nodes.push({ name: `${p.name}_part`, mesh: meshOf(p.child, `${p.name}_part`) });
       node.children = [nodes.length - 1];
     }
+    for (const [i, translation] of (p.crowns ?? []).entries()) {
+      (node.children ??= []).push(nodes.length);
+      nodes.push({ name: 'Crown_' + i, translation });
+    }
   }
   const image = view(atlasPng());
   const json = {

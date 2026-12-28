@@ -20,6 +20,18 @@ try {
   writeFileSync(join(distDir, 'index.html'), '<script type="module" src="./checks.js"></script>');
   await session.start();
   console.log(await session.cdp.evaluate('window.runChecks()', 180000));
+  // A fresh module runs the same extraction through the canvas fallback.
+  await session.cdp.evaluate(`(async () => {
+    const get = HTMLCanvasElement.prototype.getContext;
+    try {
+      HTMLCanvasElement.prototype.getContext = function(kind,...args) {
+        return kind==='webgl2' ? null : get.call(this,kind,...args);
+      };
+      await import('./checks.js?cpu');
+      window.checkSheet(true);
+    } finally { HTMLCanvasElement.prototype.getContext = get; }
+  })()`, 120000);
+  console.log('Sheet checks passed on CPU');
 } finally {
   await session.close();
   rmSync(distDir, { recursive: true, force: true });

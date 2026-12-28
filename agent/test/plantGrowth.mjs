@@ -11,6 +11,7 @@ try {
   const {guessRole,emit} = await load('plantKit');
   const {kitTrunks,buildKitPatch,buildKitConifer} = await load('kitPlants');
   const {climb} = await load('geo/climber');
+  const {modelledTrunk} = await load('modelledTrunk');
   const {readSupport} = await load('geo/supportGlb');
   const {unrealTransform,unrealOptions,unrealLayers} = await load('unrealLink');
   const {addWindData} = await load('windData');
@@ -71,6 +72,12 @@ try {
       assert.ok(Math.abs(Math.hypot(pos.getX(i),pos.getZ(i))-expected)<1e-5,'straight centreline, correct thickness');
     }
   }
+  // Separate peaks at different heights, sharing a root. No markers required.
+  const fork = piece('trunk',[-.2,0,0,.2,0,0,-1,2,0,0,3,0,1,1.8,0],[0,1,2,0,1,3,0,1,4]);
+  const model = () => modelledTrunk({...kit,pieces:[fork]},1,6);
+  assert.deepEqual(model().tips.map(v=>v.x).sort((a,b)=>a-b),[-2,0,2]);
+  fork.crowns=[new V(0.5,2,0)];
+  assert.deepEqual(model().tips.map(v=>v.toArray()),[[1,4,0]],'artist markers win');
   const branch = len=>piece('conifer',[0,0,0,len,0,.1,len,0,-.1],[0,1,2],len);
   kit.pieces.push(branch(.4),branch(1.6));
   const conifer=buildKitConifer(kit,{...common,triangleTarget:9000,tiers:6,path:stems[0].pts,rad:stems[0].rad,from:.3,top:2,density:1,radius:1.6});
@@ -84,6 +91,29 @@ try {
   // Seven parallel stems with costly pieces. Even at 4k every stem gets a turn.
   const expensive={...leaf('clump'),idx:Uint32Array.from({length:900},(_,i)=>i%3),tris:300};
   const costly={...kit,twoSided:false,pieces:[expensive]};
+  const strands={...costly,pieces:[expensive,{...expensive,guess:'vine',min:new V(-.04,-.7,0)}]};
+  let note='';
+  const arch = (target,topLeaves=.7)=>buildKitPatch(strands,'vines',{...common,width:2,height:2,density:1,drop:1,arch:1,
+    topLeaves,target,report:text=>note=text});
+  const sparseVines=arch(4000);
+  assert.deepEqual(sparseVines.map(m=>m.name),['KitVines','KitVineLeaves']);
+  assert.ok(sparseVines.reduce((n,m)=>n+m.geometry.index.count/3,0)<=4000);
+  const enough=Number(note.match(/target of (.+?) fits/)[1].replace(/[^0-9]/g,''));
+  note='';
+  assert.ok(arch(enough)[0].geometry.index.count>sparseVines[0].geometry.index.count);
+  assert.equal(note,'');
+  assert.equal(arch(4000,0).length,1);
+  // A local +Y line aims out of the wall on a dome. Flat XY ivy keeps +Z.
+  const dome=piece('clump',[0,0,0,0,.1,0,.05,0,.04]);
+  const direction = (p,axis='auto')=>{
+    const mesh=climb({...costly,pieces:[p]}, {...opts,kitParams:{kitClumpAxis:axis}}, 9000)
+      .find(m=>m.name==='Climber_clump');
+    const pos=mesh.geometry.attributes.position;
+    return new V().fromBufferAttribute(pos,1).sub(new V().fromBufferAttribute(pos,0)).normalize().z;
+  };
+  assert.ok(direction(dome)>.999);
+  assert.ok(Math.abs(direction(dome,'front'))<1e-5);
+  assert.ok(Math.abs(direction(piece('clump',[0,0,0,0,.1,0,.05,0,0])))<1e-5);
   const starts={points:{positions:Array.from({length:7},(_,i)=>[(i-3)*.4,0,0]).flat()}};
   let message='';
   const run = budget=>climb(costly,{...opts,starts,count:7,cover:.8,report:m=>message=m},budget);

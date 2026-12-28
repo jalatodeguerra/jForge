@@ -470,7 +470,9 @@ function evaluateNode(
         p[k] !== undefined && p[k] !== '' && Number.isFinite(Number(p[k])) ? Number(p[k]) : undefined;
       const optStr = (k: string) =>
         typeof p[k] === 'string' && p[k] !== '' ? (p[k] as string) : undefined;
+      let budgetNote: string | undefined;
       const res = resolvers.buildGrass({
+        report: message => { budgetNote = message; },
         preset: p.preset,
         style: p.style,
         seed,
@@ -488,7 +490,7 @@ function evaluateNode(
         season: optStr('season') as any,
         material: isConnected('material') ? resolveMaterialInput(getInput('material'), 'Grass', resolvers) : undefined,
       });
-      return { geometry: res };
+      return { geometry: res, __budgetNote: budgetNote };
     }
 
     case 'jforge_bush': {

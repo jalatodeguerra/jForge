@@ -15,6 +15,8 @@ import {
   piecesOf,
   pipOf,
   plantBudget,
+  pieceCost,
+  omissionNote,
   placeBlossoms,
   proxyOf,
   rand,
@@ -543,6 +545,7 @@ export function palmTrunk(trunks: { pts: THREE.Vector3[]; rad: number[] }[], sid
 
 export interface KitConiferOptions {
   triangleTarget: number;
+  wood?: { full: number; current: number };
   seed: number;
   lod: number;
   /** The trunk */
@@ -614,22 +617,18 @@ export function buildKitConifer(kit: PlantKit, o: KitConiferOptions): THREE.Mesh
     const step = height(i+1) - y;
     const R = radiusAt(f) * r.range(0.93, 1.07);
     const tall = Math.max(step * 2, R * 0.6);
-    if (o.lod >= 2) {
-      cones.push(coneInst(trunkAt(y).p.setY(y), R * 0.92, tall, r.next() * 6, tone, tintOf(tr, o.tint).map((v) => v * 0.82) as [number, number, number]));
-      continue;
-    }
     if (whole) {
       const piece = nearest(tiersOf, R, halfWidth);
       const s = R / Math.max(1e-4, halfWidth(piece));
       const high = Math.max(1e-4, piece.max.y - piece.min.y);
       const sy = clamp(tall / high, s * 0.8, s * 1.25);
       const at = trunkAt(y).p.setY(y - piece.min.y * sy);
-      list.push({ piece: lodPiece(piece, o.lod), m: matrix(at, yawQ(r.next() * Math.PI * 2), new THREE.Vector3(s, sy, s)), tint: tintOf(tr, o.tint), scale: s });
+      list.push({ piece, m: matrix(at, yawQ(r.next() * Math.PI * 2), new THREE.Vector3(s, sy, s)), tint: tintOf(tr, o.tint), scale: s });
       continue;
     }
     // A dark heart round the trunk, so the tier cannot be seen through
     cones.push(coneInst(trunkAt(y - step * 0.25).p.setY(y - step * 0.25), R * 0.34, tall * 0.9, r.next() * 6, heart, tintOf(tr, o.tint * 0.5).map((v) => v * 0.85) as [number, number, number]));
-    const m = Math.max(3, Math.round(lerp(around, around * 0.75, f)) - o.lod * 2);
+    const m = Math.max(3, Math.round(lerp(around, around * 0.75, f)));
     const turn = r.next() * Math.PI * 2;
     for (let j = 0; j < m; j++) {
       const reach = R * r.range(0.9, 1.1);
@@ -642,7 +641,7 @@ export function buildKitConifer(kit: PlantKit, o: KitConiferOptions): THREE.Mesh
       const s = reach / Math.max(1e-4, piece.max.x);
       const q = yawQ(-phi).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), rise));
       const wide = s * clamp(16 / m, 1, 1.25);
-      list.push({ piece: lodPiece(piece, o.lod), m: matrix(trunk.p.setY(h).addScaledVector(horiz, trunk.r * 0.5), q, new THREE.Vector3(s, s, wide)), tint: tintOf(tr, o.tint), scale: s });
+      list.push({ piece, m: matrix(trunk.p.setY(h).addScaledVector(horiz, trunk.r * 0.5), q, new THREE.Vector3(s, s, wide)), tint: tintOf(tr, o.tint), scale: s });
     }
   }
   // The leader: a last small tier, or a few branches standing up
@@ -652,8 +651,7 @@ export function buildKitConifer(kit: PlantKit, o: KitConiferOptions): THREE.Mesh
   const leaders = piecesOf(kit, 'leader');
   const leader: Inst[] = [];
   const tipH = Math.max(step * 1.5, o.top + step * 0.6 - tipY);
-  if (o.lod >= 2) cones.push(coneInst(trunkAt(tipY).p.setY(tipY), tipR, tipH, 0, tone, [1, 1, 1]));
-  else if (leaders.length) {
+  if (leaders.length) {
     const piece = nearest(leaders, tipR, halfWidth);
     const s = Math.max(tipH / Math.max(0.01, piece.max.y-piece.min.y), tipR / Math.max(0.01, halfWidth(piece)));
     leader.push({ piece, m: matrix(trunkAt(tipY).p.setY(tipY-piece.min.y*s), yawQ(r.next()*6), s), tint: tintOf(tr, o.tint), scale: s });
@@ -671,9 +669,46 @@ export function buildKitConifer(kit: PlantKit, o: KitConiferOptions): THREE.Mesh
     }
   }
   const take = plantBudget(kit, budget);
-  const tip = take('leader', leader);
-  const layers = take('conifer', list, o.lod < 2);
-  const cores = take('conifer', cones, o.lod >= 2);
+  let tip = take('leader', leader);
+  let layers = take('conifer', list, true);
+  let cores = take('conifer', cones);
+  if (o.lod > 0) {
+    // Use the actual LOD0 selection (including wood), not the user cap.
+    // Keep real branch silhouettes at a distance and sample across all tiers.
+    const sum = (items: Inst[], role: KitRole = 'conifer') =>
+      items.reduce((t,it) => t + pieceCost(kit,it,role),0);
+    const full = sum(tip,'leader') + sum(layers) + sum(cores) + (o.wood?.full ?? 0);
+    const target = Math.max(1, Math.round(full * (o.lod === 1 ? 0.5 : 0.2)) - (o.wood?.current ?? 0));
+    const fit = plantBudget(kit, target);
+    tip = fit('leader', tip.filter(it => pieceCost(kit,it,'leader') <= target * 0.4));
+    const room = target - sum(tip,'leader');
+    // Thin individual pieces first when that still fills the budget.
+    // Whole tiers that cannot fit get a simple silhouette in their place.
+    for (let level = 1; level <= o.lod; level++) {
+      const simpler = layers.map(it => ({ ...it, piece: thinOf(it.piece) }));
+      if (sum(simpler) < room * 0.9) break;
+      layers = simpler;
+    }
+    const selected = fit('conifer', layers);
+    if (whole) {
+      const kept = new Set(selected);
+      cores = layers.filter(it => !kept.has(it)).map(it => {
+        const at = new THREE.Vector3().setFromMatrixPosition(it.m);
+        const radius = it.scale * halfWidth(it.piece);
+        return coneInst(at, radius*0.92, Math.max(radius*0.6, (it.piece.max.y-it.piece.min.y)*it.scale), 0, tone, it.tint);
+      });
+    }
+    layers = selected;
+    if (!layers.length && !tip.length && !whole) {
+      // A kit branch can cost more than the entire distant tree.
+      // Keep the crown envelope even when LOD0 had no room for inner cones.
+      cores = Array.from({length:n}, (_, i) => {
+        const y = height(i), R = radiusAt(fraction(i));
+        return coneInst(trunkAt(y).p.setY(y), R*0.92, Math.max((height(i+1)-y)*2, R*0.6), 0, tone, [1,1,1]);
+      });
+    }
+    cores = fit('conifer', cores, !layers.length && !tip.length);
+  }
   return meshes(emit(kit, 'conifer', [...cores, ...layers], 'KitConifer'), emit(kit, 'leader', tip, 'KitConiferTop'));
 }
 
@@ -709,6 +744,7 @@ export interface KitPatchOptions {
   tint: number;
   arch?: number;
   topLeaves?: number;
+  report?: (message: string) => void;
   wind?: number;
   petals?: number;
   /** Hanging strands: the length of the line they hang from, its height, how far they reach down, how many */
@@ -953,16 +989,6 @@ function vines(kit: PlantKit, o: KitPatchOptions): THREE.Mesh[] {
     const filler = Math.min(W / 2, x + W / n / 2);
     hang(shortest, filler, -z * 1.3, height(filler) + 0.02, o.drop * r.range(0.18, 0.36));
   }
-  const take = plantBudget(kit, o.target);
-  const chosen: Inst[] = [];
-  // Fill the top row first, then extend only the surviving strands.
-  let active = strands;
-  for (let i = 0; active.length; i++) {
-    const row = trimmed(kit, active.map(s => s[i]), o.lod);
-    const kept = new Set(take('vine', row, i === 0));
-    chosen.push(...kept);
-    active = active.filter((s, j) => kept.has(row[j]) && s.length > i + 1);
-  }
   const leaves = piecesOf(kit, 'clump');
   const top: Inst[] = [];
   const count = Math.round(n * (o.topLeaves ?? 0.45));
@@ -973,7 +999,34 @@ function vines(kit: PlantKit, o: KitPatchOptions): THREE.Mesh[] {
     const at = new THREE.Vector3(x, height(x) - piece.mid.y * s, 0);
     top.push({ piece: lodPiece(piece, o.lod), m: matrix(at, yawQ(r.next()*6), s), scale: s, tint: tintOf(tr, o.tint) });
   }
-  return meshes(emit(kit, 'vine', chosen, 'KitVines'), emit(kit, 'clump', take('clump', top), 'KitVineLeaves'));
+  // Reserve space for both roles. Sample across the arch before extending
+  // any strands and never buy a lower piece if its parent was left out.
+  const rows = strands.map(s => trimmed(kit, s, o.lod));
+  const cheapest = Math.min(...rows.map(s => pieceCost(kit, s[0], 'vine')));
+  const leafBudget = Math.max(0, o.target - cheapest);
+  const reserve = Math.min(leafBudget, Math.floor(o.target * 0.3));
+  const first = plantBudget(kit, reserve)('clump', top);
+  if (!first.length && top.length) first.push(...plantBudget(kit, leafBudget)('clump', top).slice(0,1));
+  const take = plantBudget(kit, o.target);
+  const foliage = take('clump', first);
+  const chosen: Inst[] = [];
+  let active = rows;
+  for (let i = 0; active.length; i++) {
+    const row = active.map(s => s[i]);
+    const kept = new Set(take('vine', row, i === 0));
+    chosen.push(...kept);
+    active = active.filter((s, j) => kept.has(row[j]) && s.length > i + 1);
+  }
+  foliage.push(...take('clump', top.filter(it => !foliage.includes(it))));
+  const requested = rows.flat();
+  const total = requested.length + top.length;
+  const placed = chosen.length + foliage.length;
+  if (o.report && placed < total * 0.8) {
+    const required = requested.reduce((n,it) => n + pieceCost(kit,it,'vine'),0)
+      + top.reduce((n,it) => n + pieceCost(kit,it,'clump'),0);
+    o.report(omissionNote('vine patch', total, placed, required, o.lod));
+  }
+  return meshes(emit(kit, 'vine', chosen, 'KitVines'), emit(kit, 'clump', foliage, 'KitVineLeaves'));
 }
 /** Cut long faces across the stem before bending. Even a low-poly trunk with just
  * two end rings can follow a curved skeleton without losing its UV seams. */

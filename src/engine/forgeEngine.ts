@@ -123,6 +123,8 @@ import { dressKit, type LeafLook } from './kitColour';
 import { crownLeaves, hedge, palmFruit, solidPatch } from './solidPlants';
 import { unrealKind, unrealLayers, unrealOptions, unrealSetup, unrealTransform, type UnrealOptions, type UnrealSetup } from './unrealLink';
 import { climb } from './geo/climber';
+import { labelPieces } from './sheetPieces';
+import { modelledTrunk } from './modelledTrunk';
 import { buildKitBush, buildKitConifer, buildKitPalm, buildKitPatch, kitTrunks, palmTrunk } from './kitPlants';
 import type {
   ArrangeMode,
@@ -175,6 +177,8 @@ import { addWindData, components } from './windData';
 import { type LeafMesh, type LeafTemplate, leafTemplate, parseLeafGLB, dataURLToBuffer, disposeLeafMesh, meshToGLB } from './leafMesh';
 import {
   buildKitCanopy,
+  emit as emitKit,
+  patchLodShare,
   buildKitGrass,
   clumpHalfWidth,
   disposeKit,
@@ -1676,63 +1680,7 @@ export function splitImage(
   const solid = new Uint8Array(mw * mh);
   for (let i = 0; i < mw * mh; i++) solid[i] = mask[i] > 40 ? 1 : 0;
   const R = Math.max(0, Math.round(opt.merge * ms));
-  let grown = solid;
-  if (R > 0) {
-    const tmp = new Uint8Array(mw * mh);
-    grown = new Uint8Array(mw * mh);
-    for (let y = 0; y < mh; y++) {
-      let run = 0;
-      for (let xx = -R; xx < mw + R; xx++) {
-        if (xx + R < mw && solid[y * mw + xx + R]) run++;
-        if (xx - R - 1 >= 0 && solid[y * mw + xx - R - 1]) run--;
-        if (xx >= 0 && xx < mw) tmp[y * mw + xx] = run > 0 ? 1 : 0;
-      }
-    }
-    for (let xx = 0; xx < mw; xx++) {
-      let run = 0;
-      for (let y = -R; y < mh + R; y++) {
-        if (y + R < mh && tmp[(y + R) * mw + xx]) run++;
-        if (y - R - 1 >= 0 && tmp[(y - R - 1) * mw + xx]) run--;
-        if (y >= 0 && y < mh) grown[y * mw + xx] = run > 0 ? 1 : 0;
-      }
-    }
-  }
-
-  const lab = new Int32Array(mw * mh).fill(-1);
-  const comps: { id: number; x0: number; y0: number; x1: number; y1: number; area: number }[] = [];
-  const stack: number[] = [];
-  for (let s = 0; s < mw * mh; s++) {
-    if (!grown[s] || lab[s] >= 0) continue;
-    const id2 = comps.length;
-    const cp = { id: id2, x0: 1e9, y0: 1e9, x1: -1, y1: -1, area: 0 };
-    comps.push(cp);
-    lab[s] = id2;
-    stack.push(s);
-    while (stack.length) {
-      const i = stack.pop()!;
-      const px = i % mw;
-      const py = (i / mw) | 0;
-      if (solid[i]) {
-        cp.area++;
-        if (px < cp.x0) cp.x0 = px;
-        if (py < cp.y0) cp.y0 = py;
-        if (px > cp.x1) cp.x1 = px;
-        if (py > cp.y1) cp.y1 = py;
-      }
-      for (let oy = -1; oy <= 1; oy++) {
-        for (let ox = -1; ox <= 1; ox++) {
-          const nx = px + ox;
-          const ny = py + oy;
-          if (nx < 0 || ny < 0 || nx >= mw || ny >= mh) continue;
-          const j = ny * mw + nx;
-          if (grown[j] && lab[j] < 0) {
-            lab[j] = id2;
-            stack.push(j);
-          }
-        }
-      }
-    }
-  }
+  const { lab, comps } = labelPieces(solid, mw, mh, R);
   let maxA = 1;
   for (const cp of comps) if (cp.area > maxA) maxA = cp.area;
   let keep = comps.filter((cp) => cp.area > 0 && cp.area >= (maxA * opt.minSize) / 100);
@@ -4228,6 +4176,21 @@ export function genTree(rng: RNG) {
   const branches: BranchSpec[] = [];
   const cards: CardSpec[] = [];
   const roots: BranchSpec[] = [];
+  if (P.kitTrunk === 'modelled') {
+    const kit = activeKit();
+    const model = kit && modelledTrunk(kit, P.seed, P.tTrunkLen * lerp(0.35, 1, clamp(P.tAge ?? 1, 0.05, 1)));
+    if (model) {
+      // Skeleton paths are for crown placement, wind and graph outputs only.
+      // The bark mesh itself is the original model and never follows these lines.
+      for (const tip of model.tips) {
+        branches.push({ pts: [V(), tip], rad: [P.tTrunkRad, P.tTrunkRad * 0.2],
+          length: tip.length(), level: 0, crown: true, lim: -1, d0: 0, ld0: 0 });
+      }
+      const bounds = new THREE.Box3().setFromPoints(model.tips);
+      return { branches, cards, roots, center: bounds.getCenter(V()), radii: bounds.getSize(V()).multiplyScalar(0.5).max(V(0.2,0.2,0.2)),
+        orchard: false, modelled: model.trunk };
+    }
+  }
   const kids = [P.tC1, P.tC2, P.tC3];
   const palm = P.tKind === 'palm';
   const levels = palm ? 0 : P.tLevels;
@@ -4610,7 +4573,7 @@ export function genTree(rng: RNG) {
     }
   }
   if (P.tSeason !== 'summer' && !palm) seasonCards(cards);
-  return { branches, cards, roots, center, radii, orchard: !!orchard };
+  return { branches, cards, roots, center, radii, orchard: !!orchard, modelled: null };
 }
 
 const alphaTabs = new WeakMap<Piece, { cut: number; a: Atlas; B: number; mn: number[]; mx: number[] }>();
@@ -7504,7 +7467,13 @@ function buildTrunkSolid(t: ReturnType<typeof genTree>, lod: number) {
     ? t.branches.filter((b) => b.level === 0 || isDeadOrBare(b))
     : t.branches;
   const kit = activeKit();
-  const models = kit && kitTrunks(kit, barkBranches.filter(b => b.level === 0), P.kitTrunk, P.seed, lod, patchTarget(lod), P.kitTrunkThickness);
+  if (kit && t.modelled) {
+    const trunks = emitKit(kit, 'trunk', [t.modelled], KIT_TRUNK);
+    for (const mesh of trunks) partsOf.set(mesh, { trunk: stats(mesh).tris, branches: 0, roots: 0 });
+    dressKit(kit, trunks, kitLook());
+    return trunks;
+  }
+  const models = kit && P.kitTrunk !== 'modelled' ? kitTrunks(kit, barkBranches.filter(b => b.level === 0), P.kitTrunk, P.seed, lod, patchTarget(lod), P.kitTrunkThickness) : null;
   if (models?.length) {
     const model = models.find(m => m.material === kit.skins[trunkSlot(kit)].material) ?? models[0];
     const limbs = [...barkBranches.filter(b => b.level > 0), ...t.roots];
@@ -7682,13 +7651,14 @@ function buildTreePalm(kit: PlantKit, t: ReturnType<typeof genTree>, lod: number
 }
 
 /** A kit conifer: tiers or whorls of branches shrinking up every trunk. */
-function buildTreeConifer(kit: PlantKit, t: ReturnType<typeof genTree>, lod: number, ageK: number, triangleTarget: number) {
+function buildTreeConifer(kit: PlantKit, t: ReturnType<typeof genTree>, lod: number, ageK: number, triangleTarget: number, wood: { full: number; current: number }) {
   return t.branches
     .filter((b) => b.level === 0 && !b.stub)
     .flatMap((b, i, stems) => {
       const top = b.pts[b.pts.length - 1].y;
       return buildKitConifer(kit, {
         triangleTarget: triangleTarget / stems.length,
+        wood: { full: wood.full / stems.length, current: wood.current / stems.length },
         seed: P.seed + i * 17,
         lod,
         path: b.pts,
@@ -7724,8 +7694,10 @@ function buildTreeSolid(t: ReturnType<typeof genTree>, lod: number) {
   if (kit && (P.tLeaves > 0 || P.tKind === 'palm')) {
     const shape = kitShape();
     const make = shape === 'palm' ? buildTreePalm : shape === 'conifer' ? buildTreeConifer : buildTreeKit;
-    const target = Math.max(1, (P.kitTriangleTarget || 12000) - (woodTris || bark.reduce((sum,m) => sum + stats(m).tris, 0)));
-    const crown = make(P.kitSingleLayer ? { ...kit, twoSided: false } : kit, t, lod, ageK, target);
+    const current = bark.reduce((sum,m) => sum + stats(m).tris, 0);
+    const full = woodTris || current;
+    const target = Math.max(1, (P.kitTriangleTarget || 12000) - full);
+    const crown = make(P.kitSingleLayer ? { ...kit, twoSided: false } : kit, t, lod, ageK, target, { full, current });
     finishKitPlant(kit, crown);
     return [...bark, ...crown];
   }
@@ -8061,12 +8033,14 @@ function finishKitPlant(kit: PlantKit, meshes: THREE.Mesh[]) {
   }
 }
 
+const vineBudgetNotes = new WeakMap<THREE.Object3D, string>();
+
 function patchTarget(lod: number) {
-  return Math.max(1, Math.floor(P.kitTriangleTarget * [1, 0.65, 0.4][Math.min(2, lod)]));
+  return Math.max(1, Math.floor(P.kitTriangleTarget * patchLodShare(lod)));
 }
 
 /** Grass of the current asset: a patch of kit pieces, or generated blades. */
-function buildGrassOrKit(rng: RNG, lod: number, pieces: Parameters<typeof genGrass>[1]): (THREE.Mesh | null)[] {
+function buildGrassOrKit(rng: RNG, lod: number, pieces: Parameters<typeof genGrass>[1], report?: (message: string) => void): (THREE.Mesh | null)[] {
   const kit = activeKit();
   if (!kit && solidStyle() && P.gForm === 'reed') return solidPatch(P, lod, false);
   if (!kit) return buildGrass(genGrass(rng, pieces), lod, pieces);
@@ -8079,6 +8053,7 @@ function buildGrassOrKit(rng: RNG, lod: number, pieces: Parameters<typeof genGra
     petals: P.kitPetals,
     arch: P.kitArch,
     topLeaves: P.kitTopLeaves,
+    report,
     count: P.kitTufts,
     radius: P.kitRadius,
     flowers: P.kitFlowers,
@@ -8171,7 +8146,7 @@ function buildObjectRaw(lod: number, pieceOverride: number | null = null, fromNo
     return g;
   }
   if (P.mode === 'grass') {
-    meshes = buildGrassOrKit(rng, lod, pieces);
+    meshes = buildGrassOrKit(rng, lod, pieces, message => vineBudgetNotes.set(g, message));
   } else if (P.mode === 'bush' && activeKit()) {
     meshes = buildBushKit(activeKit()!, lod);
     meshes.push(...bushExtras(genBush(rng), meshes, lod));
@@ -10619,7 +10594,7 @@ setGeoResolvers({
     return withTempForgeParams(patch, () => {
       const rng = new RNG(P.seed);
       const pieces = pieceList(null);
-      const meshes = buildGrassOrKit(rng, Math.max(0, Math.min(2, opts.lod ?? 0)), pieces);
+      const meshes = buildGrassOrKit(rng, Math.max(0, Math.min(2, opts.lod ?? 0)), pieces, opts.report);
       const grp = new THREE.Group();
       for (const m of meshes) {
         if (!m) continue;
@@ -14657,6 +14632,8 @@ function kitControls(): ControlDef[] {
     AC('loadPlantKit', 'Load kit (GLB)…', () => actions.loadPlantKit()),
     OP('kit', 'Kit', opts, { show: () => kits.length > 0 || !!P.kit, onChange: (v: string) => v && rememberKit(v) }),
     IN('kitNote', kitNotice(), { show: () => !!kitNotice() }),
+    ...(shape === 'vines' && current && vineBudgetNotes.has(current)
+      ? [IN('vineBudget', vineBudgetNotes.get(current)!)] : []),
     ...(shape === 'tree' ? [SL('tBlobs', 'Clumps', 1, 60, 1, { show: () => has() && P.style === 'cards' })] : []),
     ...(shape === 'bush'
       ? [
@@ -14669,10 +14646,10 @@ function kitControls(): ControlDef[] {
     IN('kitBudget', `Asset has ${engineStats.tris.toLocaleString()} triangles, above the ${(P.kitTriangleTarget ?? 12000).toLocaleString()} target.`,
       { show: () => has() && plant && engineStats.tris > P.kitTriangleTarget }),
     OP('kitTrunk', 'Trunk', { Generated: 'generated',
-      ...(has() && kitHas(activeKit()!, 'trunk') ? { 'From kit': 'kit' } : {}),
+      ...(has() && kitHas(activeKit()!, 'trunk') ? { 'From kit': 'kit', 'As modelled': 'modelled' } : {}),
       ...(has() && kitHas(activeKit()!, 'segment') ? { 'Kit segments': 'segments' } : {}),
     }, { show: () => has() && P.mode === 'tree' && (kitHas(activeKit()!, 'trunk') || kitHas(activeKit()!, 'segment')) }),
-    SL('kitTrunkThickness', 'Trunk thickness', 0.25, 3, 0.05, { show: () => has() && P.mode === 'tree' && P.kitTrunk !== 'generated' }),
+    SL('kitTrunkThickness', 'Trunk thickness', 0.25, 3, 0.05, { show: () => has() && P.mode === 'tree' && (P.kitTrunk === 'kit' || P.kitTrunk === 'segments') }),
     BO('kitBark', 'Colour trunk from the kit', { show: () => has() && P.mode === 'tree' && P.kitTrunk === 'generated' && piecesOf(activeKit()!, 'trunk').length > 0 }),
     // Trees have their season under Age & season
     ...(plant && P.mode !== 'tree'

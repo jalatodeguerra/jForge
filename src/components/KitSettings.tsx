@@ -82,7 +82,7 @@ export const NodeKitSettings: React.FC<{ graph: GeoGraphData; node: GeoGraphNode
     if (shape !== 'rock') {
       controls.push(toggle('kitSingleLayer', 'Single layer, two-sided material'));
     }
-    if (node.data.nodeType === 'tree_skeleton' && nodeSetting(node.data, 'kitTrunk') !== 'generated')
+    if (node.data.nodeType === 'tree_skeleton' && ['kit','segments'].includes(nodeSetting(node.data, 'kitTrunk')))
       push(controls, [['kitTrunkThickness', 'Trunk thickness', 0.25, 3, 0.05]]);
     if (node.data.nodeType === 'tree_skeleton' && nodeSetting(node.data, 'kitTrunk') === 'generated' && kitHas(kit, 'trunk')) controls.push(toggle('kitBark', 'Colour trunk from the kit'));
     if (shape === 'rock') {
@@ -96,7 +96,7 @@ export const NodeKitSettings: React.FC<{ graph: GeoGraphData; node: GeoGraphNode
   }
   const target = controls.some(c => c.key === 'kitTriangleTarget') ? nodeSetting(node.data, 'kitTriangleTarget') : 0;
   const triangles = getStatsSnapshot().tris;
-  const budgetNote = node.data.nodeType === 'kit_climber' && getLastGeoEval()?.nodeStats[node.id]?.budgetNote;
+  const budgetNote = getLastGeoEval()?.nodeStats[node.id]?.budgetNote;
   // A tree's season is kept on its Tree Canopy node; palms have none
   const canopy =
     node.data.nodeType === 'tree_skeleton' && use.shape !== 'palm'
@@ -153,6 +153,17 @@ export const NodeKitSettings: React.FC<{ graph: GeoGraphData; node: GeoGraphNode
           </>}
         </div>
       )}
+      {kit && node.data.nodeType === 'kit_climber' && kitHas(kit, 'clump') && (
+        <div className="geo-insp-row">
+          <span>Clump axis</span>
+          <select className="tex-node-select" aria-label="Clump axis" value={nodeSetting(node.data,'kitClumpAxis')}
+            onChange={e => write(node.id,'kitClumpAxis',e.target.value)}>
+            <option value="auto">Auto</option>
+            <option value="up">+Y · tree clumps</option>
+            <option value="front">+Z · flat ivy</option>
+          </select>
+        </div>
+      )}
       {budgetNote && <div className="kit-note" role="status">{budgetNote}</div>}
       {target > 0 && triangles > target && (
         <div className="kit-note" role="alert">Asset has {triangles.toLocaleString()} triangles, above the {target.toLocaleString()} target.</div>
@@ -170,6 +181,7 @@ export const NodeKitSettings: React.FC<{ graph: GeoGraphData; node: GeoGraphNode
             onChange={e => write(node.id, 'kitTrunk', e.target.value)}>
             <option value="generated">Generated</option>
             {kitHas(kit, 'trunk') && <option value="kit">From kit</option>}
+            {kitHas(kit, 'trunk') && <option value="modelled">As modelled</option>}
             {kitHas(kit, 'segment') && <option value="segments">Kit segments</option>}
           </select>
         </div>
