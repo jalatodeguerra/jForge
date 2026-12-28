@@ -974,6 +974,58 @@ function vines(kit: PlantKit, o: KitPatchOptions): THREE.Mesh[] {
   }
   return meshes(emit(kit, 'vine', chosen, 'KitVines'), emit(kit, 'clump', take('clump', top), 'KitVineLeaves'));
 }
+/** Cut long faces across the stem before bending. Even a low-poly trunk with just
+ * two end rings can follow a curved skeleton without losing its UV seams. */
+function trunkRings(p: KitPiece, cuts: number[], budget: number): KitPiece {
+  const pos = Array.from(p.pos), nor = Array.from(p.nor), uv = Array.from(p.uv), col = Array.from(p.col);
+  let faces = Array.from(p.idx);
+  for (const cut of cuts) {
+    const y = lerp(p.min.y, p.max.y, cut);
+    const next: number[] = [];
+    const splits = new Map<string, number>();
+    const split = (a: number, b: number) => {
+      const key = Math.min(a,b) + ':' + Math.max(a,b);
+      if (splits.has(key)) return splits.get(key)!;
+      const t = (y - pos[a*3+1]) / (pos[b*3+1] - pos[a*3+1]);
+      const id = pos.length / 3;
+      for (const attr of [pos, nor, uv, col]) {
+        const stride = attr === uv ? 2 : 3;
+        for (let k=0; k<stride; k++) attr.push(lerp(attr[a*stride+k],attr[b*stride+k],t));
+      }
+      splits.set(key, id);
+      return id;
+    };
+    for (let i=0; i<faces.length; i+=3) {
+      const tri = faces.slice(i,i+3);
+      const side = tri.map(id => pos[id*3+1] - y);
+      if (Math.min(...side) >= -1e-6 || Math.max(...side) <= 1e-6) {
+        next.push(...tri);
+        continue;
+      }
+      const low: number[] = [], high: number[] = [];
+      for (let j=0; j<3; j++) {
+        const k = (j+1)%3;
+        if (side[j] <= 0) low.push(tri[j]);
+        if (side[j] >= 0) high.push(tri[j]);
+        if (side[j]*side[k]<0) {
+          const id = split(tri[j],tri[k]);
+          low.push(id);
+          high.push(id);
+        }
+      }
+      for (const poly of [low,high]) {
+        for (let j=2; j<poly.length; j++) next.push(poly[0],poly[j-1],poly[j]);
+      }
+    }
+    if (next.length > budget * 3) break;
+    faces = next;
+  }
+  if (faces.length === p.idx.length) return p;
+  return { ...p, pos: Float32Array.from(pos), nor: Float32Array.from(nor), uv: Float32Array.from(uv),
+    col: Float32Array.from(col), idx: Uint32Array.from(faces), tris: faces.length/3 };
+}
+
+
 /** Map a model's local Y to distance along the same stems that carry the crown.
  * Transport a frame between samples so bends don't introduce abrupt roll. */
 export function kitTrunks(kit: PlantKit, stems: { pts: THREE.Vector3[]; rad: number[] }[],
@@ -1005,9 +1057,13 @@ export function kitTrunks(kit: PlantKit, stems: { pts: THREE.Vector3[]; rad: num
     const natural = (model.max.y - model.min.y) * Math.max(0.001, rad[0]) / halfWidth(model);
     const cap = Math.floor(target * 0.6 / (stems.length * Math.max(1, model.tris)));
     const count = mode === 'kit' ? 1 : Math.max(1, Math.min(96, cap, Math.round(length / natural)));
+    const original = lodPiece(model,lod);
+    const samples = Math.min(10 >> lod, pts.length - 2);
+    const cuts = Array.from({length:samples}, (_,k) =>
+      dist[Math.round((k+1)*(pts.length-1)/(samples+1))]/length);
+    const p = count === 1 && cuts.length ? trunkRings(original, cuts, target * 0.6 / stems.length) : original;
     let angle = r.next() * Math.PI * 2;
     for (let j = 0; j < count; j++) {
-      const p = lodPiece(model, lod);
       const h = Math.max(1e-5, p.max.y - p.min.y);
       const radius = Math.max(1e-5, halfWidth(p));
       const sy = length / (count*h);

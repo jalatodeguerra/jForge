@@ -50,6 +50,10 @@ try {
     assert.ok(g.boundingBox.max.y>1.92);
     assert.equal(g.index.count,mode==='kit'?12:24);
   }
+  const sparse = piece('trunk',[-.1,0,0,.1,0,0,-.1,1,0,.1,1,0],[0,1,2,2,1,3]);
+  const curved = kitTrunks({...kit,pieces:[sparse]},stems,'kit',12,0,6000).geometry;
+  assert.ok(curved.boundingBox.max.x>.55,'two end rings follow the middle of the bend');
+  assert.ok(curved.index.count > 6);
   const branch = len=>piece('conifer',[0,0,0,len,0,.1,len,0,-.1],[0,1,2],len);
   kit.pieces.push(branch(.4),branch(1.6));
   const conifer=buildKitConifer(kit,{...common,triangleTarget:9000,tiers:6,path:stems[0].pts,rad:stems[0].rad,from:.3,top:2,density:1,radius:1.6});
@@ -66,6 +70,8 @@ try {
   assert.ok(plants.some(m=>m.name==='Climber_vine'));
   assert.ok(plants.every(m=>m.geometry.boundingBox.min.x>6.8 && m.name!=='Wall'));
   assert.deepEqual(climb(kit,{...opts,mask:{eval:()=>0}},9000),[]);
+  const hanging=climb(kit,{...opts,upward:0,gravity:1,length:1},9000);
+  assert.ok(hanging[0].geometry.boundingBox.max.y>2.3 && hanging[0].geometry.boundingBox.min.y<1.6);
   const masked=climb(kit,{...opts,mask:{eval:({position})=>position[1]<.9?1:0}},9000);
   assert.ok(masked[0].geometry.boundingBox.max.y<.92);
   const target={meshes:[],curves:{splines:[{points:[-2,0,1,0,2,1,2,0,1]}]}};

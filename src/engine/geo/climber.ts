@@ -174,7 +174,8 @@ export function climb(kit: PlantKit, o: ClimberOptions, target: number): THREE.M
     if (!seeds.length) {
       for (let i=0; i<count; i++) {
         const u=(i+r.range(0.2,0.8))/count;
-        const y = box.min.y + Math.min(span.y*0.15,0.02);
+        const inset = Math.min(span.y*0.15,0.02);
+        const y = o.gravity > o.upward ? box.max.y-inset : box.min.y+inset;
         const p = box.getCenter(new V()).setY(y);
         if (span.z > span.x * 0.65) p.add(new V(Math.sin(u*6.28)*span.x,0,Math.cos(u*6.28)*span.z));
         else p.set(THREE.MathUtils.lerp(box.min.x,box.max.x,u),y,box.max.z);
@@ -215,7 +216,9 @@ export function climb(kit: PlantKit, o: ClimberOptions, target: number): THREE.M
   const bark = piecesOf(kit,'trunk')[0] ?? available[0].pool[0];
   const take = plantBudget(kit,target);
   const stems = paths.map(path => stem(path,radius,bark));
-  const shown = new Set(take('trunk',stems,true));
+  // Reserve room for decorations even when the requested number of stems is very high.
+  const selected = plantBudget(kit,target*0.55)('trunk',stems,true);
+  const shown = new Set(take('trunk',selected,true));
   for (const [j,path] of paths.entries()) {
     if (!shown.has(stems[j])) continue;
     for (let i=0; i<path.length; i++) {
