@@ -101,6 +101,19 @@ node agent/bin/jforge-cli.mjs --mode headless --data-dir ./.jforge-agent set --p
 - Keep `--data-dir` between headless commands: without it the library, and the kit in it, is gone when the command ends.
 - The desktop app's local API accepts requests up to 32 MB, so a kit file for `jforge_load_kit` there has to stay under about 23 MB.
 
+## Wood planks
+
+The `Wood Floor` and `Wood Wall` texture templates and the `planks` node ([what it does](../README.md#wood-planks)):
+
+```bash
+node agent/bin/jforge-cli.mjs --mode headless --data-dir ./.jforge-agent texture --template "Wood Floor"
+node agent/bin/jforge-cli.mjs --mode headless --data-dir ./.jforge-agent export --format texture_pack --texture-id <id> --texture-size 2048 --out floor.zip
+```
+
+- For your own graph, use a `planks` node; its outputs are the `sourceHandle`s `out`, `height`, `normal`, `id`, `edge` and `mask` (params and defaults: `catalog --section textures`).
+- The templates' normal maps are OpenGL. For Unreal set the node's `normalFormat` to `directx`.
+- In the Studio graph the templates are `Wood Floor Material` and `Wood Wall Material` (`jforge_set_geo_graph`).
+
 ## Security Notes
 
 - The desktop control server binds strictly to `127.0.0.1`, requires a per-launch 32-byte random `X-JForge-Token`, writes `<app_config_dir>/agent-api.json` with `0600` permissions on Unix, removes it on exit, and intentionally omits CORS headers so browser tabs cannot call it.

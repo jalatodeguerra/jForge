@@ -63,6 +63,15 @@ A trunk piece is not placed: the generated trunk takes its colours from the atla
 
 A kit is stored once, in this browser's (or the desktop app's) library, and assets refer to it. Loading the same file again brings a removed kit back to the assets that used it; until then they are built without it and say so, with a **Load kit** button. Exports contain the pieces and the atlas, so keep them as private as the kit itself.
 
+## Wood planks
+
+The **Wood Planks** node makes tiling boards for floors and walls in a hand-painted style.
+
+- In the Studio, pick **Wood Floor Material** or **Wood Wall Material** under **Templates…**, or press **+ Add Node** and search for "planks".
+- Settings (Inspector, **Node** tab): number of boards and width variation, boards per row with random end joints (or none), joint width, bevel, corner rounding, chips, painted grain and knots, three board colours, worn edge, seed, and **Direction** (flat or upright).
+- Joint width, bevel and edge width are fractions of the texture, so joints are equally wide along the boards and at their ends, and the look does not change with the export size.
+- Outputs: **Color**, **Height**, **Normal** (with its own OpenGL / DirectX choice), **Board ID** (one grey value per board, for tinting single boards), **Edge Dist** and **Mask** (0 in the joints). The node needs WebGL2.
+
 ## Run
 
 `npm ci`, then `npm run dev` and open the URL it prints. `npm run build` writes a static site to `dist/`.
