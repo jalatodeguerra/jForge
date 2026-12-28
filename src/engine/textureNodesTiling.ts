@@ -4,6 +4,7 @@
  *  - Stochastic Tile (stochastic_tile): integer-periodic triangular lattice with contrast-preserving blend, scale/flip/lum jitter, & normal-map tangent rotation
  *  - Smart Seam Tile (smart_seam): 2-way/4-way height/luma-guided noise-warped seam blender with tone equalization & seam mask output
  *  - PBR Tile Grid (tile_grid): multi-pattern/procedural tile grid outputting Color, Height, Normal, Cell ID, & Edge Distance
+ *  - Wood Planks (planks): boards with random end joints, painted grain and knots; Color, Height, Normal, Board ID, Edge Distance & Mask
  *  - Tileable Transform (tile_transform): lattice-locked rotation/scale/shear/flip with optional normal-map tangent rotation
  */
 import type { ExtraNodeSpec } from './textureNodesExtra';
@@ -777,7 +778,480 @@ const tileGrid: ExtraNodeSpec = {
   }),
 };
 
-/* ----------------------------------------------------- 5. Tileable Transform */
+/* ----------------------------------------------------- 5. Wood Planks */
+const PLANK_ROWS = 32;
+const PLANK_SEGS = 8;
+
+/**
+ * Board layout, drawn once per evaluation so the shader only has to look it up:
+ * `edges` are the long joints across the boards, `joints` the end joints along each row
+ * (without end joints only the first entry of a row is used, as that board's grain shift).
+ * All positions are fractions of the texture, so the layout does not depend on the size.
+ */
+function plankLayout(boards: number, segs: number, widthVar: number, lengthVar: number, seed: number) {
+  let s = (Math.imul(seed | 0, 0x9e3779b1) ^ 0x5f356495) >>> 0;
+  const rand = () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const edges = new Array<number>(PLANK_ROWS + 1).fill(0);
+  for (let i = 0; i < boards; i++) edges[i] = (i + (rand() - 0.5) * 0.7 * widthVar) / boards;
+  edges[boards] = edges[0] + 1;
+
+  const rows: number[][] = [];
+  const gap = (a: number, b: number) => {
+    const d = Math.abs(a - b) % 1;
+    return Math.min(d, 1 - d);
+  };
+  // End joints of neighbouring rows (the last row touches the first) stay apart where possible
+  const want = 0.22 / segs;
+  for (let r = 0; r < boards; r++) {
+    const near = [...(r > 0 ? rows[r - 1] : []), ...(r > 0 && r === boards - 1 ? rows[0] : [])];
+    let best: number[] = [];
+    let bestScore = -1;
+    for (let tries = 0; tries < 24 && bestScore < want; tries++) {
+      const off = rand();
+      const row: number[] = [];
+      for (let j = 0; j < segs; j++) row.push((off + (j + (rand() - 0.5) * 0.7 * lengthVar) / segs + 1) % 1);
+      let score = 1;
+      for (const a of row) for (const b of near) score = Math.min(score, gap(a, b));
+      if (score > bestScore) {
+        bestScore = score;
+        best = row;
+      }
+    }
+    rows.push(best);
+  }
+  const joints = new Array<number>(PLANK_ROWS * PLANK_SEGS).fill(0);
+  rows.forEach((row, r) => row.forEach((v, j) => (joints[r * segs + j] = v)));
+  return { edges, joints };
+}
+
+const FS_PLANKS = `${TILING_HEAD}
+uniform int u_boards;
+uniform int u_segs;
+uniform int u_ends; // 0 boards run unbroken, 1 end joints
+uniform float u_edge[${PLANK_ROWS + 1}];
+uniform vec4 u_joints[${(PLANK_ROWS * PLANK_SEGS) / 4}];
+uniform float u_joint;
+uniform float u_bevel;
+uniform float u_round;
+uniform float u_chips;
+uniform float u_grain;
+uniform float u_grainScale;
+uniform float u_wavy;
+uniform float u_knots;
+uniform vec3 u_colorDark;
+uniform vec3 u_colorMid;
+uniform vec3 u_colorLight;
+uniform vec3 u_grainColor;
+uniform vec3 u_edgeColor;
+uniform float u_edgeAmount;
+uniform float u_edgeWidth;
+uniform vec3 u_jointColor;
+uniform float u_valueVar;
+uniform int u_dir; // 0 boards along U, 1 along V
+uniform float u_normalStrength;
+uniform float u_normalY; // 1 OpenGL, -1 DirectX
+uniform int u_seed;
+uniform int u_out; // 0 color, 1 height, 2 normal, 3 id, 4 edge, 5 mask
+
+const float TAU = 6.2831853;
+
+struct Board {
+  float x;   // along the board, from its middle
+  float y;   // across the board, from its middle
+  float len; // length (1 for an unbroken board)
+  float wid; // width
+  float d;   // distance inside the face, negative in the joint
+  vec2 key;  // one value per board
+};
+
+float jointAt(int i) {
+  return u_joints[i >> 2][i & 3];
+}
+
+/* Carved wear: slanted cuts off corners and shallow angular notches along the edges, all in the
+   board's own space, plus a slow wobble (periodic noise, different on each board). */
+float chipped(Board b, vec2 uv, int own) {
+  float d = b.d + u_chips * 0.004 * (pNoise(uv, 18.0, u_seed + own) - 0.5);
+  float size = min(1.0, 7.0 / float(u_boards)) * min(1.0, u_chips * 1.6); // narrow boards, smaller chips
+  float side = b.y < 0.0 ? 0.0 : 1.0;
+  float ey = 0.5 * b.wid - 0.5 * u_joint - abs(b.y);
+
+  float cells = max(1.0, floor(b.len / 0.085 + 0.5));
+  float cell = b.len / cells;
+  float c = min(cells - 1.0, floor((b.x + 0.5 * b.len) / cell));
+  vec2 id = b.key + vec2(c * 5.0 + side, c * 3.0);
+  vec2 h = hash22t(id, u_seed + 131);
+  if (h.x < u_chips * 0.7) {
+    vec2 k = hash22t(id + 19.3, u_seed + 149);
+    float centre = (c + 0.35 + 0.3 * h.y) * cell - 0.5 * b.len;
+    float t = (b.x - centre) / (cell * (0.14 + 0.21 * k.x));
+    // lopsided: one flank steeper than the other
+    float tri = max(0.0, 1.0 - abs(t) * (t < 0.0 ? 1.6 : 1.0));
+    d = min(d, ey - size * (0.002 + 0.0055 * k.y) * tri);
+  }
+  if (u_ends == 0) return d;
+
+  float ex = 0.5 * b.len - 0.5 * u_joint - abs(b.x);
+  float end = b.x < 0.0 ? 0.0 : 1.0;
+  vec2 q = hash22t(b.key + vec2(end * 11.0 + side * 2.0, 43.0), u_seed + 167);
+  if (q.x < u_chips * 0.8) {
+    vec2 k = hash22t(b.key + vec2(end * 11.0 + side * 2.0, 57.0), u_seed + 181);
+    float slant = 0.5 + 1.2 * k.x;
+    d = min(d, (ex * slant + ey - size * (0.008 + 0.022 * q.y)) / sqrt(1.0 + slant * slant));
+  }
+  vec2 e = hash22t(b.key + vec2(end * 29.0, 71.0), u_seed + 191);
+  if (e.x < u_chips * 0.6) {
+    float t = (b.y - (e.y - 0.5) * b.wid * 0.5) / (b.wid * 0.13);
+    d = min(d, ex - size * 0.006 * max(0.0, 1.0 - abs(t) * (t < 0.0 ? 1.0 : 1.7)));
+  }
+  return d;
+}
+
+Board boardAt(vec2 uv) {
+  Board b;
+  vec2 q = u_dir == 1 ? uv.yx : uv;
+  float across = fract(q.y - u_edge[0]) + u_edge[0];
+  int row = 0;
+  for (int i = 1; i < ${PLANK_ROWS}; i++) {
+    if (i >= u_boards || across < u_edge[i]) break;
+    row = i;
+  }
+  float lo = u_edge[row], hi = u_edge[row + 1];
+  b.wid = hi - lo;
+  b.y = across - 0.5 * (lo + hi);
+
+  int seg = 0;
+  float along = fract(q.x);
+  if (u_ends == 1) {
+    float best = 2.0;
+    for (int j = 0; j < ${PLANK_SEGS}; j++) {
+      if (j >= u_segs) break;
+      float d = fract(along - jointAt(row * u_segs + j));
+      if (d < best) {
+        best = d;
+        seg = j;
+      }
+    }
+    int next = seg + 1 < u_segs ? seg + 1 : 0;
+    b.len = u_segs == 1 ? 1.0 : fract(jointAt(row * u_segs + next) - jointAt(row * u_segs + seg));
+    b.x = best - 0.5 * b.len;
+  } else {
+    b.len = 1.0;
+    b.x = fract(along - jointAt(row * u_segs)) - 0.5;
+  }
+  b.key = vec2(float(row) * 17.0 + 3.0, float(seg) * 31.0 + 5.0);
+
+  float hy = 0.5 * b.wid - 0.5 * u_joint;
+  float sd = abs(b.y) - hy;
+  if (u_ends == 1) {
+    float hx = 0.5 * b.len - 0.5 * u_joint;
+    // Every corner gets its own radius, so the boards do not look stamped
+    vec2 corner = vec2(b.x < 0.0 ? 0.0 : 1.0, b.y < 0.0 ? 0.0 : 2.0);
+    float r = u_round * min(0.04, 0.3 / float(u_boards)) * (0.35 + 1.3 * hash21t(b.key + corner * 7.0, u_seed + 11));
+    r = max(0.0, min(r, min(hx, hy)));
+    vec2 c = vec2(abs(b.x) - hx, abs(b.y) - hy) + r;
+    sd = length(max(c, 0.0)) + min(max(c.x, c.y), 0.0) - r;
+  }
+  b.d = -sd;
+  if (u_chips > 0.0) b.d = chipped(b, uv, row * 13 + seg * 57);
+  return b;
+}
+
+/* Painted grain: a few long tapered strokes in the board's own space, bending round knots.
+   x of the result = dark strokes, y = light strokes, z = knot heart, w = knot rings. */
+vec4 grainAt(Board b) {
+  float scale = max(0.25, u_grainScale);
+  // strokes keep their size in the texture: a wide board gets more of them, not fatter ones
+  int lanes = int(clamp(floor(b.wid * 18.0 * scale + 0.5), 2.0, 12.0));
+  float laneW = b.wid / float(lanes);
+  float cells = max(1.0, floor(b.len * 2.4 * scale + 0.5));
+  float cell = b.len / cells;
+
+  vec2 h1 = hash22t(b.key + 101.0, u_seed);
+  vec2 h2 = hash22t(b.key + 211.0, u_seed);
+  // Whole numbers of waves per texture, so unbroken boards wrap
+  float wave = u_wavy * min(b.wid, 0.22) * (0.15 * sin(TAU * (floor(1.0 + h1.x * 2.0) * b.x + h1.y))
+    + 0.07 * sin(TAU * (floor(3.0 + h2.x * 3.0) * b.x + h2.y)));
+  float y = b.y - wave;
+
+  vec4 res = vec4(0.0);
+  vec2 kn = hash22t(b.key + 307.0, u_seed);
+  bool knot = kn.x < u_knots;
+  vec2 kc = vec2(0.0);
+  float kry = 0.0, krx = 1.0, kdx = 0.0;
+  if (knot) {
+    vec2 kp = hash22t(b.key + 401.0, u_seed);
+    kry = min(b.wid * (0.06 + 0.08 * kn.y), 0.026);
+    krx = kry * (1.5 + 1.2 * kp.y);
+    kc = vec2((kp.x - 0.5) * max(0.0, b.len - 6.0 * krx), (hash21t(b.key + 409.0, u_seed) - 0.5) * b.wid * 0.45);
+    kdx = b.x - kc.x;
+    if (u_ends == 0) kdx = fract(kdx + 0.5) - 0.5;
+    // a slightly lopsided oval, so no two knots look stamped
+    float tilt = (kp.y - 0.5) * 0.5;
+    vec2 o = vec2(kdx + tilt * (y - kc.y), y - kc.y) / vec2(krx, kry);
+    float ang = atan(o.y, o.x);
+    float e = length(o) * (1.0 + 0.09 * sin(2.0 * ang + kp.x * TAU) + 0.05 * sin(3.0 * ang + kp.y * TAU));
+    res.z = 1.0 - smoothstep(0.55, 1.15, e);
+    // one broken ring round the heart
+    float arc = 0.55 + 0.45 * sin(ang + kn.y * TAU);
+    res.w = (1.0 - smoothstep(0.1, 0.65, abs(e - 1.85))) * arc;
+  }
+
+  for (int i = 0; i < 12; i++) {
+    if (i >= lanes) break;
+    float phase = hash21t(b.key + float(i) * 7.3, u_seed + 61);
+    float m0 = floor((b.x + 0.5 * b.len) / cell + phase);
+    for (int k = -1; k <= 1; k++) {
+      float m = m0 + float(k);
+      vec2 id = b.key + vec2(float(i) * 23.0, mod(m, cells) * 41.0);
+      vec2 a = hash22t(id, u_seed + 71);
+      vec2 c = hash22t(id + 13.7, u_seed + 89);
+      float cx = (m + 0.5 - phase + (a.x - 0.5) * 0.7) * cell - 0.5 * b.len;
+      float halfL = cell * (0.45 + 0.5 * a.y);
+      float u = (b.x - cx) / halfL;
+      if (abs(u) >= 1.0) continue;
+      float taper = 1.0 - u * u;
+      float cy = -0.5 * b.wid + (float(i) + 0.5 + (c.x - 0.5) * 0.8) * laneW;
+      float yc = cy + (c.y - 0.5) * 0.35 * laneW * u;
+      if (knot) {
+        float away = (cy - kc.y) / (3.0 * kry);
+        float near = kdx / (2.4 * krx);
+        yc += (cy >= kc.y ? 1.5 : -1.5) * kry * exp(-near * near - away * away);
+      }
+      vec2 s = hash22t(id + 29.1, u_seed + 97);
+      float w = laneW * (0.07 + 0.27 * s.x * s.x) * sqrt(taper);
+      float dist = abs(y - yc);
+      // a crisp heart with a soft halo, like a loaded brush
+      float v = (1.0 - smoothstep(w * 0.55, w + 0.0012, dist)) * 0.75 + (1.0 - smoothstep(0.0, w * 3.0 + 0.002, dist)) * 0.25;
+      v *= smoothstep(0.0, 0.55, taper) * (0.5 + 0.5 * s.y);
+      if (c.y > 0.72) res.y = max(res.y, v);
+      else res.x = max(res.x, v);
+    }
+  }
+  return res;
+}
+
+float heightOf(Board b) {
+  float t = clamp(b.d / max(u_bevel, 0.0012), 0.0, 1.0);
+  float prof = t * (2.0 - t);
+  float top = 0.82 + (hash21t(b.key + 503.0, u_seed) - 0.5) * 0.08;
+  if (prof > 0.0 && (u_grain > 0.0 || u_knots > 0.0)) {
+    vec4 g = grainAt(b);
+    top -= u_grain * (0.05 * g.x - 0.02 * g.y) + 0.05 * g.z + 0.02 * g.w;
+  }
+  return 0.2 + (top - 0.2) * prof;
+}
+
+float heightUv(vec2 uv) {
+  return heightOf(boardAt(uv));
+}
+
+vec3 colorOf(Board b, vec2 uv) {
+  float face = step(0.0, b.d);
+  if (face < 0.5) return u_jointColor;
+  vec2 h = hash22t(b.key + 601.0, u_seed);
+  float t = h.x;
+  vec3 base = t < 0.5 ? mix(u_colorDark, u_colorMid, smoothstep(0.2, 0.42, t)) : mix(u_colorMid, u_colorLight, smoothstep(0.58, 0.8, t));
+  base *= 1.0 + (h.y - 0.5) * u_valueVar * 0.36;
+  // one broad, soft wash of light and shade along each board
+  vec2 ph = hash22t(b.key + 701.0, u_seed);
+  float wash = sin(TAU * (b.x * 2.0 + ph.x)) * 0.6 + sin(TAU * (b.x * 3.0 + ph.y + b.y / b.wid * 0.7)) * 0.4;
+  base *= 1.0 + wash * u_valueVar * 0.11;
+
+  vec4 g = grainAt(b);
+  vec3 col = mix(base, u_grainColor, g.x * u_grain * 0.78);
+  col = mix(col, min(vec3(1.0), mix(base, u_colorLight, 0.5) * 1.14), g.y * u_grain * 0.6);
+  col = mix(col, u_grainColor, g.w * 0.5 * max(u_grain, 0.4));
+  col = mix(col, u_grainColor * 0.8, g.z * 0.85);
+
+  // thin pale worn edge, thicker and fainter in patches
+  if (u_edgeAmount > 0.0 && u_edgeWidth > 0.0) {
+    float wear = pNoise(uv, 14.0, u_seed + 23);
+    float w = u_edgeWidth * (0.6 + 0.8 * wear);
+    float rim = 1.0 - smoothstep(w * 0.7, w * 1.15 + 0.0005, b.d);
+    col = mix(col, u_edgeColor, clamp(rim * u_edgeAmount * (0.7 + 0.6 * wear), 0.0, 1.0));
+  }
+  return clamp(col, 0.0, 1.0);
+}
+
+void main() {
+  float px = 1.0 / u_size;
+  if (u_out == 1) {
+    float h = 0.0;
+    h += heightUv(v_uv + px * vec2(-0.125, -0.375));
+    h += heightUv(v_uv + px * vec2(0.375, -0.125));
+    h += heightUv(v_uv + px * vec2(0.125, 0.375));
+    h += heightUv(v_uv + px * vec2(-0.375, 0.125));
+    outColor = vec4(vec3(h * 0.25), 1.0);
+    return;
+  }
+  if (u_out == 2) {
+    // Differences of the float height, so the 8 bit height map never shows as steps
+    float e = 0.75 * px;
+    float dx = heightUv(v_uv + vec2(e, 0.0)) - heightUv(v_uv - vec2(e, 0.0));
+    float dy = heightUv(v_uv + vec2(0.0, e)) - heightUv(v_uv - vec2(0.0, e));
+    vec2 slope = vec2(dx, dy) / (2.0 * e) * u_normalStrength * 0.015;
+    vec3 n = normalize(vec3(-slope.x, -slope.y * u_normalY, 1.0));
+    outColor = vec4(n * 0.5 + 0.5, 1.0);
+    return;
+  }
+  if (u_out == 3) {
+    // one sample: blending IDs would invent boards along the joints
+    outColor = vec4(vec3(hash21t(boardAt(v_uv).key + 809.0, u_seed + 97)), 1.0);
+    return;
+  }
+  vec3 acc = vec3(0.0);
+  for (int i = 0; i < 4; i++) {
+    vec2 o = i == 0 ? vec2(-0.125, -0.375) : i == 1 ? vec2(0.375, -0.125) : i == 2 ? vec2(0.125, 0.375) : vec2(-0.375, 0.125);
+    vec2 uv = v_uv + px * o;
+    Board b = boardAt(uv);
+    if (u_out == 4) acc += vec3(clamp(b.d / max(0.5 / float(u_boards) - 0.5 * u_joint, 0.005), 0.0, 1.0));
+    else if (u_out == 5) acc += vec3(step(0.0, b.d));
+    else acc += colorOf(b, uv);
+  }
+  outColor = vec4(acc * 0.25, 1.0);
+}
+`;
+
+const planks: ExtraNodeSpec = {
+  def: {
+    type: 'planks',
+    label: 'Wood Planks',
+    category: 'Tiling',
+    inputs: [],
+    outputs: [
+      { id: 'out', label: 'Color' },
+      { id: 'height', label: 'Height' },
+      { id: 'normal', label: 'Normal' },
+      { id: 'id', label: 'Board ID' },
+      { id: 'edge', label: 'Edge Dist' },
+      { id: 'mask', label: 'Mask' },
+    ],
+    portParams: {
+      height: { output: 'height' },
+      normal: { output: 'normal' },
+      id: { output: 'id' },
+      edge: { output: 'edge' },
+      mask: { output: 'mask' },
+    },
+    params: [
+      {
+        key: 'direction',
+        label: 'Direction',
+        type: 'select',
+        options: [
+          { value: 'u', label: 'Along U (flat)' },
+          { value: 'v', label: 'Along V (upright)' },
+        ],
+        default: 'u',
+      },
+      { key: 'boards', label: 'Boards', type: 'range', min: 1, max: PLANK_ROWS, step: 1, default: 6 },
+      { key: 'widthVar', label: 'Width Variation', type: 'range', min: 0, max: 1, step: 0.05, default: 0.3 },
+      {
+        key: 'joints',
+        label: 'End Joints',
+        type: 'select',
+        options: [
+          { value: 'random', label: 'Random per Row' },
+          { value: 'none', label: 'None' },
+        ],
+        default: 'random',
+      },
+      { key: 'segments', label: 'Boards per Row', type: 'range', min: 1, max: PLANK_SEGS, step: 1, default: 2 },
+      { key: 'lengthVar', label: 'Length Variation', type: 'range', min: 0, max: 1, step: 0.05, default: 0.6, inspectorOnly: true },
+      { key: 'joint', label: 'Joint Width', type: 'range', min: 0, max: 0.04, step: 0.001, default: 0.009 },
+      { key: 'bevel', label: 'Bevel', type: 'range', min: 0, max: 0.06, step: 0.001, default: 0.014 },
+      { key: 'round', label: 'Corner Rounding', type: 'range', min: 0, max: 1, step: 0.05, default: 0.35, inspectorOnly: true },
+      { key: 'chips', label: 'Edge Chips', type: 'range', min: 0, max: 1, step: 0.05, default: 0.3 },
+      { key: 'grain', label: 'Grain', type: 'range', min: 0, max: 1, step: 0.05, default: 0.65 },
+      { key: 'grainScale', label: 'Grain Scale', type: 'range', min: 0.5, max: 2.5, step: 0.05, default: 1, inspectorOnly: true },
+      { key: 'waviness', label: 'Grain Waviness', type: 'range', min: 0, max: 1, step: 0.05, default: 0.45, inspectorOnly: true },
+      { key: 'knots', label: 'Knots', type: 'range', min: 0, max: 1, step: 0.05, default: 0.3 },
+      { key: 'colorDark', label: 'Dark Board', type: 'color', default: '#8f5c42', inspectorOnly: true },
+      { key: 'colorMid', label: 'Mid Board', type: 'color', default: '#ab724e', inspectorOnly: true },
+      { key: 'colorLight', label: 'Light Board', type: 'color', default: '#c28c5e', inspectorOnly: true },
+      { key: 'grainColor', label: 'Grain Color', type: 'color', default: '#683c32', inspectorOnly: true },
+      { key: 'edgeColor', label: 'Worn Edge', type: 'color', default: '#dcae80', inspectorOnly: true },
+      { key: 'edgeAmount', label: 'Edge Wear', type: 'range', min: 0, max: 1, step: 0.05, default: 0.65, inspectorOnly: true },
+      { key: 'edgeWidth', label: 'Edge Width', type: 'range', min: 0, max: 0.02, step: 0.0005, default: 0.006, inspectorOnly: true },
+      { key: 'jointColor', label: 'Joint Color', type: 'color', default: '#43282f', inspectorOnly: true },
+      { key: 'valueVar', label: 'Value Variation', type: 'range', min: 0, max: 1, step: 0.05, default: 0.4, inspectorOnly: true },
+      { key: 'normalStrength', label: 'Normal Strength', type: 'range', min: 0, max: 4, step: 0.1, default: 1, inspectorOnly: true },
+      {
+        key: 'normalFormat',
+        label: 'Normal Format',
+        type: 'select',
+        options: [
+          { value: 'opengl', label: 'OpenGL (+Y)' },
+          { value: 'directx', label: 'DirectX (-Y)' },
+        ],
+        default: 'opengl',
+        inspectorOnly: true,
+      },
+      SEED(),
+      {
+        key: 'output',
+        label: 'Output',
+        type: 'select',
+        options: [
+          { value: 'color', label: 'Color' },
+          { value: 'height', label: 'Height' },
+          { value: 'normal', label: 'Normal' },
+          { value: 'id', label: 'Board ID' },
+          { value: 'edge', label: 'Edge Distance' },
+          { value: 'mask', label: 'Mask' },
+        ],
+        default: 'color',
+        inspectorOnly: true,
+      },
+    ],
+  },
+  fs: FS_PLANKS,
+  samplers: [],
+  uniforms: (p) => {
+    const int = (k: string, d: number, max: number) => Math.min(max, Math.max(1, Math.round(num(p, k, d))));
+    const boards = int('boards', 6, PLANK_ROWS);
+    const segs = int('segments', 2, PLANK_SEGS);
+    const seed = Math.round(num(p, 'seed', 1));
+    const layout = plankLayout(boards, segs, num(p, 'widthVar', 0.3), num(p, 'lengthVar', 0.6), seed);
+    return {
+      u_boards: { i: boards },
+      u_segs: { i: segs },
+      u_ends: { i: str(p, 'joints', 'random') === 'none' ? 0 : 1 },
+      u_edge: { fv: layout.edges },
+      u_joints: { v4v: layout.joints },
+      u_joint: num(p, 'joint', 0.009),
+      u_bevel: num(p, 'bevel', 0.014),
+      u_round: num(p, 'round', 0.35),
+      u_chips: num(p, 'chips', 0.3),
+      u_grain: num(p, 'grain', 0.65),
+      u_grainScale: num(p, 'grainScale', 1),
+      u_wavy: num(p, 'waviness', 0.45),
+      u_knots: num(p, 'knots', 0.3),
+      u_colorDark: hex(p.colorDark ?? '#8f5c42'),
+      u_colorMid: hex(p.colorMid ?? '#ab724e'),
+      u_colorLight: hex(p.colorLight ?? '#c28c5e'),
+      u_grainColor: hex(p.grainColor ?? '#683c32'),
+      u_edgeColor: hex(p.edgeColor ?? '#dcae80'),
+      u_edgeAmount: num(p, 'edgeAmount', 0.65),
+      u_edgeWidth: num(p, 'edgeWidth', 0.006),
+      u_jointColor: hex(p.jointColor ?? '#43282f'),
+      u_valueVar: num(p, 'valueVar', 0.4),
+      u_dir: { i: str(p, 'direction', 'u') === 'v' ? 1 : 0 },
+      u_normalStrength: num(p, 'normalStrength', 1),
+      u_normalY: str(p, 'normalFormat', 'opengl') === 'directx' ? -1 : 1,
+      u_seed: { i: seed },
+      u_out: pick(p, 'output', ['color', 'height', 'normal', 'id', 'edge', 'mask'], 'color'),
+    };
+  },
+};
+
+/* ----------------------------------------------------- 6. Tileable Transform */
 const FS_TILE_TRANSFORM = `${TILING_HEAD}
 uniform sampler2D u_in;
 uniform float u_scaleX;
@@ -897,5 +1371,6 @@ export const TILING_NODES: Record<string, ExtraNodeSpec> = {
   stochastic_tile: stochasticTile,
   smart_seam: smartSeam,
   tile_grid: tileGrid,
+  planks,
   tile_transform: tileTransform,
 };

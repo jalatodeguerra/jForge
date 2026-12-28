@@ -909,6 +909,7 @@ export type TextureNodeType =
   | 'stochastic_tile'
   | 'smart_seam'
   | 'tile_grid'
+  | 'planks'
   | 'tile_transform'
   | 'clone_stamp'
   | 'output';
