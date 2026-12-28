@@ -89,10 +89,12 @@ window.runChecks = async () => {
     bitmap.close();
     const pixels = ctx.getImageData(0, 0, 128, 128).data;
     check(baked.traced === 'directx', 'pre-flipped graph was misidentified');
-    check(pixels.every((x, i) => x === (i % 4 === 1 && normal === 'opengl' ? 255 - baked.maps.normal[i] : baked.maps.normal[i])),
-      'incorrect normal conversion for ' + normal);
+    check(
+      pixels.every((x, i) => x === (i % 4 === 1 && normal === 'opengl' ? 255 - baked.maps.normal[i] : baked.maps.normal[i])),
+      'incorrect normal conversion for ' + normal
+    );
   }
-  for (const port of ['out','height','normal','id','edge']) {
+  for (const port of ['out', 'height', 'normal', 'id', 'edge']) {
     const masonry = render('masonry', { rows: 7, cols: 4, span: 0.55 }, port);
     check(distinct(masonry) > 5, 'flat masonry ' + port);
   }

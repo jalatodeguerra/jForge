@@ -615,8 +615,14 @@ void main() {
   float bestEdge = 0.0;
   vec3 bestNorm = vec3(0.5, 0.5, 1.0);
 
-  for (int dy = -1; dy <= 1; dy++) {
-    for (int dx = -1; dx <= 1; dx++) {
+  // A rotated plank may cross several rows. Bound the search using the
+  // largest possible projected half-extents in grid cells, including jitter.
+  vec2 largest = aspect + (u_scale * (1.0 + u_scaleRand) - 1.0);
+  float swing = sin(min(0.5, u_rotRand) * 3.14159265);
+  vec2 reach = 0.5 * (largest + largest.yx * swing) / aspect;
+  ivec2 radius = builtin ? max(ivec2(1), ivec2(reach + 0.5 + 0.5*u_posRand + vec2(u_stagger,0.0))) : ivec2(1);
+  for (int dy = -radius.y; dy <= radius.y; dy++) {
+    for (int dx = -radius.x; dx <= radius.x; dx++) {
       vec2 cell = baseCell + vec2(float(dx), float(dy));
       float rowIdx = mod(cell.y, ty);
       float rowOff = mod(rowIdx, 2.0) * u_stagger;
@@ -626,8 +632,11 @@ void main() {
       vec2 r3 = hash22t(wcell + 43.1, u_seed + 131);
       vec2 center = cell + vec2(0.5 + rowOff, 0.5) + (r1 - 0.5) * u_posRand;
       vec2 d = g - center;
-      if (d.x > tx * 0.5) d.x -= tx;
-      if (d.x < -tx * 0.5) d.x += tx;
+      // Procedural tiles visit each periodic copy in its actual position.
+      if (!builtin) {
+        if (d.x > tx * 0.5) d.x -= tx;
+        if (d.x < -tx * 0.5) d.x += tx;
+      }
       float sc = max(0.1, u_scale * (1.0 + (r2.x - 0.5) * 2.0 * u_scaleRand));
       float ang = (r2.y - 0.5) * 6.2831853 * u_rotRand;
       float ca = cos(ang), sa = sin(ang);
@@ -647,7 +656,7 @@ void main() {
       vec2 tilt = (r3 - 0.5) * u_tiltRand * 1.4;
       float tiltH = dot(suv - 0.5, tilt);
       float h = clamp(lum * s.a * (1.0 + (r1.y - 0.5) * u_lumRand) + tiltH * s.a, 0.0, 1.0);
-      float order = u_layerMode == 2 ? r3.x : u_layerMode == 1 ? float(dy * 3 + dx) : h;
+      float order = u_layerMode == 2 ? r3.x : u_layerMode == 1 ? float((dy + radius.y) * (2 * radius.x + 1) + dx + radius.x) : h;
 
       if (order >= bestOrder) {
         bestOrder = order;

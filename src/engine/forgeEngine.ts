@@ -2210,6 +2210,7 @@ export const mats = {
   solidTex: new THREE.MeshStandardMaterial({ name: 'SolidFoliage', vertexColors: true, roughness: 0.88, metalness: 0, side: THREE.DoubleSide }),
   solidGrass: new THREE.MeshStandardMaterial({ name: 'SolidGrass', vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide }),
   core: new THREE.MeshStandardMaterial({ name: 'CanopyCore', vertexColors: true, roughness: 0.9, metalness: 0 }),
+  palmTrunk: new THREE.MeshStandardMaterial({ name: 'Trunk', vertexColors: true, roughness: 0.9, metalness: 0 }),
   trunk: new THREE.MeshStandardMaterial({ name: 'Trunk', roughness: 0.9, metalness: 0 }),
   rock: new THREE.MeshStandardMaterial({ name: 'Rock', vertexColors: true, roughness: 0.92, metalness: 0 }),
   moss: new THREE.MeshStandardMaterial({ name: 'RockMoss', vertexColors: true, roughness: 0.92, metalness: 0 }),
@@ -7424,7 +7425,7 @@ function buildTrunkSolid(t: ReturnType<typeof genTree>, lod: number) {
     delete rings.userData.stripe;
     bark.geometry.dispose();
     bark.geometry = rings;
-    bark.material = mats.solid;
+    bark.material = mats.palmTrunk;
     partsOf.set(bark, { trunk: colors.length / 9 });
   }
   // A plant kit colours the trunk from its own atlas, so the whole tree is one material
@@ -7597,14 +7598,13 @@ function buildTreeSolid(t: ReturnType<typeof genTree>, lod: number) {
     const target = Math.max(1, (P.kitTriangleTarget || 12000) - (woodTris || stats(bark).tris));
     const crown = make(P.kitSingleLayer ? { ...kit, twoSided: false } : kit, t, lod, ageK, target);
     dressKit(kit, crown, kitLook());
-    if (P.kitSingleLayer) {
-      // The trunk and other assets share the atlas material. Only change the crown.
-      for (const mesh of crown) {
-        const mat = (mesh.material as THREE.Material).clone();
-        mat.side = THREE.DoubleSide;
-        mat.userData.own = true;
-        mesh.material = mat;
-      }
+    if (P.kitSingleLayer && crown.length) {
+      // All of the dressed pieces use the same atlas. Keep one material for
+      // the entire crown, without changing the trunk or other assets.
+      const mat = (crown[0].material as THREE.Material).clone();
+      mat.side = THREE.DoubleSide;
+      mat.userData.own = true;
+      for (const mesh of crown) mesh.material = mat;
     }
     return [bark, ...crown];
   }

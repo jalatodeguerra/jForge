@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { JForgeClient } from '../src/client.mjs';
@@ -75,6 +75,23 @@ try {
   for (const { name, lods, full, single, small } of result.trees) {
     assert.ok(single && lods[0] > lods[1] && lods[1] > lods[2], name);
     assert.ok(lods[0] <= 12000 && lods[0] <= full && small <= 5000, name);
+  }
+  await client.callTool('jforge_create_asset', {
+    mode: 'tree',
+    preset: 'Spruce / Fir',
+    seed: 4,
+    style: 'stylized',
+    params: { kit: id, kitSingleLayer: true, kitTriangleTarget: 5000, lodCount: 1 },
+    save: false,
+  });
+  const outPath = join(root, 'single.glb');
+  await client.callTool('jforge_export', { format: 'glb', outPath });
+  const glb = readFileSync(outPath);
+  const json = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString('utf8'));
+  assert.equal(json.materials.length, 2, 'one atlas material each for wood and crown');
+  for (const node of json.nodes.filter((n) => n.mesh !== undefined)) {
+    const primitive = json.meshes[node.mesh].primitives[0];
+    assert.equal(!!json.materials[primitive.material].doubleSided, node.name !== 'KitTrunk', node.name);
   }
   console.log('Solid plant checks passed');
 } finally {
