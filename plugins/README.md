@@ -43,6 +43,9 @@ Unreal Engine 5.1+ (port 47656)
     colours. Set Strength, Speed and Direction (XY) in /Game/jForge/Materials/MPC_jForge_Wind.
     Each material slot has an MI_<Asset>_Foliage_<slot> instance. Set Tint, SeasonTint and
     WindAmplitude (cm) there. A resend refreshes texture files and preserves instance overrides.
+  - Mixed kits keep each material in its own slot. Masked cards use M_jForge_Foliage_Card
+    with AlphaCutoff and emission from the GLB. Download and run the current script again
+    to use these settings with an existing v3 link.
   - Auto collision follows tree trunks with capsules, uses convex decomposition for rocks and
     leaves grass and ferns clear. Choose boxes for a trunk or None to remove simple collision.
     Meshes without a skeleton use a narrow centre proxy if you request a trunk shape.

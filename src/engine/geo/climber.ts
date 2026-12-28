@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { emit, halfWidth, piecesOf, plantBudget, rand, tintOf, type KitPiece, type PlantKit, type Inst, type KitRole } from '../plantKit';
+import { emit, halfWidth, piecesOf, pieceCost, plantBudget, rand, tintOf, type KitPiece, type PlantKit, type Inst, type KitRole } from '../plantKit';
 import type { GeoField, GeoSet } from './types';
 import type { ForgeParams } from '../types';
 
@@ -24,6 +24,7 @@ export interface ClimberOptions {
   clearance: number;
   seed: number;
   lod: number;
+  report?: (message: string) => void;
 }
 
 const V = THREE.Vector3;
@@ -108,16 +109,16 @@ function surface(meshes: { positions: ArrayLike<number>; indices: ArrayLike<numb
   return {box, project, clear};
 }
 
-function stem(path: Sample[], radius: number, source: KitPiece): Inst {
+function stem(path: Sample[], radius: number, source: KitPiece, stride: number): Inst {
   const pts = path.map(a => a.p.clone().addScaledVector(a.n, radius));
-  const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), pts.length-1, radius, 4);
+  const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), Math.ceil((pts.length-1)/stride), radius, stride > 1 ? 3 : 4);
   const count = g.attributes.position.count;
   const uv = new Float32Array(count*2), col = new Float32Array(count*3);
   for (let i=0; i<count; i++) {
     uv.set(source.uv.subarray(0,2), i*2);
     col.set(source.col.subarray(0,3), i*3);
   }
-  const piece: KitPiece = { ...source, pos:g.attributes.position.array as Float32Array,
+  const piece: KitPiece = { ...source, slots: source.slots?.slice(0,1), cards:false, pos:g.attributes.position.array as Float32Array,
     nor:g.attributes.normal.array as Float32Array, uv, col, idx:Uint32Array.from(g.index.array), tris:g.index.count/3 };
   g.dispose();
   return {piece, m:new THREE.Matrix4(), tint:[0.35,0.42,0.22], scale:1};
@@ -139,6 +140,7 @@ export function climb(kit: PlantKit, o: ClimberOptions, target: number): THREE.M
   const box = support.box;
   if (box.isEmpty() && !curves.length) return [];
   const paths: Sample[][] = [];
+  const parents = new Map<Sample[], Sample[]>();
   const bounds = box.clone();
   for (const spline of curves) {
     for (let i=0; i<spline.points.length; i+=3) bounds.expandByPoint(new V().fromArray(spline.points,i));
@@ -182,8 +184,9 @@ export function climb(kit: PlantKit, o: ClimberOptions, target: number): THREE.M
         seeds.push(p);
       }
     }
-    const grow = (root: Sample, reach: number, side: number, branch: boolean) => {
+    const grow = (root: Sample, reach: number, side: number, parent?: Sample[]) => {
       const path = [root];
+      if (parent) parents.set(path, parent);
       let dir = up.clone().multiplyScalar(o.upward - o.gravity);
       let cur = root;
       for (let i=0; i<Math.floor(reach/step); i++) {
@@ -199,14 +202,14 @@ export function climb(kit: PlantKit, o: ClimberOptions, target: number): THREE.M
         if (!support.clear(mid,gap) || !support.project(mid,step*0.3,cur.n) || !mask({p:mid,n:cur.n},i)) break;
         path.push(next);
         cur = next;
-        if (!branch && paths.length<100 && r.next()<o.branching*step*1.6)
-          grow(next, Math.min(1.6,(reach-i*step)*0.55), r.sym()>0 ? 1 : -1,true);
+        if (!parent && paths.length<100 && r.next()<o.branching*step*1.6)
+          grow(next, Math.min(1.6,(reach-i*step)*0.55), r.sym()>0 ? 1 : -1,path);
       }
       keep(path);
     };
     for (const p of seeds) {
       const root = support.project(p,Infinity);
-      if (root && mask(root,0) && support.clear(root.p,gap)) grow(root,length,r.sym()*0.28,false);
+      if (root && mask(root,0) && support.clear(root.p,gap)) grow(root,length,r.sym()*0.28);
     }
   }
   const roles: KitRole[] = ['clump','blossom','flower','vine','moss','mushroom'];
@@ -215,16 +218,15 @@ export function climb(kit: PlantKit, o: ClimberOptions, target: number): THREE.M
   const radius = 0.012 * size;
   const bark = piecesOf(kit,'trunk')[0] ?? available[0].pool[0];
   const take = plantBudget(kit,target);
-  const stems = paths.map(path => stem(path,radius,bark));
-  // Reserve room for decorations even when the requested number of stems is very high.
-  const selected = plantBudget(kit,target*0.55)('trunk',stems,true);
-  const shown = new Set(take('trunk',selected,true));
+  const queues = paths.map(() => available.map(() => [] as Inst[]));
+  const wood = paths.reduce((sum, path) => sum + (path.length - 1) * 8, 0);
+  let required = wood;
+  let requested = 0;
   for (const [j,path] of paths.entries()) {
-    if (!shown.has(stems[j])) continue;
     for (let i=0; i<path.length; i++) {
       const a = path[i];
       const top = a.p.y >= bounds.max.y - Math.max(step,0.12*span.y);
-      for (const {role,pool,list} of available) {
+      for (const [index,{role,pool}] of available.entries()) {
         const strand = role === 'vine';
         const flower = role === 'blossom' || role === 'flower';
         const chance = strand ? (top ? 0.7 : 0.08) : (top ? 1.7 : 0.82)*(flower ? 0.35 : 1);
@@ -247,17 +249,66 @@ export function climb(kit: PlantKit, o: ClimberOptions, target: number): THREE.M
         if (strand) rot.setFromAxisAngle(up,Math.atan2(a.n.x,a.n.z));
         else rot.multiply(new THREE.Quaternion().setFromAxisAngle(front, r.sym()*0.55));
         const m = new THREE.Matrix4().compose(at,rot,new V(s,s,s));
-        list.push({piece,m,tint:tintOf(r,tint),scale:s});
+        const it = {piece,m,tint:tintOf(r,tint),scale:s};
+        queues[j][index].push(it);
+        requested++;
+        required += pieceCost(kit, it, role);
       }
     }
   }
-  const meshes = [emit(kit,'trunk',[...shown],'ClimberStems')];
-  // Interleave decorations so a dense leaf layer does not exhaust the flower and strand budget.
-  const kept = available.map(() => [] as Inst[]);
-  const rows = Math.max(...available.map(a=>a.list.length));
-  for (let i=0; i<rows; i++) available.forEach(({role,list},j) => {
-    if (i<list.length) kept[j].push(...take(role,[list[i]]));
+  // Fit the main stems before offshoots. Keep every growth sample for placing
+  // leaves even when the visible tubes need fewer rings.
+  const limit = required <= target ? wood : target * 0.30;
+  const stride = clamp(Math.ceil(wood / Math.max(1,limit)),1,4);
+  const stems = paths.map(path => stem(path,radius,bark,stride));
+  const roots = stems.filter((_,i) => !parents.has(paths[i]));
+  const select = plantBudget(kit,Math.max(1,limit));
+  const visible = new Set(select('trunk',roots,true));
+  const branches = stems.filter((_,i) => {
+    const parent = parents.get(paths[i]);
+    return parent && visible.has(stems[paths.indexOf(parent)]);
   });
-  available.forEach(({role},j) => meshes.push(emit(kit,role,kept[j],'Climber_'+role)));
+  const shown = take('trunk',[...visible,...select('trunk',branches)],true);
+  const meshes = emit(kit,'trunk',shown,'ClimberStems');
+
+  // Rotate the starting role between stems. Shuffle positions within each role
+  // so the first pass does not put every surviving leaf at the base.
+  const order = shown.map(it => stems.indexOf(it));
+  function shuffle<T>(list: T[]) {
+    for (let i=list.length-1; i>0; i--) {
+      const j = Math.floor(r.next()*(i+1));
+      [list[i],list[j]] = [list[j],list[i]];
+    }
+  }
+  shuffle(order);
+  // When even one piece per stem is too costly, cover the main runs before offshoots.
+  order.sort((a,b) => Number(parents.has(paths[a])) - Number(parents.has(paths[b])));
+  const active = order.map((j,k) => {
+    queues[j].forEach(shuffle);
+    return { pools: queues[j], offset: k % available.length };
+  });
+  let placed = 0;
+  for (let more = true; more;) {
+    more = false;
+    for (const row of active) {
+      for (let j=0; j<available.length; j++) {
+        const k = row.offset++ % available.length;
+        const it = row.pools[k].pop();
+        if (!it) continue;
+        more = true;
+        const group = available[k];
+        if (take(group.role,[it]).length) {
+          group.list.push(it);
+          placed++;
+        }
+        break;
+      }
+    }
+  }
+  if (requested && placed < requested*0.8) {
+    const fit = Math.ceil(required/500)*500;
+    o.report?.(`Left out ${requested-placed} of ${requested} pieces. A triangle target of ${fit.toLocaleString()} fits the full climber.`);
+  }
+  for (const {role,list} of available) meshes.push(...emit(kit,role,list,'Climber_'+role));
   return meshes.filter(Boolean);
 }

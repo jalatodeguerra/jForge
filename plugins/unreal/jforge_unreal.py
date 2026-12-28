@@ -520,7 +520,7 @@ return float3(dir * (trunk + branch + flutter), flutter * 0.5) * WindStrength * 
 """
 
 
-def _foliage_master(tmp):
+def _foliage_master(tmp, card=False):
     mpc = _wind_collection()
 
     def init(mat):
@@ -541,7 +541,24 @@ def _foliage_master(tmp):
         tex = node("TextureSampleParameter2D", -900, -820, parameter_name="BaseColor",
                    texture=_default_textures(tmp)["basecolor"], sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
         _wire(node("TextureCoordinate", -1150, -820, coordinate_index=0), ("",), tex, ("UVs", "Coordinates"))
-        _wire_out(tex, ("A", "Alpha"), "MP_OPACITY_MASK")
+        if card:
+            cutoff = node("ScalarParameter", -900, -1080, parameter_name="AlphaCutoff", default_value=0.5)
+            mask = node("Custom", -420, -990,
+                        inputs=[_props(unreal.CustomInput(), input_name=k) for k in ("Coverage", "Cutoff")],
+                        code="return step(Cutoff, Coverage);",
+                        output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT1)
+            _wire(tex, ("A", "Alpha"), mask, ("Coverage",))
+            _wire(cutoff, ("",), mask, ("Cutoff",))
+            _wire_out(mask, ("",), "MP_OPACITY_MASK")
+            glow = node("TextureSampleParameter2D", -900, -1500, parameter_name="EmissionMap",
+                        texture=_default_textures(tmp)["basecolor"], sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+            _wire(node("TextureCoordinate", -1150, -1500, coordinate_index=0), ("",), glow, ("UVs", "Coordinates"))
+            emission = node("Multiply", -420, -1440)
+            _wire(glow, ("RGB", ""), emission, ("A",))
+            _wire(vector("Emission", -1240), ("RGB", ""), emission, ("B",))
+            _wire_out(emission, ("",), "MP_EMISSIVE_COLOR")
+        else:
+            _wire_out(tex, ("A", "Alpha"), "MP_OPACITY_MASK")
         color = tex
         for i, factor in enumerate((node("VertexColor", -900, -540), vector("BaseFactor", -390),
                                     vector("Tint", -240), vector("SeasonTint", -90))):
@@ -570,7 +587,7 @@ def _foliage_master(tmp):
         if errors:
             raise RuntimeError("Could not compile foliage material: " + str(errors))
 
-    return _asset(FOLIAGE, unreal.Material, unreal.MaterialFactoryNew, init)
+    return _asset(FOLIAGE + ("_Card" if card else ""), unreal.Material, unreal.MaterialFactoryNew, init)
 
 
 def _dress_foliage(mesh, path, base_dir, asset, height, tmp):
@@ -581,17 +598,23 @@ def _dress_foliage(mesh, path, base_dir, asset, height, tmp):
         doc = json.loads(f.read(size))
         f.read(8)  # BIN chunk header
         binary = f.read()
-    master = _foliage_master(tmp)
     lib = unreal.MaterialEditingLibrary
     textures = {}
     for slot, prim in enumerate(doc["meshes"][0]["primitives"]):
         if not {"TEXCOORD_2", "TEXCOORD_3"}.issubset(prim["attributes"]):
             raise ValueError("Wind channels missing in " + asset)
-        pbr = doc["materials"][prim["material"]].get("pbrMetallicRoughness", {}) if "material" in prim else {}
+        source = doc["materials"][prim["material"]] if "material" in prim else {}
+        pbr = source.get("pbrMetallicRoughness", {})
+        masked = source.get("alphaMode") == "MASK"
+        glow = source.get("emissiveFactor", [0, 0, 0])
+        card = masked or any(glow) or "emissiveTexture" in source
+        master = _foliage_master(tmp, card)
         factor = unreal.LinearColor(*pbr.get("baseColorFactor", [1, 1, 1, 1]))
-        texture = None
-        if "baseColorTexture" in pbr:
-            ref = doc["textures"][pbr["baseColorTexture"]["index"]]
+
+        def read_map(info):
+            if not info:
+                return None
+            ref = doc["textures"][info["index"]]
             index = ref["source"]
             if index not in textures:
                 img = doc["images"][index]
@@ -604,18 +627,31 @@ def _dress_foliage(mesh, path, base_dir, asset, height, tmp):
                     out.write(data)
                 sampler = doc["samplers"][ref["sampler"]] if "sampler" in ref else {}
                 textures[index] = _import_texture(fn, base_dir, name, "basecolor", sampler.get("magFilter") == 9728)
-            texture = textures[index]
+            return textures[index]
+
+        texture = read_map(pbr.get("baseColorTexture"))
+        emission = read_map(source.get("emissiveTexture"))
 
         def init(mi):
             lib.set_material_instance_parent(mi, master)
             lib.set_material_instance_vector_parameter_value(mi, "BaseFactor", factor)
             lib.set_material_instance_scalar_parameter_value(mi, "WindAmplitude", min(30, max(0.5, height * 2.5)))
+            if card:
+                opacity = pbr.get("baseColorFactor", [1, 1, 1, 1])[3]
+                cutoff = source.get("alphaCutoff", 0.5) / max(1e-8, opacity) if masked else 0
+                lib.set_material_instance_scalar_parameter_value(mi, "AlphaCutoff", cutoff)
+                strength = source.get("extensions", {}).get("KHR_materials_emissive_strength", {}).get("emissiveStrength", 1)
+                light = unreal.LinearColor(*(v * strength for v in glow), 1)
+                lib.set_material_instance_vector_parameter_value(mi, "Emission", light)
+                if emission:
+                    lib.set_material_instance_texture_parameter_value(mi, "EmissionMap", emission)
             if texture:
                 lib.set_material_instance_texture_parameter_value(mi, "BaseColor", texture)
             lib.update_material_instance(mi)
 
         # Texture files update in place. Never overwrite an artist's instance overrides on resend.
-        mi = _asset("%s/MI_%s_Foliage_%d" % (base_dir, asset, slot), unreal.MaterialInstanceConstant,
+        kind = "FoliageCard" if card else "Foliage"
+        mi = _asset("%s/MI_%s_%s_%d" % (base_dir, asset, kind, slot), unreal.MaterialInstanceConstant,
                     unreal.MaterialInstanceConstantFactoryNew, init)
         mesh.set_material(slot, mi)
 

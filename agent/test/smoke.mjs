@@ -8,7 +8,7 @@ import zlib from 'node:zlib';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { JForgeClient } from '../src/client.mjs';
-import { makeGardenKitGlb, makeKitGlb, makeRiverKitGlb, makeTierKitGlb } from './kitFixture.mjs';
+import { makeCardKitGlb, makeGardenKitGlb, makeKitGlb, makeRiverKitGlb, makeTierKitGlb } from './kitFixture.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..', '..');
@@ -784,8 +784,9 @@ function readPng(buf) {
   }
   const raw = zlib.inflateSync(Buffer.concat(idat));
   const row = size * bpp;
-  const px = Buffer.alloc(size * row);
-  for (let y = 0; y < size; y++) {
+  const height = buf.readUInt32BE(20);
+  const px = Buffer.alloc(height * row);
+  for (let y = 0; y < height; y++) {
     for (let i = 0; i < row; i++) {
       const a = i >= bpp ? px[y * row + i - bpp] : 0;
       const b = y > 0 ? px[(y - 1) * row + i] : 0;
@@ -796,7 +797,7 @@ function readPng(buf) {
       px[y * row + i] = (raw[y * (row + 1) + 1 + i] + pred) & 255;
     }
   }
-  return { size, at: (x, y, c = 0) => px[(((y % size) + size) % size) * row + (((x % size) + size) % size) * bpp + c] };
+  return { size, height, rgba:px, at: (x, y, c = 0) => px[(((y % height) + height) % height) * row + (((x % size) + size) % size) * bpp + c] };
 }
 
 /** Share of lines that jump across the wrap edge much more than right beside it, as a cut-off
@@ -1154,6 +1155,50 @@ async function testUnrealTextures() {
       const grass = st.assets['/Game/jForge/'+grassId+'/SM_'+grassId];
       assert.deepEqual(grass.collision,{});
       assert.ok(Object.values(grass.shadows).every(x=>!x));
+
+      const cardPath = path.join(tmpDir,'plumes.glb');
+      fs.writeFileSync(cardPath, makeCardKitGlb());
+      const kit = await client.callTool('jforge_load_kit',{path:cardPath});
+      assert.ok(!kit.warnings?.length);
+      await client.callTool('jforge_create_asset',{mode:'grass',preset:'Reed bed',name:'Plumes',params:{kit:kit.id,lodCount:3}});
+      const zip = path.join(tmpDir,'plumes.zip');
+      await client.callTool('jforge_export',{format:'lod_bundle',outPath:zip});
+      const files = Object.entries(readZip(fs.readFileSync(zip))).filter(([key]) => key.endsWith('.glb'));
+      assert.equal(files.length,1);
+      for (const [,file] of files) {
+        const doc = glbJson(file);
+        assert.equal(doc.scenes.length,3);
+        const slots = i => {
+          const n = doc.nodes[i];
+          return [...(n.children || []).flatMap(slots), ...(doc.meshes[n.mesh]?.primitives || []).map(p=>p.material)];
+        };
+        for (const scene of doc.scenes) assert.deepEqual(scene.nodes.flatMap(slots).sort(),[0,1]);
+        assert.equal(doc.materials.length,2);
+        assert.equal(new Set(doc.materials.map(m=>m.name)).size,2);
+        const card = doc.materials.find(m=>m.alphaMode==='MASK');
+        assert.equal(card.alphaCutoff,.67);
+        assert.equal(card.doubleSided,true);
+        assert.deepEqual(card.emissiveFactor,[.2,.1,0]);
+        assert.deepEqual(card.pbrMetallicRoughness.baseColorFactor,[.4,.8,.5,1]);
+        const opaque = doc.materials.find(m=>m!==card);
+        assert.ok(!opaque.doubleSided);
+        const image = m=>doc.textures[m.pbrMetallicRoughness.baseColorTexture.index].source;
+        assert.notEqual(image(card),image(opaque));
+        const view = doc.bufferViews[doc.images[image(card)].bufferView];
+        const start = 28+file.readUInt32LE(12)+(view.byteOffset || 0);
+        const {rgba} = readPng(file.subarray(start,start+view.byteLength));
+        assert.ok(rgba.some((v,i)=>i%4===3 && !v) && rgba.some((v,i)=>i%4===3 && v===255));
+      }
+      const reeds = (await client.callTool('jforge_send_to_editor',link)).imported[0];
+      st = await made();
+      const meshPath = '/Game/jForge/'+reeds+'/SM_'+reeds;
+      const instances = Object.values(st.assets[meshPath].materials).map(id=>st.assets[id]);
+      assert.equal(instances.length,2);
+      const plume = instances.find(m=>m.parent===master+'_Card');
+      assert.equal(plume.scalars.AlphaCutoff,0.67);
+      assert.deepEqual(plume.vectors.Emission,[0.2,0.1,0,1]);
+      assert.ok(st.assets[plume.parent].outputs.MP_OPACITY_MASK);
+      assert.notEqual(instances[0].textures.BaseColor,instances[1].textures.BaseColor);
 
       await client.callTool('jforge_set_geo_graph',{template:'Forest Scene'});
       await client.callTool('jforge_send_to_editor',link);

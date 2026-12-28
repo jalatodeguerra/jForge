@@ -111,6 +111,7 @@ const TEX_BLEND_FILTERS = new Set<string>([
   'rgba_split',
   'alpha_cutout',
   'premultiply',
+  'simplify', 'smooth_outline', 'sheet_cell',
   'edge_bleed',
 ]);
 const TEX_WARP_FILTERS = new Set<string>(['warp', 'vector_warp', 'transform', 'clone_stamp']);

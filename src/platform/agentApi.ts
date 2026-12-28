@@ -6,6 +6,7 @@ import {
   applyGrassPreset,
   applyRockPreset,
   applyTextureToAsset,
+  cutoutBushWarning,
   applyTreePreset,
   BIOMES,
   bleed,
@@ -807,6 +808,7 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
         nodeCount: rec.nodes?.length ?? 0,
         edgeCount: rec.edges?.length ?? 0,
         appliedTo,
+        ...(appliedTo === 'leaf' && cutoutBushWarning() ? { warning: cutoutBushWarning() + ' Set style to cards for a grounded dome.' } : {}),
       };
     }
 

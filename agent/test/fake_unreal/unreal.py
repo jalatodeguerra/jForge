@@ -52,13 +52,13 @@ TextureCompressionSettings = _enum("TextureCompressionSettings", "TC_DEFAULT TC_
 TextureFilter = _enum("TextureFilter", "TF_NEAREST TF_BILINEAR TF_TRILINEAR TF_DEFAULT")
 MaterialSamplerType = _enum("MaterialSamplerType", "SAMPLERTYPE_COLOR SAMPLERTYPE_NORMAL SAMPLERTYPE_MASKS")
 MaterialProperty = _enum(
-    "MaterialProperty", "MP_WORLD_POSITION_OFFSET MP_OPACITY_MASK MP_SUBSURFACE_COLOR MP_BASE_COLOR MP_METALLIC MP_ROUGHNESS MP_NORMAL MP_AMBIENT_OCCLUSION"
+    "MaterialProperty", "MP_WORLD_POSITION_OFFSET MP_EMISSIVE_COLOR MP_OPACITY_MASK MP_SUBSURFACE_COLOR MP_BASE_COLOR MP_METALLIC MP_ROUGHNESS MP_NORMAL MP_AMBIENT_OCCLUSION"
 )
 
 
 MaterialShadingModel = _enum("MaterialShadingModel", "MSM_TWO_SIDED_FOLIAGE")
 BlendMode = _enum("BlendMode", "BLEND_MASKED")
-CustomMaterialOutputType = _enum("CustomMaterialOutputType", "CMOT_FLOAT3")
+CustomMaterialOutputType = _enum("CustomMaterialOutputType", "CMOT_FLOAT3 CMOT_FLOAT1")
 
 
 class LinearColor:

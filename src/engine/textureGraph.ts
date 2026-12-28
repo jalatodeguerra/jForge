@@ -12,6 +12,7 @@ import { encodePNG, makeZip } from './zip';
 import { saveBlob } from '../platform/saveFile';
 import { godotSafe, makeStandardMaterialTres } from './godotExport';
 import * as THREE from 'three';
+import { foliageFilter, foliageShader } from './foliageFilters';
 import { classifyMask, distanceField } from './distanceField';
 import { EXTRA_NODES } from './textureNodesExtra';
 import { bakeMesh, type BakeOutput, type BakeView } from './meshBake';
@@ -740,6 +741,25 @@ const BASE_NODE_DEFS = {
         ],
         default: 'gradient',
       },
+    ],
+  },
+  simplify: {
+    type: 'simplify', label: 'Simplify (Kuwahara)', category: 'Filter',
+    inputs: [{ id: 'in', label: 'In' }], outputs: [{ id: 'out', label: 'Out' }],
+    params: [{ key: 'radius', label: 'Radius (px)', type: 'range', min: 1, max: 8, step: 1, default: 3 }],
+  },
+  smooth_outline: {
+    type: 'smooth_outline', label: 'Smooth Outline', category: 'Filter',
+    inputs: [{ id: 'in', label: 'In' }], outputs: [{ id: 'out', label: 'Out' }],
+    params: [{ key: 'radius', label: 'Radius (px)', type: 'range', min: 1, max: 8, step: 1, default: 2 }],
+  },
+  sheet_cell: {
+    type: 'sheet_cell', label: 'Sheet Cell', category: 'Tiling',
+    inputs: [{ id: 'in', label: 'Sheet' }], outputs: [{ id: 'out', label: 'Cell' }],
+    params: [
+      { key: 'rows', label: 'Rows', type: 'range', min: 1, max: 64, step: 1, default: 2 },
+      { key: 'columns', label: 'Columns', type: 'range', min: 1, max: 64, step: 1, default: 2 },
+      { key: 'cell', label: 'Cell (1 = top left)', type: 'range', min: 1, max: 4096, step: 1, default: 1 },
     ],
   },
   blur: {
@@ -3671,6 +3691,7 @@ uniform vec2 u_imgSize;
 uniform int u_fit; // 0=cover, 1=contain, 2=stretch
 uniform int u_channel; // 0=rgb, 1=luma, 2=alpha, 3=r, 4=g, 5=b
 uniform float u_repeat;
+uniform bool u_clampCell;
 uniform vec4 u_crop; // cropX, cropY, cropW, cropH
 void main() {
   if (u_hasTex == 0) {
@@ -3706,6 +3727,10 @@ void main() {
     }
   }
   vec2 tuv = vec2(cx + clamp(suv.x, 0.0, 1.0) * cw, (1.0 - cy - ch) + clamp(suv.y, 0.0, 1.0) * ch);
+  if (u_clampCell) {
+    vec2 inset = 0.5 * min(vec2(cw,ch), 1.0 / u_imgSize);
+    tuv = clamp(tuv,vec2(cx,1.0-cy-ch)+inset,vec2(cx+cw,1.0-cy)-inset);
+  }
   vec4 texel = texture(u_tex, tuv);
   if (u_channel == 2) {
     outColor = vec4(vec3(texel.a), 1.0);
@@ -3771,6 +3796,10 @@ void main() {
     imgPos = mix(top, bot, st.y);
   }
   vec2 tuv = vec2(clamp(imgPos.x, 0.0, 1.0), 1.0 - clamp(imgPos.y, 0.0, 1.0));
+  if (u_clampCell) {
+    vec2 inset = 0.5 * min(vec2(cw,ch), 1.0 / u_imgSize);
+    tuv = clamp(tuv,vec2(cx,1.0-cy-ch)+inset,vec2(cx+cw,1.0-cy)-inset);
+  }
   vec4 texel = texture(u_tex, tuv);
   if (u_channel == 2) {
     outColor = vec4(vec3(texel.a), 1.0);
@@ -4099,6 +4128,24 @@ void main() {
   outColor = vec4(vec3(val), 1.0);
 }
 `;
+
+const FS_SHEET_CELL = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 outColor;
+uniform sampler2D u_in;
+uniform vec4 u_rect;
+void main(){
+  vec2 h = min(u_rect.zw,1./vec2(textureSize(u_in,0))) * 0.5;
+  outColor = texture(u_in,u_rect.xy+clamp(v_uv*u_rect.zw,h,u_rect.zw-h));
+}`;
+
+function sheetRect(params: Record<string,number|string>) {
+  const count = (k:string) => Math.min(64,Math.max(1,Math.round(numParam(params,k,2))));
+  const cols=count('columns'), rows=count('rows');
+  const i=Math.min(cols*rows,Math.max(1,Math.round(numParam(params,'cell',1))))-1;
+  return [(i%cols)/cols, Math.floor(i/cols)/rows, 1/cols, 1/rows];
+}
 
 const FS_SPRITE_FRAME = `#version 300 es
 precision highp float;
@@ -4705,6 +4752,9 @@ const FS_BY_TYPE: Record<string, string> = {
   rgba_pack: FS_RGBA_PACK,
   rgba_split: FS_RGBA_SPLIT,
   warp: FS_WARP,
+  simplify: foliageShader,
+  smooth_outline: foliageShader,
+  sheet_cell: FS_SHEET_CELL,
   blur: FS_BLUR,
   invert: FS_INVERT,
   transform: FS_TRANSFORM,
@@ -5171,6 +5221,18 @@ function evaluateTextureGraphWebGL2(
         gl.uniform1f(gl.getUniformLocation(prog, 'u_angle'), numParam(params, 'angle', 0));
         gl.uniform1i(gl.getUniformLocation(prog, 'u_mode'), strParam(params, 'mode', 'gradient') === 'directional' ? 1 : 0);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else if (nt === 'simplify' || nt === 'smooth_outline' || nt === 'sheet_cell') {
+        const prog = getProgram(st,nt);
+        gl.useProgram(prog);
+        bindTex(gl,0,getInTex('in') || neutralRT.tex,gl.getUniformLocation(prog,'u_in'));
+        if (nt === 'sheet_cell') {
+          const [x,y,w,h] = sheetRect(params);
+          gl.uniform4f(gl.getUniformLocation(prog,'u_rect'),x,1-y-h,w,h);
+        } else {
+          gl.uniform1i(gl.getUniformLocation(prog,'u_outline'),nt === 'smooth_outline' ? 1 : 0);
+          gl.uniform1i(gl.getUniformLocation(prog,'u_radius'),Math.min(8,Math.max(1,Math.round(numParam(params,'radius',3)))));
+        }
+        gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
       } else if (nt === 'blur') {
         const prog = getProgram(st, 'blur');
         gl.useProgram(prog);
@@ -5409,6 +5471,7 @@ function evaluateTextureGraphWebGL2(
         gl.uniform1i(gl.getUniformLocation(prog, 'u_hasTex'), hasTex ? 1 : 0);
         gl.uniform2f(gl.getUniformLocation(prog, 'u_imgSize'), hasTex && cached ? cached.width : 1, hasTex && cached ? cached.height : 1);
         gl.uniform1i(gl.getUniformLocation(prog, 'u_fit'), fit);
+        gl.uniform1i(gl.getUniformLocation(prog,'u_clampCell'),params.clampCell ? 1 : 0);
         gl.uniform1i(gl.getUniformLocation(prog, 'u_channel'), ch);
         gl.uniform1f(gl.getUniformLocation(prog, 'u_repeat'), numParam(params, 'repeat', 1));
         gl.uniform4f(
@@ -6245,6 +6308,18 @@ function evaluateTextureGraphFallback(
         out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = values[i];
         out[i * 4 + 3] = 1;
       }
+    } else if (nt === 'simplify' || nt === 'smooth_outline') {
+      const radius = Math.min(8,Math.max(1,Math.round(numParam(params,'radius',3))));
+      foliageFilter(getIn('in') || neutral, out, size, radius, nt === 'smooth_outline');
+    } else if (nt === 'sheet_cell') {
+      const [x,y,w,h] = sheetRect(params);
+      const src = getIn('in') || neutral;
+      const cellUV = (i:number, span:number) => {
+        const pad = Math.min(0.5/size,span/2);
+        return Math.max(pad,Math.min(span-pad,(i+0.5)*span/size));
+      };
+      for (let j=0; j<size; j++) for (let i=0; i<size; i++)
+        out.set(sampleBuf(src,size,x+cellUV(i,w),1-y-cellUV(j,h)),(j*size+i)*4);
     } else if (nt === 'blur') {
       const src = getIn('in') || neutral;
       const radPx = (numParam(params, 'radius', 2) * size) / 256;
@@ -6357,8 +6432,12 @@ function evaluateTextureGraphFallback(
           const csuvy = clamp01(suvy);
           const tuvX = cx + csuvx * cw;
           const tuvYTop = cy + (1 - csuvy) * ch;
-          const gx = tuvX * imgW - 0.5;
-          const gy = tuvYTop * imgH - 0.5;
+          let gx = tuvX * imgW - 0.5;
+          let gy = tuvYTop * imgH - 0.5;
+          if (params.clampCell) {
+            gx = Math.max(cx*imgW, Math.min((cx+cw)*imgW-1, gx));
+            gy = Math.max(cy*imgH, Math.min((cy+ch)*imgH-1, gy));
+          }
           const ix = Math.floor(gx);
           const iy = Math.floor(gy);
           const tx = gx - ix;
@@ -8735,7 +8814,7 @@ export type NormalTrace = 'opengl' | 'directx' | 'flat' | 'unknown';
 const KEEPS_NORMAL = new Set([
   'blur', 'dir_blur', 'slope_blur', 'warp', 'vector_warp', 'transform', 'pixelate', 'edge_bleed', 'premultiply',
   'alpha_cutout', 'offset_wrap', 'make_tileable', 'stochastic_tile', 'tile_transform', 'hex_tile', 'mirror_tile',
-  'sprite_frame', 'tile_sampler',
+  'sprite_frame', 'tile_sampler', 'simplify', 'smooth_outline', 'sheet_cell',
 ]);
 /**
  * Follows the normal channel (or `targetNodeId`) back to whatever made it. Groups and saved textures
@@ -8814,8 +8893,23 @@ export function evaluateTextureGraph(
     const inner = gx.primary.get(ref) ?? ref;
     return ex.primary.get(inner) ?? inner;
   };
-  const nodes = expandMeshBakes(ex.nodes, size, opts.onImageReady);
+  const expanded = expandMeshBakes(ex.nodes, size, opts.onImageReady);
   const edges = ex.edges;
+  // Crop direct image inputs before resizing the preview. An 80-cell sheet
+  // would otherwise lose most of its pixels or be centre-cropped by Image.
+  const nodes = expanded.map((node): TextureGraphNode => {
+    if (node.data.nodeType !== 'sheet_cell') return node;
+    const source = edges.find(e => e.target === node.id)?.source;
+    const img = expanded.find(n => n.id === source);
+    if (img?.data.nodeType !== 'image') return node;
+    const [x,y,w,h] = sheetRect(node.data.params || {});
+    const p = withDefaults('image', img.data.params);
+    const cw = numParam(p,'cropW',1), ch = numParam(p,'cropH',1);
+    return { ...node, data: { ...node.data, nodeType: 'image', params: {
+      ...p, cropX:numParam(p,'cropX',0)+cw*x, cropY:numParam(p,'cropY',0)+ch*y,
+      cropW:cw*w, cropH:ch*h, repeat:1, fit:'stretch', clampCell:1,
+    } } };
+  });
   if (opts.targetNodeId) opts = { ...opts, targetNodeId: previewOf(opts.targetNodeId) };
   thumbKeep = new Set([...rx.primary.keys()].map(previewOf));
   let raw: TextureEvalResult;

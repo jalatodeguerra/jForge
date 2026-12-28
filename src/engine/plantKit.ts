@@ -1,6 +1,6 @@
 /*
  * Plant kits: one GLB whose top-level objects are reusable pieces (leaf clumps, fruit, blossoms,
- * grass tufts, flowers, a trunk) that share one atlas material. jForge grows the trunk and branches
+ * grass tufts, flowers, a trunk), with one or more materials. jForge grows the trunk and branches
  * itself and dresses them with these pieces. A kit may also hold rocks and moss: river rocks are
  * still generated, and take their colours from the atlas points those pieces use.
  *
@@ -78,7 +78,11 @@ export interface KitPiece {
   col: Float32Array;
   idx: Uint32Array;
   /** Which of the kit's textures each triangle was made with */
-  maps: Uint8Array;
+  maps: Uint16Array;
+  /** Material per source triangle, independent of which image it samples. */
+  slots?: Uint16Array;
+  /** Preserve card topology rather than replacing it with a solid LOD proxy. */
+  cards?: boolean;
   min: THREE.Vector3;
   max: THREE.Vector3;
   /** Area weighted centre of the surface */
@@ -95,7 +99,7 @@ export interface PlantKit {
   atlas: THREE.Texture | null;
   /** Every texture of the file (one per image), as loaded */
   maps: THREE.Texture[];
-  /** The materials this kit is drawn with: the main one, and another when the rocks have their own atlas */
+  /** Source materials first, followed by any seasonal variants. */
   skins: { material: THREE.MeshStandardMaterial; atlas: THREE.Texture | null; source: string }[];
   /** The kit file draws its surfaces from both sides */
   twoSided: boolean;
@@ -226,23 +230,28 @@ export async function parseKit(record: KitRecord): Promise<PlantKit> {
   // One entry per image; the main atlas is always the first
   const maps: THREE.Texture[] = [];
   for (const m of [main, ...ranked.map(([m]) => m)]) if (m.map && !maps.some((t) => t.source.uuid === m.map!.source.uuid)) maps.push(m.map);
-  for (const t of maps) t.updateMatrix();
-  if (atlas) {
-    // Only what is used matters: a river kit holds water and foam textures that nothing here draws with
-    const textures = (roles: KitRole[]) => {
-      const out = new Set<string>();
-      for (const f of found) {
-        if (!roles.includes(guessRole(f.name, !record.v))) continue;
-        for (const o of f.meshes) out.add(((Array.isArray(o.material) ? o.material[0] : o.material) as THREE.MeshStandardMaterial).map?.source.uuid || '');
-      }
-      return out;
-    };
-    const plants = textures(['clump', 'fruit', 'blossom', 'grass', 'flower', 'trunk', 'frond', 'bunch', 'conifer', 'fern', 'vine', 'pad', 'waterflower', 'reed', 'mushroom']);
-    const rocks = textures(['rock', 'moss']);
-    if ([...plants].some((id) => id && id !== atlas.source.uuid)) warnings.push('The kit has more than one texture; only the main atlas is used.');
-    if ([...rocks].filter(Boolean).length > 1) warnings.push('The rock and moss pieces use more than one texture; only the one covering most of them is used.');
-    if (plants.has('') || rocks.has('')) warnings.push('Some parts have a material without the atlas; they are drawn with the atlas.');
-  }
+  const sources = [main, ...ranked.map(([m]) => m).filter(m => m !== main)];
+  const slotFor = new Map(sources.map((m,i) => [m,i]));
+  // The atlas workflow bakes backs on open opaque sheets. Mixed kits and
+  // cutouts keep the authored side on each material, without duplicating cards.
+  const bakeBacks = sources.length === 1 && !main.alphaTest && !main.transparent && main.side === THREE.DoubleSide;
+  const skins = sources.map((m, slot) => {
+    m.map?.updateMatrix();
+    const tex = m.map ? atlasCopy(m.map) : null;
+    const material = new THREE.MeshStandardMaterial({
+      name: KIT_MAT, map: tex, vertexColors: true, color: m.color,
+      roughness: m.roughness ?? 0.85, metalness: m.metalness ?? 0,
+      opacity: m.opacity, alphaTest: m.alphaTest || (m.transparent ? 0.5 : 0),
+      side: bakeBacks ? THREE.FrontSide : m.side,
+      emissive: m.emissive ?? 0, emissiveIntensity: m.emissiveIntensity ?? 1,
+      emissiveMap: m.emissiveMap ? atlasCopy(m.emissiveMap) : null,
+    });
+    if (slot) material.userData.kitSlot = slot;
+    return { material, atlas: tex, source: m.map?.source.uuid || '' };
+  });
+  const rockMaps = new Set(found.filter(f => ['rock','moss'].includes(guessRole(f.name, !record.v)))
+    .flatMap(f => f.meshes.map(o => (o.material as THREE.MeshStandardMaterial).map?.source.uuid)).filter(Boolean));
+  if (rockMaps.size > 1) warnings.push('Generated rocks use the texture covering most rock and moss faces.');
 
   const v = new THREE.Vector3();
   const nm = new THREE.Matrix3();
@@ -253,16 +262,17 @@ export async function parseKit(record: KitRecord): Promise<PlantKit> {
     const C: number[] = [];
     const I: number[] = [];
     const M: number[] = [];
+    const slots: number[] = [];
     for (const o of meshes) {
       const src = o.geometry;
       const g = src.attributes.normal ? src : src.index ? src.toNonIndexed() : src.clone();
       if (!g.attributes.normal) g.computeVertexNormals();
       const pos = g.attributes.position;
       const nor = g.attributes.normal;
-      const uv = g.attributes.uv;
       const col = g.attributes.color;
       const mat = (Array.isArray(o.material) ? o.material[0] : o.material) as THREE.MeshStandardMaterial;
-      const tint = mat.color || new THREE.Color(1, 1, 1);
+      const uv = g.attributes[mat.map?.channel ? 'uv' + mat.map.channel : 'uv'] || g.attributes.uv;
+      const slot = slotFor.get(mat)!;
       const b0 = P.length / 3;
       const flip = o.matrixWorld.determinant() < 0;
       nm.getNormalMatrix(o.matrixWorld);
@@ -273,10 +283,9 @@ export async function parseKit(record: KitRecord): Promise<PlantKit> {
         v.fromBufferAttribute(nor, i).applyMatrix3(nm).normalize();
         N.push(v.x, v.y, v.z);
         const t = new THREE.Vector2(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0);
-        const own = mat.map || atlas;
-        if (own) t.applyMatrix3(own.matrix);
+        if (mat.map) t.applyMatrix3(mat.map.matrix);
         U.push(t.x, t.y);
-        C.push((col ? col.getX(i) : 1) * tint.r, (col ? col.getY(i) : 1) * tint.g, (col ? col.getZ(i) : 1) * tint.b);
+        C.push(col ? col.getX(i) : 1, col ? col.getY(i) : 1, col ? col.getZ(i) : 1);
       }
       const n = g.index ? g.index.count : pos.count;
       const at = (i: number) => b0 + (g.index ? g.index.getX(i) : i);
@@ -284,6 +293,7 @@ export async function parseKit(record: KitRecord): Promise<PlantKit> {
       for (let i = 0; i + 2 < n; i += 3) {
         I.push(at(i), at(flip ? i + 2 : i + 1), at(flip ? i + 1 : i + 2));
         M.push(map);
+        slots.push(slot);
       }
       if (g !== src) g.dispose();
     }
@@ -316,7 +326,9 @@ export async function parseKit(record: KitRecord): Promise<PlantKit> {
       uv: Float32Array.from(U),
       col: Float32Array.from(C),
       idx: Uint32Array.from(I),
-      maps: Uint8Array.from(M),
+      maps: Uint16Array.from(M),
+      slots: Uint16Array.from(slots),
+      cards: slots.some(i => skins[i].material.alphaTest > 0) || new Set(slots).size > 1,
       min,
       max,
       mid,
@@ -325,19 +337,8 @@ export async function parseKit(record: KitRecord): Promise<PlantKit> {
   });
   pieces.sort((a, b) => a.name.localeCompare(b.name));
 
-  const tex = atlas ? atlasCopy(atlas) : null;
-  const material = new THREE.MeshStandardMaterial({
-    name: KIT_MAT,
-    map: tex,
-    vertexColors: true,
-    roughness: main.roughness ?? 0.85,
-    metalness: 0,
-    // Always one sided: double sided kits get real back faces (see sheetOf)
-    side: THREE.FrontSide,
-    alphaTest: tex && (main.alphaTest > 0 || main.transparent) ? main.alphaTest || 0.5 : 0,
-  });
-  const skins = [{ material, atlas: tex, source: atlas?.source.uuid || '' }];
-  return { id: record.id, name: record.name, record, pieces, material, atlas: tex, maps, skins, twoSided: main.side !== THREE.FrontSide, warnings, rev: 0 };
+  return { id: record.id, name: record.name, record, pieces, material: skins[0].material,
+    atlas: skins[0].atlas, maps, skins, twoSided: bakeBacks, warnings, rev: 0 };
 }
 
 /** A texture of the file as jForge draws with it: the UVs already carry its transform. */
@@ -347,6 +348,7 @@ function atlasCopy(t: THREE.Texture) {
   tex.repeat.set(1, 1);
   tex.rotation = 0;
   tex.channel = 0;
+  tex.updateMatrix();
   tex.name = 'PlantKitAtlas';
   tex.needsUpdate = true;
   return tex;
@@ -356,6 +358,7 @@ export function disposeKit(kit: PlantKit | undefined) {
   if (!kit) return;
   for (const s of kit.skins) {
     s.atlas?.dispose();
+    s.material.emissiveMap?.dispose();
     s.material.dispose();
   }
 }
@@ -531,36 +534,50 @@ function indexed(piece: Sheet): Sheet {
   return result;
 }
 
-/** All instances of one kind merged into one mesh. */
-export function emit(kit: PlantKit, role: KitRole, placed: Inst[], name: string): THREE.Mesh | null {
-  const list = placed.map((i) => {
-    const piece = indexed(kit.twoSided ? sheetOf(i.piece, role) : i.piece);
-    // The triangles to draw and the corners they use: unseen backs are left out, corners and all
-    let idx: ArrayLike<number> = piece.idx;
-    let used: number[] | null = null;
-    if (i.hidden && piece.back) {
-      const at = new Int32Array(piece.pos.length / 3).fill(-1);
-      const kept: number[] = [];
-      used = [];
-      for (let t = 0; t < piece.back.length; t++) {
-        if (piece.back[t] >= 0 && i.hidden[piece.back[t]]) continue;
-        for (let k = 0; k < 3; k++) {
-          const v = piece.idx[t * 3 + k];
-          if (at[v] < 0) at[v] = used.push(v) - 1;
-          kept.push(at[v]);
-        }
-      }
-      idx = kept;
+// Group by material, not image. A single named GLB piece can contain
+// several primitives and two primitives may use different cutoffs on one map.
+type Draw = Inst & { idx: ArrayLike<number>; used: number[] | null };
+export function emit(kit: PlantKit, role: KitRole, placed: Inst[], name: string): THREE.Mesh[] {
+  const batches = new Map<number, Draw[]>();
+  for (const [order, it] of placed.entries()) {
+    const piece = indexed(kit.twoSided ? sheetOf(it.piece, role) : it.piece);
+    if (!piece.idx.length) continue;
+    const slots = piece.slots;
+    const append = (slot: number, idx: ArrayLike<number>, used: number[] | null) => {
+      let list = batches.get(slot);
+      if (!list) batches.set(slot, list = []);
+      list.push({ ...it, piece, idx, used, shade:it.shade ?? (order*0.618034+0.13)%1 });
+    };
+    if (!(it.hidden && piece.back) && (!slots || !piece.cards || slots.every(s => s === slots[0]))) {
+      append(slots?.[0] ?? 0, piece.idx, null);
+      continue;
     }
-    return { ...i, piece, idx, used };
-  });
+    const parts = new Map<number, { idx: number[]; used: number[]; vertices: Map<number,number> }>();
+    for (let t = 0; t < piece.idx.length/3; t++) {
+      if (piece.back && piece.back[t] >= 0 && it.hidden?.[piece.back[t]]) continue;
+      const slot = slots?.[t] ?? 0;
+      let part = parts.get(slot);
+      if (!part) parts.set(slot, part = {idx: [], used: [], vertices: new Map()});
+      for (let k=0; k<3; k++) {
+        const v = piece.idx[t*3+k];
+        let index = part.vertices.get(v);
+        if (index === undefined) part.vertices.set(v,index = part.used.push(v)-1);
+        part.idx.push(index);
+      }
+    }
+    for (const [slot,part] of parts) append(slot,part.idx,part.used);
+  }
+  return [...batches].sort(([a],[b]) => a-b).map(([slot, list]) =>
+    emitBatch(kit.skins?.[slot]?.material ?? kit.material, role, name, list));
+}
+
+function emitBatch(material: THREE.Material, role: KitRole, name: string, list: Draw[]) {
   let nv = 0;
   let ni = 0;
   for (const it of list) {
     nv += it.used ? it.used.length : it.piece.pos.length / 3;
     ni += it.idx.length;
   }
-  if (!ni) return null;
   const P = new Float32Array(nv * 3);
   const N = new Float32Array(nv * 3);
   const U = new Float32Array(nv * 2);
@@ -599,7 +616,7 @@ export function emit(kit: PlantKit, role: KitRole, placed: Inst[], name: string)
   if (S) leafShade.set(g, S);
   g.computeBoundingBox();
   g.computeBoundingSphere();
-  const mesh = new THREE.Mesh(g, kit.material);
+  const mesh = new THREE.Mesh(g, material);
   mesh.name = name;
   return mesh;
 }
@@ -687,6 +704,7 @@ export function unseenOf(p: KitPiece, share: number): Uint8Array {
  */
 const thinCache = new WeakMap<KitPiece, KitPiece>();
 export function thinOf(p: KitPiece): KitPiece {
+  if (p.cards) return p;
   let hit = thinCache.get(p);
   if (hit) return hit;
   const open = openTris(p);
@@ -762,7 +780,7 @@ export function thinOf(p: KitPiece): KitPiece {
     for (let k = 0; k < 3; k++) part.box.expandByPoint(c.fromArray(p.pos, p.idx[t * 3 + k] * 3));
   }
   for (const part of solid.values()) if (part.tris.length > 12) for (const t of part.tris) put(t, null);
-  hit = { ...p, pos: Float32Array.from(P), nor: Float32Array.from(N), uv: Float32Array.from(U), col: Float32Array.from(C), idx: Uint32Array.from(I), maps: Uint8Array.from(M), tris: I.length / 3 };
+  hit = { ...p, pos: Float32Array.from(P), nor: Float32Array.from(N), uv: Float32Array.from(U), col: Float32Array.from(C), idx: Uint32Array.from(I), maps: Uint16Array.from(M), tris: I.length / 3 };
   thinCache.set(p, hit);
   return hit;
 }
@@ -770,6 +788,7 @@ export function thinOf(p: KitPiece): KitPiece {
 /* ------------------------------------------------------------ colours from the atlas */
 
 export interface Face {
+  slot: number;
   x: number;
   y: number;
   z: number;
@@ -814,7 +833,7 @@ export function facesOf(kit: PlantKit, p: KitPiece): Face[] {
   const n = new THREE.Vector3();
   const c = new THREE.Vector3();
   const out: Face[] = [];
-  const texel = kit.atlas && kit.material.alphaTest > 0 ? texelsOf(kit.atlas) : null;
+
   for (let i = 0; i < p.idx.length; i += 3) {
     const [a, b, d] = [p.idx[i], p.idx[i + 1], p.idx[i + 2]];
     tri.a.fromArray(p.pos, a * 3);
@@ -824,10 +843,13 @@ export function facesOf(kit: PlantKit, p: KitPiece): Face[] {
     if (!(area > 0)) continue;
     const u = (p.uv[a * 2] + p.uv[b * 2] + p.uv[d * 2]) / 3;
     const v = (p.uv[a * 2 + 1] + p.uv[b * 2 + 1] + p.uv[d * 2 + 1]) / 3;
-    if (texel && texel(u, v)[3] / 255 < kit.material.alphaTest) continue;
+    const slot = p.slots?.[i/3] ?? 0;
+    const skin = kit.skins?.[slot];
+    const texel = skin?.atlas && skin.material.alphaTest > 0 ? texelsOf(skin.atlas) : null;
+    if (texel && texel(u, v)[3] / 255 < skin.material.alphaTest) continue;
     tri.getNormal(n);
     tri.getMidpoint(c);
-    out.push({ x: c.x, y: c.y, z: c.z, nx: n.x, ny: n.y, nz: n.z, area, u, v, col: [p.col[a * 3], p.col[a * 3 + 1], p.col[a * 3 + 2]] });
+    out.push({ slot, x: c.x, y: c.y, z: c.z, nx: n.x, ny: n.y, nz: n.z, area, u, v, col: [p.col[a * 3], p.col[a * 3 + 1], p.col[a * 3 + 2]] });
   }
   return out;
 }
@@ -846,13 +868,18 @@ interface TrunkPool {
   alike: Map<string, TrunkPool['pool']>;
 }
 const trunkPools = new WeakMap<PlantKit, TrunkPool>();
+export function trunkSlot(kit: PlantKit) {
+  return (piecesOf(kit,'trunk')[0] ?? piecesOf(kit,'segment')[0])?.slots?.[0] ?? 0;
+}
 function trunkPool(kit: PlantKit): TrunkPool {
   let hit = trunkPools.get(kit);
   if (hit && hit.rev === kit.rev) return hit;
-  const texel = kit.atlas ? texelsOf(kit.atlas) : null;
+  const slot = trunkSlot(kit);
+  const texture = kit.skins[slot].atlas;
+  const texel = texture ? texelsOf(texture) : null;
   const pool = [...piecesOf(kit, 'trunk'), ...piecesOf(kit, 'segment')].flatMap((p) => {
     const height = Math.max(1e-3, p.max.y);
-    return facesOf(kit, p).map((f) => ({ f, h: THREE.MathUtils.clamp(f.y / height, 0, 1), lum: lumOf(f, texel) }));
+    return facesOf(kit, p).filter(f => f.slot === slot).map((f) => ({ f, h: THREE.MathUtils.clamp(f.y / height, 0, 1), lum: lumOf(f, texel) }));
   });
   hit = { rev: kit.rev, pool, total: pool.reduce((t, p) => t + p.f.area, 0), alike: new Map() };
   trunkPools.set(kit, hit);
@@ -1087,6 +1114,7 @@ export function rockSkin(kit: PlantKit): RockSkin | null {
 /** A cheap stand-in for a clump: a faceted ball of its size, coloured from its outermost leaves. */
 const proxyCache = new WeakMap<KitPiece, KitPiece>();
 export function proxyOf(kit: PlantKit, p: KitPiece): KitPiece {
+  if (p.cards) return p;
   let hit = proxyCache.get(p);
   if (hit) return hit;
   const detail = p.tris >= 200 ? 1 : 0;
@@ -1141,6 +1169,7 @@ export function proxyOf(kit: PlantKit, p: KitPiece): KitPiece {
 /** An 8 triangle ball with the colour of a fruit, for the far level of detail. */
 const pipCache = new WeakMap<KitPiece, KitPiece>();
 export function pipOf(kit: PlantKit, p: KitPiece): KitPiece {
+  if (p.cards) return p;
   let hit = pipCache.get(p);
   if (hit) return hit;
   const oct = new THREE.OctahedronGeometry(1, 0);
@@ -1523,7 +1552,7 @@ export function placeBlossoms(kit: PlantKit, bodies: Body[], o: KitTreeOptions, 
   return groups;
 }
 
-function pieceCost(kit: PlantKit, it: Inst, role: KitRole) {
+export function pieceCost(kit: PlantKit, it: Inst, role: KitRole) {
   return (kit.twoSided ? sheetOf(it.piece, role) : it.piece).idx.length / 3;
 }
 
@@ -1602,8 +1631,8 @@ function fitClumps(kit: PlantKit, placed: Inst[], budget: number): Inst[] {
 }
 
 /** The canopy of a tree from a kit: clumps, fruit and blossoms (LOD2: cheap balls and a few dots). */
-export function buildKitCanopy(kit: PlantKit, o: KitTreeOptions): { clumps: THREE.Mesh | null; fruit: THREE.Mesh | null; blossoms: THREE.Mesh | null } {
-  const none = { clumps: null, fruit: null, blossoms: null };
+export function buildKitCanopy(kit: PlantKit, o: KitTreeOptions): { clumps: THREE.Mesh[]; fruit: THREE.Mesh[]; blossoms: THREE.Mesh[] } {
+  const none = { clumps: [], fruit: [], blossoms: [] };
   if (!piecesOf(kit, 'clump').length || !o.anchors.length) return none;
   // Reserve some room for decorations. Use the same distribution at all LODs.
   const share = 1 - (piecesOf(kit, 'fruit').length ? 0.14 * o.fruit : 0) - (piecesOf(kit, 'blossom').length ? 0.12 * o.blossom : 0);
@@ -1719,7 +1748,7 @@ export function buildKitGrass(kit: PlantKit, o: KitGrassOptions): THREE.Mesh[] {
   }
   const take = plantBudget(kit, o.target);
   return [
-    emit(kit, 'grass', take('grass', grass, true), 'KitGrass'),
-    emit(kit, 'flower', take('flower', bloom, !grass.length), 'KitFlowers'),
+    ...emit(kit, 'grass', take('grass', grass, true), 'KitGrass'),
+    ...emit(kit, 'flower', take('flower', bloom, !grass.length), 'KitFlowers'),
   ].filter(Boolean) as THREE.Mesh[];
 }

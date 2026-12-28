@@ -181,6 +181,7 @@ import {
   KIT_MAT,
   KIT_ROLES,
   KIT_TRUNK,
+  trunkSlot,
   type KitRecord,
   type KitRole,
   type KitWood,
@@ -1536,7 +1537,8 @@ export function makeAtlas(
   H: number,
   data: Uint8ClampedArray,
   pieces: Piece[],
-  source: HTMLImageElement | null = null
+  source: HTMLImageElement | null = null,
+  hasCutout = false
 ): Atlas {
   const f = flippedRows(W, H, data);
   const t = new THREE.DataTexture(f, W, H, THREE.RGBAFormat);
@@ -1553,7 +1555,7 @@ export function makeAtlas(
   const imgData = new ImageData(W, H);
   imgData.data.set(data);
   canvas.getContext('2d')!.putImageData(imgData, 0, 0);
-  const a: Atlas = { name, W, H, data, flipped: f, pieces, source, tex: t, canvas, sel: 0 };
+  const a: Atlas = { name, W, H, data, flipped: f, pieces, source, hasCutout, tex: t, canvas, sel: 0 };
   applyFoliageMips(a, P.alphaCut);
   return a;
 }
@@ -1985,6 +1987,13 @@ export async function patchGLB(buf: ArrayBuffer, lod = 0) {
   const bin = new Uint8Array(buf, 28 + jl, binLen);
   const repl = new Map<number, { bytes: Uint8Array<ArrayBuffer>; mime: string }>();
   for (const m of json.materials || []) {
+    // Importers may use the material name to match slots between LODs.
+    const kitMaterial = m.name === KIT_MAT;
+    if (kitMaterial && m.extras?.kitSlot) {
+      m.name += '_' + m.extras.kitSlot;
+      delete m.extras.kitSlot;
+      if (!Object.keys(m.extras).length) delete m.extras;
+    }
     const own = m.extras?.jforgeCard;
     const ownImg = own ? (cardSources.get(own)?.image as { data?: Uint8Array; width: number; height: number }) : null;
     if (own) {
@@ -2049,12 +2058,12 @@ export async function patchGLB(buf: ArrayBuffer, lod = 0) {
       x.drawImage(bmp, 0, 0, w, h);
       if (P.texAlphaBinary && m.alphaMode === 'MASK') {
         const id = x.getImageData(0, 0, w, h);
-        const cut = P.alphaCut * 255;
+        const cut = (m.alphaCutoff ?? 0.5) * 255;
         for (let i = 3; i < id.data.length; i += 4) id.data[i] = id.data[i] >= cut ? 255 : 0;
         x.putImageData(id, 0, 0);
       }
       // A kit atlas is a small colour palette: JPEG would bleed its colour blocks into each other
-      const jpg = P.texOpaqueFmt === 'jpeg' && (!m.alphaMode || m.alphaMode === 'OPAQUE') && m.name !== KIT_MAT;
+      const jpg = P.texOpaqueFmt === 'jpeg' && (!m.alphaMode || m.alphaMode === 'OPAQUE') && !kitMaterial;
       const blob = await new Promise<Blob>((r) => c.toBlob((bl) => r(bl!), jpg ? 'image/jpeg' : 'image/png', P.texJpegQ));
       const bytes = new Uint8Array(await blob.arrayBuffer());
       repl.set(src, { bytes, mime: jpg ? 'image/jpeg' : 'image/png' });
@@ -3207,6 +3216,19 @@ interface CardSpec {
   bt?: number;
 }
 
+export function cutoutBushWarning() {
+  return P.mode === 'bush' && solidStyle() && P.tSolidTex && !activeKit() && state.base.leaf?.hasCutout
+    ? 'This image has transparent areas. Solid foliage stretches the image over each leaf.' : '';
+}
+
+export function switchBushToCards() {
+  if (!cutoutBushWarning()) return;
+  P.bCardShape = 'dome';
+  P.clumpOn = false;
+  applyClumps();
+  setStyle('cards');
+}
+
 export function genBush(rng: RNG) {
   const cards: CardSpec[] = [];
   const center = V(0, P.bLift, 0);
@@ -3215,6 +3237,28 @@ export function genBush(rng: RNG) {
   const effDens = d < 1 ? Math.max(0.05, P.bDensity * lerp(0.14, 1, d * d)) : P.bDensity;
   const bn = d < 1 ? Math.max(4, Math.round(P.bCount * effDens)) : Math.round(P.bCount * P.bDensity);
   const sizeScale = d < 1 ? Math.min(2.4, Math.sqrt(P.bDensity / effDens)) : 1;
+  if (P.style === 'cards' && (P.bCardShape === 'dome' ||
+      (P.bCardShape !== 'ball' && state.base.leaf?.hasCutout))) {
+    // Spiral from the rim to the cap, with upright lower cards meeting the
+    // ground and upper cards tilted inward so their front faces point out.
+    const count = Math.max(1, Math.round(bn * 0.32));
+    const height = Math.max(0.05, P.bRy + P.bLift);
+    const phase = rng.next() * Math.PI * 2;
+    for (let i = 0; i < count; i++) {
+      const t = (i+0.5)/count;
+      const a = phase + i*2.39996323 + rng.sym()*0.10;
+      const radial = V(Math.cos(a),0,Math.sin(a));
+      const side = V(radial.z,0,-radial.x);
+      const tilt = clamp(t*1.35 + rng.sym()*(1-P.bOutward)*0.45,0,1.48);
+      const dir = UP.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(radial,-Math.sin(tilt));
+      const h = Math.min(height*1.1, P.bSize*1.55*sizeScale*rng.jitter(1,P.bSizeVar*0.65)/Math.sqrt(P.bDensity));
+      const y = Math.max(0, height*t - dir.y*h*0.55);
+      const radius = P.bRxz * Math.sqrt(1-t*t) * lerp(0.62+0.38*rng.next(),1,P.bShell);
+      const base = radial.multiplyScalar(radius + Math.sin(tilt)*h*0.45).setY(y);
+      cards.push({base,dir,side,h,tint:cardTint(rng),pr:rng.next(),rnd:rng.next()});
+    }
+    return {cards,center,radii};
+  }
   for (let i = 0; i < bn; i++) {
     const u = randUnit(rng);
     const r = lerp(Math.cbrt(rng.next()), 1, P.bShell);
@@ -7406,8 +7450,9 @@ function buildTrunkSolid(t: ReturnType<typeof genTree>, lod: number) {
     ? t.branches.filter((b) => b.level === 0 || isDeadOrBare(b))
     : t.branches;
   const kit = activeKit();
-  const model = kit && kitTrunks(kit, barkBranches.filter(b => b.level === 0), P.kitTrunk, P.seed, lod, patchTarget(lod));
-  if (model) {
+  const models = kit && kitTrunks(kit, barkBranches.filter(b => b.level === 0), P.kitTrunk, P.seed, lod, patchTarget(lod), P.kitTrunkThickness);
+  if (models?.length) {
+    const model = models.find(m => m.material === kit.skins[trunkSlot(kit)].material) ?? models[0];
     const limbs = [...barkBranches.filter(b => b.level > 0), ...t.roots];
     const parts = { trunk: stats(model).tris, branches: 0, roots: 0 };
     if (limbs.length) {
@@ -7427,8 +7472,8 @@ function buildTrunkSolid(t: ReturnType<typeof genTree>, lod: number) {
       wood.geometry.dispose();
     }
     partsOf.set(model, parts);
-    dressKit(kit, [model], kitLook());
-    return model;
+    dressKit(kit, models, kitLook());
+    return models;
   }
   const fromAtlas = !!kit && P.kitBark && piecesOf(kit, 'trunk').length > 0;
   const bark = buildWood(
@@ -7470,12 +7515,12 @@ function buildTrunkSolid(t: ReturnType<typeof genTree>, lod: number) {
     if (painted) {
       bark.geometry.dispose();
       bark.geometry = painted;
-      bark.material = kit!.material;
+      bark.material = kit!.skins[trunkSlot(kit!)].material;
       bark.name = KIT_TRUNK;
     }
     dressKit(kit!, [bark], kitLook());
   }
-  return bark;
+  return [bark];
 }
 
 /** The point `d` metres back along a branch from its end. */
@@ -7534,7 +7579,7 @@ function buildTreeKit(kit: PlantKit, t: ReturnType<typeof genTree>, lod: number,
     blossomSize: P.kitBlossomSize,
     tint: P.kitTint,
   });
-  return [canopy.clumps, canopy.fruit, canopy.blossoms].filter(Boolean) as THREE.Mesh[];
+  return [...canopy.clumps, ...canopy.fruit, ...canopy.blossoms];
 }
 
 /** Less fruit in autumn and none in winter; no blossoms in either. */
@@ -7615,20 +7660,20 @@ function buildTreeSolid(t: ReturnType<typeof genTree>, lod: number) {
   let woodTris = 0;
   if (kit && !bare && lod > 0) {
     const full = buildTrunkSolid(t, 0);
-    woodTris = stats(full).tris;
-    disposeObj(full);
+    woodTris = full.reduce((sum,m) => sum + stats(m).tris, 0);
+    full.forEach(m => disposeObj(m));
   }
   const bark = buildTrunkSolid(t, lod);
-  if (bare) return [bark];
+  if (bare) return bark;
   // A young tree has a smaller canopy
   const ageK = (P.tAge ?? 1) < 1 ? lerp(0.35, 1, clamp(P.tAge, 0.05, 1)) : 1;
   if (kit && (P.tLeaves > 0 || P.tKind === 'palm')) {
     const shape = kitShape();
     const make = shape === 'palm' ? buildTreePalm : shape === 'conifer' ? buildTreeConifer : buildTreeKit;
-    const target = Math.max(1, (P.kitTriangleTarget || 12000) - (woodTris || stats(bark).tris));
+    const target = Math.max(1, (P.kitTriangleTarget || 12000) - (woodTris || bark.reduce((sum,m) => sum + stats(m).tris, 0)));
     const crown = make(P.kitSingleLayer ? { ...kit, twoSided: false } : kit, t, lod, ageK, target);
     finishKitPlant(kit, crown);
-    return [bark, ...crown];
+    return [...bark, ...crown];
   }
   const mb = new MeshBuilder(true);
   const rng = new RNG(P.seed + 5);
@@ -7690,7 +7735,7 @@ function buildTreeSolid(t: ReturnType<typeof genTree>, lod: number) {
       );
     }
   }
-  const out: THREE.Mesh[] = [bark];
+  const out: THREE.Mesh[] = [...bark];
   if (mb.count) {
     const fMat = P.tSolidTex ? mats.solidTex : mats.solid;
     const m = new THREE.Mesh(mb.build(), fMat);
@@ -7948,10 +7993,18 @@ export function fitTriTarget(pieceOverride: number | null = null): TriFit {
 function finishKitPlant(kit: PlantKit, meshes: THREE.Mesh[]) {
   dressKit(kit, meshes, kitLook());
   if (!P.kitSingleLayer || !meshes.length) return;
-  const mat = (meshes[0].material as THREE.Material).clone();
-  mat.side = THREE.DoubleSide;
-  mat.userData.own = true;
-  for (const mesh of meshes) mesh.material = mat;
+  const clones = new Map<THREE.Material,THREE.Material>();
+  for (const mesh of meshes) {
+    const source = mesh.material as THREE.Material;
+    let mat = clones.get(source);
+    if (!mat) {
+      mat = source.clone();
+      mat.side = THREE.DoubleSide;
+      mat.userData.own = true;
+      clones.set(source, mat);
+    }
+    mesh.material = mat;
+  }
 }
 
 function patchTarget(lod: number) {
@@ -9045,7 +9098,7 @@ export async function setSheet(img: HTMLImageElement, name: string, key: 'grass'
   await new Promise((r) => setTimeout(r, 20));
   try {
     const r = splitImage(img, P);
-    const na = makeAtlas(name, r.W, r.H, r.data, r.pieces, img);
+    const na = makeAtlas(name, r.W, r.H, r.data, r.pieces, img, r.hasAlpha);
     setBase(key, na);
     if (key === 'leaf') {
       if (state.solidLeafTex) state.solidLeafTex.dispose();
@@ -10212,13 +10265,14 @@ setGeoResolvers({
 
     return withTempForgeParams(patch, () => {
       const lod = Math.max(0, Math.min(2, opts.lod ?? 0));
-      const barkMesh = solidStyle() || activeKit() ? buildTrunkSolid(t, lod) : buildWood(t, t.branches, lod);
-      if (!barkMesh) return emptyGeoSet();
-      applyNormals(barkMesh);
+      const barkMeshes = solidStyle() || activeKit() ? buildTrunkSolid(t, lod) : [buildWood(t, t.branches, lod)];
       const grp = new THREE.Group();
-      grp.add(barkMesh);
+      for (const mesh of barkMeshes) {
+        applyNormals(mesh);
+        grp.add(mesh);
+      }
       const set = threeObjectToGeoSet(grp);
-      barkMesh.geometry.dispose();
+      for (const mesh of barkMeshes) mesh.geometry.dispose();
       return opts.material ? setMaterialGeoSet(set, opts.material) : set;
     });
   },
@@ -10260,8 +10314,11 @@ setGeoResolvers({
         // The trunk is only needed for the snow lying on it: Tree Bark outputs the trunk itself
         const all = buildTreeSolid(t, lod);
         all.push(...treeExtras(t, all, lod));
-        all[0]?.geometry.dispose();
-        meshes = all.slice(1);
+        meshes = all.filter((m, i) => {
+          if (i && m.name !== KIT_TRUNK) return true;
+          m.geometry.dispose();
+          return false;
+        });
       } else {
         if (P.tKind !== 'palm') shellBias(t.cards, t.center, t.radii);
         meshes = [
@@ -11346,7 +11403,7 @@ export function ensureRuntime(a: AssetRecord): Promise<RuntimeResources> {
     };
     const mk = (img: HTMLImageElement, name: string) => {
       const r = splitImage(img, prm);
-      return makeAtlas(name, r.W, r.H, r.data, r.pieces, img);
+      return makeAtlas(name, r.W, r.H, r.data, r.pieces, img, r.hasAlpha);
     };
     if (im.grass) {
       const grassImg = await loadDataImage(im.grass);
@@ -12589,7 +12646,7 @@ export async function applyTextureToAsset(
       flags({ mode: 'grass', style: 'cards', split: true, clumpOn: false });
     }
     const r = splitImage(img, P);
-    const na = makeAtlas(rec.name, r.W, r.H, r.data, r.pieces, img);
+    const na = makeAtlas(rec.name, r.W, r.H, r.data, r.pieces, img, r.hasAlpha);
     keepPieces('grass', na);
     setBase('grass', na);
     if (state.solidGrassTex) state.solidGrassTex.dispose();
@@ -12636,7 +12693,7 @@ export async function applyTextureToAsset(
       flags({ style: 'cards', split: true, clumpOn: false });
     }
     const r = splitImage(img, P);
-    const na = makeAtlas(rec.name, r.W, r.H, r.data, r.pieces, img);
+    const na = makeAtlas(rec.name, r.W, r.H, r.data, r.pieces, img, r.hasAlpha);
     keepPieces('leaf', na);
     setBase('leaf', na);
     if (state.solidLeafTex) state.solidLeafTex.dispose();
@@ -12657,7 +12714,7 @@ export async function applyTextureToAsset(
     const k = atlasKey();
     flags({ style: 'cards', split: true, clumpOn: true });
     const r = splitImage(img, P);
-    const na = makeAtlas(rec.name, r.W, r.H, r.data, r.pieces, img);
+    const na = makeAtlas(rec.name, r.W, r.H, r.data, r.pieces, img, r.hasAlpha);
     keepPieces(k, na);
     setBase(k, na);
     ed.images[k] = albedoUrl;
@@ -12667,7 +12724,7 @@ export async function applyTextureToAsset(
     const k = atlasKey();
     flags({ style: 'cards', split: false, clumpOn: false });
     const r = splitImage(img, P);
-    const na = makeAtlas(rec.name, r.W, r.H, r.data, r.pieces, img);
+    const na = makeAtlas(rec.name, r.W, r.H, r.data, r.pieces, img, r.hasAlpha);
     keepPieces(k, na);
     setBase(k, na);
     ed.images[k] = albedoUrl;
@@ -13467,7 +13524,7 @@ export async function splitDataUrlIntoPieces(dataUrl: string): Promise<StudioIma
     merge: P0.merge,
     minSize: P0.minSize,
   });
-  const atlas = makeAtlas('split', r.W, r.H, r.data, r.pieces, img);
+  const atlas = makeAtlas('split', r.W, r.H, r.data, r.pieces, img, r.hasAlpha);
   try {
     const items: StudioImageItem[] = [];
     for (let i = 0; i < atlas.pieces.length; i++) {
@@ -14561,6 +14618,7 @@ function kitControls(): ControlDef[] {
       ...(has() && kitHas(activeKit()!, 'trunk') ? { 'From kit': 'kit' } : {}),
       ...(has() && kitHas(activeKit()!, 'segment') ? { 'Kit segments': 'segments' } : {}),
     }, { show: () => has() && P.mode === 'tree' && (kitHas(activeKit()!, 'trunk') || kitHas(activeKit()!, 'segment')) }),
+    SL('kitTrunkThickness', 'Trunk thickness', 0.25, 3, 0.05, { show: () => has() && P.mode === 'tree' && P.kitTrunk !== 'generated' }),
     BO('kitBark', 'Colour trunk from the kit', { show: () => has() && P.mode === 'tree' && P.kitTrunk === 'generated' && piecesOf(activeKit()!, 'trunk').length > 0 }),
     // Trees have their season under Age & season
     ...(plant && P.mode !== 'tree'
@@ -14841,6 +14899,7 @@ export const SECTIONS: SectionDef[] = [
     controls: [
       OP('bForm', 'Form', { Shrub: 'shrub', Fern: 'fern', 'Straight hedge': 'straight', Corner: 'corner', End: 'end' }, { show: () => solidStyle() && !activeKit() }),
       SL('kitLength', 'Hedge length', 0.5, 12, 0.1, { show: () => solidStyle() && !activeKit() && ['straight','corner','end'].includes(P.bForm) }),
+      OP('bCardShape', 'Card shape', { 'Auto (dome for cutouts)': 'auto', Dome: 'dome', Ball: 'ball' }, { show: () => P.style === 'cards' && !activeKit() }),
       SL('bCount', 'Cards', 1, 1500, 1),
       SL('bRxz', 'Width radius', 0.05, 4, 0.01),
       SL('bRy', 'Height radius', 0.05, 4, 0.01),

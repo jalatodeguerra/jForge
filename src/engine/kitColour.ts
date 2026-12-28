@@ -130,18 +130,20 @@ function linearOf(L: number, C: number, h: number): [number, number, number] {
 
 /* ------------------------------------------------------------ the leaves' own hues */
 
-const hueCache = new WeakMap<PlantKit, { rev: number; hues: number[] }>();
+const hueCache = new WeakMap<THREE.Material, { rev: number; hues: number[] }>();
 
 /** The main hue of the leaf pieces of each role (a kit of green clumps and pink ones has two). */
-function leafHues(kit: PlantKit): number[] {
-  const hit = hueCache.get(kit);
+function leafHues(kit: PlantKit, slot: number): number[] {
+  const { material, atlas } = kit.skins[slot];
+  const hit = hueCache.get(material);
   if (hit && hit.rev === kit.rev) return hit.hues;
-  const texel = kit.atlas ? texelsOf(kit.atlas) : null;
+  const texel = atlas ? texelsOf(atlas) : null;
   const hues: number[] = [];
   for (const role of LEAF_ROLES) {
     let x = 0, y = 0;
     for (const p of piecesOf(kit, role)) {
       for (const f of facesOf(kit, p)) {
+        if (f.slot !== slot) continue;
         const c = texel ? texel(f.u, f.v) : [255, 255, 255];
         const [, C, h] = oklch(Math.round(c[0] * f.col[0]), Math.round(c[1] * f.col[1]), Math.round(c[2] * f.col[2]));
         const w = f.area * Math.max(0, C - 0.03);
@@ -151,7 +153,7 @@ function leafHues(kit: PlantKit): number[] {
     }
     if (x || y) hues.push((Math.atan2(y, x) * 180) / Math.PI);
   }
-  hueCache.set(kit, { rev: kit.rev, hues });
+  hueCache.set(material, { rev: kit.rev, hues });
   return hues;
 }
 
@@ -175,16 +177,17 @@ interface Skin {
   share: number[];
 }
 
-const skinCache = new WeakMap<PlantKit, Skin[]>();
+const skinCache = new WeakMap<THREE.Material, Skin[]>();
 /** Looks kept per kit: enough for a scene of a few seasons. */
 const KEPT = 6;
 
-function skinOf(kit: PlantKit, o: LeafLook): Skin | null {
-  const src = kit.atlas?.image as { width: number; height: number } | undefined;
+function skinOf(kit: PlantKit, o: LeafLook, slot: number): Skin | null {
+  const baseSkin = kit.skins[slot];
+  const src = baseSkin.atlas?.image as { width: number; height: number } | undefined;
   if (!src?.width) return null;
-  const key = [o.season, o.family, o.hue, o.sat, o.light, o.vary, o.season === 'autumn' ? o.red : 0, kit.rev].join('|');
-  let list = skinCache.get(kit);
-  if (!list) skinCache.set(kit, (list = []));
+  const key = [slot, o.season, o.family, o.hue, o.sat, o.light, o.vary, o.season === 'autumn' ? o.red : 0, kit.rev].join('|');
+  let list = skinCache.get(baseSkin.material);
+  if (!list) skinCache.set(baseSkin.material, (list = []));
   const at = list.findIndex((s) => s.key === key);
   if (at >= 0) {
     const [hit] = list.splice(at, 1);
@@ -205,7 +208,7 @@ function skinOf(kit: PlantKit, o: LeafLook): Skin | null {
   x.imageSmoothingEnabled = k < 1;
   x.drawImage(src as CanvasImageSource, 0, 0, w, h);
   const base = x.getImageData(0, 0, w, h);
-  const hues = leafHues(kit);
+  const hues = leafHues(kit, slot);
   const out = shades.map(() => new ImageData(new Uint8ClampedArray(base.data), w, h));
   const d = base.data;
   // An atlas has few colours and many texels of each
@@ -239,14 +242,14 @@ function skinOf(kit: PlantKit, o: LeafLook): Skin | null {
   }
   out.forEach((img, s) => x.putImageData(img, ((s + 1) % cols) * w, Math.floor((s + 1) / cols) * h));
   const atlas = new THREE.CanvasTexture(canvas);
-  const from = kit.atlas!;
+  const from = baseSkin.atlas!;
   atlas.name = 'PlantKitAtlas';
   atlas.flipY = from.flipY;
   atlas.colorSpace = from.colorSpace;
   atlas.magFilter = from.magFilter;
   atlas.minFilter = from.minFilter;
   atlas.anisotropy = from.anisotropy;
-  const material = kit.material.clone();
+  const material = baseSkin.material.clone();
   material.map = atlas;
   const total = shades.reduce((t, s) => t + s.weight, 0) || 1;
   let sum = 0;
@@ -270,11 +273,12 @@ function skinOf(kit: PlantKit, o: LeafLook): Skin | null {
  */
 export function dressKit(kit: PlantKit, meshes: (THREE.Mesh | null)[], o: LeafLook) {
   if (plainLook(o)) return;
-  const mine = meshes.filter((m): m is THREE.Mesh => !!m && m.material === kit.material && (m.material as THREE.Material).name === KIT_MAT);
-  if (!mine.length) return;
-  const skin = skinOf(kit, o);
-  if (!skin) return;
-  for (const mesh of mine) {
+  for (const mesh of meshes) {
+    if (!mesh || (mesh.material as THREE.Material).name !== KIT_MAT) continue;
+    const slot = kit.skins.findIndex(s => s.material === mesh.material);
+    if (slot < 0 || kit.skins[slot].source.startsWith('look:')) continue;
+    const skin = skinOf(kit, o, slot);
+    if (!skin) continue;
     const g = mesh.geometry;
     const uv = g.attributes.uv;
     const shade = leafShade.get(g);

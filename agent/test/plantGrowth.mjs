@@ -32,7 +32,7 @@ try {
     pieces:[leaf('clump'),leaf('blossom'),leaf('leader'),trunk('trunk'),trunk('segment'),
       piece('pad',[-.1,0,0,0,0,.1,.1,0,0]),piece('waterflower',[0,-.4,0,.06,.03,0,-.06,.03,0]),
       leaf('petal'),piece('vine',[-.02,0,0,.02,0,0,0,-1,0]),leaf('reed')]};
-  const solo = role=>emit(kit,role,[{piece:kit.pieces.find(p=>p.guess===role),m:new THREE.Matrix4(),scale:1,tint:[1,1,1]}],role).geometry;
+  const solo = role=>emit(kit,role,[{piece:kit.pieces.find(p=>p.guess===role),m:new THREE.Matrix4(),scale:1,tint:[1,1,1]}],role)[0].geometry;
   assert.equal(solo('pad').index.count,3);
   const reed = solo('reed');
   assert.equal(reed.index.count,6);
@@ -45,15 +45,32 @@ try {
   assert.ok(vines.find(m=>m.name==='KitVineLeaves').geometry.boundingBox.max.y>2.9);
   const stems = [{pts:[new V(),new V(.6,1,0),new V(0,2,0)],rad:[.1,.1,.1]}];
   for (const mode of ['kit','segments']) {
-    const g = kitTrunks(kit,stems,mode,12,0,6000).geometry;
+    const g = kitTrunks(kit,stems,mode,12,0,6000)[0].geometry;
     assert.ok(g.boundingBox.max.x>.55);
     assert.ok(g.boundingBox.max.y>1.92);
     assert.equal(g.index.count,mode==='kit'?12:24);
   }
   const sparse = piece('trunk',[-.1,0,0,.1,0,0,-.1,1,0,.1,1,0],[0,1,2,2,1,3]);
-  const curved = kitTrunks({...kit,pieces:[sparse]},stems,'kit',12,0,6000).geometry;
+  const curved = kitTrunks({...kit,pieces:[sparse]},stems,'kit',12,0,6000)[0].geometry;
   assert.ok(curved.boundingBox.max.x>.55,'two end rings follow the middle of the bend');
   assert.ok(curved.index.count > 6);
+  // A 3 m trunk with 0.8 m lean and a wide root flare, bent onto a straight path.
+  const rings = [0,.3,1.5,3], xyz = [], faces = [];
+  for (const [k,y] of rings.entries()) for (let i=0;i<8;i++) {
+    const radius = k ? .2 : .55, angle = i*Math.PI/4;
+    xyz.push(.8*y/3+radius*Math.cos(angle),y,radius*Math.sin(angle));
+    const a=8*k+i, b=8*k+(i+1)%8;
+    if (k) faces.push(a-8,b-8,a,b-8,b,a);
+  }
+  const leaning=piece('trunk',xyz,faces);
+  for (const factor of [1,1.5]) {
+    const [mesh] = kitTrunks({...kit,pieces:[leaning]},[{pts:[new V(),new V(0,3,0)],rad:[.2,.2]}],'kit',5,0,5000,factor);
+    const pos = mesh.geometry.attributes.position;
+    for (let i=0;i<pos.count;i++) {
+      const expected = (pos.getY(i)===0 ? .55 : .2)*factor;
+      assert.ok(Math.abs(Math.hypot(pos.getX(i),pos.getZ(i))-expected)<1e-5,'straight centreline, correct thickness');
+    }
+  }
   const branch = len=>piece('conifer',[0,0,0,len,0,.1,len,0,-.1],[0,1,2],len);
   kit.pieces.push(branch(.4),branch(1.6));
   const conifer=buildKitConifer(kit,{...common,triangleTarget:9000,tiers:6,path:stems[0].pts,rad:stems[0].rad,from:.3,top:2,density:1,radius:1.6});
@@ -64,6 +81,22 @@ try {
 
   const opts={kitParams:{},length:4,cover:1,mask:{eval:()=>1},branching:0,upward:1,gravity:.2,
     count:3,clearance:.07,lod:0,seed:7};
+  // Seven parallel stems with costly pieces. Even at 4k every stem gets a turn.
+  const expensive={...leaf('clump'),idx:Uint32Array.from({length:900},(_,i)=>i%3),tris:300};
+  const costly={...kit,twoSided:false,pieces:[expensive]};
+  const starts={points:{positions:Array.from({length:7},(_,i)=>[(i-3)*.4,0,0]).flat()}};
+  let message='';
+  const run = budget=>climb(costly,{...opts,starts,count:7,cover:.8,report:m=>message=m},budget);
+  const sparseWall=run(4000);
+  assert.ok(sparseWall.reduce((n,m)=>n+m.geometry.index.count/3,0)<=4000);
+  const coords=sparseWall.find(m=>m.name==='Climber_clump').geometry.attributes.position;
+  assert.ok(coords.count>=21 && coords.array.some((x,i)=>i%3===0 && x>1) && coords.array.some((x,i)=>i%3===0 && x< -1));
+  assert.deepEqual(run(4000)[1].geometry.attributes.position.array,coords.array);
+  assert.match(message,/Left out/);
+  const fit=Number(message.match(/target of (.+?) fits/)[1].replace(/[^0-9]/g,''));
+  message='';
+  assert.ok(run(fit)[1].geometry.attributes.position.count>coords.count);
+  assert.equal(message,'');
   const support=await readSupport(new File([writeGlb([{name:'Wall',at:[8,0,0],shape:new Shape()
     .tri([-1,0,0],[1,0,0],[1,2,0],'light').tri([-1,0,0],[1,2,0],[-1,2,0],'light')}])],'wall.glb'));
   const plants=climb(kit,{...opts,support},9000);
