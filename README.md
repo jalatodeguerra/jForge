@@ -136,6 +136,12 @@ Make a material graph in Studio, preview it on a ball, plane, cube or cylinder, 
 2. Use **Simplify (Kuwahara)** to soften fine veins while preserving alpha. Start at 3 px. Add **Smooth Outline** to round stair-stepped edges, then use **Levels** and **Color Ramp** to recolour the result.
 3. Apply the result to a leaf sheet or clump. On a solid bush, choose **Switch to image cards** when the warning appears. **Card shape** lets you switch between a low dome and a ball.
 
+### Image-card grass
+
+For a flat rosette, set **Clump radius**, **Lean variation** and **Bend** to zero, set **Lean** to 90° and enable **Even around the centre**. A variation of 1 keeps the original random lean and upright centre. For loose leaves or petals, enable **Lying on the ground** and adjust **Ground tilt** and **Ground lift**.
+
+With **Power-of-two sizes** enabled, jForge packs split grass images into a power-of-two sheet at their original pixel size when possible. The Inspector shows the texture sizes for separate GLB exports. A single GLB with multiple LOD scenes shares the first level's texture. **Max resolution** still limits both formats.
+
 ### Stone and ground materials
 
 - **Brick** supports any row count with zero offset and paired rows for staggered tiling. Use **Cell ID** to tint bricks individually. **PBR Tile Grid** keeps joints consistent on rectangular cells and preserves flat tops when rounding corners.

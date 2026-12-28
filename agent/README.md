@@ -140,6 +140,7 @@ node agent/bin/jforge-cli.mjs --mode headless --data-dir ./.jforge-agent set --p
 
 - Loading an edited GLB under the same name replaces the kit in place. Matching piece names keep their roles. Use another name to keep a separate version.
 - For a modelled trunk set `kitTrunk` to `kit` or `segments` and adjust `kitTrunkThickness` (0.25–3, default 1). Mixed kit materials and masked planes stay separate on export.
+- For a flat rosette set `mode: "grass"`, `style: "cards"` and params `{"gRadius":0,"gLean":90,"gLeanVar":0,"gEven":true,"gBend":0}`. For leaf litter use `gGround: true`, `gGroundTilt` in degrees (default 4) and `gGroundLift` in metres (default 0.003).
 - Connect `image` → `sheet_cell` (rows, columns, cell starting at 1) → `simplify` → `smooth_outline`. Both filters take a radius of 1–8 pixels. Use `jforge_create_texture` with `applyTo: "clump"` for a clump source. For card bushes, `bCardShape` accepts `auto`, `dome` or `ball`.
 - `kit load` takes `--name` and `--roles '{"SM_Thing":"fruit"}'` (roles: `clump`, `fruit`, `blossom`, `grass`, `flower`, `trunk`, `segment`, `leader`, `petal`, `rock`, `moss`, `frond`, `bunch`, `conifer`, `fern`, `vine`, `pad`, `waterflower`, `reed`, `mushroom`, `none`).
 - `params.kit` accepts the kit's name or id; `""` builds without a kit.

@@ -124,6 +124,11 @@ export interface ForgeParams {
   gUseAspect: boolean;
   gWidthScale: number;
   gLean: number;
+  gLeanVar: number;
+  gEven: boolean;
+  gGround: boolean;
+  gGroundTilt: number;
+  gGroundLift: number;
   gBend: number;
   gForm: 'blade' | 'reed';
   gSegs: number;

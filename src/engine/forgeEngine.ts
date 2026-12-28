@@ -1597,7 +1597,7 @@ export function cropAtlas(a: Atlas, p: Piece): Atlas {
 const MAX_PIECES = 64;
 export function splitImage(
   img: HTMLImageElement,
-  opt: Pick<ForgeParams, 'forceKey' | 'tolerance' | 'softness' | 'split' | 'merge' | 'minSize'>
+  opt: Pick<ForgeParams, 'forceKey' | 'tolerance' | 'softness' | 'split' | 'merge' | 'minSize'> & Partial<Pick<ForgeParams, 'texPOT' | 'mode' | 'style'>>
 ) {
   const maxDim = 4096;
   const iw = img.naturalWidth || img.width;
@@ -1763,26 +1763,43 @@ export function splitImage(
     area += (r.x1 - r.x0 + gap) * (r.y1 - r.y0 + gap);
     maxW = Math.max(maxW, r.x1 - r.x0 + gap * 2);
   }
-  const AW = Math.max(maxW, Math.ceil(Math.sqrt(area * 1.2)));
+  const width = Math.max(maxW, Math.ceil(Math.sqrt(area * 1.2)));
   const order = rects.map((_, i) => i).sort((a, b) => rects[b].y1 - rects[b].y0 - (rects[a].y1 - rects[a].y0));
-  let cx = gap;
-  let cy = gap;
-  let shelf = 0;
-  const place: [number, number][] = [];
-  for (const i of order) {
-    const r = rects[i];
-    const w = r.x1 - r.x0;
-    const h = r.y1 - r.y0;
-    if (cx + w + gap > AW) {
-      cx = gap;
-      cy += shelf + gap;
-      shelf = 0;
+  function pack(AW: number) {
+    let cx = gap, cy = gap, shelf = 0;
+    const place: [number, number][] = [];
+    for (const i of order) {
+      const r = rects[i];
+      const w = r.x1 - r.x0;
+      const h = r.y1 - r.y0;
+      if (cx + w + gap > AW) {
+        cx = gap;
+        cy += shelf + gap;
+        shelf = 0;
+      }
+      place[i] = [cx, cy];
+      cx += w + gap;
+      shelf = Math.max(shelf, h);
     }
-    place[i] = [cx, cy];
-    cx += w + gap;
-    shelf = Math.max(shelf, h);
+    return { AW, AH: cy + shelf + gap, place };
   }
-  const AH = cy + shelf + gap;
+  let layout = pack(width);
+  if (opt.texPOT && opt.mode === 'grass' && opt.style === 'cards') {
+    // Pack at native resolution. Prefer the least padding, then the
+    // shortest long edge so Max resolution doesn't shrink a narrow strip.
+    let best = Infinity;
+    for (let w = 2 ** Math.ceil(Math.log2(maxW)); w <= maxDim; w *= 2) {
+      const candidate = pack(w);
+      const h = 2 ** Math.ceil(Math.log2(candidate.AH));
+      if (h > maxDim) continue;
+      const score = w*h + Math.max(w,h)/maxDim;
+      if (score < best) {
+        best = score;
+        layout = { ...candidate, AH: h };
+      }
+    }
+  }
+  const { AW, AH, place } = layout;
   const out = new Uint8ClampedArray(AW * AH * 4);
   const pieces = rects.map((r, i) => {
     const [px, py] = place[i];
@@ -1818,14 +1835,22 @@ function texTarget(W: number, H: number, lod: number): [number, number] {
   let h = Math.max(16, Math.round(H * s));
   if (P.texPOT) {
     const pw = (v: number) => {
-      let q = 2 ** Math.round(Math.log2(v));
-      if (q > v) q /= 2;
+      const q = 2 ** Math.round(Math.log2(v));
       return Math.min(P.texMax, Math.max(16, q));
     };
     w = pw(w);
     h = pw(h);
   }
   return [w, h];
+}
+
+export function grassAtlasSize() {
+  if (P.mode !== 'grass' || P.style !== 'cards' || activeKit()) return '';
+  const atlas = state.atlas.grass;
+  if (!atlas) return '';
+  const size = (lod: number) => texTarget(atlas.W, atlas.H, lod).join(' × ');
+  const count = P.texLodScale ? clamp(P.lodCount, 1, 3) : 1;
+  return Array.from({ length: count }, (_, lod) => count === 1 ? size(lod) : `LOD${lod} ${size(lod)}`).join(' · ');
 }
 
 /* ---- texture filtering + low-res preview ---- */
@@ -3075,9 +3100,16 @@ export function genGrass(rng: RNG, pieces: Piece[]) {
   const pool = pieces.filter((p) => !(p.count > 0));
   const usePool = pool.length ? pool : pieces;
   const N = P.gCount + fixed.length;
+  const cards = P.style === 'cards';
+  const even = cards && P.gEven;
+  const ground = cards && P.gGround;
+  const variation = cards ? clamp(P.gLeanVar ?? 1, 0, 1) : 1;
+  let phase = 0;
   for (let i = 0; i < N; i++) {
     const u = rng.next();
-    const a = rng.next() * Math.PI * 2;
+    const angle = rng.next() * Math.PI * 2;
+    if (!i) phase = angle;
+    const a = even ? phase + i * Math.PI * 2 / N : angle;
     const pr = rng.next();
     const pc = i < fixed.length ? fixed[i] : pickPiece(usePool, pr);
     const r =
@@ -3088,15 +3120,26 @@ export function genGrass(rng: RNG, pieces: Piece[]) {
           : Math.sqrt(u) * P.gRadius;
     const pos = V(Math.cos(a) * r, 0, Math.sin(a) * r);
     const out = r > 1e-4 ? V(pos.x, 0, pos.z).normalize() : V(1, 0, 0);
-    const yaw = rng.sym() * 1.2;
-    const f = out.clone().applyAxisAngle(UP, yaw);
+    const yaw = rng.sym() * (ground ? Math.PI : 1.2);
+    const f = even ? V(Math.cos(a), 0, Math.sin(a)) : out.applyAxisAngle(UP, yaw);
+    // Keep the original random stream for saved tufts, even when variation is off.
+    const h = rng.range(P.gHMin, P.gHMax);
+    const lean = rng.range(0.2, 1);
+    const bend = rng.range(0.5, 1.2);
+    const radial = (r / Math.max(P.gRadius, 1e-4)) * 0.7 + 0.3;
+    if (ground) {
+      // Scatter card centres inside the patch, with the low edge just above the ground.
+      pos.addScaledVector(f, -h * (pc.size ?? 1) * 0.5);
+      pos.y = P.gGroundLift * (1 + u * 0.25);
+    }
     blades.push({
       pos,
       f,
       pc,
-      h: rng.range(P.gHMin, P.gHMax),
-      lean: rng.range(0.2, 1) * P.gLean * DEG * ((r / Math.max(P.gRadius, 1e-4)) * 0.7 + 0.3),
-      bend: rng.range(0.5, 1.2) * P.gBend * DEG,
+      h,
+      lean: ground ? (90 - P.gGroundTilt * lean) * DEG :
+        variation === 1 ? lean * P.gLean * DEG * radial : P.gLean * DEG * lerp(1, lean * radial, variation),
+      bend: ground ? 0 : bend * P.gBend * DEG,
       w: rng.jitter(1, 0.25),
       tint: cardTint(rng),
       pr,
@@ -3123,13 +3166,24 @@ function buildGrass(blades: ReturnType<typeof genGrass>, lod: number, pieces: Pi
     [1, 1],
   ]);
   const widC = !crvConst(P.gCrvWidth, 1);
-  for (const b of blades) {
-    if (b.rnd > keep) continue;
+  // Sample the ring at regular intervals on lower LODs. Honour fixed piece
+  // counts, and never let a small card patch disappear by chance.
+  const ring = P.style === 'cards' && P.gEven && !blades.some(b => b.pc.count > 0);
+  const count = Math.max(1, Math.round(blades.length * keep));
+  const kept = ring && blades.length
+    ? Array.from({ length: count }, (_, i) => blades[Math.floor(i * blades.length / count)])
+    : blades.filter(b => b.rnd <= keep);
+  if (!kept.length && blades.length && P.style === 'cards')
+    kept.push(blades.reduce((a,b) => a.rnd < b.rnd ? a : b));
+  for (const b of kept) {
     const pc = b.pc || pickPiece(pieces, b.pr);
     const bh = b.h * (pc.size ?? 1);
-    const bl = pc.lean ?? 1;
+    const ground = P.style === 'cards' && P.gGround;
+    const bl = ground ? 1 : pc.lean ?? 1;
     const width = (P.gUseAspect ? bh * pc.aspect : P.gWidth) * b.w * P.gWidthScale * Math.sqrt(wsc) * (pc.width ?? 1);
     const s = V().crossVectors(UP, b.f).normalize();
+    // Horizontal cards should show their front faces when viewed from above.
+    if (ground || (P.style === 'cards' && (P.gEven || P.gLeanVar < 1) && b.lean * bl > Math.PI / 4)) s.negate();
     const solid = solidStyle();
     const solidTex = solid && !!P.tSolidTex;
     const useCutoutQuad = solidTex && state.grassCustom;
@@ -14873,8 +14927,13 @@ export const SECTIONS: SectionDef[] = [
       BO('gUseAspect', 'Width from image'),
       SL('gWidth', 'Blade width', 0.005, 0.5, 0.005),
       SL('gWidthScale', 'Width scale', 0.2, 3, 0.05),
-      SL('gLean', 'Lean °', 0, 80, 1),
-      SL('gBend', 'Bend °', 0, 120, 1),
+      BO('gEven', 'Even around the centre', { show: () => P.style === 'cards' }),
+      BO('gGround', 'Lying on the ground', { show: () => P.style === 'cards' }),
+      SL('gGroundTilt', 'Ground tilt °', 0, 15, 0.5, { show: () => P.style === 'cards' && P.gGround }),
+      SL('gGroundLift', 'Ground lift (m)', 0, 0.1, 0.001, { show: () => P.style === 'cards' && P.gGround }),
+      SL('gLean', 'Lean °', 0, 90, 1, { show: () => P.style !== 'cards' || !P.gGround }),
+      SL('gLeanVar', 'Lean variation', 0, 1, 0.01, { show: () => P.style === 'cards' && !P.gGround }),
+      SL('gBend', 'Bend °', 0, 120, 1, { show: () => P.style !== 'cards' || !P.gGround }),
       SL('gSegs', 'Segments', 1, 10, 1),
       SL('gNormalUp', 'Normals point up', 0, 1, 0.01),
       SL('gBaseAO', 'Base darkening', 0, 1, 0.01),
