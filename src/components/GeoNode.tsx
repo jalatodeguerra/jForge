@@ -14,7 +14,7 @@ import {
   type Vec3,
 } from '../engine/geo';
 import { exportFromNode, kitList, kitsFor, lib, rememberKit } from '../engine/forgeEngine';
-import { kitNodeKind, nodeSetting } from '../engine/geo/kitNodes';
+import { nodeKitUse, nodeSetting } from '../engine/geo/kitNodes';
 import { useForgeStore } from '../store/useForgeStore';
 import { TexAssetSelect, TexCurveWidget, TexGradientWidget } from './TexWidgets';
 
@@ -110,11 +110,11 @@ const GeoGroupSelect: React.FC<{
 /** The kit choice on a node's card, once there is a kit to choose (or one it asks for). */
 const NodeKitRow: React.FC<{ data: GeoFlowNodeData; onPick: (id: string) => void }> = ({ data, onPick }) => {
   useForgeStore((s) => s.version);
-  const kind = kitNodeKind(data);
-  if (!kind) return null;
+  const use = nodeKitUse(data);
+  if (!use) return null;
   const id = String(nodeSetting(data, 'kit') || '');
   if (!id && !kitList().length) return null;
-  const kits = kitsFor(kind);
+  const kits = kitsFor(use);
   return (
     <div className="geo-node-kit">
       <div className="tex-node-param-row">

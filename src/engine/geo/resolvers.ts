@@ -156,9 +156,15 @@ export interface GeoGrassBuildOpts {
   lean?: number;
   bend?: number;
   classic?: GeoClassicBase;
+  season?: ForgeParams['tSeason'];
 }
 
 export interface GeoBushBuildOpts {
+  /** Kit settings set on the node (see kitNodes.ts) */
+  kitParams?: Partial<ForgeParams>;
+  season?: ForgeParams['tSeason'];
+  /** Factor on the preset's size */
+  scale?: number;
   preset?: string;
   style?: 'cards' | 'lowpoly' | 'stylized';
   seed?: number;

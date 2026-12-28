@@ -45,6 +45,7 @@ import {
   isSceneAsset,
   isTextureAsset,
   kitList,
+  kitNotice,
   lib,
   loadAsset,
   makeZip,
@@ -135,7 +136,14 @@ function assetSummary() {
     draft: !!rec?.draft,
     saveState: getSaveState(),
     stats: getStatsSnapshot(),
+    // Set when the asset asks for a kit it cannot be built from
+    ...kitProblem(),
   };
+}
+
+function kitProblem() {
+  const msg = kitNotice();
+  return msg ? { kitNotice: msg } : {};
 }
 
 function ensureStudioScreen() {
@@ -510,6 +518,7 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
       if (includeGeoGraph) {
         out.geoGraph = P.geoGraph || null;
       }
+      Object.assign(out, kitProblem());
       return out;
     }
 

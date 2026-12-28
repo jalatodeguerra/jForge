@@ -109,10 +109,13 @@ node agent/bin/jforge-cli.mjs --mode headless --data-dir ./.jforge-agent create 
 node agent/bin/jforge-cli.mjs --mode headless --data-dir ./.jforge-agent set --params '{"kit":"MyOrchard","kitFruit":0.5}'
 ```
 
-- `kit load` takes `--name` and `--roles '{"SM_Thing":"fruit"}'` (roles: `clump`, `fruit`, `blossom`, `grass`, `flower`, `trunk`, `rock`, `moss`, `none`).
+- `kit load` takes `--name` and `--roles '{"SM_Thing":"fruit"}'` (roles: `clump`, `fruit`, `blossom`, `grass`, `flower`, `trunk`, `rock`, `moss`, `frond`, `bunch`, `conifer`, `fern`, `vine`, `pad`, `waterflower`, `reed`, `mushroom`, `none`).
 - `params.kit` accepts the kit's name or id; `""` builds without a kit.
-- In a node graph, `tree_skeleton`, `jforge_grass` and `rock_shape` nodes take a `kit` param (the kit's id, `""` for none) and the `kit…` settings (`kitFruit`, `kitTufts`, …) as params of the same names. Setting `preset` this way does not pick a kit: set `kit` too.
+- In a node graph, `tree_skeleton`, `jforge_bush`, `jforge_grass` and `rock_shape` nodes take a `kit` param (the kit's id, `""` for none) and the `kit…` settings (`kitFruit`, `kitTufts`, …) as params of the same names. Setting `preset` this way does not pick a kit: set `kit` too.
 - The `Apricot` tree, `Orchard grass` and `River …` rock presets pick the last used kit that has the pieces they need, or the only one. Plants and rocks remember theirs separately.
+- Bushes (`Shrub`, `Boxwood hedge`), palms (`Palm`), conifers (`Spruce / Fir`) and patches (`Fern patch`, `Reed bed`, `Lily pads`, `Mushroom group`, `Hanging vines`) take a kit too: `create --mode grass --preset "Lily pads" --params '{"kit":"MyGarden"}'`. Their settings are `kitDensity`, `kitHedge`, `kitLength`, `kitBushFlower`, and for vines `kitWidth`, `kitHeight`, `kitDrop`.
+- `tSeason` (`spring`, `blossom`, `autumn`, `winter`) recolours the leaves of any kit plant; `kitHue` (degrees), `kitSat`, `kitLight` and `kitVary` change the leaf colour by hand.
+- When the kit lacks the piece the asset needs, the answer of `jforge_create_asset`, `jforge_set_params` and `jforge_get_state` has a `kitNotice` saying so.
 - [River rocks](../README.md#river-rocks) without a kit: `create --mode rock --preset "River ledge" --seed 3`.
 - Keep `--data-dir` between headless commands: without it the library, and the kit in it, is gone when the command ends.
 - The desktop app's local API accepts requests up to 32 MB, so a kit file for `jforge_load_kit` there has to stay under about 23 MB.

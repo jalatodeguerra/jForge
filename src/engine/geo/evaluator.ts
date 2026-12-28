@@ -485,7 +485,24 @@ function evaluateNode(
         bend: optNum('bend'),
         classic: p.classic,
         kitParams: kitParamsOf(p),
+        season: optStr('season') as any,
         material: isConnected('material') ? resolveMaterialInput(getInput('material'), 'Grass', resolvers) : undefined,
+      });
+      return { geometry: res };
+    }
+
+    case 'jforge_bush': {
+      if (!resolvers) return { geometry: emptyGeoSet() };
+      const res = resolvers.buildBush({
+        preset: p.preset,
+        style: p.style,
+        seed: intIn('seed', 1) + globalSeed,
+        lod,
+        scale: Number(p.scale) || 1,
+        season: p.season || undefined,
+        classic: p.classic,
+        kitParams: kitParamsOf(p),
+        material: isConnected('material') ? resolveMaterialInput(getInput('material'), 'Leaf', resolvers) : undefined,
       });
       return { geometry: res };
     }

@@ -184,6 +184,10 @@ function tuft(n, h) {
 
 /** The fixture kit: names like the real kit, including the ones that must not be picked up. */
 export function makeKitGlb() {
+  return writeGlb(fixturePieces());
+}
+
+function fixturePieces() {
   const trunk = new Shape();
   for (let i = 0; i < 6; i++) {
     const p = (j, y, r) => [Math.cos((j / 6) * Math.PI * 2) * r, y, -Math.sin((j / 6) * Math.PI * 2) * r];
@@ -221,7 +225,7 @@ export function makeKitGlb() {
     { name: 'SM_OrangeFlower', shape: tuft(6, 0.5).ball([0, 0.52, 0], [0.09, 0.03, 0.09], 7, 3, 'orange'), scale: [0.5, 0.5, 0.5] },
     { name: 'SM_ApricotTree_Full_A', shape: clump(1, 1, 8, 6) },
   ];
-  return writeGlb(list.map((p, i) => ({ ...p, at: at(i) })));
+  return list.map((p, i) => ({ ...p, at: at(i) }));
 }
 
 /** A creek kit of simple shapes: rocks and moss, plus the water and bank pieces that must not be picked up. */
@@ -246,4 +250,122 @@ export function makeRiverKitGlb() {
     { name: 'SM_Waterlily_Flower', shape: tuft(5, 0.1) },
   ];
   return writeGlb(list.map((p, i) => ({ ...p, at: [i * 3 - 20, 0, 0] })));
+}
+
+/** A flat leaf: two triangles from `from` to `to`, `half` wide across `side`. */
+function leaf(s, from, to, side, half, swatch) {
+  const mid = [0, 1, 2].map((i) => from[i] + (to[i] - from[i]) * 0.45);
+  const l = mid.map((v, i) => v + side[i] * half);
+  const r = mid.map((v, i) => v - side[i] * half);
+  return s.tri(from, r, to, swatch).tri(from, to, l, swatch);
+}
+
+/** A frond along +X: a flat stem with leaflets on both sides, arching a little. */
+function frond(length, pairs, wide) {
+  const s = new Shape();
+  const at = (t) => [t * length, Math.sin(t * Math.PI) * length * 0.12, 0];
+  for (let i = 0; i < pairs; i++) {
+    const t = 0.08 + (i / pairs) * 0.86;
+    const w = wide * (1 - 0.55 * t);
+    for (const k of [-1, 1]) {
+      const tip = [at(t)[0] + w * 0.9, at(t)[1] - w * 0.12, k * w];
+      leaf(s, at(t), tip, [0.7, 0, -0.7 * k], w * 0.2, i % 2 ? 'light' : 'dark');
+    }
+  }
+  return leaf(s, at(0.86), at(1.08), [0, 0, 1], wide * 0.16, 'light');
+}
+
+/** A hanging strand: leaves down -Y from its origin. */
+function strand(length) {
+  const s = new Shape();
+  for (let i = 0; i < 12; i++) {
+    const y = -(i / 12) * length;
+    const a = i * 2.4;
+    const out = [Math.cos(a), 0, Math.sin(a)];
+    leaf(s, [0, y, 0], [out[0] * 0.09, y - 0.09, out[2] * 0.09], [-out[2], 0, out[0]], 0.035, i % 3 ? 'light' : 'dark');
+    leaf(s, [0, y, 0], [0, y - length / 12, 0], [1, 0, 0], 0.006, 'dark');
+  }
+  return s;
+}
+
+/** A round floating leaf with a notch, around its origin. */
+function lilyPad(r) {
+  const s = new Shape();
+  const n = 11;
+  for (let i = 0; i < n - 1; i++) {
+    const p = (j) => [Math.cos((j / n) * Math.PI * 2) * r, 0.012, -Math.sin((j / n) * Math.PI * 2) * r];
+    s.tri([0, 0.004, 0], p(i), p(i + 1), i % 3 ? 'light' : 'dark');
+  }
+  return s;
+}
+
+/** A skirt of boughs round its origin: one tier of a conifer. */
+function tier(r, h) {
+  const s = new Shape();
+  const n = 9;
+  for (let i = 0; i < n; i++) {
+    const p = (j, k, y) => [Math.cos((j / n) * Math.PI * 2) * k, y, -Math.sin((j / n) * Math.PI * 2) * k];
+    s.tri(p(i - 0.55, r * 0.8, 0.02), p(i, r, -0.04), [0, h, 0], 'dark').tri(p(i, r, -0.04), p(i + 0.55, r * 0.8, 0.02), [0, h, 0], 'light');
+  }
+  return s;
+}
+
+function reed(h) {
+  const s = new Shape();
+  for (let i = 0; i < 3; i++) {
+    const a = i * 2.1;
+    leaf(s, [0, 0, 0], [Math.cos(a) * h * 0.2, h * 0.75, Math.sin(a) * h * 0.2], [-Math.sin(a), 0, Math.cos(a)], 0.025, i % 2 ? 'light' : 'dark');
+  }
+  leaf(s, [0, 0, 0], [0.01, h, 0], [1, 0, 0], 0.008, 'light');
+  return s.ball([0.01, h, 0], [0.025, 0.09, 0.025], 6, 4, 'bark');
+}
+
+const mushroom = (r, h) =>
+  new Shape().ball([0, h * 0.5, 0], [r * 0.3, h * 0.55, r * 0.3], 6, 4, 'white').ball([0, h, 0], [r, r * 0.55, r], 9, 5, (y) => (y > -0.2 ? 'orange' : 'white'));
+
+/** The fixture kit plus a piece of every other plant role. */
+export function makeGardenKitPieces() {
+  const bunch = new Shape();
+  for (let i = 0; i < 9; i++) {
+    const a = i * 2.4;
+    bunch.ball([Math.cos(a) * 0.07, -0.12 - i * 0.025, Math.sin(a) * 0.07], [0.05, 0.06, 0.05], 5, 3, i % 2 ? 'orange' : 'peach');
+  }
+  const water = new Shape();
+  for (let ring = 0; ring < 2; ring++) {
+    for (let i = 0; i < 6; i++) {
+      const a = ((i + ring / 2) / 6) * Math.PI * 2;
+      const r = 0.12 - ring * 0.04;
+      leaf(water, [0, 0.02, 0], [Math.cos(a) * r, 0.05 + ring * 0.05, Math.sin(a) * r], [-Math.sin(a), 0, Math.cos(a)], 0.035, 'white');
+    }
+  }
+  water.ball([0, 0.05, 0], [0.03, 0.025, 0.03], 5, 3, 'yellow');
+  return [
+    { name: 'SM_PalmFrond_A', shape: frond(1.6, 11, 0.36) },
+    { name: 'SM_PalmFrond_B', shape: frond(1.4, 10, 0.32) },
+    { name: 'SM_Date_Bunch', shape: bunch },
+    { name: 'SM_Pine_Branch_A', shape: frond(0.9, 8, 0.22) },
+    { name: 'SM_Fern_Frond_A', shape: frond(0.55, 9, 0.13) },
+    { name: 'SM_Ivy_Strand_A', shape: strand(0.8) },
+    { name: 'SM_Wisteria_Vine', shape: strand(1.1) },
+    { name: 'SM_LilyPad_A', shape: lilyPad(0.22) },
+    { name: 'SM_LilyPad_B', shape: lilyPad(0.16) },
+    { name: 'SM_Lotus_Flower', shape: water },
+    { name: 'SM_Cattail_A', shape: reed(1.1) },
+    { name: 'SM_Reed_Stalk_B', shape: reed(0.9) },
+    { name: 'SM_Mushroom_A', shape: mushroom(0.09, 0.14) },
+    { name: 'SM_Toadstool_B', shape: mushroom(0.07, 0.1) },
+  ];
+}
+
+export function makeGardenKitGlb() {
+  const own = makeGardenKitPieces().map((p, i) => ({ ...p, at: [i * 2 - 14, 0, 6] }));
+  return writeGlb([...fixturePieces(), ...own]);
+}
+
+/** A conifer kit of tiers (no branches): the other way conifer pieces are modelled. */
+export function makeTierKitGlb() {
+  return writeGlb([
+    { name: 'SM_Spruce_Tier_A', shape: tier(1, 0.7), at: [0, 0, 0] },
+    { name: 'SM_Spruce_Tier_B', shape: tier(0.9, 0.65), at: [3, 0, 0] },
+  ]);
 }

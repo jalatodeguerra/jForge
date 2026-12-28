@@ -11,7 +11,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { FacetPaint, RockPainter } from './riverRock';
 
-export type KitRole = 'clump' | 'fruit' | 'blossom' | 'grass' | 'flower' | 'trunk' | 'rock' | 'moss' | 'none';
+export type KitRole =
+  | 'clump' | 'fruit' | 'blossom' | 'grass' | 'flower' | 'trunk' | 'rock' | 'moss' | 'none'
+  | 'frond' | 'bunch' | 'conifer' | 'fern' | 'vine' | 'pad' | 'waterflower' | 'reed' | 'mushroom';
 
 export const KIT_ROLES: Record<string, KitRole> = {
   'Leaf clump': 'clump',
@@ -22,6 +24,15 @@ export const KIT_ROLES: Record<string, KitRole> = {
   'Trunk (colour)': 'trunk',
   'Rock (colour)': 'rock',
   'Moss (colour)': 'moss',
+  'Palm frond': 'frond',
+  'Palm fruit bunch': 'bunch',
+  'Conifer branch or tier': 'conifer',
+  'Fern frond or plant': 'fern',
+  'Hanging strand': 'vine',
+  'Floating leaf': 'pad',
+  'Water flower': 'waterflower',
+  'Reed or seed head': 'reed',
+  Mushroom: 'mushroom',
   'Not used': 'none',
 };
 
@@ -37,7 +48,18 @@ export interface KitRecord {
   data: ArrayBuffer;
   roles: Record<string, KitRole>;
   created: number;
+  /** Version of the name guessing this record was loaded with (none: before the plant roles, kept as it was) */
+  v?: number;
 }
+export const ROLE_VERSION = 2;
+
+/** Roles whose pieces are leaves: seasons and the Leaf colour settings change them. */
+export const LEAF_ROLES: ReadonlySet<KitRole> = new Set<KitRole>(['clump', 'vine', 'grass', 'fern', 'conifer', 'pad', 'reed', 'frond']);
+/**
+ * Which season colour each corner of an emitted leaf mesh takes (see kitColour). Kept beside the
+ * geometry, not in its userData, which would be written into every exported GLB.
+ */
+export const leafShade = new WeakMap<THREE.BufferGeometry, Float32Array>();
 
 /** One top-level object of the kit, meshes merged, with its origin at (0,0,0). */
 export interface KitPiece {
@@ -93,14 +115,51 @@ export function kitIdOf(data: ArrayBuffer) {
 
 /* ------------------------------------------------------------ roles */
 
-/** Guesses what a piece is from its name. Anything unrecognised is 'none'. */
-export function guessRole(name: string): KitRole {
-  const words = name
+/** The words of a piece name ("SM_PalmFrond_A" gives sm, palm, frond, a). */
+const wordsOf = (name: string) =>
+  name
     .replace(/([a-z])([A-Z])/g, '$1 $2')
     .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
     .toLowerCase()
     .split(/[^a-z]+/)
     .filter(Boolean);
+
+/**
+ * Guesses what a piece is from its name. Anything unrecognised is 'none'. A kit that was loaded before
+ * the plant roles existed (`legacy`) keeps every role it had then; only pieces it left unused get a
+ * new one, so saved assets look the same.
+ */
+export function guessRole(name: string, legacy = false): KitRole {
+  const old = guessBasic(name);
+  if (legacy && old !== 'none') return old;
+  return guessPlant(name) ?? old;
+}
+
+/** The roles of palms, conifers, ferns, vines, water plants, reeds and mushrooms, or null. */
+function guessPlant(name: string): KitRole | null {
+  const words = wordsOf(name);
+  const is = (...keys: string[]) => words.some((w) => keys.some((k) => w === k || w === k + 's' || w === k + 'es'));
+  const has = (...keys: string[]) => words.some((w) => keys.some((k) => w === k || w === k + 's' || w === k + 'es' || w.endsWith(k) || w.endsWith(k + 's')));
+  if (is('ucx', 'collision', 'full', 'half', 'halve', 'halved', 'slice')) return null;
+  if (has('trunk') || is('bark', 'stump')) return null;
+  const rock = has('rock', 'boulder', 'pebble', 'stone', 'cliff') || is('ledge');
+  if (rock) return null;
+  if (has('mushroom', 'toadstool', 'fungus') || is('fungi', 'shroom')) return 'mushroom';
+  if (has('lilypad') || (is('pad') && !is('grass')) || (is('lily', 'lotus') && is('leaf', 'leaves'))) return 'pad';
+  if (has('waterlily', 'lotus') || (is('water') && (has('lily', 'flower', 'blossom') || is('lilies')))) return 'waterflower';
+  if (has('grass', 'tuft')) return null;
+  if (has('cattail', 'bulrush', 'seedhead') || is('reed', 'wheat') || (is('seed') && is('head'))) return 'reed';
+  if (is('stalk', 'stem', 'sprig')) return null;
+  if (has('fern') || is('bracken')) return 'fern';
+  if (has('frond') || (is('palm') && is('leaf', 'leaves'))) return 'frond';
+  if (has('bunch') && (has('palm', 'coconut', 'date', 'banana', 'fruit') || is('dates'))) return 'bunch';
+  if (has('conifer') || is('bough') || (has('spruce', 'pine', 'fir', 'cedar') && is('branch', 'tier', 'skirt', 'layer', 'whorl'))) return 'conifer';
+  if (has('grapevine') || is('vine', 'ivy', 'wisteria', 'liana', 'creeper', 'strand')) return 'vine';
+  return null;
+}
+
+function guessBasic(name: string): KitRole {
+  const words = wordsOf(name);
   // A word, its plural, or a compound that ends in it ("sunflower", "leafclumps")
   const has = (...keys: string[]) => words.some((w) => keys.some((k) => w === k || w === k + 's' || w === k + 'es' || w.endsWith(k) || w.endsWith(k + 's')));
   const is = (...keys: string[]) => words.some((w) => keys.some((k) => w === k || w === k + 's' || w === k + 'es'));
@@ -162,12 +221,12 @@ export async function parseKit(record: KitRecord): Promise<PlantKit> {
     const textures = (roles: KitRole[]) => {
       const out = new Set<string>();
       for (const f of found) {
-        if (!roles.includes(guessRole(f.name))) continue;
+        if (!roles.includes(guessRole(f.name, !record.v))) continue;
         for (const o of f.meshes) out.add(((Array.isArray(o.material) ? o.material[0] : o.material) as THREE.MeshStandardMaterial).map?.source.uuid || '');
       }
       return out;
     };
-    const plants = textures(['clump', 'fruit', 'blossom', 'grass', 'flower', 'trunk']);
+    const plants = textures(['clump', 'fruit', 'blossom', 'grass', 'flower', 'trunk', 'frond', 'bunch', 'conifer', 'fern', 'vine', 'pad', 'waterflower', 'reed', 'mushroom']);
     const rocks = textures(['rock', 'moss']);
     if ([...plants].some((id) => id && id !== atlas.source.uuid)) warnings.push('The kit has more than one texture; only the main atlas is used.');
     if ([...rocks].filter(Boolean).length > 1) warnings.push('The rock and moss pieces use more than one texture; only the one covering most of them is used.');
@@ -240,7 +299,7 @@ export async function parseKit(record: KitRecord): Promise<PlantKit> {
     else mid.copy(min).add(max).multiplyScalar(0.5);
     return {
       name,
-      guess: guessRole(name),
+      guess: guessRole(name, !record.v),
       pos,
       nor: Float32Array.from(N),
       uv: Float32Array.from(U),
@@ -293,7 +352,7 @@ export function disposeKit(kit: PlantKit | undefined) {
 /* ------------------------------------------------------------ helpers */
 
 /** mulberry32, the same generator the engine uses, so builds repeat by seed. */
-function rand(seed: number) {
+export function rand(seed: number) {
   let a = seed >>> 0;
   const next = () => {
     a |= 0;
@@ -304,22 +363,24 @@ function rand(seed: number) {
   };
   return { next, sym: () => next() * 2 - 1, range: (lo: number, hi: number) => lo + (hi - lo) * next() };
 }
-type Rand = ReturnType<typeof rand>;
-const seedOf = (seed: number, k: number) => (Math.imul((seed | 0) + 0x9e37, 2654435761) ^ Math.imul(k + 1, 40503)) >>> 0;
+export type Rand = ReturnType<typeof rand>;
+export const seedOf = (seed: number, k: number) => (Math.imul((seed | 0) + 0x9e37, 2654435761) ^ Math.imul(k + 1, 40503)) >>> 0;
 
 const UP = new THREE.Vector3(0, 1, 0);
 
-interface Inst {
+export interface Inst {
   piece: KitPiece;
   m: THREE.Matrix4;
   tint: [number, number, number];
   scale: number;
   /** Per triangle of the piece: 1 when the back of that sheet can never be seen, so it is left out */
   hidden?: Uint8Array;
+  /** 0..1, which of the season's colours a leaf piece takes (else by its order) */
+  shade?: number;
 }
 
 /** A small darkening and hue shift per placed piece; 0 keeps the atlas colours exactly. */
-function tintOf(r: Rand, amount: number): [number, number, number] {
+export function tintOf(r: Rand, amount: number): [number, number, number] {
   const k = 1 - amount * 0.18 * r.next();
   const warm = r.sym();
   return [k * (1 - amount * 0.12 * Math.max(0, -warm)), k * (1 - amount * 0.03 * r.next()), k * (1 - amount * 0.22 * Math.abs(warm))];
@@ -378,8 +439,9 @@ function sheetOf(p: KitPiece, role: KitRole): Sheet {
     per.set(role, p);
     return p;
   }
-  const radial = role === 'grass' || role === 'flower' || role === 'blossom' ? 0 : 0.7;
-  const blend = role === 'grass' || role === 'blossom' ? 0 : 0.45;
+  const flat: KitRole[] = ['grass', 'flower', 'blossom', 'reed', 'waterflower', 'pad'];
+  const radial = flat.includes(role) ? 0 : role === 'fern' || role === 'frond' ? 0.3 : 0.7;
+  const blend = role === 'grass' || role === 'blossom' || role === 'reed' ? 0 : 0.45;
   const centre = p.min.clone().add(p.max).multiplyScalar(0.5);
   const P: number[] = [];
   const N: number[] = [];
@@ -431,7 +493,7 @@ function sheetOf(p: KitPiece, role: KitRole): Sheet {
 }
 
 /** All instances of one kind merged into one mesh. */
-function emit(kit: PlantKit, role: KitRole, placed: Inst[], name: string): THREE.Mesh | null {
+export function emit(kit: PlantKit, role: KitRole, placed: Inst[], name: string): THREE.Mesh | null {
   const list = placed.map((i) => {
     const piece: Sheet = kit.twoSided ? sheetOf(i.piece, role) : i.piece;
     // The triangles to draw and the corners they use: unseen backs are left out, corners and all
@@ -465,11 +527,14 @@ function emit(kit: PlantKit, role: KitRole, placed: Inst[], name: string): THREE
   const U = new Float32Array(nv * 2);
   const C = new Float32Array(nv * 3);
   const I = new Uint32Array(ni);
+  // Which season colour each corner takes (leaf pieces only; see kitColour)
+  const S = LEAF_ROLES.has(role) ? new Float32Array(nv) : null;
   const v = new THREE.Vector3();
   const nm = new THREE.Matrix3();
   let vo = 0;
   let io = 0;
-  for (const { piece, m, tint, idx, used } of list) {
+  let count = 0;
+  for (const { piece, m, tint, idx, used, shade } of list) {
     nm.getNormalMatrix(m);
     const n = used ? used.length : piece.pos.length / 3;
     for (let i = 0; i < n; i++) {
@@ -481,6 +546,8 @@ function emit(kit: PlantKit, role: KitRole, placed: Inst[], name: string): THREE
       for (let k = 0; k < 3; k++) C[(vo + i) * 3 + k] = piece.col[from * 3 + k] * tint[k];
     }
     for (let i = 0; i < idx.length; i++) I[io + i] = vo + idx[i];
+    // Golden ratio steps: even a few pieces get a spread of the colours
+    S?.fill(shade ?? (count++ * 0.618034 + 0.13) % 1, vo, vo + n);
     vo += n;
     io += idx.length;
   }
@@ -490,6 +557,7 @@ function emit(kit: PlantKit, role: KitRole, placed: Inst[], name: string): THREE
   g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
   g.setAttribute('color', new THREE.BufferAttribute(C, 3));
   g.setIndex(new THREE.BufferAttribute(I, 1));
+  if (S) leafShade.set(g, S);
   g.computeBoundingBox();
   g.computeBoundingSphere();
   const mesh = new THREE.Mesh(g, kit.material);
@@ -566,7 +634,7 @@ function unseenBacks(p: KitPiece, share: number): Uint8Array {
 
 /** The same, worked out once for each piece and share. */
 const unseenCache = new WeakMap<KitPiece, Map<number, Uint8Array>>();
-function unseenOf(p: KitPiece, share: number): Uint8Array {
+export function unseenOf(p: KitPiece, share: number): Uint8Array {
   let per = unseenCache.get(p);
   if (!per) unseenCache.set(p, (per = new Map()));
   let hit = per.get(share);
@@ -579,7 +647,7 @@ function unseenOf(p: KitPiece, share: number): Uint8Array {
  * little larger so the crown stays as full. The stalks inside go; other closed parts stay.
  */
 const thinCache = new WeakMap<KitPiece, KitPiece>();
-function thinOf(p: KitPiece): KitPiece {
+export function thinOf(p: KitPiece): KitPiece {
   let hit = thinCache.get(p);
   if (hit) return hit;
   const open = openTris(p);
@@ -662,7 +730,7 @@ function thinOf(p: KitPiece): KitPiece {
 
 /* ------------------------------------------------------------ colours from the atlas */
 
-interface Face {
+export interface Face {
   x: number;
   y: number;
   z: number;
@@ -677,7 +745,7 @@ interface Face {
 
 /** The atlas's texels as [r, g, b, a], or null when the image cannot be read. */
 const texelCache = new WeakMap<THREE.Texture, ((u: number, v: number) => number[]) | null>();
-function texelsOf(tex: THREE.Texture) {
+export function texelsOf(tex: THREE.Texture) {
   let f = texelCache.get(tex);
   if (f !== undefined) return f;
   f = null;
@@ -702,7 +770,7 @@ function texelsOf(tex: THREE.Texture) {
 }
 
 /** Faces of a piece, each with a point of its texture, its height, facing and size. */
-function facesOf(kit: PlantKit, p: KitPiece): Face[] {
+export function facesOf(kit: PlantKit, p: KitPiece): Face[] {
   const tri = new THREE.Triangle();
   const n = new THREE.Vector3();
   const c = new THREE.Vector3();
@@ -726,7 +794,7 @@ function facesOf(kit: PlantKit, p: KitPiece): Face[] {
 }
 
 /** How light an atlas texel is, 0..1 (1 when the image cannot be read). */
-function lumOf(f: Face, texel: ((u: number, v: number) => number[]) | null) {
+export function lumOf(f: Face, texel: ((u: number, v: number) => number[]) | null) {
   const c = texel ? texel(f.u, f.v) : [255, 255, 255];
   return (0.3 * c[0] * f.col[0] + 0.55 * c[1] * f.col[1] + 0.15 * c[2] * f.col[2]) / 255;
 }
@@ -979,7 +1047,7 @@ export function rockSkin(kit: PlantKit): RockSkin | null {
 
 /** A cheap stand-in for a clump: a faceted ball of its size, coloured from its outermost leaves. */
 const proxyCache = new WeakMap<KitPiece, KitPiece>();
-function proxyOf(kit: PlantKit, p: KitPiece): KitPiece {
+export function proxyOf(kit: PlantKit, p: KitPiece): KitPiece {
   let hit = proxyCache.get(p);
   if (hit) return hit;
   const detail = p.tris >= 200 ? 1 : 0;
@@ -1033,7 +1101,7 @@ function proxyOf(kit: PlantKit, p: KitPiece): KitPiece {
 
 /** An 8 triangle ball with the colour of a fruit, for the far level of detail. */
 const pipCache = new WeakMap<KitPiece, KitPiece>();
-function pipOf(kit: PlantKit, p: KitPiece): KitPiece {
+export function pipOf(kit: PlantKit, p: KitPiece): KitPiece {
   let hit = pipCache.get(p);
   if (hit) return hit;
   const oct = new THREE.OctahedronGeometry(1, 0);
@@ -1066,7 +1134,7 @@ function pipOf(kit: PlantKit, p: KitPiece): KitPiece {
 /* ------------------------------------------------------------ surfaces of the placed clumps */
 
 /** One placed clump as world space triangles, for hanging fruit and laying blossoms on it. */
-interface Body {
+export interface Body {
   tri: Float32Array;
   /** Running total of triangle areas, to pick points evenly */
   cum: Float32Array;
@@ -1075,7 +1143,7 @@ interface Body {
   centre: THREE.Vector3;
 }
 
-function bodyOf(it: Inst): Body {
+export function bodyOf(it: Inst): Body {
   const { piece: p, m } = it;
   const tri = new Float32Array(p.idx.length * 3);
   const cum = new Float32Array(p.idx.length / 3);
@@ -1100,7 +1168,7 @@ const _tri = new THREE.Triangle();
 const _hit = new THREE.Vector3();
 
 /** Is anything of the clumps along this ray? */
-function blocked(bodies: Body[], o: THREE.Vector3, d: THREE.Vector3, far = Infinity): boolean {
+export function blocked(bodies: Body[], o: THREE.Vector3, d: THREE.Vector3, far = Infinity): boolean {
   _ray.set(o, d);
   for (const b of bodies) {
     if (!_ray.intersectsSphere(b.sphere) || b.sphere.center.distanceTo(o) - b.sphere.radius > far) continue;
@@ -1134,7 +1202,7 @@ function firstHit(bodies: Body[], o: THREE.Vector3, d: THREE.Vector3): THREE.Vec
 }
 
 /** Is any leaf within r of p? */
-function crowded(bodies: Body[], p: THREE.Vector3, r: number): boolean {
+export function crowded(bodies: Body[], p: THREE.Vector3, r: number): boolean {
   for (const b of bodies) {
     if (b.sphere.center.distanceTo(p) > b.sphere.radius + r) continue;
     for (let i = 0; i < b.tri.length; i += 9) {
@@ -1148,7 +1216,7 @@ function crowded(bodies: Body[], p: THREE.Vector3, r: number): boolean {
 }
 
 /** A random point of a clump's surface and the normal of the face it is on. */
-function sample(b: Body, r: Rand, p: THREE.Vector3, n: THREE.Vector3) {
+export function sample(b: Body, r: Rand, p: THREE.Vector3, n: THREE.Vector3) {
   const at = r.next() * b.cum[b.cum.length - 1];
   let lo = 0;
   let hi = b.cum.length - 1;
@@ -1197,9 +1265,9 @@ export interface KitTreeOptions {
   tint: number;
 }
 
-const halfWidth = (p: KitPiece) => Math.max(p.max.x - p.min.x, p.max.z - p.min.z) / 2;
+export const halfWidth = (p: KitPiece) => Math.max(p.max.x - p.min.x, p.max.z - p.min.z) / 2;
 
-const meanHalf = (clumps: KitPiece[]) => clumps.reduce((t, p) => t + halfWidth(p), 0) / Math.max(1, clumps.length);
+export const meanHalf = (clumps: KitPiece[]) => clumps.reduce((t, p) => t + halfWidth(p), 0) / Math.max(1, clumps.length);
 
 /** Half width of an average leaf clump, as modelled. */
 export const clumpHalfWidth = (kit: PlantKit) => meanHalf(piecesOf(kit, 'clump'));
@@ -1281,7 +1349,7 @@ function roundRobin(n: number, count: number, r: Rand, tries: number, attempt: (
   }
 }
 
-interface Hung extends Inst {
+export interface Hung extends Inst {
   centre: THREE.Vector3;
   r: number;
 }
@@ -1340,7 +1408,7 @@ function placeFruit(kit: PlantKit, bodies: Body[], o: KitTreeOptions, k: number,
 const FRONT = new THREE.Vector3(0, 0, 1);
 
 /** Blossoms lying on the upward and outward faces of the clumps, in tight groups of two or three. */
-function placeBlossoms(kit: PlantKit, bodies: Body[], o: KitTreeOptions, k: number, axis: THREE.Vector3): Hung[][] {
+export function placeBlossoms(kit: PlantKit, bodies: Body[], o: KitTreeOptions, k: number, axis: THREE.Vector3): Hung[][] {
   const pieces = piecesOf(kit, 'blossom');
   const groups: Hung[][] = [];
   const count = Math.round(o.blossom * 3 * bodies.length);
@@ -1465,9 +1533,15 @@ export interface KitGrassOptions {
   tint: number;
 }
 
+/** What a grass patch is made of: the grass tufts, else any ferns and reeds. */
+export const grassPieces = (kit: PlantKit) => {
+  const tufts = piecesOf(kit, 'grass');
+  return tufts.length ? tufts : [...piecesOf(kit, 'fern'), ...piecesOf(kit, 'reed')];
+};
+
 /** A patch of kit tufts, spaced so they do not pile up, with some spots given to flowers. */
 export function buildKitGrass(kit: PlantKit, o: KitGrassOptions): THREE.Mesh[] {
-  const tufts = piecesOf(kit, 'grass');
+  const tufts = grassPieces(kit);
   const flowers = piecesOf(kit, 'flower');
   if (!tufts.length) return [];
   const r = rand(seedOf(o.seed, 53));
