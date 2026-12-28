@@ -306,7 +306,7 @@ export const TOOLS = [
   {
     name: 'jforge_load_kit',
     description:
-      'Load a kit GLB from disk into the library (stored once; the same file gives the same kit). Its pieces (leaf clumps, fruit, blossoms, grass tufts, flowers, trunk, rocks, moss) then dress tree, grass and river rock assets: set params.kit to the kit name, or apply the tree preset "Apricot", the grass preset "Orchard grass" or a "River …" rock preset.',
+      'Load a kit GLB from disk into the library (stored once; the same file gives the same kit). Its pieces (leaf clumps, fruit, blossoms, grass tufts, flowers, trunk, rocks, moss, palm fronds and bunches, conifer branches, ferns, hanging strands, floating leaves, water flowers, reeds, mushrooms) then dress tree, bush, grass and river rock assets: set params.kit to the kit name (preset "Palm" or "Spruce / Fir", bush preset "Shrub" or "Boxwood hedge"), or apply the tree preset "Apricot", a grass preset "Orchard grass", "Fern patch", "Reed bed", "Lily pads", "Mushroom group" or "Hanging vines", or a "River …" rock preset. Kit plants follow params.tSeason and params.kitHue/kitSat/kitLight/kitVary (leaf colour). Create and set answers carry kitNotice when the asset cannot use its kit.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -314,8 +314,11 @@ export const TOOLS = [
         name: { type: 'string', description: 'Name in the library (default: the file name).' },
         roles: {
           type: 'object',
-          description: 'Optional piece name to role overrides: clump, fruit, blossom, grass, flower, trunk, rock, moss or none.',
-          additionalProperties: { type: 'string', enum: ['clump', 'fruit', 'blossom', 'grass', 'flower', 'trunk', 'rock', 'moss', 'none'] },
+          description: 'Optional piece name to role overrides: clump, fruit, blossom, grass, flower, trunk, rock, moss, frond, bunch, conifer, fern, vine, pad, waterflower, reed, mushroom or none.',
+          additionalProperties: {
+            type: 'string',
+            enum: ['clump', 'fruit', 'blossom', 'grass', 'flower', 'trunk', 'rock', 'moss', 'frond', 'bunch', 'conifer', 'fern', 'vine', 'pad', 'waterflower', 'reed', 'mushroom', 'none'],
+          },
         },
       },
       required: ['path'],
