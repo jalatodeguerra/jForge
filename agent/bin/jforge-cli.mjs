@@ -13,11 +13,14 @@ Commands:
   load (--id <id> | --name <name>)
   set [--mode <m>] [--style <s>] [--preset <p>] [--name <n>] [--seed <num>] [--params <json>] [--no-save]
   geo [--template <name>] [--file <graph.json>] [--graph <json>] [--kind asset|scene|texture] [--inputs <json>] [--node-params <json>] [--group-selection <json>] [--name <n>] [--no-save]
-  texture [--template <name>] [--name <n>] [--file <spec.json>] [--apply-to bark|leaf|grass|rock|ground]
+  texture [--template <name>] [--name <n>] [--file <spec.json>] [--apply-to bark|leaf|grass|rock|ground] [--tile-size <m>]
   biome --key <key> [--open] [--scene-graph]
   preview [--angle 3/4|front|side|top|back] [--view-mode shaded|wireframe|overdraw|uv] [--lod <n>] [--size <px>] [--bg <hex>] [--out <path>]
   export --format glb|lod_bundle|godot_zip|skinned_glb|sprites|texture_pack|godot_material --out <path> [--group] [--collision none|trunk|limbs] [--texture-id <id>] [--texture-size <px>]
+           texture_pack also: [--name-pattern T_{name}_{map}] [--orm] [--normal-format graph|opengl|directx]
   send --target godot|blender|unity|unreal [--group] [--port <p>] [--token <t>]
+       Unreal textures: (--texture-id <id> | --textures) [--texture-size <px>] [--tile-size <m>]
+           [--graph-normal auto|opengl|directx] [--name-pattern T_{name}_{map}] [--no-height]
   kit load --file <kit.glb> [--name <n>] [--roles <json>]
   kit list
   rpc --method <name> [--params <json>] [--file <params.json>]
@@ -201,6 +204,7 @@ async function main() {
             template: flags.template ?? spec.template,
             name: flags.name ?? spec.name,
             applyTo: flags['apply-to'] ?? spec.applyTo,
+            tileSize: toNum(flags['tile-size'], '--tile-size') ?? spec.tileSize,
           })
         );
         break;
@@ -244,6 +248,9 @@ async function main() {
             collision: flags.collision,
             textureId: flags['texture-id'],
             textureSize: toNum(flags['texture-size'], '--texture-size'),
+            namePattern: flags['name-pattern'],
+            orm: flags.orm ? true : undefined,
+            normalFormat: flags['normal-format'],
           })
         );
         break;
@@ -256,6 +263,13 @@ async function main() {
             wholeGroup: flags.group === true ? true : undefined,
             port: toNum(flags.port, '--port'),
             token: flags.token,
+            textureId: flags['texture-id'],
+            textures: flags.textures ? true : undefined,
+            textureSize: toNum(flags['texture-size'], '--texture-size'),
+            tileSize: toNum(flags['tile-size'], '--tile-size'),
+            graphNormal: flags['graph-normal'],
+            namePattern: flags['name-pattern'],
+            height: flags.height === undefined ? undefined : flags.height !== false && flags.height !== 'false',
           })
         );
         break;
