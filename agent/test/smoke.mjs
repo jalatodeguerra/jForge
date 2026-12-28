@@ -4,6 +4,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
+import zlib from 'node:zlib';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { JForgeClient } from '../src/client.mjs';
@@ -552,6 +553,165 @@ async function testKitUi() {
   }
 }
 
+/** File name -> bytes of a zip (stored or deflated entries). */
+function readZip(buf) {
+  const files = {};
+  let end = buf.length - 22;
+  while (buf.readUInt32LE(end) !== 0x06054b50) end--;
+  let at = buf.readUInt32LE(end + 16);
+  for (let i = 0; i < buf.readUInt16LE(end + 10); i++) {
+    const nameLen = buf.readUInt16LE(at + 28);
+    const name = buf.toString('utf8', at + 46, at + 46 + nameLen);
+    const local = buf.readUInt32LE(at + 42);
+    const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+    const data = buf.subarray(start, start + buf.readUInt32LE(at + 20));
+    files[name] = buf.readUInt16LE(at + 10) === 8 ? zlib.inflateRawSync(data) : data;
+    at += 46 + nameLen + buf.readUInt16LE(at + 30) + buf.readUInt16LE(at + 32);
+  }
+  return files;
+}
+
+/** 8 bit RGB(A) PNG -> { size, at(x, y, channel) }; x and y wrap. */
+function readPng(buf) {
+  const size = buf.readUInt32BE(16);
+  const bpp = buf[25] === 6 ? 4 : 3;
+  const idat = [];
+  for (let at = 8; at < buf.length; at += 12 + buf.readUInt32BE(at)) {
+    if (buf.toString('latin1', at + 4, at + 8) === 'IDAT') idat.push(buf.subarray(at + 8, at + 8 + buf.readUInt32BE(at)));
+  }
+  const raw = zlib.inflateSync(Buffer.concat(idat));
+  const row = size * bpp;
+  const px = Buffer.alloc(size * row);
+  for (let y = 0; y < size; y++) {
+    for (let i = 0; i < row; i++) {
+      const a = i >= bpp ? px[y * row + i - bpp] : 0;
+      const b = y > 0 ? px[(y - 1) * row + i] : 0;
+      const c = i >= bpp && y > 0 ? px[(y - 1) * row + i - bpp] : 0;
+      const p = a + b - c;
+      const paeth = Math.abs(p - a) <= Math.abs(p - b) && Math.abs(p - a) <= Math.abs(p - c) ? a : Math.abs(p - b) <= Math.abs(p - c) ? b : c;
+      const pred = [0, a, b, (a + b) >> 1, paeth][raw[y * (row + 1)]];
+      px[y * row + i] = (raw[y * (row + 1) + 1 + i] + pred) & 255;
+    }
+  }
+  return { size, at: (x, y, c = 0) => px[(((y % size) + size) % size) * row + (((x % size) + size) % size) * bpp + c] };
+}
+
+/** Share of lines that jump across the wrap edge much more than right beside it, as a cut-off
+ *  pattern would. Lines with a joint right on the border are left out: a board edge may lie there. */
+function seamShare(img, mask) {
+  const { size } = img;
+  let bad = 0;
+  for (const flip of [false, true]) {
+    const at = (im, i, line, c) => (flip ? im.at(line, i, c) : im.at(i, line, c));
+    const step = (i, line) => Math.max(...[0, 1, 2].map((c) => Math.abs(at(img, i, line, c) - at(img, i + 1, line, c))));
+    for (let line = 0; line < size; line++) {
+      if ([-2, -1, 0, 1].some((i) => at(mask, i, line, 0) < 255)) continue;
+      if (step(size - 1, line) > 2 * Math.max(step(size - 2, line), step(0, line)) + 8) bad++;
+    }
+  }
+  return bad / (size * 2);
+}
+
+async function testPlanks() {
+  process.stdout.write('Testing the Wood Planks node...\n');
+  const client = new JForgeClient({ mode: 'headless', dataDir: path.join(tmpDir, 'planks-data') });
+  try {
+    const cat = await client.callTool('jforge_catalog', { section: 'textures' });
+    const def = cat.nodes.find((n) => n.type === 'planks');
+    assert.deepEqual(def.outputs.map((o) => o.id), ['out', 'height', 'normal', 'id', 'edge', 'mask']);
+    assert.ok(cat.templates.includes('Wood Floor') && cat.templates.includes('Wood Wall'));
+
+    const size = 512;
+    const zipPath = path.join(tmpDir, 'planks.zip');
+    const exportMaps = async (id) => {
+      await client.callTool('jforge_export', { format: 'texture_pack', textureId: id, textureSize: size, outPath: zipPath });
+      return Object.fromEntries(Object.entries(readZip(fs.readFileSync(zipPath))).filter(([n]) => n.endsWith('.png')).map(([n, b]) => [n.slice(0, -4), readPng(b)]));
+    };
+    const node = (id, nodeType, params = {}) => ({ id, type: 'textureNode', position: { x: 0, y: 0 }, data: { nodeType, params } });
+    // every output into some channel: colour, normal, height, then ID, Mask and Edge Dist in their place
+    const render = async (params) => {
+      const make = async (ports) => {
+        const edges = Object.entries(ports).map(([ch, port]) => ({ id: `e_${ch}`, source: 'p', sourceHandle: port, target: 'o', targetHandle: ch }));
+        const tex = await client.callTool('jforge_create_texture', { template: 'Blank Graph', nodes: [node('p', 'planks', params), node('o', 'output')], edges });
+        return exportMaps(tex.id);
+      };
+      const a = await make({ albedo: 'out', normal: 'normal', height: 'height', roughness: 'id', ao: 'mask' });
+      const b = await make({ albedo: 'edge' });
+      return { color: a.albedo, normal: a.normal, height: a.height, id: a.roughness, mask: a.ao, edge: b.albedo };
+    };
+
+    for (const params of [{}, { direction: 'v' }, { joints: 'none', knots: 1 }, { direction: 'v', boards: 9, segments: 4, widthVar: 1, chips: 1, knots: 1 }]) {
+      const maps = await render(params);
+      const label = JSON.stringify(params);
+      for (const [name, img] of Object.entries(maps)) assert.ok(seamShare(img, maps.mask) < 0.02, `planks ${label}: ${name} has a seam (${seamShare(img, maps.mask)})`);
+      const ids = new Set();
+      let split = 0;
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          if (maps.mask.at(x, y) !== 255) continue;
+          ids.add(maps.id.at(x, y));
+          if (maps.mask.at(x + 1, y) === 255 && maps.id.at(x + 1, y) !== maps.id.at(x, y)) split++;
+          if (maps.mask.at(x, y + 1) === 255 && maps.id.at(x, y + 1) !== maps.id.at(x, y)) split++;
+        }
+      }
+      assert.equal(split, 0, `planks ${label}: Board ID changes inside a board`);
+      assert.ok(ids.size >= 4, `planks ${label}: boards have their own IDs`);
+    }
+
+    // Joint width in pixels, from the coverage of the mask: the same on long sides and at board ends
+    for (const direction of ['u', 'v']) {
+      const { mask } = await render({ direction, chips: 0, round: 0, boards: 5, joint: 0.02 });
+      const widths = (alongX) => {
+        const found = [];
+        for (let line = 3; line < size; line += 7) {
+          let run = 0;
+          let start = -1;
+          for (let i = 0; i <= size; i++) {
+            const cover = i < size ? 1 - (alongX ? mask.at(i, line) : mask.at(line, i)) / 255 : 0;
+            if (cover > 0) {
+              if (start < 0) start = i;
+              run += cover;
+            } else if (start >= 0) {
+              // runs on the border are cut in two, and whole lines lie inside a long joint
+              if (start > 0 && i < size && run < 2 * 0.02 * size) found.push(run);
+              start = -1;
+              run = 0;
+            }
+          }
+        }
+        found.sort((a, b) => a - b);
+        return found[found.length >> 1];
+      };
+      const [long, ends] = direction === 'u' ? [widths(false), widths(true)] : [widths(true), widths(false)];
+      assert.ok(Math.abs(long - 0.02 * size) < 0.6 && Math.abs(ends - long) < 0.6, `planks ${direction}: joints ${long}px at the sides, ${ends}px at the ends`);
+    }
+
+    // DirectX flips the green channel only
+    const gl = (await render({})).normal;
+    const dx = (await render({ normalFormat: 'directx' })).normal;
+    for (let i = 0; i < size; i += 5) {
+      for (let j = 0; j < size; j += 5) {
+        assert.ok(Math.abs(gl.at(i, j, 1) + dx.at(i, j, 1) - 255) <= 1 && gl.at(i, j, 0) === dx.at(i, j, 0), 'planks: DirectX normal');
+      }
+    }
+
+    for (const template of ['Wood Floor', 'Wood Wall']) {
+      const maps = await exportMaps((await client.callTool('jforge_create_texture', { template })).id);
+      for (const ch of ['albedo', 'normal', 'roughness', 'ao', 'height']) {
+        const seen = new Set();
+        for (let i = 0; i < size; i += 3) seen.add(`${maps[ch].at(i, i)},${maps[ch].at(i, i, 1)}`);
+        assert.ok(seen.size > 1, `${template}: ${ch} is flat`);
+      }
+      const studio = await client.callTool('jforge_set_geo_graph', { template: `${template} Material` });
+      assert.equal(studio.geoEval.ok, true, `${template} Material: ${JSON.stringify(studio.geoEval.errors)}`);
+      assert.ok(studio.geoEval.nodes.some((n) => n.nodeType === 'tex_planks'));
+      for (const ch of ['albedo', 'normal', 'height']) assert.ok(studio.geoEval.pbrChannels.includes(ch), `${template} Material: ${ch}`);
+    }
+  } finally {
+    await client.close();
+  }
+}
+
 async function run() {
   try {
     await testDesktopDiscoveryAndFallback();
@@ -561,6 +721,7 @@ async function run() {
     await testPlantKit();
     await testRiverRocks();
     await testKitUi();
+    await testPlanks();
     process.stdout.write('All agent smoke tests passed!\n');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
