@@ -124,6 +124,7 @@ export const ProjectView: React.FC = () => {
   const openBiomeSceneInStudio = useForgeStore((s) => s.openBiomeSceneInStudio);
   const openGroupAsSceneGraph = useForgeStore((s) => s.openGroupAsSceneGraph);
   const openTextureMaker = useForgeStore((s) => s.openTextureMaker);
+  const openTextureSend = useForgeStore((s) => s.openTextureSend);
   const openGeoNodes = useForgeStore((s) => s.openGeoNodes);
 
   const [biomeMenu, setBiomeMenu] = useState<'biome' | 'export' | null>(null);
@@ -1022,6 +1023,20 @@ export const ProjectView: React.FC = () => {
                 </button>
               )}
 
+              {isTextureAsset(menuAsset) && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const aid = menuAsset.id;
+                    setAssetMenu(null);
+                    void openAssetInStudio(aid).then((ok) => ok && openTextureSend(null));
+                  }}
+                >
+                  Send to Unreal / export…
+                </button>
+              )}
+
               {menuAsset.draft && (
                 <button
                   type="button"
@@ -1231,6 +1246,18 @@ export const ProjectView: React.FC = () => {
                 }}
               >
                 Open in Texture Maker
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const tid = menuTexture.id;
+                  setTextureMenu(null);
+                  openTextureSend(tid);
+                }}
+              >
+                Send to Unreal / export…
               </button>
 
               <button

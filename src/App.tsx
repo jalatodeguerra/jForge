@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { onToast } from './engine/forgeEngine';
 import { ProjectView } from './components/ProjectView';
 import { StudioView } from './components/StudioView';
+import { TextureSendDialog } from './components/TextureSendDialog';
 import { WelcomeScreen } from './components/WelcomeScreen';
 import { useForgeStore } from './store/useForgeStore';
 
@@ -12,6 +13,8 @@ interface ToastItem {
 
 export const App: React.FC = () => {
   const screen = useForgeStore((s) => s.screen);
+  const textureSend = useForgeStore((s) => s.textureSend);
+  const closeTextureSend = useForgeStore((s) => s.closeTextureSend);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   useEffect(() => {
@@ -30,6 +33,7 @@ export const App: React.FC = () => {
       {screen === 'welcome' && <WelcomeScreen />}
       {screen === 'project' && <ProjectView />}
       {screen === 'studio' && <StudioView />}
+      {textureSend && <TextureSendDialog textureId={textureSend.textureId} onClose={closeTextureSend} />}
 
       {toasts.length > 0 && (
         <div className="toast-stack" role="status" aria-live="polite">

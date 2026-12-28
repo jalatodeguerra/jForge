@@ -180,6 +180,7 @@ export const Inspector: React.FC = () => {
   });
 
   const openTextureMaker = useForgeStore((s) => s.openTextureMaker);
+  const openTextureSend = useForgeStore((s) => s.openTextureSend);
   const openNewTextureInMaker = useForgeStore((s) => s.openNewTextureInMaker);
   const studioViewLayout = useForgeStore((s) => s.studioViewLayout);
   const setStudioViewLayout = useForgeStore((s) => s.setStudioViewLayout);
@@ -402,6 +403,9 @@ export const Inspector: React.FC = () => {
                 onClick={() => void exportStudioTexturePack(1024)}
               >
                 Export PBR (.zip)
+              </button>
+              <button type="button" className="btn sm" data-k="unreal" onClick={() => openTextureSend(null)}>
+                Send to Unreal…
               </button>
             </div>
             <div className="insp-pbr-strip">
