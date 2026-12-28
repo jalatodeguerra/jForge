@@ -5,35 +5,52 @@
 # Scripts). The pairing token is printed to the Output Log and kept in
 # <Project>/Saved/jForge/token.txt.
 #
-#   GET  /ping    -> {"ok": true, "name": "jforge-unreal", "auth": bool}
-#   POST /import  -> body is a zip: <Asset>/<Asset>[_LODn].glb and <Asset>/<Asset>.jforge.json
+#   GET  /ping    -> {"ok": true, "name": "jforge-unreal", "version": 2, "auth": bool}
+#   POST /import  -> body is a zip: <Asset>/<Asset>[_LODn].glb and <Asset>/<Asset>.jforge.json,
+#                    or for a texture set <Asset>/*.png and <Asset>/<Asset>.jforge.json
 #
 # jForge sends each LOD as one mesh (bark and leaves as material slots). The link imports them
 # into /Game/jForge/<Asset>/ and makes LOD1+ the LODs of the LOD0 static mesh, with jForge's
 # screen sizes. A new send re-imports over the same assets, so placed actors update (live sync).
+#
+# A texture set goes into /Game/jForge/<Asset>/ too: the textures (base colour sRGB, normal as
+# Normalmap in DirectX convention, AO/roughness/metalness packed as Masks, height linear) and a
+# material instance MI_<Asset> of /Game/jForge/Materials/M_jForge_Surface. That master material
+# is created once and never changed afterwards, so it is yours to edit. TileSize is the size of
+# one texture tile in metres: meshes with 1 UV unit = 1 m show it at real size. A new send
+# replaces the textures; Tint, RoughnessScale, NormalStrength and UseVertexColor stay as you set
+# them, and so does TileSize unless the size was changed in jForge.
 #
 # Running the script again restarts the link. To stop it, or to get a new token, run in the
 # Python console:  import _jforge_link_state as j; j.stop()   or   j.start(renew_token=True)
 
 import io
 import json
+import math
 import os
 import queue
+import re
 import secrets
 import shutil
+import struct
 import sys
 import tempfile
 import threading
 import types
 import zipfile
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import unreal
 
 NAME = "jforge-unreal"
+VERSION = 2  # 2: texture sets
 PORT = int(os.environ.get("JFORGE_UNREAL_PORT", "47656"))
 MAX_BODY = 256 * 1024 * 1024
 DEST = "/Game/jForge"
+MASTER_DIR = DEST + "/Materials"
+MASTER = MASTER_DIR + "/M_jForge_Surface"
+TILE_TAG = "jForge.TileSize"  # the size jForge last set, to tell it from one you typed
 
 # Execute Python Script reruns this file as a fresh __main__: keep the running server in a
 # module that outlives reruns, so running the script again restarts it instead of failing.
@@ -110,7 +127,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.split("?")[0] == "/ping":
-            self._send(200, {"ok": True, "name": NAME, "version": 1, "auth": _authed(self.headers)})
+            self._send(200, {"ok": True, "name": NAME, "version": VERSION, "auth": _authed(self.headers)})
         else:
             self._send(404, {"ok": False, "error": "not found"})
 
@@ -142,11 +159,19 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(200, {"ok": True, "assets": names})
 
 
+def _job_key(data):
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        return tuple(sorted(z.namelist()))
+
+
 def _tick(_dt):
-    while not _jobs.empty():
+    pending = {}
+    while not _jobs.empty():  # live sync: of several sends of the same files, only the newest matters
         data = _jobs.get()
-        while not _jobs.empty():  # live sync: only the newest send matters
-            data = _jobs.get()
+        key = _job_key(data)
+        pending.pop(key, None)
+        pending[key] = data
+    for data in pending.values():
         try:
             _log("received " + ", ".join(import_zip(data)))
         except Exception as e:  # noqa: BLE001
@@ -219,6 +244,228 @@ def _set_lods(base, lods, screen):
     unreal.EditorAssetLibrary.save_loaded_asset(base)
 
 
+# ---- texture sets ----
+
+# role in the jForge zip -> (compression, sRGB)
+_TEXTURE_SETTINGS = {
+    "basecolor": ("TC_DEFAULT", True),
+    "normal": ("TC_NORMALMAP", False),
+    "orm": ("TC_MASKS", False),
+    "height": ("TC_GRAYSCALE", False),
+}
+_PARAMETERS = {"basecolor": "BaseColor", "normal": "Normal", "orm": "ORM"}
+
+
+def _asset_name(s):
+    return re.sub(r"[^A-Za-z0-9_-]+", "_", str(s)) or "Texture"
+
+
+def _import_texture(path, dest_path, name, role, nearest=False):
+    t = unreal.AssetImportTask()
+    t.filename = path
+    t.destination_path = dest_path
+    t.destination_name = name
+    t.automated = True
+    t.replace_existing = True
+    t.save = False  # saved below, once it has the right settings
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([t])
+    tex = None
+    for p in list(t.imported_object_paths or []) + [dest_path + "/" + name]:
+        a = unreal.load_asset(p)
+        if isinstance(a, unreal.Texture2D):
+            tex = a
+            break
+    if tex is None:
+        raise RuntimeError("could not import %s as a texture" % name)
+    compression, srgb = _TEXTURE_SETTINGS[role]
+    tex.set_editor_property("compression_settings", getattr(unreal.TextureCompressionSettings, compression))
+    tex.set_editor_property("srgb", srgb)
+    if role == "normal":
+        tex.set_editor_property("flip_green_channel", False)  # jForge already sends DirectX
+    tex.set_editor_property("filter", unreal.TextureFilter.TF_NEAREST if nearest else unreal.TextureFilter.TF_DEFAULT)
+    unreal.EditorAssetLibrary.save_loaded_asset(tex, False)
+    return tex
+
+
+def _solid_png(rgb, size=8):
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    rows = (b"\x00" + bytes(rgb) * size) * size
+    head = struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
+def _default_textures(tmp):
+    """The master material's own maps, so it does not depend on any texture you send."""
+    out = {}
+    for role, name, rgb in (
+        ("basecolor", "T_jForge_White", (255, 255, 255)),
+        ("normal", "T_jForge_FlatNormal", (128, 128, 255)),
+        ("orm", "T_jForge_ORM", (255, 191, 0)),
+    ):
+        path = MASTER_DIR + "/" + name
+        tex = unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else None
+        if tex is None:
+            f = os.path.join(tmp, name + ".png")
+            with open(f, "wb") as fh:
+                fh.write(_solid_png(rgb))
+            tex = _import_texture(f, MASTER_DIR, name, role)
+        out[role] = tex
+    return out
+
+
+def _wire(a, outputs, b, inputs):
+    # pin names differ a little between engine versions: try each spelling
+    for o in outputs:
+        for i in inputs:
+            if unreal.MaterialEditingLibrary.connect_material_expressions(a, o, b, i):
+                return
+    raise RuntimeError("could not connect material nodes (%s -> %s)" % (outputs[0], inputs[0]))
+
+
+def _wire_out(a, outputs, prop):
+    for o in outputs:
+        if unreal.MaterialEditingLibrary.connect_material_property(a, o, getattr(unreal.MaterialProperty, prop)):
+            return
+    raise RuntimeError("could not connect the material's %s" % prop)
+
+
+def _build_master(mat, tex):
+    lib = unreal.MaterialEditingLibrary
+
+    def node(cls, x, y, **props):
+        e = lib.create_material_expression(mat, getattr(unreal, "MaterialExpression" + cls), x, y)
+        for k, v in props.items():
+            e.set_editor_property(k, v)
+        return e
+
+    def sample(name, sampler, texture, y):
+        e = node("TextureSampleParameter2D", -800, y, parameter_name=name, texture=texture)
+        e.set_editor_property("sampler_type", getattr(unreal.MaterialSamplerType, sampler))
+        _wire(uvs, ("",), e, ("UVs", "Coordinates"))
+        return e
+
+    def scalar(name, value, x, y):
+        return node("ScalarParameter", x, y, parameter_name=name, default_value=value)
+
+    def math_node(cls, x, y, a, a_out, b, b_out):
+        e = node(cls, x, y)
+        _wire(a, a_out, e, ("A",))
+        _wire(b, b_out, e, ("B",))
+        return e
+
+    out, rgb = ("",), ("RGB", "")
+    uv = node("TextureCoordinate", -1400, 0)
+    tile = scalar("TileSize", 1.0, -1400, 140)
+    uvs = math_node("Divide", -1150, 40, uv, out, tile, out)
+
+    base = sample("BaseColor", "SAMPLERTYPE_COLOR", tex["basecolor"], -300)
+    tint = node("VectorParameter", -800, -80, parameter_name="Tint", default_value=unreal.LinearColor(1.0, 1.0, 1.0, 1.0))
+    tinted = math_node("Multiply", -500, -260, base, rgb, tint, out)
+    vertex = node("VertexColor", -500, -100)
+    by_vertex = math_node("Multiply", -320, -180, tinted, out, vertex, out)
+    switch = node("StaticSwitchParameter", -150, -260, parameter_name="UseVertexColor", default_value=False)
+    _wire(by_vertex, out, switch, ("True",))
+    _wire(tinted, out, switch, ("False",))
+    _wire_out(switch, out, "MP_BASE_COLOR")
+
+    normal = sample("Normal", "SAMPLERTYPE_NORMAL", tex["normal"], 260)
+    strength = scalar("NormalStrength", 1.0, -800, 500)
+    xy = math_node("AppendVector", -600, 500, strength, out, strength, out)
+    one = node("Constant", -600, 620, r=1.0)
+    xyz = math_node("AppendVector", -450, 520, xy, out, one, out)
+    _wire_out(math_node("Multiply", -250, 320, normal, rgb, xyz, out), out, "MP_NORMAL")
+
+    orm = sample("ORM", "SAMPLERTYPE_MASKS", tex["orm"], 760)
+    rough = scalar("RoughnessScale", 1.0, -800, 1000)
+    _wire_out(math_node("Multiply", -450, 820, orm, ("G",), rough, out), out, "MP_ROUGHNESS")
+    _wire_out(orm, ("R",), "MP_AMBIENT_OCCLUSION")
+    _wire_out(orm, ("B",), "MP_METALLIC")
+    errors = lib.recompile_material(mat)  # newer versions return the compile errors
+    if errors:
+        unreal.log_warning("jForge link: %s: %s" % (MASTER, "; ".join(str(e) for e in errors)))
+
+
+def _master_material(tmp):
+    """Creates the master material the first time. An existing one is used as it is, never rewritten."""
+    if unreal.EditorAssetLibrary.does_asset_exist(MASTER):
+        mat = unreal.load_asset(MASTER)
+        if not isinstance(mat, unreal.Material):
+            raise RuntimeError("%s is not a Material: rename or move it, then send again" % MASTER)
+        return mat
+    tex = _default_textures(tmp)
+    folder, name = MASTER.rsplit("/", 1)
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
+    mat = tools.create_asset(name, folder, unreal.Material, unreal.MaterialFactoryNew())
+    if mat is None:
+        raise RuntimeError("could not create " + MASTER)
+    try:
+        _build_master(mat, tex)
+    except Exception:
+        unreal.EditorAssetLibrary.delete_asset(MASTER)  # half built: let the next send try again
+        raise
+    unreal.EditorAssetLibrary.save_loaded_asset(mat, False)
+    return mat
+
+
+def _set_instance(base_dir, asset, textures, tile_size, master):
+    lib = unreal.MaterialEditingLibrary
+    name = "MI_" + asset
+    path = base_dir + "/" + name
+    created = not unreal.EditorAssetLibrary.does_asset_exist(path)
+    if created:
+        tools = unreal.AssetToolsHelpers.get_asset_tools()
+        mi = tools.create_asset(name, base_dir, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        if mi is None:
+            raise RuntimeError("could not create " + path)
+        lib.set_material_instance_parent(mi, master)
+    else:
+        mi = unreal.load_asset(path)
+        if not isinstance(mi, unreal.MaterialInstanceConstant):
+            raise RuntimeError("%s is not a material instance" % path)
+    for role, param in _PARAMETERS.items():
+        if role in textures:
+            lib.set_material_instance_texture_parameter_value(mi, param, textures[role])
+    # TileSize follows jForge, unless you changed it here and the size in jForge is still the same
+    try:
+        last = float(unreal.EditorAssetLibrary.get_metadata_tag(mi, TILE_TAG))
+    except (TypeError, ValueError):
+        last = None
+    current = lib.get_material_instance_scalar_parameter_value(mi, "TileSize")
+    if created or last is None or abs(tile_size - last) > 1e-4 or abs(current - last) < 1e-4:
+        lib.set_material_instance_scalar_parameter_value(mi, "TileSize", tile_size)
+    unreal.EditorAssetLibrary.set_metadata_tag(mi, TILE_TAG, repr(tile_size))
+    lib.update_material_instance(mi)
+    unreal.EditorAssetLibrary.save_loaded_asset(mi, False)
+    return mi
+
+
+def _import_textures(asset, folder, meta, tmp):
+    asset = _asset_name(asset)
+    base_dir = "%s/%s" % (DEST, asset)
+    maps = meta.get("maps") or {}
+    nearest = meta.get("filter") == "nearest"
+    textures = {}
+    for role in _TEXTURE_SETTINGS:
+        if role not in maps:
+            continue
+        fn = os.path.basename(str(maps[role]))
+        path = os.path.join(folder, fn)
+        if not fn.lower().endswith(".png") or not os.path.isfile(path):
+            raise RuntimeError("missing %s map %r" % (role, fn))
+        textures[role] = _import_texture(path, base_dir, _asset_name(fn[:-4]), role, nearest)
+    if not textures:
+        raise RuntimeError("no maps in the texture set " + asset)
+    try:
+        tile_size = float(meta.get("tileSize", 2.0))
+    except (TypeError, ValueError):
+        tile_size = 2.0
+    if not math.isfinite(tile_size) or tile_size <= 0:
+        tile_size = 2.0
+    _set_instance(base_dir, asset, textures, tile_size, _master_material(tmp))
+
+
 def import_zip(data):
     names = []
     tmp = tempfile.mkdtemp(prefix="jforge_")
@@ -234,6 +481,10 @@ def import_zip(data):
             if os.path.exists(mp):
                 with open(mp, encoding="utf-8") as f:
                     meta = json.load(f)
+            if meta.get("kind") == "texture":
+                _import_textures(asset, d, meta, tmp)
+                names.append(asset)
+                continue
             files = [os.path.basename(str(x)) for x in (meta.get("files") or [])]
             files = [x for x in files if x.lower().endswith(".glb") and os.path.isfile(os.path.join(d, x))]
             files = files or sorted(x for x in os.listdir(d) if x.lower().endswith(".glb"))
