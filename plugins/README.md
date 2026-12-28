@@ -33,4 +33,23 @@ Unreal Engine 5.1+ (port 47656)
   - jForge sends one mesh per LOD (bark and leaves as material slots). The link imports them to
     /Game/jForge/<Asset>/SM_<Asset> and sets LOD1+ as its LODs. A resend reimports in place.
 
+  Textures to Unreal (plugin version 2; download the plugin again if jForge asks you to update it)
+  - "Send to Unreal" is in a texture's menu in the project screen, the "Unreal…" button of the
+    Textures list, the PBR Channels box of the texture editor, and Export > "Textures: send to
+    Unreal or zip…". It imports into /Game/jForge/<Name>/:
+      T_<Name>_BC   base colour, sRGB
+      T_<Name>_N    normal, Normalmap, sRGB off, DirectX (green is flipped unless the graph
+                    already makes DirectX; pictures and recoloured maps are taken as OpenGL,
+                    which you can override)
+      T_<Name>_ORM  AO in red, roughness in green, metalness in blue; Masks, sRGB off
+      T_<Name>_H    height, linear (optional; not used by the material)
+      MI_<Name>     material instance of /Game/jForge/Materials/M_jForge_Surface
+  - M_jForge_Surface is created once and never rewritten, so you can edit it. Delete it (and
+    send again) to get a fresh one. Parameters: BaseColor, Normal, ORM, Tint, RoughnessScale,
+    NormalStrength, TileSize and the static switch UseVertexColor.
+  - TileSize is the texture's "Metres per tile" (default 2). The material divides the UVs by it:
+    a mesh whose UVs run 1 unit per metre shows the texture at real size. A resend keeps your
+    Tint and other values; TileSize only changes if you changed the size in jForge.
+  - Two textures with the same name share one folder and material instance.
+
 Wind, impostors and the foliage shader are Godot-only for now: these engines get plain GLBs.
