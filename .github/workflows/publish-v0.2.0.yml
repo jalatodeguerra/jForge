@@ -1,0 +1,90 @@
+name: Publish jForge v0.2.0
+on:
+  push:
+    branches: ['release/publish-v0.2.0']
+
+# Isolated to the release branch. Use the already-tested desktop bundles from PR #101.
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    if: github.repository == 'jalatodeguerra/jForge'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: jalatodeguerra/jForge
+      RELEASE_SHA: b9fe10a066616b1ad33e38e778bab9c2f736894a
+      TESTED_SHA: df9161b84f11fcc67609cc32bbea59e8663761c4
+      RELEASE_TREE: 0eaaddd2072394f8eb00c2d760f14bae738e1e57
+      RUN_ID: '52307008029'
+    steps:
+      - name: Verify the release commit and the desktop run
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="repos/$GH_REPO"
+          test "$(gh api "$api/commits/main" --jq .sha)" = "$RELEASE_SHA"
+          test "$(gh api "$api/git/commits/$RELEASE_SHA" --jq .tree.sha)" = "$RELEASE_TREE"
+          test "$(gh api "$api/git/commits/$TESTED_SHA" --jq .tree.sha)" = "$RELEASE_TREE"
+          gh api "$api/actions/runs/$RUN_ID" | jq -e '
+            .conclusion == "success" and .head_sha == env.TESTED_SHA and
+            .head_repository.full_name == env.GH_REPO and .event == "pull_request" and
+            .path == ".github/workflows/desktop.yml"'
+          gh api "$api/releases" | jq -e 'all(.[]; .tag_name != "v0.2.0")'
+          gh api "$api/git/matching-refs/tags/v0.2.0" | jq -e 'all(.[]; .ref != "refs/tags/v0.2.0")'
+          gh api "$api/contents/docs/releases/v0.2.0.md?ref=$RELEASE_SHA" --jq .content | base64 --decode > notes.md
+          test -s notes.md
+      - name: Verify each build archive and collect all six installers
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID/artifacts" > artifacts.json
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, shutil, subprocess, zipfile
+
+          dest = pathlib.Path('publish')
+          dest.mkdir()
+          types = {'jForge-Windows': {'.exe', '.msi'}, 'jForge-macOS': {'.dmg'},
+                   'jForge-Linux': {'.AppImage', '.deb', '.rpm'}}
+          archives = json.load(open('artifacts.json'))['artifacts']
+          assert len(archives) == 3 and {a['name'] for a in archives} == set(types)
+          for item in archives:
+              name = item['name']
+              assert not item['expired'] and item['workflow_run']['head_sha'] == os.environ['TESTED_SHA']
+              saved = pathlib.Path(name + '.zip')
+              with saved.open('wb') as output:
+                  subprocess.run(['gh', 'api', f"repos/{os.environ['GH_REPO']}/actions/artifacts/{item['id']}/zip"],
+                                 stdout=output, check=True)
+              assert 'sha256:' + hashlib.sha256(saved.read_bytes()).hexdigest() == item['digest']
+              with zipfile.ZipFile(saved) as z:
+                  for entry in z.infolist():
+                      if entry.is_dir():
+                          continue
+                      path = pathlib.PurePosixPath(entry.filename)
+                      assert path.suffix in types[name] and '0.2.0' in path.name and path.name.startswith('jForge')
+                      assert entry.file_size > 10000 and (path.suffix != '.dmg' or 'universal' in path.name)
+                      types[name].remove(path.suffix)
+                      print(path.name, entry.file_size)
+                      with z.open(entry) as src, (dest / path.name).open('xb') as out:
+                          shutil.copyfileobj(src, out)
+              assert not types[name]
+          PY
+          (cd publish && sha256sum * > SHA256SUMS.txt)
+      - name: Publish after checking the uploaded files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$RELEASE_SHA"
+          gh release create v0.2.0 --draft --target "$RELEASE_SHA" --title "jForge v0.2.0" --notes-file notes.md publish/*
+          gh api "repos/$GH_REPO/releases" | jq -e '.[] | select(.tag_name == "v0.2.0" and .draft)' > draft.json
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib
+          draft = json.load(open('draft.json'))
+          assert draft['draft'] and draft['target_commitish'] == os.environ['RELEASE_SHA']
+          expected = {p.name: 'sha256:' + hashlib.sha256(p.read_bytes()).hexdigest() for p in pathlib.Path('publish').iterdir()}
+          assert len(expected) == 7 and expected == {a['name']: a['digest'] for a in draft['assets'] if a['state'] == 'uploaded'}
+          PY
+          gh release edit v0.2.0 --draft=false --latest
