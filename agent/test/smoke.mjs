@@ -726,6 +726,14 @@ async function testKitUi() {
       assert.ok(await page(`!!document.querySelector('.insp-kit input[type=range]')`), `${label}: settings`);
     }
 
+    // A kit tree takes its season in the same place (kept on its Tree Canopy node)
+    assert.ok(await click('.kit-card[data-kit="garden"] .kit-make', 'Tree'));
+    await until(`document.getElementById('nameInp')?.value === 'Tree' && !!document.querySelector('.insp-kit select[aria-label="Season"]')`, 'tree settings');
+    const green = await tris();
+    assert.ok(await choose('.insp-kit select[aria-label="Season"]', 'Winter'));
+    await until(`document.querySelector('.insp-kit select[aria-label="Season"]')?.value === 'winter'`, 'winter tree');
+    assert.ok((await tris()) < green, 'no fruit or blossoms on the winter tree');
+
     // The bush node's own settings: the hedge switch and the season
     assert.ok(await click('.kit-card[data-kit="garden"] .kit-make', 'Bush'));
     await until(`document.getElementById('nameInp')?.value === 'Bush' && !!document.querySelector('.insp-kit select[aria-label="Season"]')`, 'bush settings');

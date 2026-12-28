@@ -46,7 +46,7 @@ function shadesOf(o: LeafLook): Shade[] {
   let list: Shade[];
   if (o.family === 'evergreen') {
     // Needles stay on: bronzed a little in autumn, darker and duller in winter
-    if (o.season === 'autumn') list = [{ weight: 1, map: (L, C, h) => [L * 1.02, C * 0.95, h - 22] }];
+    if (o.season === 'autumn') list = [{ weight: 1, map: (L, C, h) => [L * 0.98, C * 0.9, h - 13] }];
     else if (o.season === 'winter') list = [{ weight: 1, map: (L, C, h) => [L * 0.86, C * 0.6, h + 8] }];
     else if (o.season === 'spring') list = [{ weight: 1, map: (L, C, h) => [L * 1.06 + 0.03, C * 1.1, h - 8] }];
     else if (o.season === 'blossom') list = [{ weight: 1, map: (L, C, h) => [L * 1.04 + 0.02, C * 1.05, h - 6] }];

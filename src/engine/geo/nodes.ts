@@ -411,6 +411,8 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
         type: 'select',
         options: [
           { value: 'summer', label: 'Summer' },
+          { value: 'spring', label: 'Spring' },
+          { value: 'blossom', label: 'Blossom (pink)' },
           { value: 'autumn', label: 'Autumn' },
           { value: 'winter', label: 'Winter' },
         ],

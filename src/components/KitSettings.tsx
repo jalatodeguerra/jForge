@@ -86,8 +86,13 @@ export const NodeKitSettings: React.FC<{ graph: GeoGraphData; node: GeoGraphNode
       }
     } else if (shape !== 'mushroom') push(leaves, LEAF_SLIDERS);
   }
-  // Trees have their season on the Tree Canopy node
-  const season = kit && !notice && (node.data.nodeType === 'jforge_bush' || node.data.nodeType === 'jforge_grass') ? String(nodeSetting(node.data, 'season' as never) || nodeSetting(node.data, 'tSeason')) : null;
+  // A tree's season is kept on its Tree Canopy node; palms have none
+  const canopy =
+    node.data.nodeType === 'tree_skeleton' && use.shape !== 'palm'
+      ? graph.nodes.find((n) => n.data.nodeType === 'tree_canopy' && graph.edges.some((e) => e.source === node.id && e.target === n.id))
+      : undefined;
+  const seasonNode = node.data.nodeType === 'jforge_bush' || node.data.nodeType === 'jforge_grass' ? node : canopy;
+  const season = kit && !notice && seasonNode ? String(seasonNode.data.params?.season || nodeSetting(node.data, 'tSeason') || 'summer') : null;
   // A material wired into the node after this one (Rock Surface) is not used on kit rocks
   const next = graph.edges.filter((e) => e.source === node.id).map((e) => e.target);
   const material = use.shape === 'rock' && !!kit && graph.edges.some((e) => next.includes(e.target) && e.targetHandle === 'material');
@@ -124,10 +129,10 @@ export const NodeKitSettings: React.FC<{ graph: GeoGraphData; node: GeoGraphNode
       {controls.map((c) => (
         <ControlRow key={c.key} control={c} />
       ))}
-      {season !== null && (
+      {season !== null && seasonNode && (
         <div className="geo-insp-row">
           <span>Season</span>
-          <select className="tex-node-select" aria-label="Season" value={season} onChange={(e) => write(node.id, 'season', e.target.value)}>
+          <select className="tex-node-select" aria-label="Season" value={season} onChange={(e) => write(seasonNode.id, 'season', e.target.value)}>
             {Object.entries(SEASON_OPTIONS).map(([label, value]) => (
               <option key={value} value={value}>
                 {label}
