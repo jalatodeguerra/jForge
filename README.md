@@ -18,26 +18,37 @@ The rock presets **River boulder**, **River stones**, **River rock cluster** and
 
 ## Kits
 
-A kit is your own set of low poly models that jForge builds new trees, grass and flower patches and river rocks from. It is loaded from disk and stays in your library; nothing of it is part of jForge.
+A kit is your own set of low poly models that jForge builds new trees, bushes and hedges, palms, conifers, patches of small plants and river rocks from. It is loaded from disk and stays in your library; nothing of it is part of jForge.
 
 **Using a kit**
 
 1. Open jForge and click a project.
 2. In the **Kits** section, click **+ Load kit** and pick one or more `.glb` files, or drop them on the section. It is on the project page under **Assets**, and in the editor's left sidebar above **Scenes**.
-3. The kit gets a card with a **Make** button for each thing its pieces allow: **Tree** (leaf clumps), **Grass patch** (grass tufts), **Boulder**, **Stones**, **Rock cluster** and **Ledge** (rocks). Click one. The new asset opens as a node graph and is saved to the project.
-4. Change it under **Kit settings**, at the top of the Inspector's **Asset** tab: which kit (or None), then clump size, fruit and blossoms for a tree, plants, patch radius and flowers for grass, moss for a rock, and colour variation. **Randomize** under the 3D view gives another variation.
+3. The kit gets a card with a **Make** button for each thing its pieces allow: **Tree**, **Bush** and **Hedge** (leaf clumps), **Palm** (palm fronds), **Conifer** (conifer branches or tiers), **Grass patch** (grass tufts), **Fern patch**, **Reed bed**, **Lily pads**, **Mushrooms** and **Hanging vines** (the pieces of those names), **Boulder**, **Stones**, **Rock cluster** and **Ledge** (rocks). Click one. The new asset opens as a node graph and is saved to the project.
+4. Change it under **Kit settings**, at the top of the Inspector's **Asset** tab: which kit (or None), then the settings of that plant (sizes, amounts, patch radius, fruit and blossoms, a bush as a **Straight hedge**, the width and height of vines, moss for a rock), and for plants the **Leaf colour** sliders. **Randomize** under the 3D view gives another variation.
 5. **Export GLB**, top right.
 
-**In a node graph** you built yourself, choose the preset **Apricot** (Tree Skeleton or jForge Tree node), **Orchard grass** (jForge Grass) or a **River** preset (Rock Shape or jForge Rock): the node takes the last used (or only) kit that has leaf clumps, grass tufts or rocks; plants and rocks remember their kit separately. Its **Kit** list changes it. Picking another preset starts the kit settings over, and going into or out of a kit preset also sets the trunk or rock size to the preset's.
+**In a node graph** you built yourself, choose the preset **Apricot** (Tree Skeleton or jForge Tree node), **Orchard grass**, **Fern patch**, **Reed bed**, **Lily pads**, **Mushroom group** or **Hanging vines** (jForge Grass) or a **River** preset (Rock Shape or jForge Rock): the node takes the last used (or only) kit that has the pieces; plants and rocks remember their kit separately. **Kit Bush / Hedge** (jForge Bush), and the Palm and Spruce / Fir presets, take the kit picked in their **Kit** list. Its **Kit** list changes it. Picking another preset starts the kit settings over, and going into or out of a kit preset also sets the trunk or rock size to the preset's.
 
 **Pieces** on a kit's card changes what each piece is used as. **Remove**, clicked twice, takes the kit out of the library.
 
-A tree keeps jForge's trunk and branches and gets the kit's leaf clumps, fruit and blossoms; grass becomes a patch of the kit's tufts and flowers; a river rock keeps its generated shape and takes its colours from the kit, also where a material is wired into its Rock Surface node. An older asset that is not a node graph has the same settings in the **Kit** and **Kit pieces** sections of its Inspector.
+A tree keeps jForge's trunk and branches and gets the kit's leaf clumps, fruit and blossoms; grass becomes a patch of the kit's tufts and flowers. Also:
+
+- **Bush** and **hedge**: overlapping leaf clumps over a dark heart, with optional blossoms, fruit and flowers. A hedge is a straight box that tiles end to end along X (**Hedge length**).
+- **Palm**: a crown of fronds, the old ones drooping, fruit bunches under it, and a ringed trunk coloured from the kit's trunk piece.
+- **Conifer** (Spruce / Fir and other pine shapes): branches or whole tiers, shrinking to the top. A kit with only leaf clumps dresses it like any tree.
+- **Fern patch**, **Reed bed**, **Lily pads** (flat at height 0, with water flowers), **Mushroom group**, and **Hanging vines**: strands along a line, hanging from a height, for walls and pergolas.
+
+If the chosen kit lacks the piece a plant needs, it is built without the kit and says so (in the Inspector, and as `kitNotice` to agents).
+
+**Seasons and leaf colour.** Autumn, spring, blossom and winter recolour the leaves only (autumn mixes red, orange and yellow from clump to clump; a tree's autumn red setting sets the share of red). Fruit is thinner in autumn and gone in winter, when blossoms are gone too. **Leaf hue shift**, **saturation**, **brightness** and **colour variation** do the same by hand. Trunks, fruit and flowers keep their colours. The GLB then holds a copy of the atlas with the recoloured leaves beside the original, still one material and one base colour texture, so it looks the same in Blender or Unreal. Summer with the sliders untouched leaves the kit exactly as modelled.
+
+A a river rock keeps its generated shape and takes its colours from the kit, also where a material is wired into its Rock Surface node. An older asset that is not a node graph has the same settings in the **Kit** and **Kit pieces** sections of its Inspector.
 
 **What the GLB contains**
 
 - One top-level object per piece (meshes below it belong to it), sharing one texture atlas. Pieces jForge does not use (water, foam) may have textures of their own.
-- Each object's origin is the point the piece is attached by: the stem of a leaf clump, the top of a fruit's stalk, the base of a blossom, grass tuft or flower. Metres, +Y up, and a blossom faces +Y. Rotation and scale are applied; the object's position is ignored, so pieces can stand side by side.
+- Each object's origin is the point the piece is attached by: the stem of a leaf clump, palm frond or conifer branch, the top of a fruit's stalk, fruit bunch or hanging strand (which hangs down -Y), the base of a blossom, grass tuft, fern, reed, mushroom or flower, the middle of a floating leaf. Metres, +Y up, and a blossom faces +Y. Rotation and scale are applied; the object's position is ignored, so pieces can stand side by side.
 
 **Naming.** The role of a piece is guessed from words in its name, and can be changed under **Pieces** on the kit's card:
 
@@ -46,12 +57,23 @@ A tree keeps jForge's trunk and branches and gets the kit's leaf clumps, fruit a
 | Leaf clump | clump, foliage, canopy, crown, leaves | `SM_PlumTree_Clump_A` |
 | Fruit | fruit, berry, apple, apricot, cherry, peach, plum, orange, … | `SM_Plum` |
 | Blossom | blossom, bloom | `SM_PlumBlossom_A` |
-| Grass tuft | grass, tuft, reed, sedge, fern | `SM_Grass_Tuft_A` |
+| Grass tuft | grass, tuft, sedge | `SM_Grass_Tuft_A` |
 | Flower | flower, daisy, tulip, poppy, clover, … | `SM_Daisy_Cluster` |
+| Palm frond | frond, palm leaf | `SM_Palm_Frond_A` |
+| Palm fruit bunch | bunch with palm, coconut, date, banana or fruit; dates | `SM_Date_Bunch` |
+| Conifer branch or tier | conifer, bough; branch, tier, skirt or whorl with spruce, pine, fir or cedar | `SM_Pine_Branch_A` |
+| Fern frond or plant | fern, bracken | `SM_Fern_A` |
+| Hanging strand | vine, ivy, wisteria, liana, creeper, strand | `SM_Ivy_Strand_A` |
+| Floating leaf | lilypad, pad, lily or lotus leaf | `SM_LilyPad_A` |
+| Water flower | waterlily, lotus, water flower | `SM_Lotus_Flower` |
+| Reed or seed head | reed, cattail, bulrush, wheat, seed head | `SM_Cattail_A` |
+| Mushroom | mushroom, toadstool, fungus | `SM_Mushroom_A` |
 | Trunk (colour) | trunk, bark, stump | `SM_PlumTree_Trunk_A` |
 | Rock (colour) | rock, boulder, pebble, stone, cliff, ledge | `SM_Creek_Boulder_A` |
 | Moss (colour) | moss, lichen (without a rock word) | `SM_Creek_Moss_A` |
 | Not used | full, half, stalk, stem, sprig, bank, water, waterfall, foam, anything else | `SM_Plum_Half` |
+
+A grass patch whose kit has no grass tufts uses its ferns and reeds. A kit added before the palm, conifer, fern, vine, water plant, reed and mushroom roles keeps the roles it had (only pieces that had none get a new one): set them under **Pieces**, or remove the kit and load the file again.
 
 Rock and moss pieces are not placed either. Each generated facet takes the atlas point of a kit face that faces a similar way at a similar height on its rock, and moss those of the moss pieces (and of green faces on rock pieces), so rock and moss are one material, `PlantKit`. If the rock and moss pieces use several textures, only the one covering most of them is used, and loading the kit says so. A kit with no moss gives rocks without moss.
 
