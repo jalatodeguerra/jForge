@@ -159,6 +159,15 @@ const isBoundaryNodeType = (t: string) =>
 const isSingletonBoundaryType = (t: string) =>
   isBoundaryNodeType(t) || t === 'group_input';
 
+/** Texture settings kept on the graph itself, which the canvas does not hold. */
+function textureProps(): Pick<GeoGraphData, 'tileSize' | 'normalConvention'> {
+  const g = P.mode === 'nodes' ? P.geoGraph : null;
+  return {
+    ...(g?.tileSize !== undefined ? { tileSize: g.tileSize } : {}),
+    ...(g?.normalConvention ? { normalConvention: g.normalConvention } : {}),
+  };
+}
+
 function deepClone<T>(val: T): T {
   return JSON.parse(JSON.stringify(val));
 }
@@ -788,6 +797,7 @@ const StudioNodeGraphInner: React.FC = () => {
       const rootFrame = nextStack[0];
       const styledRootEdges = styleEdges(rootFrame.parentEdges, rootFrame.parentNodes, rootFrame.parentExposed);
       const rootData: GeoGraphData = {
+        ...textureProps(),
         ...(graphKindRef.current ? { kind: graphKindRef.current } : {}),
         ...(framesRef.current.length ? { frames: framesRef.current } : {}),
         nodes: toGraphNodes(rootFrame.parentNodes),
@@ -844,6 +854,7 @@ const StudioNodeGraphInner: React.FC = () => {
       setPinnedParams(nextPins);
 
       const data: GeoGraphData = {
+        ...textureProps(),
         ...(graphKindRef.current ? { kind: graphKindRef.current } : {}),
         ...(framesRef.current.length ? { frames: framesRef.current } : {}),
         nodes: toGraphNodes(nextNodes),

@@ -1016,6 +1016,10 @@ export interface TextureGraphRecord {
   exportRes?: number;
   /** Sampling for previews, applied ground textures and the Godot material. */
   filter?: 'linear' | 'nearest';
+  /** Real-world size of one tile in metres (default 2). Sets the tiling in Unreal. */
+  tileSize?: number;
+  /** Overrides which way the normal map's green channel is read on export (absent: worked out from the graph). */
+  normalConvention?: 'opengl' | 'directx';
 }
 
 export type TextureApplyTarget = 'bark' | 'rock' | 'ground' | 'leaf' | 'grass' | 'clump' | 'card' | 'core' | 'snow' | 'fruit' | 'moss';

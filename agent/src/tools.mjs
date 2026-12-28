@@ -218,6 +218,7 @@ export const TOOLS = [
           enum: ['bark', 'leaf', 'grass', 'rock', 'ground', 'core', 'snow', 'fruit', 'moss'],
           description: 'Optional target slot on the current asset (or scatter ground) to apply the texture to.',
         },
+        tileSize: { type: 'number', description: 'Real-world size of one tile in metres (default 2). Sets the tiling in Unreal.' },
       },
       additionalProperties: false,
     },
@@ -283,6 +284,16 @@ export const TOOLS = [
         },
         textureId: { type: 'string', description: 'Texture ID for texture_pack / godot_material exports (optional for Studio PBR node graphs).' },
         textureSize: { type: 'number', description: 'Output resolution for texture exports (default 1024).' },
+        namePattern: {
+          type: 'string',
+          description: 'texture_pack file names, e.g. "T_{name}_{map}" (map: BC, N, ORM, R, AO, H). Default: albedo.png, normal.png …',
+        },
+        orm: { type: 'boolean', description: 'texture_pack: pack AO, roughness and metalness into one ORM map (R, G, B).' },
+        normalFormat: {
+          type: 'string',
+          enum: ['graph', 'opengl', 'directx'],
+          description: 'texture_pack: convention of the normal map in the zip (default: as the graph makes it).',
+        },
       },
       required: ['format', 'outPath'],
       additionalProperties: false,
@@ -290,7 +301,8 @@ export const TOOLS = [
   },
   {
     name: 'jforge_send_to_editor',
-    description: 'Push the current asset (or open group) directly to an open Godot, Blender, Unity, or Unreal editor live link.',
+    description:
+      'Push the current asset (or open group) directly to an open Godot, Blender, Unity, or Unreal editor live link. Unreal also takes texture sets: pass textureId (a saved texture), or textures: true for the maps of the open PBR Material graph; the plugin imports them and creates or updates a material instance.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -298,6 +310,17 @@ export const TOOLS = [
         wholeGroup: { type: 'boolean' },
         port: { type: 'number', description: 'Optional port override.' },
         token: { type: 'string', description: 'Optional pairing token override.' },
+        textureId: { type: 'string', description: 'Unreal: send this saved texture instead of a mesh.' },
+        textures: { type: 'boolean', description: 'Unreal: send the maps of the open PBR Material graph instead of its mesh.' },
+        textureSize: { type: 'number', description: 'Unreal texture map size in px (default 1024). Also means "send textures".' },
+        tileSize: { type: 'number', description: 'Textures: real-world size of one tile in metres (default 2); saved with the texture.' },
+        graphNormal: {
+          type: 'string',
+          enum: ['auto', 'opengl', 'directx'],
+          description: 'Textures: what the graph makes its normal map as, if it cannot be worked out (saved with the texture). Always sent as DirectX.',
+        },
+        namePattern: { type: 'string', description: 'Textures: asset names, default "T_{name}_{map}".' },
+        height: { type: 'boolean', description: 'Textures: also send the height map when one is wired (default true).' },
       },
       required: ['target'],
       additionalProperties: false,

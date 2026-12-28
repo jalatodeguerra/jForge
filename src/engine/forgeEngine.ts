@@ -181,11 +181,24 @@ import { rigTree } from './rigExport';
 import { bakeSprites, type SpriteSheet } from './sprites';
 import { treeCapsules, hullPoints, type CollisionMode } from './colliders';
 import { GODOT_DIR, godotZipFiles, sendToGodot, loadGodotSettings, pingGodot, type GodotAssetInput } from './godotExport';
-import { BRIDGES, liveBridges, pingBridge, sendToBridge, type BridgeAsset, type BridgeId } from './bridges';
+import {
+  BRIDGES,
+  liveBridges,
+  loadBridgeSettings,
+  pingBridge,
+  postToBridge,
+  sendToBridge,
+  UNREAL_TEXTURE_VERSION,
+  type BridgeAsset,
+  type BridgeId,
+  type BridgeSettings,
+} from './bridges';
+import { loadTexExportSettings, texturePackFiles, tileSizeOf, unrealTextureFiles, type NormalConvention, type TextureSource } from './texturePack';
 
 export * from './types';
 export * from './presets';
 export * from './textureGraph';
+export * from './texturePack';
 export { encodePNG, makeZip };
 
 /* --------------------------------------------------------- subscriptions */
@@ -16783,6 +16796,160 @@ export function isSceneAsset(a?: AssetRecord | null): boolean {
 
 export function isTextureAsset(a?: AssetRecord | null): boolean {
   return Boolean(a && a.mode === 'nodes' && a.params?.geoGraph?.kind === 'texture');
+}
+
+/* ---- Texture sets for Unreal and zip export ---- */
+const PBR_MAPS = ['albedo', 'normal', 'roughness', 'ao', 'height'];
+
+/** The maps wired into the open graph's PBR Material as one texture graph, or null when there are none. */
+export function studioTextureSource(materialNodeId: string | null = null): TextureSource | null {
+  if (P.mode !== 'nodes' || !P.geoGraph) return null;
+  flushPendingRebuild();
+  const res =
+    !materialNodeId && lastGeoEval?.pbrSources && Object.keys(lastGeoEval.pbrSources).length > 0
+      ? lastGeoEval
+      : evaluateGeoGraph(P.geoGraph, {
+          seed: P.seed,
+          lod: 0,
+          exposedInputs: P.geoInputs || {},
+          previewNodeId: materialNodeId,
+          activeAssetId: ed.id || undefined,
+        });
+  const sources = (materialNodeId ? res.previewPbrSources : res.pbrSources) || {};
+  const nodes = new Map<string, TextureGraphNode>();
+  const edges = new Map<string, TextureGraphEdge>();
+  for (const ch of PBR_MAPS) {
+    const img = sources[ch];
+    if (!img) continue;
+    for (const n of img.nodes as TextureGraphNode[]) nodes.set(n.id, n);
+    for (const e of img.edges as TextureGraphEdge[]) edges.set(e.id, e);
+    edges.set('jf_' + ch, { id: 'jf_' + ch, source: img.targetId, target: 'jf_out', targetHandle: ch });
+  }
+  if (!nodes.size) return null;
+  nodes.set('jf_out', { id: 'jf_out', type: 'textureNode', position: { x: 0, y: 0 }, data: { nodeType: 'output', params: {} } });
+  const g = P.geoGraph;
+  const mat = g.nodes.find((n) => n.id === materialNodeId) ?? g.nodes.find((n) => n.data.nodeType === 'pbr_material');
+  return {
+    name: P.name.trim() || 'Material',
+    nodes: [...nodes.values()],
+    edges: [...edges.values()],
+    selfId: g.linkedTextureId,
+    tileSize: tileSizeOf(g.tileSize),
+    convention: g.normalConvention,
+    filter: mat?.data.params?.filter === 'nearest' ? 'nearest' : 'linear',
+    values: materialNodeId ? res.previewPbrValues : res.pbrValues,
+  };
+}
+
+/** A saved texture, or (null) the maps of the open Studio graph. */
+export function textureSource(textureId: string | null = null): TextureSource {
+  let id = textureId;
+  if (!id) {
+    // The Studio draws every output of Saved Texture and Material Mix nodes as base colour; the saved
+    // texture they came from evaluates them properly, so that is exported instead.
+    const linked = P.mode === 'nodes' ? P.geoGraph?.linkedTextureId : undefined;
+    const refs = !!linked && lib.textures.has(linked) && P.geoGraph!.nodes.some((n) => n.data.nodeType === 'tex_tex_ref' || n.data.nodeType === 'tex_material_mix');
+    if (!refs) {
+      const open = studioTextureSource();
+      if (open) return open;
+      throw new Error('No maps to export. Connect maps to a PBR Material node, or choose a saved texture.');
+    }
+    id = linked!;
+  }
+  flushSave();
+  const rec = lib.textures.get(id);
+  if (!rec) throw new Error(`Texture id not found: ${id}`);
+  return {
+    name: rec.name,
+    nodes: rec.nodes,
+    edges: rec.edges,
+    selfId: rec.id,
+    tileSize: tileSizeOf(rec.tileSize),
+    convention: rec.normalConvention,
+    filter: rec.filter === 'nearest' ? 'nearest' : 'linear',
+  };
+}
+
+/** Saves the real-world size or the normal convention with the texture (null convention: automatic). */
+export function setTextureExportProps(textureId: string | null, patch: { tileSize?: number; normalConvention?: NormalConvention | null }) {
+  const id = textureId || (P.mode === 'nodes' ? P.geoGraph?.linkedTextureId : undefined);
+  const rec = id ? lib.textures.get(id) : undefined;
+  const graph = P.mode === 'nodes' && P.geoGraph && (!textureId || P.geoGraph.linkedTextureId === textureId) ? P.geoGraph : null;
+  for (const target of [rec, graph]) {
+    if (!target) continue;
+    if (patch.tileSize !== undefined) target.tileSize = tileSizeOf(patch.tileSize);
+    if (patch.normalConvention === null) delete target.normalConvention;
+    else if (patch.normalConvention) target.normalConvention = patch.normalConvention;
+  }
+  if (rec) persist('textures', rec);
+  if (graph) onEdited();
+  notify();
+}
+
+export interface UnrealTextureResult {
+  imported: string[];
+  files: string[];
+  size: number;
+  tileSize: number;
+  /** What the graph's normal map was taken to be; it is always sent as DirectX. */
+  normal: { from: NormalConvention; traced: string; assumed: boolean };
+}
+
+/** Sends a texture set to the Unreal plugin, which builds or updates its material instance. */
+export async function sendTexturesToUnreal(
+  textureId: string | null,
+  opts: { size?: number; pattern?: string; height?: boolean; bridge?: BridgeSettings } = {}
+): Promise<UnrealTextureResult> {
+  const settings = loadTexExportSettings();
+  const cfg = opts.bridge ?? loadBridgeSettings('unreal');
+  const ping = await pingBridge('unreal', cfg);
+  if (!ping.reachable) throw new Error(`Unreal Engine link is not reachable on 127.0.0.1:${cfg.port}. Open Unreal with the jForge link running.`);
+  if (!ping.auth) throw new Error('Unreal Engine link found, but the pairing token is missing or wrong.');
+  if (ping.version < UNREAL_TEXTURE_VERSION) {
+    throw new Error(
+      'The Unreal plugin is too old to import textures. Update the plugin: download jforge_unreal.py again (Export > Blender, Unity and Unreal…) and run it in Unreal.'
+    );
+  }
+  const src = textureSource(textureId);
+  const out = await unrealTextureFiles(src, {
+    size: opts.size ?? settings.size,
+    pattern: opts.pattern ?? settings.pattern,
+    height: opts.height ?? settings.height,
+  });
+  const imported = await postToBridge('unreal', out.files, cfg);
+  return {
+    imported,
+    files: out.names,
+    size: out.baked.size,
+    tileSize: src.tileSize,
+    normal: { from: out.baked.normal, traced: out.baked.traced, assumed: out.baked.assumed },
+  };
+}
+
+/** A zip of the texture set with the chosen names, packing and normal convention. */
+export async function buildTextureZip(
+  textureId: string | null,
+  opts: { size?: number; names?: 'jforge' | 'pattern'; pattern?: string; orm?: boolean; normal?: 'graph' | NormalConvention } = {}
+) {
+  const settings = loadTexExportSettings();
+  const src = textureSource(textureId);
+  const studio = !textureId;
+  const out = await texturePackFiles(src, {
+    size: opts.size ?? settings.size,
+    names: opts.names ?? settings.zipNames,
+    pattern: opts.pattern ?? settings.pattern,
+    orm: opts.orm ?? settings.zipOrm,
+    normal: opts.normal ?? settings.zipNormal,
+    ...(studio ? { studioName: safeName(src.name) } : {}),
+  });
+  const zip = makeZip(out.files);
+  return {
+    filename: studio ? `${safeName(src.name)}_PBR_${out.baked.size}.zip` : `${safeName(src.name)}_textures.zip`,
+    bytes: new Uint8Array(await zip.arrayBuffer()),
+    files: out.files.map((f) => f.name),
+    channels: out.channels,
+    size: out.baked.size,
+  };
 }
 
 /** Renders and zips all connected PBR channels from the active Studio node graph. */

@@ -82,6 +82,22 @@ node agent/bin/jforge-cli.mjs --mode headless --data-dir ./.jforge-agent export 
 node agent/bin/jforge-cli.mjs --mode desktop send --target godot
 ```
 
+## Textures to Unreal
+
+`jforge_send_to_editor` with `target: "unreal"` sends a texture set instead of a mesh when you
+pass `textureId` (a saved texture), `textures: true` (the maps of the open PBR Material graph) or
+`textureSize`. Also: `tileSize` (metres per tile, saved with the texture), `graphNormal`
+(`auto`, `opengl`, `directx`; what the graph makes, only needed if it cannot be worked out),
+`namePattern` (default `T_{name}_{map}`) and `height`. The plugin must be version 2.
+
+`jforge_export` with `format: "texture_pack"` takes `namePattern`, `orm` and `normalFormat`
+(`graph`, `opengl`, `directx`). Without them the zip is as before.
+
+```bash
+node agent/bin/jforge-cli.mjs send --target unreal --token <t> --texture-id <id> --texture-size 2048 --tile-size 2
+node agent/bin/jforge-cli.mjs export --format texture_pack --texture-id <id> --orm --name-pattern "T_{name}_{map}" --normal-format directx --out maps.zip
+```
+
 ## Kits
 
 A [kit](../README.md#kits) is loaded once and then used by name:

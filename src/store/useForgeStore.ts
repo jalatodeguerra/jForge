@@ -48,6 +48,10 @@ export interface ForgeStoreState {
   screen: ScreenName;
   version: number;
   activeTextureId: string | null;
+  /** The texture export dialog: a saved texture's id, or null for the maps of the open graph. */
+  textureSend: { textureId: string | null } | null;
+  openTextureSend: (textureId: string | null) => void;
+  closeTextureSend: () => void;
   studioViewLayout: StudioViewLayout;
   selectedGeoNodeId: string | null;
   activeNodeEditor: ActiveNodeEditor | null;
@@ -96,6 +100,9 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
   screen: 'welcome',
   version: 0,
   activeTextureId: null,
+  textureSend: null,
+  openTextureSend: (textureId) => set({ textureSend: { textureId } }),
+  closeTextureSend: () => set({ textureSend: null }),
   studioViewLayout: 'viewport',
   selectedGeoNodeId: null,
   activeNodeEditor: null,

@@ -1,8 +1,9 @@
 /**
  * Live links to Blender, Unity and Unreal: the same protocol as the Godot plugin.
  * Each editor runs a small HTTP server on 127.0.0.1 (see plugins/), answering
- *   GET  /ping   -> { ok, name: 'jforge-<engine>', auth }
+ *   GET  /ping   -> { ok, name: 'jforge-<engine>', version, auth }
  *   POST /import -> a zip of <Asset>/<Asset>[_LODn].glb and <Asset>/<Asset>.jforge.json
+ *                   (Unreal version 2 also takes texture sets, see texturePack.ts)
  * with the pairing token in the X-JForge-Token header.
  */
 import { makeZip } from './zip';
@@ -68,14 +69,17 @@ export function loadBridgeSettings(id: BridgeId): BridgeSettings {
 export const saveBridgeSettings = (id: BridgeId, s: BridgeSettings) => localStorage.setItem(key(id), JSON.stringify(s));
 export const liveBridges = () => BRIDGE_IDS.filter((id) => typeof localStorage !== 'undefined' && loadBridgeSettings(id).live);
 
-export type BridgePing = { reachable: boolean; auth: boolean };
+/** The first Unreal plugin that imports texture sets; older ones would accept the zip and do nothing. */
+export const UNREAL_TEXTURE_VERSION = 2;
+
+export type BridgePing = { reachable: boolean; auth: boolean; version: number };
 export async function pingBridge(id: BridgeId, s = loadBridgeSettings(id)): Promise<BridgePing> {
   try {
     const r = await fetch(`http://127.0.0.1:${s.port}/ping`, { headers: { 'X-JForge-Token': s.token }, signal: AbortSignal.timeout(2500) });
     const j = await r.json();
-    return { reachable: j?.name === 'jforge-' + id, auth: !!j?.auth };
+    return { reachable: j?.name === 'jforge-' + id, auth: !!j?.auth, version: Number(j?.version) || 1 };
   } catch {
-    return { reachable: false, auth: false };
+    return { reachable: false, auth: false, version: 0 };
   }
 }
 
@@ -107,11 +111,15 @@ export function bridgeZipFiles(assets: BridgeAsset[]) {
   return files;
 }
 
-export async function sendToBridge(id: BridgeId, assets: BridgeAsset[], s = loadBridgeSettings(id)): Promise<string[]> {
+export function sendToBridge(id: BridgeId, assets: BridgeAsset[], s = loadBridgeSettings(id)): Promise<string[]> {
+  return postToBridge(id, bridgeZipFiles(assets), s);
+}
+
+export async function postToBridge(id: BridgeId, files: { name: string; data: Uint8Array }[], s = loadBridgeSettings(id)): Promise<string[]> {
   const r = await fetch(`http://127.0.0.1:${s.port}/import`, {
     method: 'POST',
     headers: { 'X-JForge-Token': s.token, 'Content-Type': 'application/zip' },
-    body: makeZip(bridgeZipFiles(assets)),
+    body: makeZip(files),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.ok) throw new Error(j.error || `${BRIDGES[id].label} answered ${r.status}`);
