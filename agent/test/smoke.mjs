@@ -950,7 +950,7 @@ async function startUnrealHarness(savedDir) {
 }
 
 async function testUnrealTextures() {
-  process.stdout.write('[8/10] Testing texture sets to Unreal and in zips...\n');
+  process.stdout.write('[10/10] Testing texture sets to Unreal and in zips...\n');
   const dataDir = path.join(tmpDir, 'unreal-data');
   const ue = await startUnrealHarness(path.join(tmpDir, 'ue-saved'));
   const client = new JForgeClient({ mode: 'headless', dataDir });
