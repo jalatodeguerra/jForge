@@ -8,6 +8,8 @@ import {
   buildModularRockGraph,
   buildModularTreeGraph,
 } from './modularGraphs';
+import { TEXTURE_TEMPLATES } from '../textureGraph';
+import { textureRecordToGeoGraph } from './mixedTexture';
 import { createGeoNode } from './nodes';
 import { defaultMaterialInputValue, type GeoGraphData, type GeoGraphEdge } from './types';
 
@@ -24,6 +26,15 @@ const edge = (
   target,
   targetHandle,
 });
+
+/** A Texture Maker template as an editable Studio material graph. */
+function textureTemplateGraph(name: string): GeoGraphData {
+  const { nodes, edges } = TEXTURE_TEMPLATES[name]();
+  const graph = textureRecordToGeoGraph({ id: '', projectId: '', name, nodes, edges, thumb: null, created: 0, updated: 0 });
+  const mat = graph.nodes.find((n) => n.data.nodeType === 'pbr_material');
+  if (mat) mat.data.params = { ...mat.data.params, res: '512' };
+  return graph;
+}
 
 export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
   'Modular Tree': () => buildModularTreeGraph({ preset: 'Oak', style: 'lowpoly', seed: 1 }),
@@ -209,6 +220,8 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
   'Oak Bark Material': () => buildMaterialTextureGraph('oak_bark'),
   'Mossy Stone Material': () => buildMaterialTextureGraph('mossy_stone'),
   'Forest Floor Material': () => buildMaterialTextureGraph('forest_floor'),
+  'Wood Floor Material': () => textureTemplateGraph('Wood Floor'),
+  'Wood Wall Material': () => textureTemplateGraph('Wood Wall'),
   'Forest Scene': () => buildBiomeSceneGraph('forest'),
   'Forest Path Scene': () => buildForestPathSceneGraph(),
   'Alpine Scene': () => buildBiomeSceneGraph('alpine'),

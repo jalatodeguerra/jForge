@@ -1528,6 +1528,26 @@ const FOLIAGE_TEMPLATES: Record<string, () => { nodes: TextureGraphNode[]; edges
     ),
 };
 
+/** Wood Planks wired to every PBR channel: roughness and AO come from its height. */
+function plankTemplate(params: Record<string, number | string>) {
+  const nodes: TextureGraphNode[] = [
+    createTextureNode('planks', { x: 40, y: 80 }, params, 'n_planks'),
+    createTextureNode('levels', { x: 360, y: 420 }, { inMin: 0.2, inMax: 0.82, outMin: 0.95, outMax: 0.72 }, 'n_rough'),
+    createTextureNode('ao', { x: 360, y: 780 }, { radius: 8, strength: 0.9 }, 'n_ao'),
+    createTextureNode('output', { x: 680, y: 160 }, {}, 'n_out'),
+  ];
+  const edges: TextureGraphEdge[] = [
+    mkEdge('n_planks', 'n_out', 'albedo'),
+    mkEdge('n_planks', 'n_out', 'normal', 'normal'),
+    mkEdge('n_planks', 'n_out', 'height', 'height'),
+    mkEdge('n_planks', 'n_rough', 'in', 'height'),
+    mkEdge('n_planks', 'n_ao', 'in', 'height'),
+    mkEdge('n_rough', 'n_out', 'roughness'),
+    mkEdge('n_ao', 'n_out', 'ao'),
+  ];
+  return { nodes, edges };
+}
+
 export const TEXTURE_TEMPLATES: Record<
   string,
   () => { nodes: TextureGraphNode[]; edges: TextureGraphEdge[] }
@@ -1758,6 +1778,29 @@ export const TEXTURE_TEMPLATES: Record<
     ];
     return { nodes, edges };
   },
+
+  'Wood Floor': () => plankTemplate({ boards: 7, widthVar: 0.2, segments: 2, joint: 0.007, bevel: 0.011, chips: 0.2, seed: 4 }),
+
+  'Wood Wall': () =>
+    plankTemplate({
+      direction: 'v',
+      boards: 6,
+      widthVar: 0.55,
+      joints: 'none',
+      joint: 0.012,
+      bevel: 0.02,
+      chips: 0.4,
+      grainScale: 0.85,
+      waviness: 0.35,
+      knots: 0.5,
+      colorDark: '#76503f',
+      colorMid: '#8f6247',
+      colorLight: '#a87752',
+      grainColor: '#553431',
+      edgeColor: '#c79a74',
+      jointColor: '#38222c',
+      seed: 7,
+    }),
 
   'Brick Wall': () => {
     const nodes: TextureGraphNode[] = [
