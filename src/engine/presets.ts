@@ -1480,6 +1480,9 @@ export const CANOPY_DEFAULTS: Partial<ForgeParams> = Object.fromEntries(
 export const KIT_DEFAULTS: Partial<ForgeParams> = Object.fromEntries(
   Object.entries(P0).filter(([k]) => /^kit([A-Z]|$)/.test(k))
 );
+export const SMALL_KIT_DEFAULTS = { ...KIT_DEFAULTS, kitTriangleTarget: 4000 };
+export const kitDefaults = (mode: string): Partial<ForgeParams> => mode === 'bush' || mode === 'grass' ? SMALL_KIT_DEFAULTS : KIT_DEFAULTS;
+
 /** Presets that are dressed with a plant kit when the library has one. */
 export const KIT_PRESETS = new Set([
   'tree:Apricot',

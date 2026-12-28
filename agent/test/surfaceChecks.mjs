@@ -94,6 +94,40 @@ window.runChecks = async () => {
       'incorrect normal conversion for ' + normal
     );
   }
+  // Compare coarse cell averages so that fine grain and individual blades
+  // can't hide a repeating low-frequency patch.
+  function contrast(data, reference) {
+    const means = Array(64).fill(0);
+    for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++)
+      means[(y >> 5) * 8 + (x >> 5)] += (at(data, x, y) - at(reference, x, y)) / 1024;
+    const mean = means.reduce((a,b) => a+b, 0) / means.length;
+    return Math.sqrt(means.reduce((a,b) => a+(b-mean)**2, 0) / means.length);
+  }
+  for (const kind of ['Packed Dirt Path', 'Short Grass', 'Tilled Soil', 'Pebbles']) {
+    const regular = render('ground', { kind });
+    const strong = render('ground', { kind, largeVariation: 1 });
+    const off = render('ground', { kind, largeVariation: 0 });
+    // Subtract the same seed at zero so pebble shadows and furrows don't count as variation.
+    const ratio = contrast(regular, off) / contrast(strong, off);
+    check(ratio > .05 && ratio < .4, kind + ' variation ratio ' + ratio);
+  }
+  const variation = render('ground', { largeVariation: 0 }, 'variation');
+  const full = render('ground', { largeVariation: 1 }, 'variation');
+  check(distinct(variation) > 40 && variation.every((v, i) => v === full[i]), 'independent variation map');
+  let dx = 0, dy = 0, seam = 0;
+  for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+    const vx = Math.abs(at(variation,x,y) - at(variation,(x+1)%256,y));
+    const vy = Math.abs(at(variation,x,y) - at(variation,x,(y+1)%256));
+    dx += vx;
+    dy += vy;
+    if (x === 255) seam += vx;
+    if (y === 255) seam += vy;
+  }
+  check(dx / dy > .75 && dx / dy < 1.33 && seam * 256 < 1.5 * (dx + dy), 'variation direction or seam');
+  for (const finish of ['paint2', 'paint3', 'paint4']) {
+    check(distinct(render('ground', { finish }, 'height')) === 1, finish + ' should have flat height');
+    check(distinct(render('ground', { finish })) > 4, finish + ' needs soft colour transitions');
+  }
   for (const port of ['out', 'height', 'normal', 'id', 'edge']) {
     const masonry = render('masonry', { rows: 7, cols: 4, span: 0.55 }, port);
     check(distinct(masonry) > 5, 'flat masonry ' + port);

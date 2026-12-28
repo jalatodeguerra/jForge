@@ -44,6 +44,8 @@ export const KIT_TRUNK = 'KitTrunk';
 /** A kit as it is stored in the library: the GLB itself plus the roles the user changed. */
 export interface KitRecord {
   id: string;
+  /** The library id stays stable across edits. Older records used the initial content id. */
+  contentId?: string;
   name: string;
   data: ArrayBuffer;
   roles: Record<string, KitRole>;
@@ -443,59 +445,72 @@ function sheetOf(p: KitPiece, role: KitRole): Sheet {
   const radial = flat.includes(role) ? 0 : role === 'fern' || role === 'frond' ? 0.3 : 0.7;
   const blend = role === 'grass' || role === 'blossom' || role === 'reed' ? 0 : 0.45;
   const centre = p.min.clone().add(p.max).multiplyScalar(0.5);
-  const P: number[] = [];
-  const N: number[] = [];
-  const U: number[] = [];
-  const C: number[] = [];
+  // Keep the modeller's smooth vertices and UV/normal seams. Both windings of
+  // an open sheet use the same lighting normal, so only indices need doubling.
+  const nor = p.nor.slice();
+  const visited = new Uint8Array(p.pos.length / 3);
   const I: number[] = [];
   const B: number[] = [];
   const n = new THREE.Vector3();
   const out = new THREE.Vector3();
-  const mid = new THREE.Vector3();
-  const put = (v: number, nx: number, ny: number, nz: number) => {
-    P.push(p.pos[v * 3], p.pos[v * 3 + 1], p.pos[v * 3 + 2]);
-    N.push(nx, ny, nz);
-    U.push(p.uv[v * 2], p.uv[v * 2 + 1]);
-    C.push(p.col[v * 3], p.col[v * 3 + 1], p.col[v * 3 + 2]);
-    return N.length / 3 - 1;
-  };
   for (let t = 0; t < open.length; t++) {
-    const v = [p.idx[t * 3], p.idx[t * 3 + 1], p.idx[t * 3 + 2]];
-    mid.set(0, 0, 0);
-    n.set(0, 0, 0);
-    for (const i of v) {
-      mid.x += p.pos[i * 3] / 3;
-      mid.y += p.pos[i * 3 + 1] / 3;
-      mid.z += p.pos[i * 3 + 2] / 3;
-      n.x += p.nor[i * 3];
-      n.y += p.nor[i * 3 + 1];
-      n.z += p.nor[i * 3 + 2];
+    const a = p.idx[t * 3], b = p.idx[t * 3 + 1], c = p.idx[t * 3 + 2];
+    I.push(a, b, c);
+    B.push(-1);
+    if (!open[t]) continue;
+    for (const i of [a, b, c]) {
+      if (visited[i]) continue;
+      visited[i] = 1;
+      out.fromArray(p.pos, i * 3).sub(centre).setY(0).normalize().multiplyScalar(radial).add(UP).normalize();
+      n.fromArray(p.nor, i * 3);
+      if (n.dot(out) < 0) n.negate();
+      n.addScaledVector(out, blend).normalize().toArray(nor, i * 3);
     }
-    if (!open[t]) {
-      I.push(...v.map((i) => put(i, p.nor[i * 3], p.nor[i * 3 + 1], p.nor[i * 3 + 2])));
-      B.push(-1);
-      continue;
-    }
-    out.subVectors(mid, centre).setY(0).normalize().multiplyScalar(radial).add(UP).normalize();
-    const sign = n.dot(out) < 0 ? -1 : 1;
-    const nor = v.map((i) => {
-      n.set(p.nor[i * 3], p.nor[i * 3 + 1], p.nor[i * 3 + 2]).multiplyScalar(sign);
-      return n.addScaledVector(out, blend).normalize().toArray();
-    });
-    const front = v.map((i, k) => put(i, nor[k][0], nor[k][1], nor[k][2]));
-    const back = v.map((i, k) => put(i, nor[k][0], nor[k][1], nor[k][2]));
-    I.push(front[0], front[1], front[2], back[0], back[2], back[1]);
-    B.push(-1, t);
+    I.push(a, c, b);
+    B.push(t);
   }
-  hit = { ...p, pos: Float32Array.from(P), nor: Float32Array.from(N), uv: Float32Array.from(U), col: Float32Array.from(C), idx: Uint32Array.from(I), tris: I.length / 3, back: Int32Array.from(B) };
+  hit = { ...p, nor, idx: Uint32Array.from(I), tris: I.length / 3, back: Int32Array.from(B) };
   per.set(role, hit);
   return hit;
+}
+
+// Some GLBs contain unindexed triangles. Share identical corners once per
+// source piece, without welding across hard edges, colours or texture seams.
+const indexedPieces = new WeakMap<KitPiece, Sheet>();
+function indexed(piece: Sheet): Sheet {
+  const cached = indexedPieces.get(piece);
+  if (cached) return cached;
+  const vertices = new Map<string, number>();
+  const remap = new Uint32Array(piece.pos.length / 3);
+  const source: number[] = [];
+  for (let i = 0; i < remap.length; i++) {
+    const j = i * 3, u = i * 2;
+    const key = [piece.pos[j], piece.pos[j+1], piece.pos[j+2], piece.nor[j], piece.nor[j+1], piece.nor[j+2],
+      piece.uv[u], piece.uv[u+1], piece.col[j], piece.col[j+1], piece.col[j+2]].join(',');
+    let id = vertices.get(key);
+    if (id === undefined) {
+      id = source.push(i) - 1;
+      vertices.set(key, id);
+    }
+    remap[i] = id;
+  }
+  const compact = (data: Float32Array, size: number) => {
+    const out = new Float32Array(source.length * size);
+    source.forEach((v, i) => out.set(data.subarray(v * size, (v + 1) * size), i * size));
+    return out;
+  };
+  const result = source.length === remap.length ? piece : {
+    ...piece, pos: compact(piece.pos, 3), nor: compact(piece.nor, 3),
+    uv: compact(piece.uv, 2), col: compact(piece.col, 3), idx: piece.idx.map(i => remap[i]),
+  };
+  indexedPieces.set(piece, result);
+  return result;
 }
 
 /** All instances of one kind merged into one mesh. */
 export function emit(kit: PlantKit, role: KitRole, placed: Inst[], name: string): THREE.Mesh | null {
   const list = placed.map((i) => {
-    const piece: Sheet = kit.twoSided ? sheetOf(i.piece, role) : i.piece;
+    const piece = indexed(kit.twoSided ? sheetOf(i.piece, role) : i.piece);
     // The triangles to draw and the corners they use: unseen backs are left out, corners and all
     let idx: ArrayLike<number> = piece.idx;
     let used: number[] | null = null;
@@ -1488,6 +1503,40 @@ function pieceCost(kit: PlantKit, it: Inst, role: KitRole) {
   return (kit.twoSided ? sheetOf(it.piece, role) : it.piece).idx.length / 3;
 }
 
+/** Spend the triangle target on complete pieces, then decorations. Sample
+ * across the placement order to avoid trimming one end of a hedge or vine row. */
+export function plantBudget(kit: PlantKit, target: number) {
+  let left = target;
+  return (role: KitRole, list: Inst[], required = false): Inst[] => {
+    if (!list.length) return [];
+    const costs = list.map(it => {
+      if (!kit.twoSided || !it.hidden) return pieceCost(kit, it, role);
+      const sheet = sheetOf(it.piece, role);
+      return sheet.tris - (sheet.back?.reduce((n, t) => n + (t >= 0 && it.hidden![t] ? 1 : 0), 0) ?? 0);
+    });
+    const sum = costs.reduce((a, b) => a + b, 0);
+    if (sum <= left) {
+      left -= sum;
+      return list;
+    }
+    const count = Math.max(1, Math.floor(list.length * left / sum));
+    const selected = new Set<number>();
+    const take = (i: number) => {
+      if (costs[i] > left || selected.has(i)) return;
+      selected.add(i);
+      left -= costs[i];
+    };
+    for (let i = 0; i < count; i++) take(Math.floor((i + 0.5) * list.length / count));
+    for (let i = 0; i < list.length; i++) take(i);
+    if (required && !selected.size) {
+      const cheapest = costs.indexOf(Math.min(...costs));
+      selected.add(cheapest);
+      left -= costs[cheapest];
+    }
+    return list.filter((_, i) => selected.has(i));
+  };
+}
+
 /** Cull enclosed pieces first, then spread the affordable clumps over the
  * silhouette. Use the actual sheet topology, including any visible backs. */
 function fitClumps(kit: PlantKit, placed: Inst[], budget: number): Inst[] {
@@ -1585,6 +1634,7 @@ export function buildKitCanopy(kit: PlantKit, o: KitTreeOptions): { clumps: THRE
 /* ------------------------------------------------------------ grass patch */
 
 export interface KitGrassOptions {
+  target: number;
   seed: number;
   lod: number;
   count: number;
@@ -1642,5 +1692,9 @@ export function buildKitGrass(kit: PlantKit, o: KitGrassOptions): THREE.Mesh[] {
     );
     (isFlower ? bloom : grass).push({ piece, m, tint: tintOf(tr, o.tint), scale: s });
   }
-  return [emit(kit, 'grass', grass, 'KitGrass'), emit(kit, 'flower', bloom, 'KitFlowers')].filter(Boolean) as THREE.Mesh[];
+  const take = plantBudget(kit, o.target);
+  return [
+    emit(kit, 'grass', take('grass', grass, true), 'KitGrass'),
+    emit(kit, 'flower', take('flower', bloom, !grass.length), 'KitFlowers'),
+  ].filter(Boolean) as THREE.Mesh[];
 }

@@ -41,6 +41,7 @@ import {
   ENVS,
   GRASS_DEFAULTS,
   KIT_DEFAULTS,
+  kitDefaults,
   KIT_PRESETS,
   GRASS_PRESETS,
   getPresetMeta,
@@ -7597,15 +7598,7 @@ function buildTreeSolid(t: ReturnType<typeof genTree>, lod: number) {
     const make = shape === 'palm' ? buildTreePalm : shape === 'conifer' ? buildTreeConifer : buildTreeKit;
     const target = Math.max(1, (P.kitTriangleTarget || 12000) - (woodTris || stats(bark).tris));
     const crown = make(P.kitSingleLayer ? { ...kit, twoSided: false } : kit, t, lod, ageK, target);
-    dressKit(kit, crown, kitLook());
-    if (P.kitSingleLayer && crown.length) {
-      // All of the dressed pieces use the same atlas. Keep one material for
-      // the entire crown, without changing the trunk or other assets.
-      const mat = (crown[0].material as THREE.Material).clone();
-      mat.side = THREE.DoubleSide;
-      mat.userData.own = true;
-      for (const mesh of crown) mesh.material = mat;
-    }
+    finishKitPlant(kit, crown);
     return [bark, ...crown];
   }
   const mb = new MeshBuilder(true);
@@ -7922,13 +7915,29 @@ export function fitTriTarget(pieceOverride: number | null = null): TriFit {
   return res;
 }
 
+/** Apply the seasonal atlas before changing sidedness. Never mutate the library material. */
+function finishKitPlant(kit: PlantKit, meshes: THREE.Mesh[]) {
+  dressKit(kit, meshes, kitLook());
+  if (!P.kitSingleLayer || !meshes.length) return;
+  const mat = (meshes[0].material as THREE.Material).clone();
+  mat.side = THREE.DoubleSide;
+  mat.userData.own = true;
+  for (const mesh of meshes) mesh.material = mat;
+}
+
+function patchTarget(lod: number) {
+  return Math.max(1, Math.floor(P.kitTriangleTarget * [1, 0.65, 0.4][Math.min(2, lod)]));
+}
+
 /** Grass of the current asset: a patch of kit pieces, or generated blades. */
 function buildGrassOrKit(rng: RNG, lod: number, pieces: Parameters<typeof genGrass>[1]): (THREE.Mesh | null)[] {
   const kit = activeKit();
   if (!kit && solidStyle() && P.gForm === 'reed') return solidPatch(P, lod, false);
   if (!kit) return buildGrass(genGrass(rng, pieces), lod, pieces);
+  const source = P.kitSingleLayer ? { ...kit, twoSided: false } : kit;
   const at = {
     seed: P.seed,
+    target: patchTarget(lod),
     lod: Math.max(0, Math.min(2, lod)),
     count: P.kitTufts,
     radius: P.kitRadius,
@@ -7939,16 +7948,17 @@ function buildGrassOrKit(rng: RNG, lod: number, pieces: Parameters<typeof genGra
   const patch = P.kitPatch;
   const meshes =
     patch && patch !== 'grass'
-      ? buildKitPatch(kit, patch, { ...at, width: P.kitWidth, height: P.kitHeight, drop: P.kitDrop, density: P.kitDensity, size: patch === 'vines' ? P.kitClumpSize : P.kitTuftSize })
-      : buildKitGrass(kit, at);
-  dressKit(kit, meshes, kitLook());
+      ? buildKitPatch(source, patch, { ...at, width: P.kitWidth, height: P.kitHeight, drop: P.kitDrop, density: P.kitDensity, size: patch === 'vines' ? P.kitClumpSize : P.kitTuftSize })
+      : buildKitGrass(source, at);
+  finishKitPlant(kit, meshes);
   return meshes;
 }
 
 /** A bush or hedge of the kit's leaf clumps. */
 function buildBushKit(kit: PlantKit, lod: number): THREE.Mesh[] {
-  const meshes = buildKitBush(kit, {
+  const meshes = buildKitBush(P.kitSingleLayer ? { ...kit, twoSided: false } : kit, {
     seed: P.seed,
+    target: patchTarget(lod),
     lod: Math.max(0, Math.min(2, lod)),
     rx: P.bRxz,
     ry: P.bRy,
@@ -7963,7 +7973,7 @@ function buildBushKit(kit: PlantKit, lod: number): THREE.Mesh[] {
     flowers: P.tSeason === 'winter' ? 0 : P.kitBushFlower,
     tint: P.kitTint,
   });
-  dressKit(kit, meshes, kitLook());
+  finishKitPlant(kit, meshes);
   return meshes;
 }
 
@@ -9352,15 +9362,51 @@ export function mergeForExport(o: THREE.Object3D): THREE.Object3D {
   return mesh;
 }
 
-export async function exportFiles(pieceOverride: number | null = null, suffix = '', meta?: { height: number; tris: number[]; width?: number }, wind = false, merge = false, fromNode: string | null = null) {
+/** One placed LOD0 mesh per group member, with the same transforms as the viewport. */
+export async function exportGroupGLB() {
+  const gm = groupMode;
+  if (!gm) throw new Error('Open a group before exporting it.');
+  flushSave();
+  const root = new THREE.Group();
+  root.name = safeName(gm.group.name);
+  geoIgnorePreview++;
+  try {
+    for (const member of gm.group.members) {
+      const asset = lib.assets.get(member.assetId);
+      if (!asset) continue;
+      await ensureRuntime(asset);
+      const obj = buildAssetObject(asset, 0);
+      if (!obj) throw new Error(`Could not build ${asset.name}.`);
+      obj.position.set(member.x || 0, 0, member.z || 0);
+      obj.rotation.y = member.rotY || 0;
+      root.add(obj);
+    }
+    if (!root.children.length) throw new Error('No geometry files to export.');
+    const buf = await exporter.parseAsync(root, { binary: true }) as ArrayBuffer;
+    return { name: root.name + '.glb', data: new Uint8Array(await patchGLB(buf)) };
+  } finally {
+    disposeObj(root);
+    geoIgnorePreview--;
+  }
+}
+
+export async function exportFiles(
+  pieceOverride: number | null = null,
+  suffix = '',
+  meta?: { height: number; tris: number[]; width?: number },
+  wind = false,
+  merge = false,
+  fromNode: string | null = null,
+  lodCount = P.lodCount
+) {
   geoIgnorePreview++;
   try {
     syncMaterials(false);
     const files: { name: string; data: Uint8Array }[] = [];
-    for (let l = 0; l < P.lodCount; l++) {
+    for (let l = 0; l < lodCount; l++) {
       let o: THREE.Object3D = buildObject(l, pieceOverride, fromNode);
       if (wind && P.mode !== 'rock') addWindData(o, skeletonOf.get(o));
-      o.name = safeName(P.name) + suffix + (P.lodCount > 1 ? '_LOD' + l : '');
+      o.name = safeName(P.name) + suffix + (lodCount > 1 ? '_LOD' + l : '');
       if (merge) o = mergeForExport(o);
       if (meta) {
         if (l === 0) {
@@ -10301,7 +10347,7 @@ setGeoResolvers({
       mode: 'grass',
       style: opts.style || 'lowpoly',
       ...GRASS_DEFAULTS,
-      ...KIT_DEFAULTS,
+      ...kitDefaults('grass'),
       ...presetPatch,
       ...classicPatch(opts),
       ...opts.kitParams,
@@ -10351,7 +10397,7 @@ setGeoResolvers({
       mode: 'bush',
       style: opts.style || 'lowpoly',
       ...BUSH_DEFAULTS,
-      ...KIT_DEFAULTS,
+      ...kitDefaults('bush'),
       ...presetPatch,
       ...classicPatch(opts),
       ...opts.kitParams,
@@ -10667,7 +10713,7 @@ export function newKitAsset(kitId: string, makeId: KitMakeId): boolean {
   const [defaults, presets] = (
     { tree: [TREE_DEFAULTS, PRESETS], bush: [BUSH_DEFAULTS, BUSH_PRESETS], grass: [GRASS_DEFAULTS, GRASS_PRESETS], rock: [ROCK_DEFAULTS, ROCK_PRESETS] } as const
   )[make.mode];
-  const params = { ...P, ...defaults, ...KIT_DEFAULTS, ...presets[make.preset], mode: make.mode, kit: kitId } as ForgeParams;
+  const params = { ...P, ...defaults, ...kitDefaults(make.mode), ...presets[make.preset], mode: make.mode, kit: kitId } as ForgeParams;
   const graph = buildModularGraphFromAsset(make.mode, make.preset, params);
   // The kit is a setting of the main node, so it can be changed there and outlives a preset change
   for (const n of graph.nodes) {
@@ -10756,35 +10802,57 @@ async function kitsChanged() {
   notify();
 }
 
-/** Stores a kit GLB in the library (once: the same file gives the same kit). */
+/** Match names the same way in the loader and in the agent API, newest first for old duplicates. */
+export function kitByName(name: string) {
+  return kitList().reverse().find(k => k.name.toLowerCase() === name.trim().toLowerCase());
+}
+
+/** Parse first so a malformed edit cannot replace the last usable kit. */
 export async function addPlantKit(data: ArrayBuffer, fileName: string, roles?: Record<string, KitRole>): Promise<PlantKit> {
   await ready;
-  const id = kitIdOf(data);
-  const have = plantKits.get(id);
-  if (have) {
-    if (roles) for (const [piece, role] of Object.entries(roles)) setKitRole(id, piece, role);
-    rememberKit(id);
+  const contentId = kitIdOf(data);
+  const name = fileName.replace(/\.glb$/i, '').trim() || 'Kit';
+  const previous = kitByName(name);
+  const have = previous ?? kitList().find(k => (k.record.contentId ?? k.id) === contentId);
+  if (have && (have.record.contentId ?? have.id) === contentId) {
+    if (roles) for (const [piece, role] of Object.entries(roles)) setKitRole(have.id, piece, role);
+    rememberKit(have.id);
     return have;
   }
-  const stem = fileName.replace(/\.glb$/i, '') || 'Kit';
-  let name = stem;
-  for (let n = 2; kitList().some((k) => k.name === name); n++) name = `${stem} (${n})`;
-  const record: KitRecord = { id, name, data, roles: {}, created: Date.now(), v: ROLE_VERSION };
+  let id = previous?.id ?? contentId;
+  if (!previous) {
+    // Re-adding a removed, previously edited kit reconnects its assets.
+    try { id = localStorage.getItem('jforge.removedKit.' + contentId) || id; } catch {}
+    if (plantKits.has(id)) id = crypto.randomUUID();
+  }
+  const record: KitRecord = { id, contentId, name: previous?.name ?? name, data, roles: {}, created: Date.now(), v: ROLE_VERSION };
   const kit = await parseKit(record);
-  for (const [piece, role] of Object.entries(roles || {})) {
-    const p = kit.pieces.find((x) => x.name === piece);
-    if (p && role !== p.guess) record.roles[piece] = role;
+  const retained = new Map(previous?.pieces.map(p => [p.name, roleOf(previous, p)]));
+  for (const p of kit.pieces) {
+    const role = roles && Object.hasOwn(roles, p.name) ? roles[p.name] : retained.get(p.name);
+    if (role && role !== p.guess) record.roles[p.name] = role;
+  }
+  if (previous) {
+    kit.rev = previous.rev + 1;
+    kit.warnings.push(`Replaced "${previous.name}" and kept the roles of matching pieces.`);
   }
   plantKits.set(id, kit);
   rememberKit(id);
   persist('kits', record);
   await kitsChanged();
+  if (previous) {
+    if (!groupMode && !scatterMode) rebuild(true);
+    disposeKit(previous);
+  }
   return kit;
 }
 
 export async function removePlantKit(id: string) {
   const kit = plantKits.get(id);
   if (!kit) return;
+  if (kit.record.contentId && kit.record.contentId !== id) {
+    try { localStorage.setItem('jforge.removedKit.' + kit.record.contentId, id); } catch {}
+  }
   plantKits.delete(id);
   unpersist('kits', id);
   await kitsChanged();
@@ -14113,7 +14181,7 @@ export function applyBushPreset(v: string) {
   uiState.bushPreset = v;
   // A bush keeps its kit; the kit settings start over
   const kit = P.kit;
-  Object.assign(P, BUSH_DEFAULTS, KIT_DEFAULTS, CARD_DEFAULTS, CANOPY_DEFAULTS, BUSH_SHARED_RESET, prevWasPs1 && !nextHasLook ? PS1_LOOK_RESET : {}, next);
+  Object.assign(P, BUSH_DEFAULTS, kitDefaults('bush'), CARD_DEFAULTS, CANOPY_DEFAULTS, BUSH_SHARED_RESET, prevWasPs1 && !nextHasLook ? PS1_LOOK_RESET : {}, next);
   P.kit = kit;
   if (manualPs1 && !nextHasLook && P.style !== 'cards') P.tSolidTex = !!state.solidLeafTex;
   applyClumps();
@@ -14127,7 +14195,7 @@ export function applyGrassPreset(v: string) {
   const next = GRASS_PRESETS[v] || {};
   const nextHasLook = 'texFilter' in next;
   uiState.grassPreset = v;
-  Object.assign(P, GRASS_DEFAULTS, KIT_DEFAULTS, GRASS_SHARED_RESET, prevWasPs1 && !nextHasLook ? PS1_LOOK_RESET : {}, next);
+  Object.assign(P, GRASS_DEFAULTS, kitDefaults('grass'), GRASS_SHARED_RESET, prevWasPs1 && !nextHasLook ? PS1_LOOK_RESET : {}, next);
   if (KIT_PRESETS.has('grass:' + v)) P.kit = defaultKit(kitNeed()!.roles);
   if (manualPs1 && !nextHasLook && P.style !== 'cards') P.tSolidTex = true;
   applyClumps();
@@ -14226,6 +14294,7 @@ export function setGeoInputValue(inputId: string, value: any) {
 }
 
 export function setType(v: ForgeMode) {
+  if (P.mode !== v) P.kitTriangleTarget = kitDefaults(v).kitTriangleTarget;
   P.mode = v;
   P.name = NAMES[v];
   geoPreviewNodeId = null;
@@ -14344,9 +14413,9 @@ function kitControls(): ControlDef[] {
         ]
       : []),
     ...(shape ? sliders(KIT_SLIDERS[shape]) : []),
-    BO('kitSingleLayer', 'Single layer, two-sided material', { show: () => has() && P.mode === 'tree' }),
+    BO('kitSingleLayer', 'Single layer, two-sided material', { show: () => has() && plant }),
     IN('kitBudget', `Asset has ${engineStats.tris.toLocaleString()} triangles, above the ${(P.kitTriangleTarget ?? 12000).toLocaleString()} target.`,
-      { show: () => has() && P.mode === 'tree' && engineStats.tris > P.kitTriangleTarget }),
+      { show: () => has() && plant && engineStats.tris > P.kitTriangleTarget }),
     BO('kitBark', 'Colour trunk from the kit', { show: () => has() && P.mode === 'tree' && piecesOf(activeKit()!, 'trunk').length > 0 }),
     // Trees have their season under Age & season
     ...(plant && P.mode !== 'tree'

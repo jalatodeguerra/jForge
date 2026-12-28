@@ -165,8 +165,9 @@ const ground: ExtraNodeSpec = {
     outputs: [
       { id: 'out', label: 'Color' },
       { id: 'height', label: 'Height' },
+      { id: 'variation', label: 'Variation' },
     ],
-    portParams: { height: { output: 'height' } },
+    portParams: { height: { output: 'height' }, variation: { output: 'variation' } },
     params: [
       {
         key: 'kind',
@@ -176,7 +177,18 @@ const ground: ExtraNodeSpec = {
         options: kinds.map((value) => ({ value, label: value })),
       },
       range('scale', 'Scale', 1, 1, 4, 1),
+      range('largeVariation', 'Large Variation', 0.2),
       range('detail', 'Fine Detail', 0.65),
+      {
+        key: 'finish',
+        label: 'Finish',
+        type: 'select',
+        default: 'relief',
+        options: [
+          { value: 'relief', label: 'Relief' },
+          ...[2, 3, 4].map(n => ({ value: 'paint' + n, label: 'Painted · ' + n + ' tones' })),
+        ],
+      },
       color('dark', 'Shadow', '#785436'),
       color('light', 'Highlight', '#d5ac71'),
       variant,
@@ -184,13 +196,46 @@ const ground: ExtraNodeSpec = {
     ],
   },
   fs: `${TILING_HEAD}
-uniform int u_seed, u_kind, u_out;
-uniform float u_scale, u_detail;
+uniform int u_seed, u_kind, u_out, u_finish;
+uniform float u_scale, u_detail, u_variation;
 uniform vec3 u_dark, u_light;
 void main() {
   vec2 uv=fract(v_uv*u_scale);
-  float base=pFbm(uv,4.,u_seed);
+  // Integer lattice transforms preserve the wrap in both axes. Combine
+  // differently oriented lattices to break the horizontal rows of value noise.
+  vec2 a=mat2(2.,1.,-1.,2.)*uv;
+  vec2 b=mat2(1.,2.,-2.,1.)*uv;
+  float large=clamp(.5 + .72*(pFbm(a,2.,u_seed)+pFbm(b,3.,u_seed+71)-1.),0.,1.);
+  // Keep the full signal available even when baked-in variation is disabled.
+  if (u_out==2) {
+    outColor=vec4(vec3(large),1.);
+    return;
+  }
+  float base=.5+u_variation*(large-.5);
+  if (u_finish>0) {
+    // Layer short, soft-edged strokes on a flat surface. No grain or relief.
+    float brush=0.;
+    const float cells=13.;
+    vec2 g=uv*cells;
+    for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) {
+      vec2 cell=floor(g)+vec2(x,y);
+      vec2 id=mod(cell,cells);
+      vec2 rnd=hash22t(id,u_seed+29);
+      vec2 q=g-cell-.25-rnd*.5;
+      float angle=(rnd.x-.5)*3.14+float(u_kind)*.81;
+      q=mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*q;
+      float d=length(q/vec2(.88,.33));
+      brush=max(brush,(1.-smoothstep(.48,1.,d))*(.45+.55*rnd.y));
+    }
+    float v=clamp(.12+.88*brush+base-.5,0.,1.);
+    float steps=float(u_finish+1);
+    float bands=v*steps;
+    float shade=(floor(bands)+smoothstep(.24,.76,fract(bands)))/steps;
+    outColor=vec4(u_out==1 ? vec3(.5) : mix(u_dark,u_light,shade),1.);
+    return;
+  }
   float grain=pNoise(uv,85.,u_seed+8)-0.5;
+  base+=.32*u_detail*(pFbm(a,9.,u_seed+42)-.5);
   float h=base;
   float tint=0.;
   if (u_kind==0 || u_kind==1 || u_kind==4) {
@@ -227,14 +272,16 @@ void main() {
   }
   h=clamp(h+grain*.22*u_detail,0.,1.);
   float shade=clamp(.65*h+.35*base+tint,0.,1.);
-  vec3 rgb=mix(u_dark,u_light,mix(shade,floor(shade*6.)/5.,.48));
+  vec3 rgb=mix(u_dark,u_light,mix(shade,floor(shade*5.+.5)/5.,.2));
   outColor=vec4(u_out==1 ? vec3(h) : rgb,1.);
 }
 `,
   uniforms: (p) => ({
     u_seed: seed(p),
     u_kind: pick(p, 'kind', kinds, kinds[0]),
-    u_out: pick(p, 'output', ['color', 'height'], 'color'),
+    u_out: pick(p, 'output', ['color', 'height', 'variation'], 'color'),
+    u_finish: pick(p, 'finish', ['relief', 'paint2', 'paint3', 'paint4'], 'relief'),
+    u_variation: num(p, 'largeVariation', 0.2),
     u_scale: Math.max(1, Math.round(+p.scale)),
     u_detail: +p.detail,
     u_dark: hex(p.dark),
