@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  getStatsSnapshot,
   kitHas,
   kitList,
   kitsFor,
@@ -54,7 +55,7 @@ export const NodeKitSettings: React.FC<{ graph: GeoGraphData; node: GeoGraphNode
     onChange: (v: number) => write(node.id, key, v),
   });
 
-  const toggle = (key: 'kitBark' | 'kitHedge', label: string): ControlDef => ({
+  const toggle = (key: 'kitBark' | 'kitHedge' | 'kitSingleLayer', label: string): ControlDef => ({
     t: 'b',
     key,
     label,
@@ -76,6 +77,9 @@ export const NodeKitSettings: React.FC<{ graph: GeoGraphData; node: GeoGraphNode
       if (nodeSetting(node.data, 'kitHedge')) push(controls, [['kitLength', 'Hedge length', 0.5, 12, 0.1]]);
     }
     push(controls, KIT_SLIDERS[shape]);
+    if (use.shape === 'tree' || use.shape === 'conifer' || use.shape === 'palm') {
+      controls.push(toggle('kitSingleLayer', 'Single layer, two-sided material'));
+    }
     if (node.data.nodeType === 'tree_skeleton' && kitHas(kit, 'trunk')) controls.push(toggle('kitBark', 'Colour trunk from the kit'));
     if (shape === 'rock') {
       // Rock nodes keep their moss under their own names
@@ -86,6 +90,8 @@ export const NodeKitSettings: React.FC<{ graph: GeoGraphData; node: GeoGraphNode
       }
     } else if (shape !== 'mushroom') push(leaves, LEAF_SLIDERS);
   }
+  const target = controls.some(c => c.key === 'kitTriangleTarget') ? nodeSetting(node.data, 'kitTriangleTarget') : 0;
+  const triangles = getStatsSnapshot().tris;
   // A tree's season is kept on its Tree Canopy node; palms have none
   const canopy =
     node.data.nodeType === 'tree_skeleton' && use.shape !== 'palm'
@@ -120,6 +126,9 @@ export const NodeKitSettings: React.FC<{ graph: GeoGraphData; node: GeoGraphNode
           {id && !kits.some((k) => k.id === id) && <option value={id}>{kit ? kit.name : 'Missing kit'}</option>}
         </select>
       </div>
+      {target > 0 && triangles > target && (
+        <div className="kit-note" role="alert">Asset has {triangles.toLocaleString()} triangles, above the {target.toLocaleString()} target.</div>
+      )}
       {notice && <div className="kit-note" role="alert">{notice}</div>}
       {(notice || (!id && !kits.length)) && (
         <button type="button" className="btn sm accent" onClick={loadHere}>

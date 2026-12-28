@@ -73,7 +73,7 @@ export interface GeoTreeCanopyOpts {
   leafColor?: string;
   leafColor2?: string;
   material?: GeoMaterialSpec;
-  canopy?: 'auto' | 'blobs' | 'hull' | 'cones' | 'skirts' | 'pads';
+  canopy?: 'auto' | 'blobs' | 'leafy' | 'hull' | 'cones' | 'skirts' | 'pads';
   blobs?: number;
   blobSize?: number;
   blobLump?: number;

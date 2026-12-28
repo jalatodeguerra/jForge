@@ -379,6 +379,7 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
         options: [
           { value: 'auto', label: 'Auto' },
           { value: 'blobs', label: 'Blobs' },
+          { value: 'leafy', label: 'Leafy clumps' },
           { value: 'hull', label: 'Hull' },
           { value: 'cones', label: 'Cones' },
           { value: 'skirts', label: 'Skirts' },
@@ -2640,7 +2641,11 @@ export function subgraphOutNodeDef(group?: GeoGroupDef): GeoNodeDef {
   };
 }
 
-export function getGeoNodeDef(data: { nodeType: string; group?: GeoGroupDef }): GeoNodeDef | undefined {
+export function getGeoNodeDef(data: { nodeType: string; group?: GeoGroupDef; params?: Record<string, any> }): GeoNodeDef | undefined {
+  if (data.nodeType === 'tex_brick' && Number(data.params?.offset ?? 0.5) !== 0) {
+    const def = GEO_NODE_DEFS.tex_brick;
+    return { ...def, params: def.params.map(p => p.key === 'rows' ? { ...p, min: 2, step: 2 } : p) };
+  }
   if (data.nodeType === 'geo_group') return geoGroupNodeDef(data.group);
   if (data.nodeType === 'subgraph_in') return subgraphInNodeDef(data.group);
   if (data.nodeType === 'subgraph_out') return subgraphOutNodeDef(data.group);

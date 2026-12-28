@@ -160,9 +160,10 @@ const isSingletonBoundaryType = (t: string) =>
   isBoundaryNodeType(t) || t === 'group_input';
 
 /** Texture settings kept on the graph itself, which the canvas does not hold. */
-function textureProps(): Pick<GeoGraphData, 'tileSize' | 'normalConvention'> {
+function textureProps(): Pick<GeoGraphData, 'linkedTextureId' | 'tileSize' | 'normalConvention'> {
   const g = P.mode === 'nodes' ? P.geoGraph : null;
   return {
+    ...(g?.linkedTextureId ? { linkedTextureId: g.linkedTextureId } : {}),
     ...(g?.tileSize !== undefined ? { tileSize: g.tileSize } : {}),
     ...(g?.normalConvention ? { normalConvention: g.normalConvention } : {}),
   };
@@ -1112,6 +1113,7 @@ const StudioNodeGraphInner: React.FC = () => {
           } else {
             setGeoGraph(
               {
+                ...textureProps(),
                 ...(graphKindRef.current ? { kind: graphKindRef.current } : {}),
                 ...(framesRef.current.length ? { frames: framesRef.current } : {}),
                 nodes: toGraphNodes(next),

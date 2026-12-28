@@ -383,8 +383,16 @@ export function buildModularBushGraph(opts: ModularSimpleOpts = {}): GeoGraphDat
   const leafColor = ov?.tLeafColor || '#2f6128';
   const leafColor2 = ov?.tLeafColor2 || '#6fa33c';
 
-  // A bush or hedge of a plant kit's clumps
-  if (ov?.kit) {
+  const form = ov?.bForm ?? BUSH_PRESETS[opts.preset || '']?.bForm;
+  if (!ov?.kit && form === 'fern' && opts.style !== 'cards') {
+    return buildModularGrassGraph({ ...opts, preset: 'Fern mound', overrides: {
+      gCount: Math.max(4, Math.round((ov?.bCount ?? 90) / 7)), gRadius: (ov?.bRxz ?? 0.85) * 0.12,
+      gHMax: (ov?.bRxz ?? 0.85) * 1.28, gWidth: 0.06, gBend: 76,
+      gColor: ov?.tLeafColor ?? '#3b7a2a', gColor2: ov?.tLeafColor2 ?? '#99cc55',
+    } });
+  }
+  // Keep the solid hedge profile and precisely aligned ends on conversion.
+  if (ov?.kit || (form && form !== 'shrub' && form !== 'fern' && opts.style !== 'cards')) {
     const bush = createGeoNode('jforge_bush', { x: 60, y: 80 }, { id: 'bush', params: { preset: opts.preset || 'Shrub', style: opts.style || 'stylized', seed } });
     const out = createGeoNode('group_output', { x: 360, y: 80 }, { id: 'out' });
     return {
@@ -520,35 +528,38 @@ export function buildModularGrassGraph(opts: ModularSimpleOpts = {}): GeoGraphDa
     };
   }
 
+  const fern = preset === 'Fern mound';
+  const reed = (ov?.gForm ?? GRASS_PRESETS[preset]?.gForm) === 'reed' && style !== 'cards';
   const blades = Math.max(4, Math.min(160, Math.round(ov?.gCount ?? 32)));
   const height = ov?.gHMax ? Number((ov.gHMax / 1.15).toFixed(2)) : 0.55;
-  const bend = ov?.gBend ?? 28;
+  const bend = reed ? (ov?.gBend ?? 48) * 0.45 : ov?.gBend ?? 28;
   const radius = ov?.gRadius ?? 0.3;
 
   const gi = createGeoNode('group_input', { x: -460, y: 120 }, { id: 'gi' });
   const blade = createGeoNode('grass_blade', { x: -180, y: 40 }, {
     id: 'blade',
     params: {
-      kind: 'blade',
+      kind: fern ? 'fern' : reed ? 'reed' : 'blade',
       height,
       width: ov?.gWidth ?? 0.055,
       bend,
       twist: 8,
       colorBase: ov?.gColor || '#2c5a22',
       colorTip: ov?.gColor2 || '#8ac044',
-      segments: 4,
-      taper: 0.92,
+      segments: fern ? 9 : reed ? 6 : 4,
+      leaflets: 9,
+      taper: reed ? 0.6 : 0.92,
       fold: 0.35,
     },
   });
   const flower = createGeoNode('flower_head', { x: -180, y: 340 }, {
     id: 'flower',
     params: {
-      kind: 'daisy',
-      size: 0.095,
+      kind: reed ? 'cattail' : 'daisy',
+      size: reed ? 0.11 : 0.095,
       petals: 7,
       petalColor: '#f5efe0',
-      centerColor: '#e0a928',
+      centerColor: reed ? '#743e23' : '#e0a928',
       droop: 12,
       seed,
     },
@@ -563,8 +574,8 @@ export function buildModularGrassGraph(opts: ModularSimpleOpts = {}): GeoGraphDa
     params: {
       count: blades,
       radius,
-      splay: 26,
-      accentRatio: 0.18,
+      splay: fern ? 41 : reed ? 12 : 26,
+      accentRatio: fern ? 0 : reed ? 0.32 : 0.18,
       heightVar: 0.28,
       edgeFalloff: 0.25,
       colorJitter: 0.12,
@@ -751,7 +762,7 @@ export function buildModularGraphFromAsset(
     {
       tree: ['tree_skeleton', { ...TREE_DEFAULTS, ...KIT_DEFAULTS }, PRESETS, []],
       rock: ['rock_shape', { ...ROCK_DEFAULTS, ...KIT_DEFAULTS }, ROCK_PRESETS, []],
-      bush: [params.kit ? 'jforge_bush' : 'shrub_frame', { ...BUSH_DEFAULTS, ...KIT_DEFAULTS }, BUSH_PRESETS, ['bRxz', 'bRy', 'bLift']],
+      bush: [find('jforge_bush') ? 'jforge_bush' : 'shrub_frame', { ...BUSH_DEFAULTS, ...KIT_DEFAULTS }, BUSH_PRESETS, ['bRxz', 'bRy', 'bLift']],
       grass: [isKitGrass(params) ? 'jforge_grass' : 'grass_clump', { ...GRASS_DEFAULTS, ...KIT_DEFAULTS }, GRASS_PRESETS, ['gHMin', 'gHMax']],
     } as Record<string, [string, Partial<ForgeParams>, Record<string, Partial<ForgeParams>>, (keyof ForgeParams)[]]>
   )[mode];

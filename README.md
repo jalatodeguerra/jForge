@@ -81,9 +81,23 @@ A trunk piece is not placed: the generated trunk takes its colours from the atla
 
 **Size and shape.** The **Apricot** preset uses the **Forked dome** habit: a short trunk forks into a few heavy limbs, each ending under a leaf clump, and the clumps overlap into one wide dome. **Branches** on the Tree Skeleton node (**Level 1 count** on an older asset) sets the most clumps (some seeds have one less), and the crown is spaced by the size of the kit's clumps. Here clumps, fruit and blossoms keep the size they were modelled at; on other tree presets clumps are scaled to the preset's clump size.
 
-**Sides.** If the kit's material is double-sided, jForge exports it one-sided and gives every open surface (leaves, petals, blades) a real back face, sharing the front's normal. Engines turn the normal over on a double-sided back face, which makes such a surface black from one side. Grass keeps the normals it was modelled with; leaves and petals are turned outward and up. Open surfaces therefore cost twice their triangles.
+**Triangle target** in Kit settings starts at 12,000 triangles for a tree. jForge counts the wood and leaf pieces, drops hidden clumps, then spreads larger clumps over the crown. The remaining budget limits fruit and blossom groups. Palm fronds and conifer tiers also adjust to the target. It is a soft limit. The trunk, a single piece, or the minimum number of fronds or tiers can still take more triangles. Check the warning in Kit settings and the triangle count at LOD0.
+
+By default, open leaves in double-sided kits get real backs where they can be seen. Enable **Single layer, two-sided material** to omit generated backs and mark the crown material double-sided. This can save triangles at the cost of a separate material. Check back-face lighting in the target engine.
+
+Without a kit, try **Fern mound**, **Tall reeds**, **Palm** or **Willow** in Stylized or Low poly. Use **Leafy clumps** for a three-tone canopy. **Boxwood hedge**, **Boxwood corner** and **Boxwood end** share a cross section. Align the straight pieces along X and turn the corner towards positive Z.
 
 A kit is stored once, in this browser's (or the desktop app's) library, and assets refer to it. Loading the same file again brings a removed kit back to the assets that used it; until then they are built without it and say so, with a **Load kit** button. Exports contain the pieces and the atlas, so keep them as private as the kit itself.
+
+## Stone and ground materials
+
+- **Brick** accepts any row count with zero offset. Staggered rows use pairs so the pattern repeats. The **Cell ID** socket gives each brick one grey value.
+- **PBR Tile Grid** uses texture-space joints and bevels. Adjust **Corner Roundness** and **Roundness Rand** on rounded bricks.
+- **Masonry** varies course heights, stone widths, offsets and corners. Increase **Double Courses** for taller blocks. **Cut Size**, **Chipped Stones** and **Facet Depth** shape the surface. Its outputs are Color, Height, Normal, Cell ID and Edge Dist.
+- Start with **Packed Dirt Path**, **Short Grass**, **Tilled Soil**, **Sand**, **Pebbles**, **Flagstone Paving**, **Plaster** or **Thatch**. All use the same 0.2–0.8 height range. Pick **Tile Variant** A through D on the generator to break up repeats.
+- Export **Grass to Dirt** for a path edge that repeats along Y. For other pairs, open **Transition Strip**, pick two saved materials on **Material Mix** and export the texture pack. The strip runs from the first material at left to the second at right.
+- **Distance Field** reads luma on new nodes. Select **Alpha** for cutouts. Distances and bevels wrap across the texture edges. WebGL2 uses half-float buffers when supported and falls back to 8-bit buffers otherwise. The new surface generators require WebGL2.
+- Choose OpenGL or DirectX under **Normal map in the zip**. The exporter checks the graph convention before converting. Enable **16-bit grayscale height PNG** to retain finer height steps in the zip.
 
 ## Wood planks
 

@@ -65,6 +65,8 @@ export interface ForgeParams {
   /** Plant kit: id of a kit stored in the library ('' = none) */
   kit: string;
   kitClumpSize: number;
+  kitTriangleTarget: number;
+  kitSingleLayer: boolean;
   kitFruit: number;
   kitFruitSize: number;
   kitBlossom: number;
@@ -100,7 +102,7 @@ export interface ForgeParams {
   tBlobLump: number;
   tTiers: number;
   tConeR: number;
-  tCanopy: 'auto' | 'blobs' | 'hull' | 'cones' | 'skirts' | 'pads';
+  tCanopy: 'auto' | 'blobs' | 'leafy' | 'hull' | 'cones' | 'skirts' | 'pads';
   gColor: string;
   gColor2: string;
   seed: number;
@@ -115,6 +117,7 @@ export interface ForgeParams {
   gWidthScale: number;
   gLean: number;
   gBend: number;
+  gForm: 'blade' | 'reed';
   gSegs: number;
   gNormalUp: number;
   gBaseAO: number;
@@ -123,6 +126,7 @@ export interface ForgeParams {
   bFold: number;
   bCross: boolean;
   bCount: number;
+  bForm: 'shrub' | 'straight' | 'corner' | 'end' | 'fern';
   bRxz: number;
   bRy: number;
   bLift: number;
@@ -172,6 +176,7 @@ export interface ForgeParams {
   tNodeBulge: number;
   tTrunkSpread: number;
   tTwigDroop: number;
+  tWeep: number;
   tLeafHang: number;
   tLeafWidth: number;
   tFronds: number;
@@ -926,6 +931,9 @@ export type TextureNodeType =
   | 'offset_wrap'
   | 'stochastic_tile'
   | 'smart_seam'
+  | 'masonry'
+  | 'ground'
+  | 'transition_strip'
   | 'tile_grid'
   | 'planks'
   | 'tile_transform'
@@ -1053,6 +1061,7 @@ export interface TextureEvalResult {
   channelDataUrls: Record<TextureOutputChannel, string>;
   /** Straight-alpha RGBA, top-down, at `size`. Data channels (normal, roughness, ao, height) are opaque. */
   channelRaw?: Record<TextureOutputChannel, Uint8ClampedArray>;
+  height16?: Uint16Array;
   usedFallback?: boolean;
 }
 

@@ -70,6 +70,7 @@ export type KitSlider = [key: keyof ForgeParams & string, label: string, min: nu
 
 const size = (label: string): KitSlider => ['kitClumpSize', label, 0.4, 2.5, 0.01];
 const density = (label: string): KitSlider => ['kitDensity', label, 0.4, 2, 0.05];
+const budget: KitSlider = ['kitTriangleTarget', 'Triangle target', 500, 100000, 500];
 const tint: KitSlider = ['kitTint', 'Colour variation', 0, 1, 0.01];
 const fruit: KitSlider[] = [
   ['kitFruit', 'Fruit amount', 0, 1, 0.01],
@@ -86,9 +87,9 @@ const patch = (flowers: string | null, count = 'Plants in patch'): KitSlider[] =
 ];
 
 export const KIT_SLIDERS: Record<KitShape, KitSlider[]> = {
-  tree: [size('Clump size'), ...fruit, tint],
-  palm: [size('Frond size'), density('Fronds'), ['kitFruit', 'Fruit bunches', 0, 1, 0.01], ['kitFruitSize', 'Bunch size', 0.3, 3, 0.01], tint],
-  conifer: [size('Crown width'), density('Branches'), tint],
+  tree: [budget, size('Clump size'), ...fruit, tint],
+  palm: [budget, size('Frond size'), density('Fronds'), ['kitFruit', 'Fruit bunches', 0, 1, 0.01], ['kitFruitSize', 'Bunch size', 0.3, 3, 0.01], tint],
+  conifer: [budget, size('Crown width'), density('Branches'), tint],
   bush: [size('Clump size'), density('Clumps'), ...fruit, ['kitBushFlower', 'Flower amount', 0, 1, 0.01], tint],
   grass: patch('Flowers'),
   fern: patch('Flowers', 'Ferns in patch'),

@@ -28,10 +28,15 @@ export const P0: ForgeParams = {
   seed: 1,
   name: 'Tree',
   // grass
+  gForm: 'blade',
+  bForm: 'shrub',
+  tWeep: 0,
   gCount: 45,
   gRadius: 0.22,
   kit: '',
   kitClumpSize: 1,
+  kitTriangleTarget: 12000,
+  kitSingleLayer: false,
   kitFruit: 0.35,
   kitFruitSize: 1,
   kitBlossom: 0.4,
@@ -473,6 +478,7 @@ export const PRESETS: Record<string, Partial<ForgeParams>> = {
     tChildStart: 0.4, tBarkStyle: 'birch', tLeafSheet: 'small', tBarkV: 0.3,
   },
   Willow: {
+    tWeep: 1, tCanopy: 'leafy',
     tBlobSize: 0.85, tBlobs: 16, tBlobLump: 0.3, tLeafColor: '#5d8a2c', tLeafColor2: '#c3d873',
     tTrunkLen: 2.6, tTrunkRad: 0.26, tFlare: 0.6, tC1: 9, tC2: 7, tAngle: 55, tLenRatio: 0.95, tChildStart: 0.6,
     tUpPull: 0.1, tTwigDroop: 0.38, tGnarl: 0.08, tLeaves: 16, tLeafSize: 0.34, tLeafHang: 0.75, tLeafStart: 0.1,
@@ -503,6 +509,7 @@ export const PRESETS: Record<string, Partial<ForgeParams>> = {
     tLeaves: 7, tLeafSize: 0.5, tLeafAngle: 70, tLeafSheet: 'small', tBarkStyle: 'dark',
   },
   Palm: {
+    tFrondSegs: 12, tFruit: 0.45, tFruitColor: '#86522d', tFruitSize: 0.13,
     tBend: 34, tBendDir: 35, tBendAt: 0.6, tWobbleAmt: 0.05, tWobbleFreq: 1.5, tLeafColor: '#3f7d2e',
     tLeafColor2: '#b9d45e', tTrunkColor: '#8a7352', tKind: 'palm', tTrunkLen: 6, tTrunkRad: 0.17, tTaper: 0.7,
     tFlare: 0.5, tTrunkGnarl: 0.03, tTrunkSpread: 16, tSegs: 14, tPathSteps: 14, tRadial: 10, tFronds: 14, tFrondLen: 2.6,
@@ -1028,11 +1035,13 @@ Object.assign(PRESETS, {
 export const BUSH_PRESETS: Record<string, Partial<ForgeParams>> = {
   Shrub: { kitFruit: 0, kitBlossom: 0.25 },
   'Boxwood hedge': {
+    bForm: 'straight',
     kitHedge: true, kitFruit: 0, kitBlossom: 0,
     bRxz: 0.55, bRy: 0.65, bLift: 0.48, bCount: 220, bSize: 0.28, bSizeVar: 0.15, bShell: 0.85, bOutward: 0.4,
     tLeafColor: '#2f6324', tLeafColor2: '#699e42', tLeafSheet: 'small',
   },
   'Fern mound': {
+    bForm: 'fern',
     bRxz: 0.85, bRy: 0.35, bLift: 0.18, bCount: 90, bSize: 0.62, bSizeVar: 0.25, bShell: 0.6, bOutward: 0.88,
     bFold: 0.12, tLeafColor: '#3b7a2a', tLeafColor2: '#99cc55', tLeafSheet: 'frond',
   },
@@ -1051,6 +1060,8 @@ export const BUSH_PRESETS: Record<string, Partial<ForgeParams>> = {
 };
 
 Object.assign(BUSH_PRESETS, {
+  'Boxwood corner': { ...BUSH_PRESETS['Boxwood hedge'], bForm: 'corner' },
+  'Boxwood end': { ...BUSH_PRESETS['Boxwood hedge'], bForm: 'end' },
   // PS1 Cutout (10)
   'PS1 Woodland Shrub': {
     ...BUSH_PRESETS['Shrub'], ...PS1_CARDS_LOOK,
@@ -1159,6 +1170,7 @@ Object.assign(BUSH_PRESETS, {
 export const GRASS_PRESETS: Record<string, Partial<ForgeParams>> = {
   'Meadow tuft': {},
   'Tall reeds': {
+    gForm: 'reed',
     gCount: 32, gRadius: 0.28, gHMin: 0.9, gHMax: 1.5, gWidth: 0.045, gLean: 12, gBend: 48, gSegs: 6, gTaper: 0.6,
     gColor: '#4d7a32', gColor2: '#c8cf6b',
   },

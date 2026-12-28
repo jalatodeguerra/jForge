@@ -188,6 +188,10 @@ export function TextureSendDialog({ textureId, onClose }: { textureId: string | 
               </label>
             </div>
             <label style={check}>
+              <input type="checkbox" data-k="height16" checked={s.height16} onChange={(e) => update({ height16: e.target.checked })} />
+              16-bit grayscale height PNG
+            </label>
+            <label style={check}>
               <input type="checkbox" data-k="orm" checked={s.zipOrm} onChange={(e) => update({ zipOrm: e.target.checked })} />
               Pack AO, roughness and metalness into one ORM map (R, G, B)
             </label>

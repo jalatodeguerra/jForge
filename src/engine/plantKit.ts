@@ -1258,6 +1258,7 @@ export interface KitTreeOptions {
   /** Size variation between clumps */
   vary: number;
   clumpSize: number;
+  triangleTarget?: number;
   fruit: number;
   fruitSize: number;
   blossom: number;
@@ -1483,11 +1484,59 @@ export function placeBlossoms(kit: PlantKit, bodies: Body[], o: KitTreeOptions, 
   return groups;
 }
 
+function pieceCost(kit: PlantKit, it: Inst, role: KitRole) {
+  return (kit.twoSided ? sheetOf(it.piece, role) : it.piece).idx.length / 3;
+}
+
+/** Cull enclosed pieces first, then spread the affordable clumps over the
+ * silhouette. Use the actual sheet topology, including any visible backs. */
+function fitClumps(kit: PlantKit, placed: Inst[], budget: number): Inst[] {
+  const bodies = placed.map(bodyOf);
+  const exposed = placed.filter((_, i) => {
+    const others = bodies.filter((_, j) => i !== j);
+    const b = bodies[i];
+    return LOOKS.some(dir => {
+      const start = b.centre.clone().addScaledVector(dir, b.sphere.radius * 0.45);
+      return !blocked(others, start, dir);
+    });
+  });
+  const pool = exposed.length ? exposed : placed;
+  const cost = (it: Inst) => pieceCost(kit, it, 'clump');
+  if (pool.reduce((n, it) => n + cost(it), 0) <= budget) return pool;
+  const centres = pool.map(it => it.piece.mid.clone().applyMatrix4(it.m));
+  const nearest = centres.map(() => Infinity);
+  const keep: Inst[] = [];
+  let remaining = budget;
+  while (remaining > 0) {
+    let pick = -1;
+    for (let i = 0; i < pool.length; i++) {
+      if (nearest[i] <= 0 || cost(pool[i]) > remaining) continue;
+      if (pick < 0 || (keep.length ? nearest[i] > nearest[pick] : centres[i].y > centres[pick].y)) pick = i;
+    }
+    if (pick < 0) break;
+    keep.push(pool[pick]);
+    remaining -= cost(pool[pick]);
+    centres.forEach((v, i) => { nearest[i] = Math.min(nearest[i], v.distanceToSquared(centres[pick])); });
+  }
+  // An individual piece can be more expensive than the whole target.
+  if (!keep.length) keep.push(pool.reduce((a,b) => cost(a) < cost(b) ? a : b));
+  const grow = Math.min(2.4, Math.pow(pool.length / keep.length, 0.38));
+  return keep.map(it => {
+    const pivot = new THREE.Vector3().setFromMatrixPosition(it.m);
+    const m = it.m.clone().scale(new THREE.Vector3(grow, grow, grow)).setPosition(pivot);
+    return { ...it, m, scale: it.scale * grow };
+  });
+}
+
 /** The canopy of a tree from a kit: clumps, fruit and blossoms (LOD2: cheap balls and a few dots). */
 export function buildKitCanopy(kit: PlantKit, o: KitTreeOptions): { clumps: THREE.Mesh | null; fruit: THREE.Mesh | null; blossoms: THREE.Mesh | null } {
   const none = { clumps: null, fruit: null, blossoms: null };
   if (!piecesOf(kit, 'clump').length || !o.anchors.length) return none;
-  let clumps = placeClumps(kit, o);
+  // Reserve some room for decorations. Use the same distribution at all LODs.
+  const share = 1 - (piecesOf(kit, 'fruit').length ? 0.14 * o.fruit : 0) - (piecesOf(kit, 'blossom').length ? 0.12 * o.blossom : 0);
+  const target = o.triangleTarget ?? Infinity;
+  let clumps = fitClumps(kit, placeClumps(kit, o), target * share);
+  let room = target - clumps.reduce((sum, c) => sum + pieceCost(kit, c, 'clump'), 0);
   const k = kitScale(piecesOf(kit, 'clump'), o);
   if (o.lod >= 2) clumps = clumps.map((c) => ({ ...c, piece: proxyOf(kit, c.piece) }));
   const axis = new THREE.Vector3();
@@ -1496,6 +1545,19 @@ export function buildKitCanopy(kit: PlantKit, o: KitTreeOptions): { clumps: THRE
   const bodies = clumps.map(bodyOf);
   let fruit: Inst[] = placeFruit(kit, bodies, o, k, axis);
   let blossoms = placeBlossoms(kit, bodies, o, k, axis);
+  // Charge actual piece costs before LOD thinning. Keep groups together, interleaving
+  // fruit and blossoms so one expensive decoration cannot displace the other kind.
+  const flowers = blossoms.map(group => group.reduce((sum, it) => sum + pieceCost(kit, it, 'blossom'), 0));
+  const fruits = fruit.map(it => pieceCost(kit, it, 'fruit'));
+  for (let i = 0; i < Math.max(fruits.length, flowers.length); i++) {
+    for (const costs of [fruits, flowers]) {
+      if (i >= costs.length) continue;
+      if (costs[i] <= room) room -= costs[i];
+      else costs[i] = 0;
+    }
+  }
+  fruit = fruit.filter((_, i) => fruits[i] > 0);
+  blossoms = blossoms.filter((_, i) => flowers[i] > 0);
   // Fewer of both further away; the first ones stay where they were
   if (o.lod === 1) {
     fruit = fruit.slice(0, Math.ceil(fruit.length * 0.55));

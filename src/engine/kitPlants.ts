@@ -527,6 +527,7 @@ export function palmTrunk(trunks: { pts: THREE.Vector3[]; rad: number[] }[], sid
 /* ------------------------------------------------------------ conifers */
 
 export interface KitConiferOptions {
+  triangleTarget: number;
   seed: number;
   lod: number;
   /** The trunk */
@@ -544,8 +545,6 @@ export interface KitConiferOptions {
 
 /** A tier goes round its origin; a branch reaches out to one side of it. */
 const isTier = (p: KitPiece) => Math.hypot(p.mid.x, p.mid.z) < 0.3 * halfWidth(p);
-/** Triangles aimed for at full detail. */
-const CONIFER_TRIS = 11000;
 
 export function buildKitConifer(kit: PlantKit, o: KitConiferOptions): THREE.Mesh[] {
   const all = piecesOf(kit, 'conifer');
@@ -555,16 +554,17 @@ export function buildKitConifer(kit: PlantKit, o: KitConiferOptions): THREE.Mesh
   const r = rand(seedOf(o.seed, 89));
   const tr = rand(seedOf(o.seed, 97));
   const whole = tiersOf.length >= branches.length;
-  const cost = (p: KitPiece) => p.tris * (kit.twoSided ? 1.6 : 1);
+  const budget = o.triangleTarget;
+  const cost = (p: KitPiece) => p.tris * (kit.twoSided ? 2 : 1);
   const meanCost = (whole ? tiersOf : branches).reduce((t, p) => t + cost(p), 0) / (whole ? tiersOf : branches).length;
   let n = clamp(Math.round((o.tiers + (whole ? 3 : 6)) * o.density), 4, 24);
   let around = 9 * Math.sqrt(o.density);
   // Light pieces: more branches to the tier, while there is room
-  while (!whole && around < 13 * Math.sqrt(o.density) && n * (around + 1) * 0.8 * meanCost < CONIFER_TRIS) around++;
+  while (!whole && around < 13 * Math.sqrt(o.density) && n * (around + 1) * 0.8 * meanCost < budget) around++;
   // Heavy pieces: fewer of them rather than a huge tree
-  while (whole ? n > 5 && n * meanCost > CONIFER_TRIS : (n > 5 || around > 4) && n * around * 0.8 * meanCost > CONIFER_TRIS) {
+  while (whole ? n > 3 && (n + 1) * meanCost > budget : (n > 3 || around > 3) && (n * around * 0.9 + 4) * meanCost > budget) {
     if (!whole && around > 5) around -= 0.5;
-    else if (n > 5) n--;
+    else if (n > 3) n--;
     else around -= 0.5;
   }
   const trunkAt = (y: number) => {
@@ -611,7 +611,7 @@ export function buildKitConifer(kit: PlantKit, o: KitConiferOptions): THREE.Mesh
       const trunk = trunkAt(h);
       const s = (R * r.range(0.9, 1.1)) / Math.max(1e-4, piece.max.x);
       const q = yawQ(-phi).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), rise));
-      const wide = s * (o.lod ? 2.2 : 1.9);
+      const wide = s * (o.lod ? 2.2 : 1.9) * Math.min(1.7, Math.sqrt(9 / around));
       list.push({ piece: lodPiece(piece, o.lod), m: matrix(trunk.p.setY(h).addScaledVector(horiz, trunk.r * 0.5), q, new THREE.Vector3(s, s, wide)), tint: tintOf(tr, o.tint), scale: s });
     }
   }
