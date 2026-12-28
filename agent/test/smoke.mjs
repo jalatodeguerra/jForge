@@ -7,7 +7,7 @@ import readline from 'node:readline';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { JForgeClient } from '../src/client.mjs';
-import { makeKitGlb, makeRiverKitGlb } from './kitFixture.mjs';
+import { makeGardenKitGlb, makeKitGlb, makeRiverKitGlb, makeTierKitGlb } from './kitFixture.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..', '..');
@@ -27,7 +27,7 @@ const ZIP_MAGIC = [0x50, 0x4b, 0x03, 0x04];
 const GLB_MAGIC = [0x67, 0x6c, 0x54, 0x46];
 
 async function testDesktopDiscoveryAndFallback() {
-  process.stdout.write('[1/7] Testing desktop discovery, token auth, and fallback...\n');
+  process.stdout.write('[1/8] Testing desktop discovery, token auth, and fallback...\n');
   const token = 'smoke-desktop-token';
   let seenAuth = null;
   const server = http.createServer((req, res) => {
@@ -96,7 +96,7 @@ async function testDesktopDiscoveryAndFallback() {
 }
 
 async function testHeadlessBackend() {
-  process.stdout.write('[2/7] Testing real headless Chromium backend...\n');
+  process.stdout.write('[2/8] Testing real headless Chromium backend...\n');
   const client = new JForgeClient({ mode: 'headless' });
   try {
     const overview = await client.callTool('jforge_catalog', { section: 'overview' });
@@ -205,7 +205,7 @@ async function testHeadlessBackend() {
 }
 
 async function testMcpServer() {
-  process.stdout.write('[3/7] Testing MCP stdio server...\n');
+  process.stdout.write('[3/8] Testing MCP stdio server...\n');
   const proc = spawn(process.execPath, [mcpBin, '--mode', 'headless'], {
     stdio: ['pipe', 'pipe', 'pipe'],
   });
@@ -275,7 +275,7 @@ async function testMcpServer() {
 }
 
 function testCli() {
-  process.stdout.write('[4/7] Testing jforge-cli...\n');
+  process.stdout.write('[4/8] Testing jforge-cli...\n');
   const biomesRaw = execFileSync(process.execPath, [cliBin, '--mode', 'headless', 'catalog', '--section', 'biomes'], {
     encoding: 'utf8',
     timeout: 60000,
@@ -308,7 +308,7 @@ function testCli() {
 const glbJson = (buf) => JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString('utf8'));
 
 async function testPlantKit() {
-  process.stdout.write('[5/7] Testing plant kits...\n');
+  process.stdout.write('[5/8] Testing plant kits...\n');
   const kitPath = path.join(tmpDir, 'fixture_kit.glb');
   fs.writeFileSync(kitPath, makeKitGlb());
   const dataDir = path.join(tmpDir, 'kit-data');
@@ -396,7 +396,7 @@ function glbUvs(buf) {
 }
 
 async function testRiverRocks() {
-  process.stdout.write('[6/7] Testing river rocks...\n');
+  process.stdout.write('[6/8] Testing river rocks...\n');
   const riverPath = path.join(tmpDir, 'river_kit.glb');
   fs.writeFileSync(riverPath, makeRiverKitGlb());
   const plantPath = path.join(tmpDir, 'fixture_kit.glb');
@@ -446,7 +446,7 @@ async function testRiverRocks() {
       SM_Creek_Stone_1: 'rock',
       SM_Creek_Water: 'none',
       SM_Creek_Waterfall: 'none',
-      SM_Waterlily_Flower: 'flower',
+      SM_Waterlily_Flower: 'waterflower',
     });
     const plant = await client.callTool('jforge_load_kit', { path: plantPath });
 
@@ -475,9 +475,161 @@ async function testRiverRocks() {
   }
 }
 
+/** The other plants of a kit: bushes, palms, conifers and patches; seasons and leaf colour; old kits. */
+async function testKitPlants() {
+  process.stdout.write('[7/8] Testing kit bushes, palms, conifers, patches and seasons...\n');
+  const file = (name, bytes) => {
+    const out = path.join(tmpDir, `${name}_kit.glb`);
+    fs.writeFileSync(out, bytes);
+    return out;
+  };
+  const dataDir = path.join(tmpDir, 'plant-data');
+  const client = new JForgeClient({ mode: 'headless', dataDir });
+  const call = (tool, args) => client.callTool(tool, args);
+  const glbPath = path.join(tmpDir, 'plants.glb');
+  const exported = async () => {
+    await call('jforge_export', { format: 'glb', outPath: glbPath });
+    return fs.readFileSync(glbPath);
+  };
+  const lodTris = async () => (await call('jforge_export', { format: 'lod_bundle', outPath: path.join(tmpDir, 'plant_lods.zip') })).meta.tris;
+  const make = (mode, preset, kit, params = {}) => call('jforge_create_asset', { mode, preset, seed: 5, params: { kit, lodCount: 1, ...params }, save: false });
+  const nodeNames = (buf) => glbJson(buf).nodes.map((n) => n.name).join();
+  /** Lowest and highest corner of everything in a GLB (its meshes are not moved by their nodes). */
+  const bounds = (buf) => {
+    const json = glbJson(buf);
+    const acc = json.meshes.flatMap((m) => m.primitives.map((p) => json.accessors[p.attributes.POSITION]));
+    return [0, 1, 2].map((i) => [Math.min(...acc.map((a) => a.min[i])), Math.max(...acc.map((a) => a.max[i]))]);
+  };
+  try {
+    const garden = await call('jforge_load_kit', { path: file('garden', makeGardenKitGlb()) });
+    const roles = Object.fromEntries(garden.pieces.map((p) => [p.name, p.role]));
+    for (const [piece, role] of Object.entries({
+      SM_PalmFrond_A: 'frond',
+      SM_Date_Bunch: 'bunch',
+      SM_Pine_Branch_A: 'conifer',
+      SM_Fern_Frond_A: 'fern',
+      SM_Ivy_Strand_A: 'vine',
+      SM_Wisteria_Vine: 'vine',
+      SM_LilyPad_A: 'pad',
+      SM_Lotus_Flower: 'waterflower',
+      SM_Cattail_A: 'reed',
+      SM_Reed_Stalk_B: 'reed',
+      SM_Mushroom_A: 'mushroom',
+      SM_Toadstool_B: 'mushroom',
+      SM_ApricotTree_Clump_A: 'clump',
+    }))
+      assert.equal(roles[piece], role, piece);
+    const tiers = await call('jforge_load_kit', { path: file('tiers', makeTierKitGlb()) });
+
+    // Every new plant: its parts, one material, lighter levels of detail
+    for (const [mode, preset, part, kit] of [
+      ['bush', 'Shrub', 'KitClumps', garden],
+      ['bush', 'Boxwood hedge', 'KitClumps', garden],
+      ['tree', 'Palm', 'KitFronds', garden],
+      ['tree', 'Spruce / Fir', 'KitConifer', garden],
+      ['tree', 'Spruce / Fir', 'KitConifer', tiers],
+      ['grass', 'Fern patch', 'Kit', garden],
+      ['grass', 'Reed bed', 'Kit', garden],
+      ['grass', 'Lily pads', 'Kit', garden],
+      ['grass', 'Mushroom group', 'Kit', garden],
+      ['grass', 'Hanging vines', 'Kit', garden],
+    ]) {
+      const what = `${preset} (${kit.name})`;
+      const made = await make(mode, preset, kit.id);
+      assert.equal(made.kitNotice, undefined, what);
+      // (the tier kit has no trunk piece, so that stem keeps its bark)
+      const mats = kit === tiers ? 2 : 1;
+      assert.equal(made.stats.mats, mats, `${what}: materials`);
+      assert.ok(made.stats.tris > 50 && made.stats.tris < 15000, `${what}: ${made.stats.tris} triangles`);
+      const file = await exported();
+      assert.ok(nodeNames(file).includes(part), `${what}: ${part} in ${nodeNames(file)}`);
+      assert.equal(glbJson(file).materials.length, mats, `${what}: materials in the file`);
+      assert.ok(glbJson(file).materials.some((m) => m.name === 'PlantKit'), `${what}: the kit atlas`);
+      assert.ok(!JSON.stringify(glbJson(file)).includes('"shade"'), `${what}: no working data in the file`);
+      assert.equal(Buffer.compare(file, await exported()), 0, `${what}: same settings, same file`);
+      await call('jforge_set_params', { params: { lodCount: 3 }, save: false });
+      const lods = await lodTris();
+      assert.ok(lods[1] <= lods[0] && lods[2] < lods[0], `${what}: triangles fall by LOD: ${lods}`);
+    }
+
+    // Shapes: the hedge follows its length, pads lie flat, vines hang from the height asked
+    const boundsOf = async (mode, preset, params) => {
+      await make(mode, preset, garden.id, params);
+      return bounds(await exported());
+    };
+    const short = await boundsOf('bush', 'Boxwood hedge', { kitLength: 2 });
+    const long = await boundsOf('bush', 'Boxwood hedge', { kitLength: 4 });
+    assert.ok(Math.abs(long[0][1] - long[0][0] - (short[0][1] - short[0][0]) - 2) < 0.6, `hedge length: ${short[0]} then ${long[0]}`);
+    const pads = await boundsOf('grass', 'Lily pads');
+    assert.ok(pads[1][0] > -0.05 && pads[1][1] < 0.3, `pads lie on the water: ${pads[1]}`);
+    const vines = await boundsOf('grass', 'Hanging vines', { kitHeight: 3 });
+    assert.ok(Math.abs(vines[1][1] - 3) < 0.15 && vines[1][0] > 0.2, `vines hang from 3 m: ${vines[1]}`);
+
+    // Seasons and leaf colour: a second copy of the atlas, leaves only; summer as it was
+    const atlasBytes = (buf) => glbJson(buf).bufferViews[glbJson(buf).images[0].bufferView].byteLength;
+    await make('bush', 'Shrub', garden.id);
+    const summer = await exported();
+    await call('jforge_set_params', { params: { tSeason: 'summer', kitHue: 0, kitSat: 1, kitLight: 1, kitVary: 0 }, save: false });
+    assert.equal(Buffer.compare(summer, await exported()), 0, 'summer with untouched colours changes nothing');
+    for (const params of [{ tSeason: 'autumn' }, { tSeason: 'spring' }, { tSeason: 'blossom' }, { tSeason: 'winter' }, { kitHue: 40 }, { kitSat: 0.5 }, { kitLight: 1.3 }, { kitVary: 0.7 }]) {
+      const what = JSON.stringify(params);
+      await make('bush', 'Shrub', garden.id, params);
+      const changed = await exported();
+      assert.deepEqual(glbJson(changed).materials.map((m) => m.name), ['PlantKit'], `${what}: still one material`);
+      assert.equal(glbJson(changed).images.length, 1, `${what}: one base colour texture`);
+      assert.notEqual(atlasBytes(changed), atlasBytes(summer), `${what}: recoloured atlas`);
+    }
+    await make('tree', 'Apricot', garden.id);
+    const inSummer = (await call('jforge_get_state')).stats;
+    const winter = await make('tree', 'Apricot', garden.id, { tSeason: 'winter' });
+    assert.ok(!nodeNames(await exported()).match(/KitFruit|KitBlossoms/), 'no fruit or blossoms in winter');
+    assert.ok(winter.stats.tris < inSummer.tris, 'a winter tree is lighter');
+    // Needles and leaves of the other plants follow the season too
+    for (const [mode, preset] of [['grass', 'Fern patch'], ['grass', 'Hanging vines'], ['grass', 'Orchard grass'], ['tree', 'Spruce / Fir']]) {
+      await make(mode, preset, garden.id);
+      const a = await exported();
+      await make(mode, preset, garden.id, { tSeason: 'autumn' });
+      assert.notEqual(atlasBytes(await exported()), atlasBytes(a), `${preset}: autumn recolours`);
+    }
+
+    // A kit that lacks the piece says so, in the answer of the tool
+    for (const [mode, preset, piece] of [['bush', 'Shrub', /leaf clump/i], ['tree', 'Palm', /frond/i], ['grass', 'Lily pads', /floating leaf/i]]) {
+      const made = await make(mode, preset, tiers.id);
+      assert.match(made.kitNotice || '', piece, `${preset} with a tier kit`);
+      const set = await call('jforge_set_params', { seed: 6, save: false });
+      assert.match(set.kitNotice || '', piece, `${preset}: after a change too`);
+      await call('jforge_set_params', { params: { kit: garden.id }, save: false });
+      assert.equal((await call('jforge_get_state')).kitNotice, undefined, `${preset}: gone with a kit that has it`);
+    }
+
+    // A kit saved before the new roles (no version on its record) keeps the roles it had
+    const page = (js) => client._getHeadless().cdp.evaluate(js);
+    await page(`new Promise((done, fail) => { const open = indexedDB.open('foliage-forge'); open.onerror = fail; open.onsuccess = () => {
+      const tx = open.result.transaction('kits', 'readwrite'); const store = tx.objectStore('kits');
+      store.getAll().onsuccess = (e) => e.target.result.forEach((r) => { delete r.v; store.put(r); });
+      tx.oncomplete = () => done(true); }; })`);
+    await page(`(() => { window.__old = true; location.reload(); })()`);
+    let old;
+    for (let i = 0; i < 150 && !old; i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      try {
+        if (await page(`!window.__old && !!window.__jforgeAgent`)) old = (await call('jforge_list_kits')).kits.find((k) => k.id === garden.id);
+      } catch {
+        /* still loading */
+      }
+    }
+    const was = Object.fromEntries(old.pieces.map((p) => [p.name, p.role]));
+    assert.equal(was.SM_Fern_Frond_A, 'grass', 'an old kit keeps its ferns as grass');
+    assert.equal(was.SM_Lotus_Flower, 'flower', 'and its water flowers as flowers');
+    assert.equal(was.SM_PalmFrond_A, 'frond', 'pieces that had no role get the new one');
+  } finally {
+    await client.close();
+  }
+}
+
 /** The Kits section and kit node settings, driven through the page's own controls. */
 async function testKitUi() {
-  process.stdout.write('[7/7] Testing kits in the interface...\n');
+  process.stdout.write('[8/8] Testing kits in the interface...\n');
   const client = new JForgeClient({ mode: 'headless', dataDir: path.join(tmpDir, 'kit-ui-data') });
   try {
     // Any call that needs the studio brings it up
@@ -508,7 +660,7 @@ async function testKitUi() {
       await until(`!!document.querySelector('.kit-card[data-kit="${file.slice(0, -4)}"]')`, file);
     }
     const makes = (name) => page(`[...document.querySelectorAll('.kit-card[data-kit="${name}"] .kit-make')].map((b) => b.textContent)`);
-    assert.deepEqual(await makes('plants'), ['Tree', 'Grass patch']);
+    assert.deepEqual(await makes('plants'), ['Tree', 'Bush', 'Hedge', 'Grass patch']);
     assert.deepEqual(await makes('river'), ['Boulder', 'Stones', 'Rock cluster', 'Ledge']);
 
     for (const [name, label, node] of [
@@ -547,6 +699,40 @@ async function testKitUi() {
     await page(`document.querySelector('${remove}').click()`);
     await until(`/not in the library/.test(document.querySelector('.insp-kit .kit-note')?.textContent || '')`, 'missing kit note');
     assert.equal(await chosen(), 'Missing kit');
+
+    // A kit with every kind of piece offers every plant, each a node graph that uses it
+    await page(`(() => { const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob('${Buffer.from(makeGardenKitGlb()).toString('base64')}'), (c) => c.charCodeAt(0))], 'garden.glb'));
+      document.querySelector('.kits-sec').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); })()`);
+    await until(`!!document.querySelector('.kit-card[data-kit="garden"]')`, 'garden.glb');
+    const plants = {
+      Bush: 'jforge_bush',
+      Hedge: 'jforge_bush',
+      Palm: 'tree_skeleton',
+      Conifer: 'tree_skeleton',
+      'Fern patch': 'jforge_grass',
+      'Reed bed': 'jforge_grass',
+      'Lily pads': 'jforge_grass',
+      Mushrooms: 'jforge_grass',
+      'Hanging vines': 'jforge_grass',
+    };
+    assert.deepEqual(await makes('garden'), ['Tree', 'Bush', 'Hedge', 'Palm', 'Conifer', 'Grass patch', ...Object.keys(plants).slice(4)]);
+    for (const [label, node] of Object.entries(plants)) {
+      assert.ok(await click('.kit-card[data-kit="garden"] .kit-make', label), label);
+      await until(`${kit}?.selectedOptions[0].text === 'garden' && document.getElementById('nameInp')?.value === '${label}'`, label);
+      const st = await state();
+      assert.ok(st.geoGraph.nodes.find((n) => n.data.nodeType === node)?.data.params.kit, `${label}: the node holds the kit`);
+      assert.equal(st.stats.mats, 1, `${label}: one material`);
+      assert.equal(st.kitNotice, undefined, label);
+      assert.ok(await page(`!!document.querySelector('.insp-kit input[type=range]')`), `${label}: settings`);
+    }
+
+    // The bush node's own settings: the hedge switch and the season
+    assert.ok(await click('.kit-card[data-kit="garden"] .kit-make', 'Bush'));
+    await until(`document.getElementById('nameInp')?.value === 'Bush' && !!document.querySelector('.insp-kit select[aria-label="Season"]')`, 'bush settings');
+    const bush = await tris();
+    assert.ok(await choose('.insp-kit select[aria-label="Season"]', 'Winter'));
+    await until(`document.querySelector('.insp-kit select[aria-label="Season"]')?.value === 'winter'`, 'winter');
+    assert.ok((await tris()) < bush, 'no fruit or blossoms on the winter bush');
   } finally {
     await client.close();
   }
@@ -560,10 +746,12 @@ async function run() {
     testCli();
     await testPlantKit();
     await testRiverRocks();
+    await testKitPlants();
     await testKitUi();
     process.stdout.write('All agent smoke tests passed!\n');
   } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    // (the browser may still be writing its profile for a moment after closing)
+    fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 }
 
