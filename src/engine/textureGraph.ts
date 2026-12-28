@@ -12,6 +12,7 @@ import { encodePNG, makeZip } from './zip';
 import { saveBlob } from '../platform/saveFile';
 import { godotSafe, makeStandardMaterialTres } from './godotExport';
 import * as THREE from 'three';
+import { needsPieces, sheetPiece } from './sheetPieces';
 import { foliageFilter, foliageShader } from './foliageFilters';
 import { classifyMask, distanceField } from './distanceField';
 import { EXTRA_NODES } from './textureNodesExtra';
@@ -759,7 +760,16 @@ const BASE_NODE_DEFS = {
     params: [
       { key: 'rows', label: 'Rows', type: 'range', min: 1, max: 64, step: 1, default: 2 },
       { key: 'columns', label: 'Columns', type: 'range', min: 1, max: 64, step: 1, default: 2 },
-      { key: 'cell', label: 'Cell (1 = top left)', type: 'range', min: 1, max: 4096, step: 1, default: 1 },
+      { key: 'cell', label: 'Cell / piece (from 1)', type: 'range', min: 1, max: 4096, step: 1, default: 1 },
+      { key: 'mode', label: 'Select', type: 'select', default: 'grid', options: [
+        {value:'grid',label:'Grid'}, {value:'piece',label:'By detected piece'},
+      ] },
+      { key: 'removeCrumbs', label: 'Remove crumbs', type: 'select', default: 'off', options: [{value:'off',label:'Off'},{value:'on',label:'On'}] },
+      { key: 'expand', label: 'Expand', type: 'select', default: 'off', options: [{value:'off',label:'Off'},{value:'on',label:'On'}] },
+      { key: 'trim', label: 'Trim and centre', type: 'select', default: 'off', options: [{value:'off',label:'Off'},{value:'on',label:'On'}] },
+      { key: 'minSize', label: 'Min piece (%)', type:'range', min:0, max:100, step:1, default:3, inspectorOnly:true },
+      { key: 'merge', label: 'Join nearby (px)', type:'range', min:0, max:32, step:1, default:0, inspectorOnly:true },
+      { key: 'margin', label: 'Margin (px)', type:'range', min:0, max:128, step:1, default:0, inspectorOnly:true },
     ],
   },
   blur: {
@@ -4136,6 +4146,21 @@ void main(){
   outColor = texture(u_in,u_rect.xy+clamp(v_uv*u_rect.zw,h,u_rect.zw-h));
 }`;
 
+// Share the image sampler (including aspect fit, channels and interpolation)
+// on both backends. Direct Image inputs are split before preview resampling.
+function isolateCell(nodes: TextureGraphNode[], source: string | undefined, params: Record<string,number|string>,
+  size: number, read: () => Uint8ClampedArray, onReady?: () => void): CachedImageEntry | null {
+  const img = nodes.find(n => n.id === source);
+  const crop = img?.data.nodeType === 'image' ? withDefaults('image', img.data.params) : null;
+  const input = crop ? getCachedImage(strParam(crop,'src',''),onReady) : {width:size,height:size,rgba:read()};
+  if (!input?.rgba) return null;
+  const result = sheetPiece({width:input.width,height:input.height,rgba:input.rgba}, params, crop ?? {});
+  params.channel = crop?.channel ?? 'rgb';
+  params.fit = params.mode === 'piece' || params.trim === 'on' || Number(params.trim) === 1 ? 'contain' : 'stretch';
+  params.clampCell = 1;
+  return { ...result, canvas:null, status:'ready', listeners:new Set() };
+}
+
 function sheetRect(params: Record<string,number|string>) {
   const count = (k:string) => Math.min(64,Math.max(1,Math.round(numParam(params,k,2))));
   const cols=count('columns'), rows=count('rows');
@@ -5217,7 +5242,7 @@ function evaluateTextureGraphWebGL2(
         gl.uniform1f(gl.getUniformLocation(prog, 'u_angle'), numParam(params, 'angle', 0));
         gl.uniform1i(gl.getUniformLocation(prog, 'u_mode'), strParam(params, 'mode', 'gradient') === 'directional' ? 1 : 0);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      } else if (nt === 'simplify' || nt === 'smooth_outline' || nt === 'sheet_cell') {
+      } else if (nt === 'simplify' || nt === 'smooth_outline' || (nt === 'sheet_cell' && !needsPieces(params))) {
         const prog = getProgram(st,nt);
         gl.useProgram(prog);
         bindTex(gl,0,getInTex('in') || neutralRT.tex,gl.getUniformLocation(prog,'u_in'));
@@ -5433,11 +5458,16 @@ function evaluateTextureGraphWebGL2(
         gl.uniform1f(gl.getUniformLocation(prog, 'u_radius'), (numParam(params, 'radius', 2) * size) / 256);
         gl.uniform1f(gl.getUniformLocation(prog, 'u_contrast'), numParam(params, 'contrast', 2.5));
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      } else if (nt === 'image') {
+      } else if (nt === 'image' || nt === 'sheet_cell') {
         const prog = getProgram(st, 'image');
         gl.useProgram(prog);
-        const src = strParam(params, 'src', '');
-        const cached = getCachedImage(src, onImageReady);
+        const source = inMap?.get('in');
+        const cached = nt === 'image' ? getCachedImage(strParam(params, 'src', ''), onImageReady)
+          : isolateCell(nodes, source, params, size, () => {
+            const raw = getNodeRaw(source, (targets.get(source) || neutralRT).fbo);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fbo);
+            return raw;
+          }, onImageReady);
         const hasTex = !!(cached && cached.status === 'ready' && cached.width > 0 && cached.height > 0 && (cached.canvas || cached.rgba));
         if (hasTex && cached) {
           const imgTex = gl.createTexture()!;
@@ -6307,7 +6337,7 @@ function evaluateTextureGraphFallback(
     } else if (nt === 'simplify' || nt === 'smooth_outline') {
       const radius = Math.min(8,Math.max(1,Math.round(numParam(params,'radius',3))));
       foliageFilter(getIn('in') || neutral, out, size, radius, nt === 'smooth_outline');
-    } else if (nt === 'sheet_cell') {
+    } else if (nt === 'sheet_cell' && !needsPieces(params)) {
       const [x,y,w,h] = sheetRect(params);
       const src = getIn('in') || neutral;
       const cellUV = (i:number, span:number) => {
@@ -6375,9 +6405,10 @@ function evaluateTextureGraphFallback(
         out[i + 2] = clamp01(cb + shift + (cb - bb) * dbMul);
         out[i + 3] = clamp01(src[i + 3]);
       }
-    } else if (nt === 'image') {
-      const src = strParam(params, 'src', '');
-      const cached = getCachedImage(src, onImageReady);
+    } else if (nt === 'image' || nt === 'sheet_cell') {
+      const cached = nt === 'image' ? getCachedImage(strParam(params, 'src', ''), onImageReady)
+        : isolateCell(nodes, inMap?.get('in'), params, size,
+          () => Uint8ClampedArray.from(getIn('in') ?? neutral, v => v*255), onImageReady);
       const hasTex = !!(cached && cached.status === 'ready' && cached.width > 0 && cached.height > 0 && cached.rgba);
       const fitStr = strParam(params, 'fit', 'cover');
       const chStr = strParam(params, 'channel', 'rgb');
@@ -8894,7 +8925,7 @@ export function evaluateTextureGraph(
   // Crop direct image inputs before resizing the preview. An 80-cell sheet
   // would otherwise lose most of its pixels or be centre-cropped by Image.
   const nodes = expanded.map((node): TextureGraphNode => {
-    if (node.data.nodeType !== 'sheet_cell') return node;
+    if (node.data.nodeType !== 'sheet_cell' || needsPieces(node.data.params || {})) return node;
     const source = edges.find(e => e.target === node.id)?.source;
     const img = expanded.find(n => n.id === source);
     if (img?.data.nodeType !== 'image') return node;

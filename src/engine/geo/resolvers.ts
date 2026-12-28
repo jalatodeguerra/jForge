@@ -140,6 +140,7 @@ export interface GeoRockSurfaceOpts {
 }
 
 export interface GeoGrassBuildOpts {
+  report?: (message: string) => void;
   /** Kit settings set on the node (see kitNodes.ts) */
   kitParams?: Partial<ForgeParams>;
   preset?: string;

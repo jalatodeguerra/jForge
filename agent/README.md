@@ -139,7 +139,7 @@ node agent/bin/jforge-cli.mjs --mode headless --data-dir ./.jforge-agent set --p
 ```
 
 - Loading an edited GLB under the same name replaces the kit in place. Matching piece names keep their roles. Use another name to keep a separate version.
-- For a modelled trunk set `kitTrunk` to `kit` or `segments` and adjust `kitTrunkThickness` (0.25–3, default 1). Mixed kit materials and masked planes stay separate on export.
+- For a trunk that bends along the generated stem set `kitTrunk` to `kit` or `segments` and adjust `kitTrunkThickness` (0.25–3, default 1). Mixed kit materials and masked planes stay separate on export.
 - For a flat rosette set `mode: "grass"`, `style: "cards"` and params `{"gRadius":0,"gLean":90,"gLeanVar":0,"gEven":true,"gBend":0}`. For leaf litter use `gGround: true`, `gGroundTilt` in degrees (default 4) and `gGroundLift` in metres (default 0.003).
 - Connect `image` → `sheet_cell` (rows, columns, cell starting at 1) → `simplify` → `smooth_outline`. Both filters take a radius of 1–8 pixels. Use `jforge_create_texture` with `applyTo: "clump"` for a clump source. For card bushes, `bCardShape` accepts `auto`, `dome` or `ball`.
 - `kit load` takes `--name` and `--roles '{"SM_Thing":"fruit"}'` (roles: `clump`, `fruit`, `blossom`, `grass`, `flower`, `trunk`, `segment`, `leader`, `petal`, `rock`, `moss`, `frond`, `bunch`, `conifer`, `fern`, `vine`, `pad`, `waterflower`, `reed`, `mushroom`, `none`).
@@ -147,8 +147,9 @@ node agent/bin/jforge-cli.mjs --mode headless --data-dir ./.jforge-agent set --p
 - In a node graph, `tree_skeleton`, `jforge_bush`, `jforge_grass`, `kit_climber` and `rock_shape` nodes take a `kit` param (the kit's id, `""` for none) and the `kit…` settings (`kitFruit`, `kitTufts`, …) as params of the same names. Setting `preset` this way does not pick a kit: set `kit` too.
 - The `Apricot` tree, `Orchard grass` and `River …` rock presets pick the last used kit that has the pieces they need, or the only one. Plants and rocks remember theirs separately.
 - Bushes (`Shrub`, `Boxwood hedge`), palms (`Palm`), conifers (`Spruce / Fir`) and patches (`Fern patch`, `Reed bed`, `Lily pads`, `Mushroom group`, `Hanging vines`) take a kit too: `create --mode grass --preset "Lily pads" --params '{"kit":"MyGarden"}'`. Their settings are `kitDensity`, `kitHedge`, `kitLength`, `kitBushFlower`, and for vines `kitWidth`, `kitHeight`, `kitDrop`, `kitArch` and `kitTopLeaves`. Set `kitPetals` for pads and `kitWindDirection` in degrees for grass or reeds.
-- `kitTrunk` accepts `generated`, `kit` or `segments`. Use a +Y trunk or segment with the centre line through the origin.
-- `kit_climber` accepts a geometry input named `target`, optional `starts` points and a float `mask`. Set `count`, `length`, `branching`, `upward`, `gravity`, `cover` and `clearance`. The `geometry` output contains only plants.
+- `kitTrunk` accepts `generated`, `kit`, `segments` or `modelled`. Use `modelled` for uniform scaling and crowns at the trunk's `Crown_*` empties or automatically detected peaks.
+- `sheet_cell` accepts `mode: "grid"` (default) or `"piece"` and a one-based `cell`. Set `removeCrumbs`, `expand` and `trim` to `"on"` or `"off"`. `minSize` is a percentage (default 3). `merge` and `margin` are source pixels.
+- `kit_climber` accepts a geometry input named `target`, optional `starts` points and a float `mask`. Set `count`, `length`, `branching`, `upward`, `gravity`, `cover` and `clearance`. Use `kitClumpAxis` with `auto`, `up` (+Y) or `front` (+Z). The `geometry` output contains only plants.
 - `tSeason` (`spring`, `blossom`, `autumn`, `winter`) recolours the leaves of any kit plant; `kitHue` (degrees), `kitSat`, `kitLight` and `kitVary` change the leaf colour by hand.
 - When the kit lacks the piece the asset needs, the answer of `jforge_create_asset`, `jforge_set_params` and `jforge_get_state` has a `kitNotice` saying so.
 - [River rocks](../README.md#river-rocks) without a kit: `create --mode rock --preset "River ledge" --seed 3`.

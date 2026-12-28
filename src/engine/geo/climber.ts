@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { emit, halfWidth, piecesOf, pieceCost, plantBudget, rand, tintOf, type KitPiece, type PlantKit, type Inst, type KitRole } from '../plantKit';
+import { emit, halfWidth, piecesOf, pieceCost, plantBudget, omissionNote, rand, tintOf, type KitPiece, type PlantKit, type Inst, type KitRole } from '../plantKit';
 import type { GeoField, GeoSet } from './types';
 import type { ForgeParams } from '../types';
 
@@ -245,9 +245,14 @@ export function climb(kit: PlantKit, o: ClimberOptions, target: number): THREE.M
           }
           if (!safe) continue;
         }
-        const rot = new THREE.Quaternion().setFromUnitVectors(front,a.n);
+        // Tree clumps grow along local +Y. Thin XY ivy cards face +Z.
+        // Roll about the chosen local axis so the piece stays normal to the support.
+        const axis = o.kitParams.kitClumpAxis ?? 'auto';
+        const flat = piece.max.z - piece.min.z <= 0.18 * Math.min(piece.max.x-piece.min.x, piece.max.y-piece.min.y);
+        const outward = role === 'clump' && (axis === 'up' || (axis === 'auto' && !flat)) ? up : front;
+        const rot = new THREE.Quaternion().setFromUnitVectors(outward,a.n);
         if (strand) rot.setFromAxisAngle(up,Math.atan2(a.n.x,a.n.z));
-        else rot.multiply(new THREE.Quaternion().setFromAxisAngle(front, r.sym()*0.55));
+        else rot.multiply(new THREE.Quaternion().setFromAxisAngle(outward, r.sym()*0.55));
         const m = new THREE.Matrix4().compose(at,rot,new V(s,s,s));
         const it = {piece,m,tint:tintOf(r,tint),scale:s};
         queues[j][index].push(it);
@@ -306,8 +311,7 @@ export function climb(kit: PlantKit, o: ClimberOptions, target: number): THREE.M
     }
   }
   if (requested && placed < requested*0.8) {
-    const fit = Math.ceil(required/500)*500;
-    o.report?.(`Left out ${requested-placed} of ${requested} pieces. A triangle target of ${fit.toLocaleString()} fits the full climber.`);
+    o.report?.(omissionNote('climber', requested, placed, required, o.lod));
   }
   for (const {role,list} of available) meshes.push(...emit(kit,role,list,'Climber_'+role));
   return meshes.filter(Boolean);

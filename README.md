@@ -75,7 +75,9 @@ Low poly and Stylized shade facets by height and orientation. A rock kit supplie
 
 Choose **Trunk → From kit** for a single model or **Kit segments** for a repeated section. Model the piece along +Y. jForge measures the typical radius at several heights, removes the original lean and bends the wood along the generated stem. Adjust **Trunk thickness** to keep a broader or narrower profile. Conifers select branches by reach, limit uneven scaling and bring the upper tiers closer together.
 
-**Hanging vines** can follow an arch and carry leaves along the top. Set **Wind direction** on reed and grass patches to align the tufts. For lily pads, model a water flower with its origin on the waterline and its stem below it. Floating leaves and petals omit generated backs.
+Choose **Trunk → As modelled** for a fork or several stems sharing one root. jForge scales the entire piece uniformly to the trunk height and places the crown at the tips. To set the exact locations, parent empty objects named `Crown_Left`, `Crown_Right` and so on to the trunk in your GLB. Without markers, jForge estimates tips from peaks in the mesh. Kit conifers aim for half the LOD0 triangle count at LOD1 and a fifth at LOD2.
+
+**Hanging vines** can follow an arch and carry leaves along the top. With **Leaves along top** above zero and clumps in the kit, jForge reserves space for both leaves and strands. When many pieces are left out, the Inspector shows the target that fits them all. Set **Wind direction** on reed and grass patches to align the tufts. For lily pads, model a water flower with its origin on the waterline and its stem below it. Floating leaves and petals omit generated backs.
 
 ### Grow plants on a support
 
@@ -83,7 +85,7 @@ Choose **Climbing plants** on a kit card or add **Kit Climber** to a graph. Load
 
 On a mesh, use **Roots** or wire a point cloud into **Start points**. Adjust length, branching, upward pull, gravity and cover. **Mask** accepts a field, including the selection of a painted mask. **Keep clear** leaves space near open edges and sharp returns. Drawn paths follow the supplied strokes directly. Export only the plant and place it at the support's origin. The support geometry stays in the project.
 
-Kit Climber spreads leaves, flowers and strands across stems. A tight budget reduces the number of rings and sides on the stems. If many pieces are left out, the Inspector shows the target that fits the full plant.
+Kit Climber spreads leaves, flowers and strands across stems. **Clump axis** automatically points +Y outward for domed tree clumps and +Z for flat ivy. Choose an axis explicitly for a thick ivy card or a shallow dome. A tight budget reduces the number of rings and sides on the stems. If many pieces are left out, the Inspector shows the target that fits the full plant.
 
 For kit trees, **Triangle target** starts at 12,000. jForge removes hidden clumps, spreads larger clumps over the crown and limits fruit and blossoms. The trunk or minimum crown can exceed the target, so check the LOD0 count. **Single layer, two-sided material** omits generated leaf backs and can add a separate crown material.
 
@@ -135,6 +137,8 @@ Make a material graph in Studio, preview it on a ball, plane, cube or cylinder, 
 1. Connect **Image** to **Sheet Cell** and enter rows, columns and cell number. Count from 1 at the top left, moving right. A direct image connection reads the original pixels.
 2. Use **Simplify (Kuwahara)** to soften fine veins while preserving alpha. Start at 3 px. Add **Smooth Outline** to round stair-stepped edges, then use **Levels** and **Color Ramp** to recolour the result.
 3. Apply the result to a leaf sheet or clump. On a solid bush, choose **Switch to image cards** when the warning appears. **Card shape** lets you switch between a low dome and a ball.
+
+For uneven transparent sheets, choose **By detected piece** to number separate shapes from the top left. In grid mode, **Remove crumbs** drops pieces that mostly belong to a different cell and specks below **Min piece (%)** of the largest local piece. **Expand** recovers tips that cross a grid line. **Trim and centre** keeps the aspect ratio while filling the frame. The node inspector also lets you join nearby parts and add a transparent margin in source pixels. Touching shapes count as one piece.
 
 ### Image-card grass
 
