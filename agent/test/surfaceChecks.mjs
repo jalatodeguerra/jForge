@@ -1,5 +1,6 @@
 import {
   createTextureNode,
+  registerCachedImageData,
   evaluateTextureGraph,
   setTextureResolver,
   TEXTURE_TEMPLATES,
@@ -7,6 +8,7 @@ import {
 } from '../../src/engine/textureGraph';
 import { composeMixedImage, evalMixedImage } from '../../src/engine/geo/mixedTexture';
 import { texturePackFiles } from '../../src/engine/texturePack';
+import { foliageFilter } from '../../src/engine/foliageFilters';
 import { distanceField } from '../../src/engine/distanceField';
 
 window.__jforgeAgent = { ready: Promise.resolve() };
@@ -33,6 +35,49 @@ const at = (data, x, y, ch = 0, n = 256) => data[(y * n + x) * 4 + ch];
 const distinct = (data) => new Set(data.filter((_, i) => i % 4 === 0)).size;
 
 window.runChecks = async () => {
+  const canvas = document.createElement('canvas');
+  canvas.width=80;
+  canvas.height=64;
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle='red';
+  ctx.fillRect(0,0,80,64);
+  ctx.fillStyle='lime';
+  ctx.fillRect(64,48,8,8);
+  registerCachedImageData('sheet',80,64,ctx.getImageData(0,0,80,64).data,canvas);
+  const input=node('src','image',{src:'sheet'});
+  const select=node('cell','sheet_cell',{rows:8,columns:10,cell:69});
+  const sheet = draw([input,select,out],[edge('src','cell','in'),edge('cell','out','albedo')],64).channelRaw.albedo;
+  check(sheet.every((v,i)=>Math.abs(v-[0,255,0,255][i%4])<2),'cell 69, no neighbour bleed');
+  // A processed sheet uses the graph sampling path instead of the native Image crop.
+  const quad = node('quad','quad_grab',{src:'sheet',p0x:0,p0y:0,p1x:1,p1y:0,p2x:1,p2y:1,p3x:0,p3y:1});
+  const sampled = draw([quad,select,out],[edge('quad','cell','in'),edge('cell','out','albedo')],128).channelRaw.albedo;
+  check(at(sampled,64,64,1,128)>250 && at(sampled,64,64,0,128)<5,'cell 69 after Quad Grab');
+  canvas.width=64;
+  ctx.clearRect(0,0,64,64);
+  ctx.fillStyle='#206020';
+  ctx.fillRect(0,8,32,48);
+  ctx.fillStyle='#e0f0b0';
+  ctx.fillRect(32,8,32,48);
+  ctx.fillStyle='#ffffff';
+  ctx.fillRect(16,16,1,1);
+  ctx.clearRect(0,0,5,12);
+  const raw=ctx.getImageData(0,0,64,64).data;
+  registerCachedImageData('leaf',64,64,raw,canvas);
+  for (const type of ['simplify','smooth_outline']) {
+    const gpu=draw([node('leaf','image',{src:'leaf'}),node('filter',type,{radius:3}),out],
+      [edge('leaf','filter','in'),edge('filter','out','albedo')],64).channelRaw.albedo;
+    const cpu=new Float32Array(raw.length);
+    foliageFilter(Float32Array.from(raw,x=>x/255),cpu,64,3,type==='smooth_outline');
+    for (const data of [gpu,Uint8ClampedArray.from(cpu,x=>255*x)]) {
+      if (type==='simplify') {
+        check(data.every((v,i)=>i%4!==3 || v===raw[i]),'simplify changed alpha');
+        check(at(data,16,16,0,64)<65 && at(data,31,16,0,64)<45 && at(data,32,16,0,64)>210,'noise or blurred edge');
+      } else {
+        check(data.some((v,i)=>i%4===3 && v>0 && v<255),'outline lacks a smooth transition');
+        check(at(data,0,0,3,64)===0 && at(data,12,16,3,64)===255,'outline filled exterior or lost interior');
+      }
+    }
+  }
   const mask = new Uint8Array(32 * 32);
   mask[0] = 1;
   const d = distanceField(mask, 32, { mode: 'outside', maxDist: 96 }, false);

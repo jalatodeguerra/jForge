@@ -18,11 +18,12 @@ The desktop builds are unsigned. Windows SmartScreen and macOS Gatekeeper may sh
 
 ### Changes since v0.2.0
 
-The following changes are available when [building from source](#run). The desktop downloads above contain v0.2.0.
+The following changes are available in the [web app](https://jalatodeguerra.github.io/jForge/) and when [building from source](#run). The desktop downloads above contain v0.2.0.
 
 - **Unreal link v3** sends wind, collision, brush-ready Foliage Types, Nanite and shadow settings. Send up to six seeds or place a scatter scene in the open level. [Update the receiver](plugins/README.md) before sending meshes.
 - **Climbing plants** follow a wall, an imported support GLB or a curve. Kit trees can use modelled trunks, repeated segments and conifer leaders.
-- **Kits** keep their asset links and matching piece roles when you reload an edited GLB under the same name. Palm trunks face outwards, fronds keep their relative lengths and whole ferns stay upright.
+- **Painted foliage** starts with a cell from a sprite sheet. Simplify colours, smooth cutout edges and grow a dome of outward-facing image cards.
+- **Kits** can mix an opaque atlas with masked, emissive or two-sided pieces. They keep their asset links and matching piece roles when you reload an edited GLB under the same name. Palm trunks face outwards, fronds keep their relative lengths and whole ferns stay upright.
 - **Bushes, hedges and patches** now have a 4,000-triangle target and the same single-layer option as trees. Smooth pieces share vertices across triangles.
 - **Ground materials** have a **Large Variation** slider and a separate **Variation** output for tiling the broad colour changes at a different scale. Choose a painted finish for two to four tones with soft edges and flat height.
 - **MCP and CLI** export one LOD0 model with `glb`. Choose `lod_bundle` for the ZIP of all levels.
@@ -72,7 +73,7 @@ Low poly and Stylized shade facets by height and orientation. A rock kit supplie
 2. Open **Pieces** to review the inferred roles. The kit card offers **Make** buttons for the assets those pieces can produce, including climbing plants, hedges, conifers, fern patches, reed beds, lily pads, mushrooms, hanging vines and river rocks.
 3. Open **Asset → Kit settings** to adjust size, spacing, fruit, blossoms and leaf colour. Try a season or change hue, saturation, brightness and colour variation. The export includes the recoloured atlas.
 
-Choose **Trunk → From kit** for a single model or **Kit segments** for a repeated section. Model the piece along +Y with its centre line at X = Z = 0. jForge bends the wood along the generated stem and attaches the crown at its tip. Conifers select branches by reach, limit uneven scaling and bring the upper tiers closer together.
+Choose **Trunk → From kit** for a single model or **Kit segments** for a repeated section. Model the piece along +Y. jForge measures the typical radius at several heights, removes the original lean and bends the wood along the generated stem. Adjust **Trunk thickness** to keep a broader or narrower profile. Conifers select branches by reach, limit uneven scaling and bring the upper tiers closer together.
 
 **Hanging vines** can follow an arch and carry leaves along the top. Set **Wind direction** on reed and grass patches to align the tufts. For lily pads, model a water flower with its origin on the waterline and its stem below it. Floating leaves and petals omit generated backs.
 
@@ -82,12 +83,14 @@ Choose **Climbing plants** on a kit card or add **Kit Climber** to a graph. Load
 
 On a mesh, use **Roots** or wire a point cloud into **Start points**. Adjust length, branching, upward pull, gravity and cover. **Mask** accepts a field, including the selection of a painted mask. **Keep clear** leaves space near open edges and sharp returns. Drawn paths follow the supplied strokes directly. Export only the plant and place it at the support's origin. The support geometry stays in the project.
 
+Kit Climber spreads leaves, flowers and strands across stems. A tight budget reduces the number of rings and sides on the stems. If many pieces are left out, the Inspector shows the target that fits the full plant.
+
 For kit trees, **Triangle target** starts at 12,000. jForge removes hidden clumps, spreads larger clumps over the crown and limits fruit and blossoms. The trunk or minimum crown can exceed the target, so check the LOD0 count. **Single layer, two-sided material** omits generated leaf backs and can add a separate crown material.
 
 <details>
 <summary>Prepare a GLB kit and name the pieces</summary>
 
-Use metres and +Y up. Give each piece a top-level object with its meshes underneath and share a texture atlas. Apply rotation and scale. Place the origin at the attachment point. Objects can sit side by side in the file.
+Use metres and +Y up. Give each piece a top-level object with its meshes underneath. Pieces can share a texture atlas or use individual materials. For transparent planes, set the glTF alpha mode to `MASK` and choose the cutoff and sidedness in your modelling tool. Apply rotation and scale. Place the origin at the attachment point. Objects can sit side by side in the file.
 
 - Use the stem for clumps, fronds and branches, and the base for ground plants and flowers.
 - Use the top of the stalk, bunch or strand for fruit and vines hanging down −Y.
@@ -119,13 +122,19 @@ Use metres and +Y up. Give each piece a top-level object with its meshes underne
 
 The generated trunk samples the trunk piece's colours. Rocks sample faces at similar heights and angles. When rock pieces use several textures, jForge uses the one covering the most faces. A grass patch can use ferns and reeds if it has no tufts.
 
-A project references the kit in the local library. If a required piece is missing, the Inspector shows a warning and agents receive `kitNotice`. Reload a removed kit to restore its pieces. Exported models include the pieces and atlas.
+A project references the kit in the local library. If a required piece is missing, the Inspector shows a warning and agents receive `kitNotice`. Reload a removed kit to restore its pieces. Exported models include the pieces and their textures.
 
 </details>
 
 ## Materials and textures
 
 Make a material graph in Studio, preview it on a ball, plane, cube or cylinder, then drag the saved texture onto a bark, leaf, grass or rock slot. Edits stay linked to the saved texture. **Saved Texture** and **Material Mix** pass each PBR map through its own socket.
+
+### Painted foliage from a sheet
+
+1. Connect **Image** to **Sheet Cell** and enter rows, columns and cell number. Count from 1 at the top left, moving right. A direct image connection reads the original pixels.
+2. Use **Simplify (Kuwahara)** to soften fine veins while preserving alpha. Start at 3 px. Add **Smooth Outline** to round stair-stepped edges, then use **Levels** and **Color Ramp** to recolour the result.
+3. Apply the result to a leaf sheet or clump. On a solid bush, choose **Switch to image cards** when the warning appears. **Card shape** lets you switch between a low dome and a ball.
 
 ### Stone and ground materials
 

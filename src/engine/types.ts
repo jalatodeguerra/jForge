@@ -44,6 +44,7 @@ export interface Atlas {
   flipped: Uint8Array;
   pieces: Piece[];
   source: HTMLImageElement | null;
+  hasCutout?: boolean;
   tex: THREE.DataTexture;
   canvas: HTMLCanvasElement;
   sel: number;
@@ -75,6 +76,7 @@ export interface ForgeParams {
   kitTint: number;
   /** Colour the generated trunk from the kit atlas */
   kitBark: boolean;
+  kitTrunkThickness: number;
   kitTrunk: 'generated' | 'kit' | 'segments';
   kitWindDirection: number;
   kitArch: number;
@@ -132,6 +134,7 @@ export interface ForgeParams {
   bFold: number;
   bCross: boolean;
   bCount: number;
+  bCardShape: 'auto' | 'dome' | 'ball';
   bForm: 'shrub' | 'straight' | 'corner' | 'end' | 'fern';
   bRxz: number;
   bRy: number;
@@ -895,6 +898,9 @@ export type TextureNodeType =
   | 'exposure'
   | 'delight'
   | 'premultiply'
+  | 'simplify'
+  | 'smooth_outline'
+  | 'sheet_cell'
   | 'edge_bleed'
   | 'tile_sampler'
   | 'make_tileable'

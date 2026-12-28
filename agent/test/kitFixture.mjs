@@ -19,14 +19,14 @@ function crc32(buf) {
 }
 
 /** A 64×8 RGBA PNG: one 8×8 swatch per colour. */
-function atlasPng() {
+function atlasPng(cutout = false) {
   const w = COLOURS.length * 8;
   const h = 8;
   const raw = Buffer.alloc((w * 4 + 1) * h);
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const rgb = parseInt(COLOURS[x >> 3].slice(1), 16);
-      raw.set([rgb >> 16, (rgb >> 8) & 255, rgb & 255, 255], y * (w * 4 + 1) + 1 + x * 4);
+      raw.set([rgb >> 16, (rgb >> 8) & 255, rgb & 255, cutout && (y<2 || y>5) ? 0 : 255], y * (w * 4 + 1) + 1 + x * 4);
     }
   const chunk = (type, data) => {
     const body = Buffer.concat([Buffer.from(type), data]);
@@ -82,7 +82,7 @@ export class Shape {
 }
 
 /** A GLB from a list of { name, shape, at?, scale?, child? } pieces sharing one atlas. */
-export function writeGlb(pieces) {
+export function writeGlb(pieces, card = false) {
   const chunks = [];
   let off = 0;
   const bufferViews = [];
@@ -141,6 +141,16 @@ export function writeGlb(pieces) {
     bufferViews,
     buffers: [{ byteLength: off }],
   };
+  if (card) {
+    // A solid stem and a masked plane in a single named piece.
+    json.images.push({bufferView:view(atlasPng(true)),mimeType:'image/png',name:'Plume'});
+    json.textures.push({source:1,sampler:0});
+    json.materials[0].doubleSided = false;
+    json.materials.push({ name:'Plume', alphaMode:'MASK', alphaCutoff:0.67, doubleSided:true,
+      emissiveFactor:[0.2,0.1,0], pbrMetallicRoughness:{baseColorTexture:{index:1},baseColorFactor:[0.4,0.8,0.5,1]} });
+    meshes[1].primitives[0].material = 1;
+    json.buffers[0].byteLength = off;
+  }
   let text = Buffer.from(JSON.stringify(json));
   text = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, 0x20)]);
   const bin = Buffer.concat(chunks);
@@ -368,4 +378,12 @@ export function makeTierKitGlb() {
     { name: 'SM_Spruce_Tier_A', shape: tier(1, 0.7), at: [0, 0, 0] },
     { name: 'SM_Spruce_Tier_B', shape: tier(0.9, 0.65), at: [3, 0, 0] },
   ]);
+}
+
+export function makeCardKitGlb() {
+  const shape = new Shape().ball([0,0.4,0],[0.02,0.4,0.02],6,3,'bark');
+  const child = new Shape().tri([-.1,.7,0],[.1,.7,0],[.1,1,0],'light')
+    .tri([-.1,.7,0],[.1,1,0],[-.1,1,0],'light');
+  child.uv = [0,1,1,1,1,0,0,1,1,0,0,0];
+  return writeGlb([{name:'Reed_Head',shape,child}],true);
 }

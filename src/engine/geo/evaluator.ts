@@ -1306,14 +1306,17 @@ function evaluateNode(
     }
 
     case 'kit_climber': {
-      return { geometry: resolvers?.buildClimber({
+      let budgetNote: string | undefined;
+      const geometry = resolvers?.buildClimber({
+        report: message => { budgetNote = message; },
         kitParams: kitParamsOf(p), lod, seed: intIn('seed', 1) + globalSeed,
         target: isConnected('target') ? realizeInstances(asGeoSet(getInput('target'))) : undefined,
         support: p.support, starts: asGeoSet(getInput('starts')), mask: toFloatField(fieldIn('mask', 1), 1),
         count: intIn('count', 7), length: numIn('length', 4), branching: numIn('branching', 0.4),
         upward: numIn('upward', 1), gravity: numIn('gravity', 0.2),
         cover: numIn('cover', 0.75), clearance: numIn('clearance', 0.08),
-      }) ?? emptyGeoSet() };
+      }) ?? emptyGeoSet();
+      return { geometry, __budgetNote: budgetNote };
     }
     case 'surface_vines': {
       return {
@@ -2479,6 +2482,7 @@ export function evaluateGeoGraph(graph: GeoGraphData, opts: GeoEvalOptions = {})
       const ms = Math.round((performance.now() - nt0) * 100) / 100;
       const previewGeo = pickBestOutput(out);
       const stats = computeGeoStats(previewGeo, ms);
+      if (out.__budgetNote) stats.budgetNote = out.__budgetNote;
       nodeStats[node.id] = { ...stats, cached: false };
       const thumbUrl = typeof out.__thumbUrl === 'string' && out.__thumbUrl ? out.__thumbUrl : undefined;
       if (thumbUrl) nodeThumbs[node.id] = thumbUrl;

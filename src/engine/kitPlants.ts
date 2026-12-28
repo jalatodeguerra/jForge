@@ -40,7 +40,7 @@ const clamp = THREE.MathUtils.clamp;
 const yawQ = (a: number) => new THREE.Quaternion().setFromAxisAngle(UP, a);
 const matrix = (at: THREE.Vector3, q: THREE.Quaternion, s: number | THREE.Vector3) =>
   new THREE.Matrix4().compose(at, q, typeof s === 'number' ? new THREE.Vector3(s, s, s) : s);
-const meshes = (...list: (THREE.Mesh | null)[]) => list.filter(Boolean) as THREE.Mesh[];
+const meshes = (...list: THREE.Mesh[][]) => list.flat();
 
 /* ------------------------------------------------------------ shared pieces */
 
@@ -82,7 +82,8 @@ function solidPiece(name: string, P: number[], face: Face | undefined): KitPiece
     uv,
     col,
     idx: Uint32Array.from({ length: n }, (_, i) => i),
-    maps: new Uint8Array(n / 3),
+    maps: new Uint16Array(n / 3),
+    slots: new Uint16Array(n / 3).fill(face?.slot ?? 0),
     min: box.min.clone(),
     max: box.max.clone(),
     mid: box.getCenter(new THREE.Vector3()),
@@ -979,10 +980,12 @@ function vines(kit: PlantKit, o: KitPatchOptions): THREE.Mesh[] {
 function trunkRings(p: KitPiece, cuts: number[], budget: number): KitPiece {
   const pos = Array.from(p.pos), nor = Array.from(p.nor), uv = Array.from(p.uv), col = Array.from(p.col);
   let faces = Array.from(p.idx);
+  let slots = Array.from(p.slots ?? new Uint16Array(p.tris));
   for (const cut of cuts) {
     const y = lerp(p.min.y, p.max.y, cut);
     const next: number[] = [];
     const splits = new Map<string, number>();
+    const nextSlots: number[] = [];
     const split = (a: number, b: number) => {
       const key = Math.min(a,b) + ':' + Math.max(a,b);
       if (splits.has(key)) return splits.get(key)!;
@@ -1000,6 +1003,7 @@ function trunkRings(p: KitPiece, cuts: number[], budget: number): KitPiece {
       const side = tri.map(id => pos[id*3+1] - y);
       if (Math.min(...side) >= -1e-6 || Math.max(...side) <= 1e-6) {
         next.push(...tri);
+        nextSlots.push(slots[i/3]);
         continue;
       }
       const low: number[] = [], high: number[] = [];
@@ -1014,22 +1018,53 @@ function trunkRings(p: KitPiece, cuts: number[], budget: number): KitPiece {
         }
       }
       for (const poly of [low,high]) {
-        for (let j=2; j<poly.length; j++) next.push(poly[0],poly[j-1],poly[j]);
+        for (let j=2; j<poly.length; j++) { next.push(poly[0],poly[j-1],poly[j]); nextSlots.push(slots[i/3]); }
       }
     }
     if (next.length > budget * 3) break;
     faces = next;
+    slots = nextSlots;
   }
   if (faces.length === p.idx.length) return p;
   return { ...p, pos: Float32Array.from(pos), nor: Float32Array.from(nor), uv: Float32Array.from(uv),
-    col: Float32Array.from(col), idx: Uint32Array.from(faces), tris: faces.length/3 };
+    col: Float32Array.from(col), idx: Uint32Array.from(faces), slots: Uint16Array.from(slots), tris: faces.length/3 };
 }
 
+
+// Intersect the actual triangles so even a model with just two end rings can
+// lean. The median ignores isolated flared roots and a tapered tip.
+const profiles = new WeakMap<KitPiece, { radius: number; centres: THREE.Vector3[] }>();
+function trunkProfile(p: KitPiece) {
+  const cached = profiles.get(p);
+  if (cached) return cached;
+  const centres: THREE.Vector3[] = [], radii: number[] = [];
+  const point = new THREE.Vector3(), other = new THREE.Vector3();
+  for (let k = 0; k <= 32; k++) {
+    const y = lerp(p.min.y, p.max.y, k / 32);
+    const box = new THREE.Box3();
+    for (let i = 0; i < p.idx.length; i++) {
+      const a = p.idx[i] * 3, b = p.idx[i % 3 === 2 ? i - 2 : i + 1] * 3;
+      const lo = p.pos[a + 1], hi = p.pos[b + 1];
+      if (y < Math.min(lo, hi) || y > Math.max(lo, hi)) continue;
+      point.fromArray(p.pos, a);
+      if (lo !== hi) point.lerp(other.fromArray(p.pos, b), (y - lo) / (hi - lo));
+      box.expandByPoint(point);
+    }
+    const size = box.getSize(point);
+    const radius = Math.max(size.x, size.z) / 2;
+    if (radius > 1e-6) radii.push(radius);
+    if (!box.isEmpty()) centres.push(box.getCenter(new THREE.Vector3()).setY(y));
+  }
+  radii.sort((a,b) => a-b);
+  const result = { radius: radii[Math.floor(radii.length / 2)] ?? halfWidth(p), centres };
+  profiles.set(p, result);
+  return result;
+}
 
 /** Map a model's local Y to distance along the same stems that carry the crown.
  * Transport a frame between samples so bends don't introduce abrupt roll. */
 export function kitTrunks(kit: PlantKit, stems: { pts: THREE.Vector3[]; rad: number[] }[],
-                          mode: 'generated' | 'kit' | 'segments', seed: number, lod: number, target: number) {
+                          mode: 'generated' | 'kit' | 'segments', seed: number, lod: number, target: number, thickness = 1) {
   if (!mode || mode === 'generated') return null;
   const pool = piecesOf(kit, mode === 'segments' ? 'segment' : 'trunk')
     .filter(p => p.max.y - p.min.y > 1e-5 && halfWidth(p) > 1e-5);
@@ -1054,7 +1089,9 @@ export function kitTrunks(kit: PlantKit, stems: { pts: THREE.Vector3[]; rad: num
     const length = dist[dist.length - 1];
     if (length < 1e-5) continue;
     const model = pool[Math.floor(r.next() * pool.length)];
-    const natural = (model.max.y - model.min.y) * Math.max(0.001, rad[0]) / halfWidth(model);
+    const { radius, centres } = trunkProfile(model);
+    const scale = clamp(thickness, 0.25, 3) / Math.max(1e-5, radius);
+    const natural = (model.max.y - model.min.y) * Math.max(0.001, rad[0]) * scale;
     const cap = Math.floor(target * 0.6 / (stems.length * Math.max(1, model.tris)));
     const count = mode === 'kit' ? 1 : Math.max(1, Math.min(96, cap, Math.round(length / natural)));
     const original = lodPiece(model,lod);
@@ -1065,7 +1102,6 @@ export function kitTrunks(kit: PlantKit, stems: { pts: THREE.Vector3[]; rad: num
     let angle = r.next() * Math.PI * 2;
     for (let j = 0; j < count; j++) {
       const h = Math.max(1e-5, p.max.y - p.min.y);
-      const radius = Math.max(1e-5, halfWidth(p));
       const sy = length / (count*h);
       const turn = yawQ(angle);
       angle += r.sym() * 0.23;
@@ -1076,7 +1112,17 @@ export function kitTrunks(kit: PlantKit, stems: { pts: THREE.Vector3[]; rad: num
         let i = 1;
         while (i < pts.length - 1 && dist[i] < d) i++;
         const t = clamp((d-dist[i-1]) / Math.max(1e-8, dist[i]-dist[i-1]), 0, 1);
-        const sx = Math.max(0.001, lerp(rad[i-1],rad[i],t)) / radius;
+        const sx = Math.max(0.001, lerp(rad[i-1],rad[i],t)) * scale;
+        if (centres.length > 1) {
+          let k = 1;
+          while (k < centres.length - 1 && centres[k].y < v.y) k++;
+          const a = centres[k - 1], b = centres[k];
+          const f = clamp((v.y - a.y) / (b.y - a.y), 0, 1);
+          v.x -= lerp(a.x, b.x, f);
+          v.z -= lerp(a.z, b.z, f);
+          // Inverse transpose of the shear that removes the original lean.
+          n.y += (n.x * (b.x - a.x) + n.z * (b.z - a.z)) / (b.y - a.y);
+        }
         q.slerpQuaternions(frames[i-1], frames[i], t).multiply(turn);
         at.lerpVectors(pts[i-1], pts[i], t);
         v.set(v.x*sx, 0, v.z*sx).applyQuaternion(q).add(at);

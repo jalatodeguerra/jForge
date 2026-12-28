@@ -338,6 +338,7 @@ export interface GeoFrame {
 }
 
 export interface GeoNodeStats {
+  budgetNote?: string;
   verts: number;
   tris: number;
   curves: number;

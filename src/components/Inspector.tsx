@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   applyBushPreset,
+  cutoutBushWarning,
+  switchBushToCards,
   applyGeoTemplate,
   applyGrassPreset,
   applyRockPreset,
@@ -514,6 +516,12 @@ export const Inspector: React.FC = () => {
         </div>
       )}
 
+      {cutoutBushWarning() && (
+        <div className="kit-note" role="alert">
+          {cutoutBushWarning()}{' '}
+          <button type="button" className="btn sm" onClick={switchBushToCards}>Switch to image cards</button>
+        </div>
+      )}
       {showTextureRow && <TextureSlots onEdit={openTextureMaker} />}
 
       {showTextureRow && (
