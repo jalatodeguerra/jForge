@@ -178,6 +178,10 @@ export class JForgeClient {
     }
 
     if (toolName === 'jforge_export') {
+      // Older desktop builds can return an LOD archive for a GLB request.
+      if (params.format === 'glb' && Buffer.from(result.base64.slice(0, 8), 'base64').toString('ascii', 0, 4) !== 'glTF') {
+        throw new Error('The connected app did not return a GLB. Update jForge or set lodCount to 1. Use lod_bundle for a ZIP.');
+      }
       const savedPath = writeBase64File(outPath, result.filename, result.base64);
       const { base64: _drop, ...meta } = result;
       return { ...meta, savedPath, backend };

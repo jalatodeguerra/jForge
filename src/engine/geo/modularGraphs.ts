@@ -4,6 +4,7 @@ import {
   BUSH_PRESETS,
   GRASS_DEFAULTS,
   KIT_DEFAULTS,
+  SMALL_KIT_DEFAULTS,
   GRASS_PRESETS,
   PRESETS,
   ROCK_DEFAULTS,
@@ -762,8 +763,8 @@ export function buildModularGraphFromAsset(
     {
       tree: ['tree_skeleton', { ...TREE_DEFAULTS, ...KIT_DEFAULTS }, PRESETS, []],
       rock: ['rock_shape', { ...ROCK_DEFAULTS, ...KIT_DEFAULTS }, ROCK_PRESETS, []],
-      bush: [find('jforge_bush') ? 'jforge_bush' : 'shrub_frame', { ...BUSH_DEFAULTS, ...KIT_DEFAULTS }, BUSH_PRESETS, ['bRxz', 'bRy', 'bLift']],
-      grass: [isKitGrass(params) ? 'jforge_grass' : 'grass_clump', { ...GRASS_DEFAULTS, ...KIT_DEFAULTS }, GRASS_PRESETS, ['gHMin', 'gHMax']],
+      bush: [find('jforge_bush') ? 'jforge_bush' : 'shrub_frame', { ...BUSH_DEFAULTS, ...SMALL_KIT_DEFAULTS }, BUSH_PRESETS, ['bRxz', 'bRy', 'bLift']],
+      grass: [isKitGrass(params) ? 'jforge_grass' : 'grass_clump', { ...GRASS_DEFAULTS, ...SMALL_KIT_DEFAULTS }, GRASS_PRESETS, ['gHMin', 'gHMax']],
     } as Record<string, [string, Partial<ForgeParams>, Record<string, Partial<ForgeParams>>, (keyof ForgeParams)[]]>
   )[mode];
   const node = find(main);

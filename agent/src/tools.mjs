@@ -264,7 +264,7 @@ export const TOOLS = [
   {
     name: 'jforge_export',
     description:
-      'Export the current asset, group, or texture directly to disk as GLB, LOD bundle zip, Godot zip, skinned GLB, sprite sheet, PBR texture pack zip (also exports PBR channels directly from the active Studio node graph when textureId is omitted), or Godot material zip.',
+      'Export the current asset, group, or texture directly to disk as a single LOD0 GLB, LOD bundle zip, Godot zip, skinned GLB, sprite sheet, PBR texture pack zip (also exports PBR channels directly from the active Studio node graph when textureId is omitted), or Godot material zip.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -330,7 +330,7 @@ export const TOOLS = [
   {
     name: 'jforge_load_kit',
     description:
-      'Load a kit GLB from disk into the library (stored once; the same file gives the same kit). Its pieces (leaf clumps, fruit, blossoms, grass tufts, flowers, trunk, rocks, moss, palm fronds and bunches, conifer branches, ferns, hanging strands, floating leaves, water flowers, reeds, mushrooms) then dress tree, bush, grass and river rock assets: set params.kit to the kit name (preset "Palm" or "Spruce / Fir", bush preset "Shrub" or "Boxwood hedge"), or apply the tree preset "Apricot", a grass preset "Orchard grass", "Fern patch", "Reed bed", "Lily pads", "Mushroom group" or "Hanging vines", or a "River …" rock preset. Kit plants follow params.tSeason and params.kitHue/kitSat/kitLight/kitVary (leaf colour). Create and set answers carry kitNotice when the asset cannot use its kit.',
+      'Load a kit GLB from disk into the library (replaces a kit with the same name, retaining the ID and matching piece roles). Its pieces (leaf clumps, fruit, blossoms, grass tufts, flowers, trunk, rocks, moss, palm fronds and bunches, conifer branches, ferns, hanging strands, floating leaves, water flowers, reeds, mushrooms) then dress tree, bush, grass and river rock assets: set params.kit to the kit name (preset "Palm" or "Spruce / Fir", bush preset "Shrub" or "Boxwood hedge"), or apply the tree preset "Apricot", a grass preset "Orchard grass", "Fern patch", "Reed bed", "Lily pads", "Mushroom group" or "Hanging vines", or a "River …" rock preset. Kit plants follow params.tSeason and params.kitHue/kitSat/kitLight/kitVary (leaf colour). Create and set answers carry kitNotice when the asset cannot use its kit.',
     inputSchema: {
       type: 'object',
       properties: {

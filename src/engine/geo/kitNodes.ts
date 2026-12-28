@@ -1,4 +1,4 @@
-import { BUSH_PRESETS, GRASS_PRESETS, KIT_DEFAULTS, KIT_PRESETS, P0, PRESETS, ROCK_PRESETS } from '../presets';
+import { BUSH_PRESETS, GRASS_PRESETS, KIT_DEFAULTS, kitDefaults, KIT_PRESETS, P0, PRESETS, ROCK_PRESETS } from '../presets';
 import { isRiverForm } from '../riverRock';
 import type { KitRole } from '../plantKit';
 import type { ForgeParams } from '../types';
@@ -79,6 +79,7 @@ const fruit: KitSlider[] = [
   ['kitBlossomSize', 'Blossom size', 0.3, 3, 0.01],
 ];
 const patch = (flowers: string | null, count = 'Plants in patch'): KitSlider[] => [
+  budget,
   ['kitTufts', count, 1, 300, 1],
   ['kitRadius', 'Patch radius', 0.1, 6, 0.05],
   ['kitTuftSize', 'Plant size', 0.3, 3, 0.01],
@@ -90,13 +91,14 @@ export const KIT_SLIDERS: Record<KitShape, KitSlider[]> = {
   tree: [budget, size('Clump size'), ...fruit, tint],
   palm: [budget, size('Frond size'), density('Fronds'), ['kitFruit', 'Fruit bunches', 0, 1, 0.01], ['kitFruitSize', 'Bunch size', 0.3, 3, 0.01], tint],
   conifer: [budget, size('Crown width'), density('Branches'), tint],
-  bush: [size('Clump size'), density('Clumps'), ...fruit, ['kitBushFlower', 'Flower amount', 0, 1, 0.01], tint],
+  bush: [budget, size('Clump size'), density('Clumps'), ...fruit, ['kitBushFlower', 'Flower amount', 0, 1, 0.01], tint],
   grass: patch('Flowers'),
   fern: patch('Flowers', 'Ferns in patch'),
   reed: patch('Flowers', 'Reeds in bed'),
   pads: patch('Water flowers', 'Leaf pads'),
   mushroom: patch(null, 'Mushrooms'),
   vines: [
+    budget,
     ['kitWidth', 'Width', 0.2, 12, 0.1],
     ['kitHeight', 'Hang from height', 0.3, 10, 0.05],
     ['kitDrop', 'Length', 0.2, 8, 0.05],
@@ -149,7 +151,7 @@ export function nodeSetting<K extends keyof ForgeParams>(data: KitNodeData, key:
   const kind = KIT_NODE_KINDS[data.nodeType];
   const classic: Partial<ForgeParams> = p.classic && p.classic.preset === (p.preset || '') ? p.classic.params : {};
   const preset: Partial<ForgeParams> = (kind && PRESETS_OF[kind][p.preset]) || {};
-  return ((p as Partial<ForgeParams>)[key] ?? classic[key] ?? preset[key] ?? P0[key]) as ForgeParams[K];
+  return ((p as Partial<ForgeParams>)[key] ?? classic[key] ?? preset[key] ?? kitDefaults(kind)[key] ?? P0[key]) as ForgeParams[K];
 }
 
 /** How a kit applies to a node, or null when a kit does nothing for it. */

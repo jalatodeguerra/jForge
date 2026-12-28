@@ -30,7 +30,7 @@ import {
   encodePNG,
   exportFiles,
   exportGodotMaterial,
-  exportGroupFiles,
+  exportGroupGLB,
   exportTexturePack,
   flushPendingRebuild,
   getLastGeoEval,
@@ -44,6 +44,7 @@ import {
   isPs1Look,
   isSceneAsset,
   isTextureAsset,
+  kitByName,
   kitList,
   kitNotice,
   lib,
@@ -191,7 +192,7 @@ function kitId(val: unknown): string {
 
 function findKit(ref: string): PlantKit {
   const kits = kitList();
-  const kit = kits.find((k) => k.id === ref) || kits.find((k) => k.name.toLowerCase() === ref.toLowerCase());
+  const kit = kits.find((k) => k.id === ref) || kitByName(ref);
   if (!kit) throw new Error(`Unknown kit "${ref}". Loaded kits: ${kits.map((k) => k.name).join(', ') || 'none'}`);
   return kit;
 }
@@ -869,26 +870,16 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
       const base = safeName(wholeGroup && groupMode ? groupMode.group.name : P.name);
 
       if (format === 'glb') {
-        const files = wholeGroup && groupMode ? await exportGroupFiles() : await exportFiles();
-        if (!files.length) throw new Error('No geometry files to export.');
-        if (files.length === 1) {
-          const data = files[0].data;
-          return {
-            filename: files[0].name,
-            mimeType: 'model/gltf-binary',
-            byteLength: data.byteLength,
-            base64: bytesToBase64(data),
-            files: [files[0].name],
-          };
-        }
-        const zip = makeZip(files);
-        const bytes = new Uint8Array(await zip.arrayBuffer());
+        // The GLB contract is one binary scene. Only lod_bundle creates a LOD archive.
+        const file = wholeGroup && groupMode
+          ? await exportGroupGLB()
+          : (await exportFiles(null, '', undefined, false, false, null, 1))[0];
         return {
-          filename: `${base}_${wholeGroup && groupMode ? 'group' : 'LODs'}.zip`,
-          mimeType: 'application/zip',
-          byteLength: bytes.byteLength,
-          base64: bytesToBase64(bytes),
-          files: files.map((f) => f.name),
+          filename: file.name,
+          mimeType: 'model/gltf-binary',
+          byteLength: file.data.byteLength,
+          base64: bytesToBase64(file.data),
+          files: [file.name],
         };
       }
 

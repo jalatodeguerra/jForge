@@ -77,7 +77,7 @@ export const NodeKitSettings: React.FC<{ graph: GeoGraphData; node: GeoGraphNode
       if (nodeSetting(node.data, 'kitHedge')) push(controls, [['kitLength', 'Hedge length', 0.5, 12, 0.1]]);
     }
     push(controls, KIT_SLIDERS[shape]);
-    if (use.shape === 'tree' || use.shape === 'conifer' || use.shape === 'palm') {
+    if (shape !== 'rock') {
       controls.push(toggle('kitSingleLayer', 'Single layer, two-sided material'));
     }
     if (node.data.nodeType === 'tree_skeleton' && kitHas(kit, 'trunk')) controls.push(toggle('kitBark', 'Colour trunk from the kit'));

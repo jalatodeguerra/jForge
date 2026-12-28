@@ -354,8 +354,11 @@ async function testPlantKit() {
 
       const bytes = async (seed) => {
         await client.callTool('jforge_set_params', { seed, save: false });
-        const out = path.join(tmpDir, `${mode}_${seed}.zip`);
-        await client.callTool('jforge_export', { format: 'glb', outPath: out });
+        const out = path.join(tmpDir, `${mode}_${seed}.glb`);
+        const meta = await client.callTool('jforge_export', { format: 'glb', outPath: out });
+        assert.equal(meta.mimeType, 'model/gltf-binary');
+        assert.match(meta.filename, /\.glb$/);
+        assertMagic(fs.readFileSync(out), GLB_MAGIC, 'multi-LOD asset');
         return fs.readFileSync(out);
       };
       const a = await bytes(11);

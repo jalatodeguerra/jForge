@@ -16,6 +16,15 @@ Build game-ready plants, rocks, tileable PBR materials and terrain scenes in a v
 
 The desktop builds are unsigned. Windows SmartScreen and macOS Gatekeeper may show a warning on first launch. The desktop app and each browser keep separate local libraries.
 
+### Changes since v0.2.0
+
+The following changes are available when [building from source](#run). The desktop downloads above contain v0.2.0.
+
+- **Kits** keep their asset links and matching piece roles when you reload an edited GLB under the same name. Palm trunks face outwards, fronds keep their relative lengths and whole ferns stay upright.
+- **Bushes, hedges and patches** now have a 4,000-triangle target and the same single-layer option as trees. Smooth pieces share vertices across triangles.
+- **Ground materials** have a **Large Variation** slider and a separate **Variation** output for tiling the broad colour changes at a different scale. Choose a painted finish for two to four tones with soft edges and flat height.
+- **MCP and CLI** export one LOD0 model with `glb`. Choose `lod_bundle` for the ZIP of all levels.
+
 ## Quick start
 
 1. Choose **Quick Scratchpad** to open a low-poly oak. To organise several assets, create or open a project and choose **+ New Asset**.

@@ -98,6 +98,10 @@ node agent/bin/jforge-cli.mjs send --target unreal --token <t> --texture-id <id>
 node agent/bin/jforge-cli.mjs export --format texture_pack --texture-id <id> --orm --height16 --name-pattern "T_{name}_{map}" --normal-format directx --out maps.zip
 ```
 
+### GLB or LOD bundle
+
+In the current source, `jforge_export` with `format: "glb"` writes one binary glTF file containing LOD0, even when the asset has multiple levels. Set `wholeGroup: true` to include the open group's members in one scene. Choose `format: "lod_bundle"` for a ZIP of the active asset's LODs. With the v0.2.0 desktop backend, set `lodCount: 1` before exporting a single GLB.
+
 ## Kits
 
 A [kit](../README.md#kits) is loaded once and then used by name:
@@ -109,6 +113,7 @@ node agent/bin/jforge-cli.mjs --mode headless --data-dir ./.jforge-agent create 
 node agent/bin/jforge-cli.mjs --mode headless --data-dir ./.jforge-agent set --params '{"kit":"MyOrchard","kitFruit":0.5}'
 ```
 
+- Loading an edited GLB under the same name replaces the kit in place. Matching piece names keep their roles. Use another name to keep a separate version.
 - `kit load` takes `--name` and `--roles '{"SM_Thing":"fruit"}'` (roles: `clump`, `fruit`, `blossom`, `grass`, `flower`, `trunk`, `rock`, `moss`, `frond`, `bunch`, `conifer`, `fern`, `vine`, `pad`, `waterflower`, `reed`, `mushroom`, `none`).
 - `params.kit` accepts the kit's name or id; `""` builds without a kit.
 - In a node graph, `tree_skeleton`, `jforge_bush`, `jforge_grass` and `rock_shape` nodes take a `kit` param (the kit's id, `""` for none) and the `kit…` settings (`kitFruit`, `kitTufts`, …) as params of the same names. Setting `preset` this way does not pick a kit: set `kit` too.
@@ -142,7 +147,9 @@ node agent/bin/jforge-cli.mjs --mode headless --data-dir ./.jforge-agent export 
 
 For `jforge_export` with `format: "texture_pack"`, set `height16: true` to write a 16-bit grayscale height PNG. The CLI switch is `--height16`. Use `--normal-format graph`, `opengl` or `directx` to keep or convert the final normal map. **Grass to Dirt** is a ready-to-export transition strip.
 
-Tree kits accept `kitTriangleTarget` (default 12000) and `kitSingleLayer` (default false). The target is approximate when the trunk or the minimum set of pieces is too large.
+Kit plants accept `kitTriangleTarget` (12,000 for trees and 4,000 for bushes, hedges and patches) and `kitSingleLayer` (default false). The target is approximate when the trunk or the minimum set of pieces is too large. Single-layer mode uses a two-sided material and skips generated back faces.
+
+The `ground` node has a `largeVariation` slider (0–1, default 0.2) and a separate `variation` output. Set the slider to 0 and sample the output at a larger world scale in the engine. Set `finish` to `paint2`, `paint3` or `paint4` for soft painted patches with flat height, or `relief` for the standard surface.
 
 Use a separate `--data-dir` for each simultaneous headless session. Reuse that directory on later commands to open the same library.
 
@@ -154,5 +161,6 @@ After `npm run build`, run these from the repository root with the same Chromium
 node agent/test/surfaces.mjs
 node agent/test/studioTexture.mjs
 node agent/test/solidPlants.mjs
+node agent/test/kitUpdates.mjs
 node agent/test/parallelLibraries.mjs
 ```
