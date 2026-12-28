@@ -33,7 +33,33 @@ Unreal Engine 5.1+ (port 47656)
   - jForge sends one mesh per LOD (bark and leaves as material slots). The link imports them to
     /Game/jForge/<Asset>/SM_<Asset> and sets LOD1+ as its LODs. A resend reimports in place.
 
-  Textures to Unreal (plugin version 2; download the plugin again if jForge asks you to update it)
+  Plants and placement (link version 3)
+
+  Download the new receiver and run it again. Under Export → Blender, Unity and Unreal,
+  expand Unreal options for this asset. The options persist with the asset.
+
+  - Wind uses UV channels 2 (trunk weight and phase) and 3 (branch sway and flutter).
+    The masked, two-sided M_jForge_Foliage material combines the GLB base colour and vertex
+    colours. Set Strength, Speed and Direction (XY) in /Game/jForge/Materials/MPC_jForge_Wind.
+    Each material slot has an MI_<Asset>_Foliage_<slot> instance. Set Tint, SeasonTint and
+    WindAmplitude (cm) there. A resend refreshes texture files and preserves instance overrides.
+  - Auto collision follows tree trunks with capsules, uses convex decomposition for rocks and
+    leaves grass and ferns clear. Choose boxes for a trunk or None to remove simple collision.
+    Meshes without a skeleton use a narrow centre proxy if you request a trunk shape.
+  - Create Foliage Type adds FT_<Asset> for the brush. Nanite preserves area for plants.
+    Grass defaults to no shadows. Enter descending screen sizes for LOD1 onwards, for example
+    0.25, 0.08 for three LODs, or leave this blank for automatic sizing.
+  - Seed variants builds one to six consecutive seeds for a single asset. Group sends use each
+    member's settings and a single seed. For example, from a paired jForge session run
+    `jforge-cli send --target unreal --variants 5 --foliage --nanite --collision capsule`.
+  - Use Send instances to Unreal level in Scatter, or send a biome scene from Studio.
+    This places the scene in the active level. Save the level in Unreal to keep it. A resend
+    replaces the instances of each FT_Scene_ layer, so paint manually with FT_<Asset> instead.
+    Studio scenes send one mesh per prototype at LOD0. Scatter sends each asset's LODs.
+    Use an explicit send for scene placement. Check the Output Log for import errors.
+    Placement uses the InstancedFoliageActor Python API. Use UE 5.6+ for these controls.
+
+  Textures to Unreal (plugin version 2 and later)
   - "Send to Unreal" is in a texture's menu in the project screen, the "Unreal…" button of the
     Textures list, the PBR Channels box of the texture editor, and Export > "Textures: send to
     Unreal or zip…". It imports into /Game/jForge/<Name>/:
@@ -52,4 +78,4 @@ Unreal Engine 5.1+ (port 47656)
     Tint and other values; TileSize only changes if you changed the size in jForge.
   - Two textures with the same name share one folder and material instance.
 
-Wind, impostors and the foliage shader are Godot-only for now: these engines get plain GLBs.
+Blender and Unity receive plain GLBs. Impostors are available in the Godot export.

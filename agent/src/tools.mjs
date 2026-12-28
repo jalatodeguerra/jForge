@@ -303,7 +303,7 @@ export const TOOLS = [
   {
     name: 'jforge_send_to_editor',
     description:
-      'Push the current asset (or open group) directly to an open Godot, Blender, Unity, or Unreal editor live link. Unreal also takes texture sets: pass textureId (a saved texture), or textures: true for the maps of the open PBR Material graph; the plugin imports them and creates or updates a material instance.',
+      'Push the current asset (or open group) directly to an open Godot, Blender, Unity, or Unreal editor live link. Unreal v3 supports the unreal options for seed variants, wind, collision and foliage. Scene sends place instances in the open level. Unreal also takes texture sets: pass textureId (a saved texture), or textures: true for the maps of the open PBR Material graph; the plugin imports them and creates or updates a material instance.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -311,6 +311,17 @@ export const TOOLS = [
         wholeGroup: { type: 'boolean' },
         port: { type: 'number', description: 'Optional port override.' },
         token: { type: 'string', description: 'Optional pairing token override.' },
+        scatter: { type: 'boolean', description: 'Send the open scatter scene to the Unreal level as foliage instances.' },
+        unreal: {
+          type: 'object', additionalProperties: false,
+          properties: {
+            wind: { type: 'boolean' }, foliage: { type: 'boolean' }, nanite: { type: 'boolean' },
+            collision: { type: 'string', enum: ['auto','none','capsule','box','convex'] },
+            shadows: { type: 'string', enum: ['auto','on','off'] },
+            variants: { type: 'integer', minimum: 1, maximum: 6 },
+            screen: { type: 'array', items: { type: 'number' } },
+          },
+        },
         textureId: { type: 'string', description: 'Unreal: send this saved texture instead of a mesh.' },
         textures: { type: 'boolean', description: 'Unreal: send the maps of the open PBR Material graph instead of its mesh.' },
         textureSize: { type: 'number', description: 'Unreal texture map size in px (default 1024). Also means "send textures".' },
@@ -338,10 +349,10 @@ export const TOOLS = [
         name: { type: 'string', description: 'Name in the library (default: the file name).' },
         roles: {
           type: 'object',
-          description: 'Optional piece name to role overrides: clump, fruit, blossom, grass, flower, trunk, rock, moss, frond, bunch, conifer, fern, vine, pad, waterflower, reed, mushroom or none.',
+          description: 'Optional piece name to role overrides: clump, fruit, blossom, grass, flower, trunk, segment, rock, moss, frond, bunch, conifer, leader, petal, fern, vine, pad, waterflower, reed, mushroom or none.',
           additionalProperties: {
             type: 'string',
-            enum: ['clump', 'fruit', 'blossom', 'grass', 'flower', 'trunk', 'rock', 'moss', 'frond', 'bunch', 'conifer', 'fern', 'vine', 'pad', 'waterflower', 'reed', 'mushroom', 'none'],
+            enum: ['clump', 'fruit', 'blossom', 'grass', 'flower', 'trunk', 'segment', 'rock', 'moss', 'frond', 'bunch', 'conifer', 'leader', 'petal', 'fern', 'vine', 'pad', 'waterflower', 'reed', 'mushroom', 'none'],
           },
         },
       },

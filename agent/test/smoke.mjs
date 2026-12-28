@@ -664,8 +664,8 @@ async function testKitUi() {
       await until(`!!document.querySelector('.kit-card[data-kit="${file.slice(0, -4)}"]')`, file);
     }
     const makes = (name) => page(`[...document.querySelectorAll('.kit-card[data-kit="${name}"] .kit-make')].map((b) => b.textContent)`);
-    assert.deepEqual(await makes('plants'), ['Tree', 'Bush', 'Hedge', 'Grass patch']);
-    assert.deepEqual(await makes('river'), ['Boulder', 'Stones', 'Rock cluster', 'Ledge']);
+    assert.deepEqual(await makes('plants'), ['Tree', 'Bush', 'Hedge', 'Grass patch', 'Climbing plants']);
+    assert.deepEqual(await makes('river'), ['Climbing plants', 'Boulder', 'Stones', 'Rock cluster', 'Ledge']);
 
     for (const [name, label, node] of [
       ['river', 'Boulder', 'rock_shape'],
@@ -718,6 +718,7 @@ async function testKitUi() {
       'Lily pads': 'jforge_grass',
       Mushrooms: 'jforge_grass',
       'Hanging vines': 'jforge_grass',
+      'Climbing plants': 'kit_climber',
     };
     assert.deepEqual(await makes('garden'), ['Tree', 'Bush', 'Hedge', 'Palm', 'Conifer', 'Grass patch', ...Object.keys(plants).slice(4)]);
     for (const [label, node] of Object.entries(plants)) {
@@ -727,6 +728,11 @@ async function testKitUi() {
       assert.ok(st.geoGraph.nodes.find((n) => n.data.nodeType === node)?.data.params.kit, `${label}: the node holds the kit`);
       assert.equal(st.stats.mats, 1, `${label}: one material`);
       assert.equal(st.kitNotice, undefined, label);
+      if (label === 'Palm') {
+        assert.ok(await choose('.insp-kit select[aria-label="Trunk"]', 'From kit'));
+        await until(`document.querySelector('.insp-kit select[aria-label="Trunk"]')?.value === 'kit'`, 'modelled trunk');
+        assert.ok((await state()).stats.tris > 0);
+      }
       assert.ok(await page(`!!document.querySelector('.insp-kit input[type=range]')`), `${label}: settings`);
     }
 
@@ -967,7 +973,7 @@ async function testUnrealTextures() {
   const fileOf = async (asset) => pixels(Buffer.from((await ue.ask({ cmd: 'file', asset })).data, 'base64'));
   const made = async () => {
     const st = await ue.ask({ cmd: 'state' });
-    assert.deepEqual(st.log.error, [], 'the plugin logged errors');
+    assert.deepEqual(st.log.error, [], 'plugin errors ' + JSON.stringify(st.log.error));
     return st;
   };
   try {
@@ -1112,6 +1118,53 @@ async function testUnrealTextures() {
     assert.equal(sm.class, 'StaticMesh');
     assert.equal(sm.lods.length, 3);
 
+    assert.equal(sm.collision, 'convex');
+
+    {
+      // End-to-end mesh sends through the paired Python receiver.
+      await client.callTool('jforge_create_asset', {mode:'tree',preset:'Palm',name:'Wind Palm',seed:123,params:{lodCount:2}});
+      const batch = { ...link, unreal: {variants:4, wind:true, collision:'box', nanite:true, foliage:true, screen:[0.18]} };
+      const sent = await client.callTool('jforge_send_to_editor', batch);
+      assert.equal(new Set(sent.imported).size,4);
+      st = await made();
+      const master = '/Game/jForge/Materials/M_jForge_Foliage';
+      assert.ok(st.assets[master].outputs.MP_WORLD_POSITION_OFFSET);
+      assert.ok(st.assets[master].outputs.MP_SUBSURFACE_COLOR);
+      assert.deepEqual(st.assets['/Game/jForge/Materials/MPC_jForge_Wind'].parameters,['Strength','Speed','Direction']);
+      const first = sent.imported[0];
+      const base = '/Game/jForge/'+first+'/';
+      const palm = st.assets[base+'SM_'+first];
+      assert.deepEqual(palm.screen,[1,0.18]);
+      assert.ok(palm.collision.box_elems.length>1);
+      assert.equal(palm.nanite.preserve_area,true);
+      assert.equal(st.assets[base+'FT_'+first].mesh,base+'SM_'+first);
+      const mi = palm.materials[0];
+      assert.equal(st.assets[mi].parent,master);
+      await ue.ask({cmd:'edit',asset:mi,scalar:'WindAmplitude',value:13});
+      await ue.ask({cmd:'edit',asset:mi,vector:'SeasonTint',value:[1,0.4,0.1,1]});
+      await client.callTool('jforge_send_to_editor',batch);
+      st = await made();
+      assert.equal(st.assets[mi].scalars.WindAmplitude,13);
+      assert.deepEqual(st.assets[mi].vectors.SeasonTint,[1,0.4,0.1,1]);
+      assert.equal(st.created.filter(x=>x===master).length,1);
+      assert.equal((await client.callTool('jforge_get_state',{})).params.seed,123);
+      await client.callTool('jforge_create_asset',{mode:'grass',preset:'Orchard grass',name:'Low grass',params:{lodCount:1}});
+      const grassId = (await client.callTool('jforge_send_to_editor',link)).imported[0];
+      st = await made();
+      const grass = st.assets['/Game/jForge/'+grassId+'/SM_'+grassId];
+      assert.deepEqual(grass.collision,{});
+      assert.ok(Object.values(grass.shadows).every(x=>!x));
+
+      await client.callTool('jforge_set_geo_graph',{template:'Forest Scene'});
+      await client.callTool('jforge_send_to_editor',link);
+      st = await made();
+      const layers = state => Object.entries(state.assets).filter(([id])=>id.includes('/FT_Scene_')).map(([,a])=>a.instances.length);
+      assert.ok(layers(st).some(n=>n>1),'biome instances');
+      await client.callTool('jforge_send_to_editor',link);
+      assert.deepEqual(layers(await made()),layers(st),'resending the biome replaces its layers');
+
+
+    }
     // The plugin still refuses other files and paths that climb out
     for (const name of ['A/run.py', '../A/x.png']) {
       const zip = makeZipNode(name);

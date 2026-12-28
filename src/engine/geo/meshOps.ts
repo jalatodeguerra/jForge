@@ -489,7 +489,7 @@ function mergeSameMaterialMeshes(meshes: GeoMesh[]): GeoMesh[] {
   for (const m of meshes) {
     if (m.positions.length === 0 || m.indices.length === 0) continue;
     // A plant kit trunk shares the leaves' material but keeps its own mesh: it sways as wood
-    const key = `${m.partName === 'KitTrunk' ? 'wood|' : ''}${m.material.id}|${m.flatShading ? 1 : 0}|${m.uvs ? 1 : 0}|${m.colors ? 1 : 0}|${m.attributes.wind_weight ? 1 : 0}|${m.material.threeMaterial?.uuid || ''}`;
+    const key = `${m.partName === 'KitTrunk' || m.partName === 'ClimberStems' ? 'wood|' : ''}${m.material.id}|${m.flatShading ? 1 : 0}|${m.uvs ? 1 : 0}|${m.colors ? 1 : 0}|${m.attributes.wind_weight ? 1 : 0}|${m.material.threeMaterial?.uuid || ''}`;
     let list = buckets.get(key);
     if (!list) {
       list = [];

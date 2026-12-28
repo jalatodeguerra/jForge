@@ -401,6 +401,7 @@ function boxCorners(x: number, y0: number, y1: number, z: number) {
 /* ------------------------------------------------------------ palms */
 
 export interface KitPalmOptions {
+  target: number;
   seed: number;
   lod: number;
   /** The top of every trunk and its radius there */
@@ -466,7 +467,8 @@ export function buildKitPalm(kit: PlantKit, o: KitPalmOptions): THREE.Mesh[] {
   // At a distance every other frond goes and the rest are widened
   const shown = o.lod >= 2 ? list.filter((_, i) => i % 3 !== 2).map((f) => ({ ...f, m: f.m.clone().scale(new THREE.Vector3(1.05, 1, 1.35)) })) : list;
   const hung = o.lod >= 2 ? fruit.map((f) => ({ ...f, piece: pipOf(kit, f.piece) })) : fruit;
-  return meshes(emit(kit, 'frond', shown, 'KitFronds'), emit(kit, 'bunch', hung, 'KitBunches'));
+  const take = plantBudget(kit, o.target);
+  return meshes(emit(kit, 'frond', take('frond',shown,true), 'KitFronds'), emit(kit, 'bunch', take('bunch',hung), 'KitBunches'));
 }
 
 /**
@@ -570,9 +572,9 @@ export function buildKitConifer(kit: PlantKit, o: KitConiferOptions): THREE.Mesh
   const cost = (p: KitPiece) => p.tris * (kit.twoSided ? 2 : 1);
   const meanCost = (whole ? tiersOf : branches).reduce((t, p) => t + cost(p), 0) / (whole ? tiersOf : branches).length;
   let n = clamp(Math.round((o.tiers + (whole ? 3 : 6)) * o.density), 4, 24);
-  let around = 9 * Math.sqrt(o.density);
+  let around = 13 * Math.sqrt(o.density);
   // Light pieces: more branches to the tier, while there is room
-  while (!whole && around < 13 * Math.sqrt(o.density) && n * (around + 1) * 0.8 * meanCost < budget) around++;
+  while (!whole && around < 18 * Math.sqrt(o.density) && n * (around + 1) * 0.8 * meanCost < budget) around++;
   // Heavy pieces: fewer of them rather than a huge tree
   while (whole ? n > 3 && (n + 1) * meanCost > budget : (n > 3 || around > 3) && (n * around * 0.9 + 4) * meanCost > budget) {
     if (!whole && around > 5) around -= 0.5;
@@ -586,15 +588,29 @@ export function buildKitConifer(kit: PlantKit, o: KitConiferOptions): THREE.Mesh
     const t = clamp((y - a.y) / Math.max(1e-6, b.y - a.y), 0, 1);
     return { p: a.clone().lerp(b, t), r: lerp(o.rad[i - 1], o.rad[i], t) };
   };
-  const step = Math.max(0.05, (o.top - o.from) / n);
+  // The gap between whorls decreases in proportion to the remaining crown radius.
+  const fraction = (i: number) => (1 - 0.2 ** (i / n)) / 0.8;
+  const height = (i: number) => lerp(o.from, o.top, fraction(i));
+  const nearest = (pool: KitPiece[], reach: number, size: (p: KitPiece) => number) => {
+    let best = Infinity;
+    let chosen = pool[0];
+    let ties = 0;
+    for (const p of pool) {
+      const error = Math.abs(size(p) - reach);
+      if (error < best) { best = error; chosen = p; ties = 1; }
+      else if (error === best && r.next() < 1 / ++ties) chosen = p;
+    }
+    return chosen;
+  };
   const radiusAt = (f: number) => o.radius * o.size * lerp(1, 0.2, f);
   const list: Inst[] = [];
   const cones: Inst[] = [];
   const tone = toneOf(kit, all, 0.58);
   const heart = toneOf(kit, all, 0.35);
   for (let i = 0; i < n; i++) {
-    const f = n > 1 ? i / (n - 1) : 0;
-    const y = o.from + i * step;
+    const f = fraction(i);
+    const y = height(i);
+    const step = height(i+1) - y;
     const R = radiusAt(f) * r.range(0.93, 1.07);
     const tall = Math.max(step * 2, R * 0.6);
     if (o.lod >= 2) {
@@ -602,10 +618,10 @@ export function buildKitConifer(kit: PlantKit, o: KitConiferOptions): THREE.Mesh
       continue;
     }
     if (whole) {
-      const piece = tiersOf[i % tiersOf.length];
+      const piece = nearest(tiersOf, R, halfWidth);
       const s = R / Math.max(1e-4, halfWidth(piece));
       const high = Math.max(1e-4, piece.max.y - piece.min.y);
-      const sy = clamp(tall / high, s * 0.6, s * 2.2);
+      const sy = clamp(tall / high, s * 0.8, s * 1.25);
       const at = trunkAt(y).p.setY(y - piece.min.y * sy);
       list.push({ piece: lodPiece(piece, o.lod), m: matrix(at, yawQ(r.next() * Math.PI * 2), new THREE.Vector3(s, sy, s)), tint: tintOf(tr, o.tint), scale: s });
       continue;
@@ -615,37 +631,49 @@ export function buildKitConifer(kit: PlantKit, o: KitConiferOptions): THREE.Mesh
     const m = Math.max(3, Math.round(lerp(around, around * 0.75, f)) - o.lod * 2);
     const turn = r.next() * Math.PI * 2;
     for (let j = 0; j < m; j++) {
-      const piece = branches[(i + j) % branches.length];
+      const reach = R * r.range(0.9, 1.1);
+      const piece = nearest(branches, reach, p => p.max.x);
       const phi = turn + (j * Math.PI * 2) / m + r.sym() * 0.25;
       const rise = (lerp(-17, 24, f) + r.sym() * 7) * DEG;
       const horiz = new THREE.Vector3(Math.cos(phi), 0, Math.sin(phi));
       const h = y + (j % 2) * step * 0.45 + r.range(0, 0.2) * step;
       const trunk = trunkAt(h);
-      const s = (R * r.range(0.9, 1.1)) / Math.max(1e-4, piece.max.x);
+      const s = reach / Math.max(1e-4, piece.max.x);
       const q = yawQ(-phi).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), rise));
-      const wide = s * (o.lod ? 2.2 : 1.9) * Math.min(1.7, Math.sqrt(9 / around));
+      const wide = s * clamp(16 / m, 1, 1.25);
       list.push({ piece: lodPiece(piece, o.lod), m: matrix(trunk.p.setY(h).addScaledVector(horiz, trunk.r * 0.5), q, new THREE.Vector3(s, s, wide)), tint: tintOf(tr, o.tint), scale: s });
     }
   }
   // The leader: a last small tier, or a few branches standing up
   const tipR = radiusAt(1) * 0.85;
-  const tipY = o.from + n * step - step * 0.3;
+  const step = o.top - height(n-1);
+  const tipY = o.top - step * 0.65;
+  const leaders = piecesOf(kit, 'leader');
+  const leader: Inst[] = [];
   const tipH = Math.max(step * 1.5, o.top + step * 0.6 - tipY);
   if (o.lod >= 2) cones.push(coneInst(trunkAt(tipY).p.setY(tipY), tipR, tipH, 0, tone, [1, 1, 1]));
-  else if (whole) {
-    const piece = tiersOf[0];
+  else if (leaders.length) {
+    const piece = nearest(leaders, tipR, halfWidth);
+    const s = Math.max(tipH / Math.max(0.01, piece.max.y-piece.min.y), tipR / Math.max(0.01, halfWidth(piece)));
+    leader.push({ piece, m: matrix(trunkAt(tipY).p.setY(tipY-piece.min.y*s), yawQ(r.next()*6), s), tint: tintOf(tr, o.tint), scale: s });
+  } else if (whole) {
+    const piece = nearest(tiersOf, tipR, halfWidth);
     const s = tipR / Math.max(1e-4, halfWidth(piece));
-    const sy = tipH / Math.max(1e-4, piece.max.y - piece.min.y);
+    const sy = clamp(tipH / Math.max(1e-4, piece.max.y - piece.min.y), s * 0.8, s * 1.25);
     list.push({ piece, m: matrix(trunkAt(tipY).p.setY(tipY - piece.min.y * sy), yawQ(r.next() * 6), new THREE.Vector3(s, sy, s)), tint: tintOf(tr, o.tint), scale: s });
   } else {
     for (let j = 0; j < 4; j++) {
-      const piece = branches[j % branches.length];
+      const piece = nearest(branches, tipH, p => p.max.x);
       const s = (j ? tipH * 0.75 : tipH) / Math.max(1e-4, piece.max.x);
       const q = yawQ((-j * Math.PI * 2) / 3).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (j ? 58 : 90) * DEG));
       list.push({ piece, m: matrix(trunkAt(tipY).p.setY(tipY), q, s), tint: tintOf(tr, o.tint), scale: s });
     }
   }
-  return meshes(emit(kit, 'conifer', [...cones, ...list], 'KitConifer'));
+  const take = plantBudget(kit, budget);
+  const tip = take('leader', leader);
+  const layers = take('conifer', list, o.lod < 2);
+  const cores = take('conifer', cones, o.lod >= 2);
+  return meshes(emit(kit, 'conifer', [...cores, ...layers], 'KitConifer'), emit(kit, 'leader', tip, 'KitConiferTop'));
 }
 
 /** A plain ragged cone standing for a tier at a distance. */
@@ -678,6 +706,10 @@ export interface KitPatchOptions {
   size: number;
   flowers: number;
   tint: number;
+  arch?: number;
+  topLeaves?: number;
+  wind?: number;
+  petals?: number;
   /** Hanging strands: the length of the line they hang from, its height, how far they reach down, how many */
   width: number;
   height: number;
@@ -767,18 +799,26 @@ export function buildKitPatch(kit: PlantKit, kind: KitPatch, o: KitPatchOptions)
       const rad = halfWidth(piece) * s;
       // In open water by preference, else resting on a leaf
       let p: Disc | null = spot(taken, rad * 0.9, o.radius, 0.9, r, 25);
-      let y = -Math.min(0, piece.min.y) * s;
+      // Flowers are authored with their origin on the water, including submerged stems.
       if (!p) {
         const on = pads[Math.floor(r.next() * pads.length)];
         const a = r.next() * Math.PI * 2;
         p = { x: on.x + Math.cos(a) * on.r * 0.4, z: on.z + Math.sin(a) * on.r * 0.4, r: rad };
         const q = p;
         if (list.some((it) => Math.hypot(it.m.elements[12] - q.x, it.m.elements[14] - q.z) < rad * 1.8)) continue;
-        y += 0.012;
       }
-      list.push(stand(piece, p.x, p.z, s, yawQ(r.next() * 6), o.tint * 0.4, y));
+      list.push(stand(piece, p.x, p.z, s, yawQ(r.next() * 6), o.tint * 0.4, 0));
     }
     if (list.length) extra.push({ role: 'waterflower', name: 'KitWaterFlowers', list: keep(list) });
+    const loose = piecesOf(kit, 'petal');
+    const petals: Inst[] = [];
+    for (let i = 0; loose.length && i < Math.round((o.petals ?? 0.4) * pads.length * 3); i++) {
+      const piece = loose[Math.floor(r.next() * loose.length)];
+      const s = o.size * r.range(0.75, 1.15);
+      const p = spot(taken, halfWidth(piece) * s, o.radius * 1.1, 0.92, r);
+      if (p) petals.push(stand(piece, p.x, p.z, s, yawQ(r.next() * 6), o.tint, 0.002));
+    }
+    if (petals.length && o.lod < 2) extra.push({ role: 'petal', name: 'KitPetals', list: keep(petals) });
     return patch('pad', keep(main), 'KitPads');
   }
 
@@ -844,13 +884,15 @@ export function buildKitPatch(kit: PlantKit, kind: KitPatch, o: KitPatchOptions)
   }
 
   // Reeds: dense stands, taller in the middle, with some grass at their feet
+  const wind = (o.wind ?? 0) * DEG;
   const stems = Math.max(1, Math.round(want));
   for (let i = 0; i < stems; i++) {
     const piece = pick();
     const s = o.size * r.range(0.72, 1.15);
     const p = spot(taken, halfWidth(piece) * s, o.radius, 0.3, r, 30) ?? spot(taken, halfWidth(piece) * s, o.radius, 0, r)!;
-    const lean = new THREE.Vector3(p.z, 0, -p.x).normalize();
-    const q = new THREE.Quaternion().setFromAxisAngle(lean, rim(p) * r.range(0.02, 0.14)).multiply(yawQ(r.next() * Math.PI * 2));
+    const q = yawQ(wind + r.sym() * 0.34).multiply(
+      new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), r.range(0.02, 0.12))
+    );
     main.push(stand(piece, p.x, p.z, s * lerp(1.15, 0.8, rim(p) ** 2) * grow, q));
   }
   const tufts = piecesOf(kit, 'grass');
@@ -860,7 +902,7 @@ export function buildKitPatch(kit: PlantKit, kind: KitPatch, o: KitPatchOptions)
     const s = o.size * r.range(0.8, 1.15);
     const a = r.next() * Math.PI * 2;
     const d = Math.sqrt(r.next()) * o.radius * 1.15;
-    feet.push(stand(piece, Math.cos(a) * d, Math.sin(a) * d, s * grow, yawQ(r.sym() * 0.5)));
+    feet.push(stand(piece, Math.cos(a) * d, Math.sin(a) * d, s * grow, yawQ(wind + r.sym() * 0.4)));
   }
   if (feet.length) extra.push({ role: 'grass', name: 'KitGrass', list: keep(feet) });
   sprinkle(Math.round(o.flowers * stems * 0.25));
@@ -880,15 +922,17 @@ function vines(kit: PlantKit, o: KitPatchOptions): THREE.Mesh[] {
   const spread = [1, 1.3, 1.6][o.lod];
   const n = clamp(Math.round((W / (wide * 0.55)) * o.density * share), 2, 160);
   const strands: Inst[][] = [];
+  const shortest = pieces.reduce((a,b) => a.min.y > b.min.y ? a : b);
+  const height = (x: number) => o.height + (o.arch ?? 0) * Math.max(0, 1 - (2*x/W)**2);
   const hang = (piece: KitPiece, x: number, z: number, from: number, length: number) => {
     const list: Inst[] = [];
     const own = Math.max(1e-3, -piece.min.y);
     // A long strand is several pieces one under another, rather than one stretched thin
     const parts = clamp(Math.round(length / (own * o.size)), 1, 5);
     const each = length / parts;
-    const sy = clamp(each / own, o.size * 0.55, o.size * 1.5);
+    const sy = Math.min(each / own, o.size * 1.5);
     for (let j = 0; j < parts; j++) {
-      const sx = o.size * r.range(0.9, 1.1) * spread * (1 - 0.1 * j);
+      const sx = Math.min(sy * 1.2, o.size * r.range(0.9, 1.1) * spread * (1 - 0.1 * j));
       list.push({
         piece: lodPiece(piece, o.lod),
         m: matrix(new THREE.Vector3(x + r.sym() * wide * 0.08, from - j * own * sy * 0.9, z), yawQ(r.next() * Math.PI * 2), new THREE.Vector3(sx, sy, sx)),
@@ -902,10 +946,11 @@ function vines(kit: PlantKit, o: KitPatchOptions): THREE.Mesh[] {
     const x = -W / 2 + ((i + 0.5) / n) * W + (r.sym() * W) / n / 3;
     const z = (i % 2 ? 1 : -1) * wide * r.range(0.05, 0.3);
     const length = o.drop * r.range(0.45, 1.1);
-    const from = o.height - r.next() * 0.06;
+    const from = height(x) - r.next() * 0.06;
     hang(pieces[Math.floor(r.next() * pieces.length)], x, z, from, length);
     // Short ones between, so the top is thick
-    hang(pieces[Math.floor(r.next() * pieces.length)], x + W / n / 2, -z * 1.3, o.height + 0.02, o.drop * r.range(0.18, 0.36));
+    const filler = Math.min(W / 2, x + W / n / 2);
+    hang(shortest, filler, -z * 1.3, height(filler) + 0.02, o.drop * r.range(0.18, 0.36));
   }
   const take = plantBudget(kit, o.target);
   const chosen: Inst[] = [];
@@ -917,5 +962,128 @@ function vines(kit: PlantKit, o: KitPatchOptions): THREE.Mesh[] {
     chosen.push(...kept);
     active = active.filter((s, j) => kept.has(row[j]) && s.length > i + 1);
   }
-  return meshes(emit(kit, 'vine', chosen, 'KitVines'));
+  const leaves = piecesOf(kit, 'clump');
+  const top: Inst[] = [];
+  const count = Math.round(n * (o.topLeaves ?? 0.45));
+  for (let i = 0; leaves.length && i < count; i++) {
+    const piece = leaves[Math.floor(r.next() * leaves.length)];
+    const x = W * ((i + 0.5) / count - 0.5);
+    const s = Math.min(o.size, wide / Math.max(0.01, halfWidth(piece))) * r.range(0.8, 1.1);
+    const at = new THREE.Vector3(x, height(x) - piece.mid.y * s, 0);
+    top.push({ piece: lodPiece(piece, o.lod), m: matrix(at, yawQ(r.next()*6), s), scale: s, tint: tintOf(tr, o.tint) });
+  }
+  return meshes(emit(kit, 'vine', chosen, 'KitVines'), emit(kit, 'clump', take('clump', top), 'KitVineLeaves'));
+}
+/** Cut long faces across the stem before bending. Even a low-poly trunk with just
+ * two end rings can follow a curved skeleton without losing its UV seams. */
+function trunkRings(p: KitPiece, cuts: number[], budget: number): KitPiece {
+  const pos = Array.from(p.pos), nor = Array.from(p.nor), uv = Array.from(p.uv), col = Array.from(p.col);
+  let faces = Array.from(p.idx);
+  for (const cut of cuts) {
+    const y = lerp(p.min.y, p.max.y, cut);
+    const next: number[] = [];
+    const splits = new Map<string, number>();
+    const split = (a: number, b: number) => {
+      const key = Math.min(a,b) + ':' + Math.max(a,b);
+      if (splits.has(key)) return splits.get(key)!;
+      const t = (y - pos[a*3+1]) / (pos[b*3+1] - pos[a*3+1]);
+      const id = pos.length / 3;
+      for (const attr of [pos, nor, uv, col]) {
+        const stride = attr === uv ? 2 : 3;
+        for (let k=0; k<stride; k++) attr.push(lerp(attr[a*stride+k],attr[b*stride+k],t));
+      }
+      splits.set(key, id);
+      return id;
+    };
+    for (let i=0; i<faces.length; i+=3) {
+      const tri = faces.slice(i,i+3);
+      const side = tri.map(id => pos[id*3+1] - y);
+      if (Math.min(...side) >= -1e-6 || Math.max(...side) <= 1e-6) {
+        next.push(...tri);
+        continue;
+      }
+      const low: number[] = [], high: number[] = [];
+      for (let j=0; j<3; j++) {
+        const k = (j+1)%3;
+        if (side[j] <= 0) low.push(tri[j]);
+        if (side[j] >= 0) high.push(tri[j]);
+        if (side[j]*side[k]<0) {
+          const id = split(tri[j],tri[k]);
+          low.push(id);
+          high.push(id);
+        }
+      }
+      for (const poly of [low,high]) {
+        for (let j=2; j<poly.length; j++) next.push(poly[0],poly[j-1],poly[j]);
+      }
+    }
+    if (next.length > budget * 3) break;
+    faces = next;
+  }
+  if (faces.length === p.idx.length) return p;
+  return { ...p, pos: Float32Array.from(pos), nor: Float32Array.from(nor), uv: Float32Array.from(uv),
+    col: Float32Array.from(col), idx: Uint32Array.from(faces), tris: faces.length/3 };
+}
+
+
+/** Map a model's local Y to distance along the same stems that carry the crown.
+ * Transport a frame between samples so bends don't introduce abrupt roll. */
+export function kitTrunks(kit: PlantKit, stems: { pts: THREE.Vector3[]; rad: number[] }[],
+                          mode: 'generated' | 'kit' | 'segments', seed: number, lod: number, target: number) {
+  if (!mode || mode === 'generated') return null;
+  const pool = piecesOf(kit, mode === 'segments' ? 'segment' : 'trunk')
+    .filter(p => p.max.y - p.min.y > 1e-5 && halfWidth(p) > 1e-5);
+  if (!pool.length) return null;
+  const r = rand(seedOf(seed, 401));
+  const parts: Inst[] = [];
+  for (const {pts, rad} of stems) {
+    if (pts.length < 2) continue;
+    const dist = [0];
+    const frames: THREE.Quaternion[] = [];
+    let last = UP;
+    let frame = new THREE.Quaternion();
+    pts.forEach((v, i) => {
+      if (i) dist.push(dist[i-1] + v.distanceTo(pts[i-1]));
+      const dir = pts[Math.min(pts.length-1, i+1)].clone().sub(pts[Math.max(0,i-1)]).normalize();
+      if (dir.lengthSq()) {
+        frame = new THREE.Quaternion().setFromUnitVectors(last, dir).multiply(frame);
+        last = dir;
+      }
+      frames.push(frame);
+    });
+    const length = dist[dist.length - 1];
+    if (length < 1e-5) continue;
+    const model = pool[Math.floor(r.next() * pool.length)];
+    const natural = (model.max.y - model.min.y) * Math.max(0.001, rad[0]) / halfWidth(model);
+    const cap = Math.floor(target * 0.6 / (stems.length * Math.max(1, model.tris)));
+    const count = mode === 'kit' ? 1 : Math.max(1, Math.min(96, cap, Math.round(length / natural)));
+    const original = lodPiece(model,lod);
+    const samples = Math.min(10 >> lod, pts.length - 2);
+    const cuts = Array.from({length:samples}, (_,k) =>
+      dist[Math.round((k+1)*(pts.length-1)/(samples+1))]/length);
+    const p = count === 1 && cuts.length ? trunkRings(original, cuts, target * 0.6 / stems.length) : original;
+    let angle = r.next() * Math.PI * 2;
+    for (let j = 0; j < count; j++) {
+      const h = Math.max(1e-5, p.max.y - p.min.y);
+      const radius = Math.max(1e-5, halfWidth(p));
+      const sy = length / (count*h);
+      const turn = yawQ(angle);
+      angle += r.sym() * 0.23;
+      const q = new THREE.Quaternion();
+      const at = new THREE.Vector3();
+      const bent = turned(p, (v, n) => {
+        const d = length * (j + (v.y - p.min.y)/h) / count;
+        let i = 1;
+        while (i < pts.length - 1 && dist[i] < d) i++;
+        const t = clamp((d-dist[i-1]) / Math.max(1e-8, dist[i]-dist[i-1]), 0, 1);
+        const sx = Math.max(0.001, lerp(rad[i-1],rad[i],t)) / radius;
+        q.slerpQuaternions(frames[i-1], frames[i], t).multiply(turn);
+        at.lerpVectors(pts[i-1], pts[i], t);
+        v.set(v.x*sx, 0, v.z*sx).applyQuaternion(q).add(at);
+        n.set(n.x/sx, n.y/sy, n.z/sx).normalize().applyQuaternion(q);
+      });
+      parts.push({ piece: bent, m: new THREE.Matrix4(), tint: [1,1,1], scale: 1 });
+    }
+  }
+  return emit(kit, 'trunk', parts, 'KitTrunk');
 }

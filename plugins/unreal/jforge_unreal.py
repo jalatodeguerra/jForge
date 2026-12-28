@@ -5,7 +5,7 @@
 # Scripts). The pairing token is printed to the Output Log and kept in
 # <Project>/Saved/jForge/token.txt.
 #
-#   GET  /ping    -> {"ok": true, "name": "jforge-unreal", "version": 2, "auth": bool}
+#   GET  /ping    -> {"ok": true, "name": "jforge-unreal", "version": 3, "auth": bool}
 #   POST /import  -> body is a zip: <Asset>/<Asset>[_LODn].glb and <Asset>/<Asset>.jforge.json,
 #                    or for a texture set <Asset>/*.png and <Asset>/<Asset>.jforge.json
 #
@@ -44,7 +44,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import unreal
 
 NAME = "jforge-unreal"
-VERSION = 2  # 2: texture sets
+VERSION = 3  # 2: texture sets, 3: wind, placement options and scatter instances
 PORT = int(os.environ.get("JFORGE_UNREAL_PORT", "47656"))
 MAX_BODY = 256 * 1024 * 1024
 DEST = "/Game/jForge"
@@ -466,6 +466,247 @@ def _import_textures(asset, folder, meta, tmp):
     _set_instance(base_dir, asset, textures, tile_size, _master_material(tmp))
 
 
+# ---- foliage (link v3) ----
+
+WIND = MASTER_DIR + "/MPC_jForge_Wind"
+FOLIAGE = MASTER_DIR + "/M_jForge_Foliage"
+
+
+def _props(obj, **props):
+    for k, v in props.items():
+        obj.set_editor_property(k, v)
+    return obj
+
+
+def _asset(path, cls, factory, initialize):
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        obj = unreal.load_asset(path)
+        if not isinstance(obj, cls):
+            raise RuntimeError("Unexpected asset type at " + path)
+        return obj
+    folder, name = path.rsplit("/", 1)
+    obj = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, folder, cls, factory())
+    if obj is None:
+        raise RuntimeError("Could not create " + path)
+    try:
+        initialize(obj)
+        unreal.EditorAssetLibrary.save_loaded_asset(obj, False)
+    except Exception:
+        unreal.EditorAssetLibrary.delete_asset(path)  # discard only our unfinished asset
+        raise
+    return obj
+
+
+def _wind_collection():
+    def init(mpc):
+        scalars = [_props(unreal.CollectionScalarParameter(), parameter_name=name, default_value=1.0)
+                   for name in ("Strength", "Speed")]
+        direction = _props(unreal.CollectionVectorParameter(), parameter_name="Direction",
+                           default_value=unreal.LinearColor(1, 0, 0, 0))
+        _props(mpc, scalar_parameters=scalars, vector_parameters=[direction])
+
+    return _asset(WIND, unreal.MaterialParameterCollection, unreal.MaterialParameterCollectionFactoryNew, init)
+
+
+# Wind UVs are dimensionless. Displacement and the per-asset amplitude are in centimetres.
+_WIND_CODE = """
+float t = ClockSec * WindSpeed;
+float phase = PathUV.y * 6.2831853;
+float trunk = PathUV.x * PathUV.x * sin(t * 1.37);
+float branch = SwayUV.x * sin(t * 2.71 + phase) * 0.48;
+float flutter = SwayUV.y * PathUV.x * sin(t * 10.37 + phase * 3.0) * 0.095;
+float2 dir = WindDir.xy / max(length(WindDir.xy), 0.0001);
+return float3(dir * (trunk + branch + flutter), flutter * 0.5) * WindStrength * Amplitude;
+"""
+
+
+def _foliage_master(tmp):
+    mpc = _wind_collection()
+
+    def init(mat):
+        lib = unreal.MaterialEditingLibrary
+        _props(mat, two_sided=True, shading_model=unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE,
+               blend_mode=unreal.BlendMode.BLEND_MASKED)
+
+        def node(kind, x, y, **props):
+            expr = lib.create_material_expression(mat, getattr(unreal, "MaterialExpression" + kind), x, y)
+            return _props(expr, **props)
+
+        def vector(name, y):
+            return node("VectorParameter", -900, y, parameter_name=name, default_value=unreal.LinearColor(1, 1, 1, 1))
+
+        def collection(name, y):
+            return node("CollectionParameter", -900, y, collection=mpc, parameter_name=name)
+
+        tex = node("TextureSampleParameter2D", -900, -820, parameter_name="BaseColor",
+                   texture=_default_textures(tmp)["basecolor"], sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+        _wire(node("TextureCoordinate", -1150, -820, coordinate_index=0), ("",), tex, ("UVs", "Coordinates"))
+        _wire_out(tex, ("A", "Alpha"), "MP_OPACITY_MASK")
+        color = tex
+        for i, factor in enumerate((node("VertexColor", -900, -540), vector("BaseFactor", -390),
+                                    vector("Tint", -240), vector("SeasonTint", -90))):
+            product = node("Multiply", -640 + i * 145, -640 + i * 125)
+            _wire(color, ("RGB", ""), product, ("A",))
+            _wire(factor, ("RGB", ""), product, ("B",))
+            color = product
+        _wire_out(color, ("",), "MP_BASE_COLOR")
+        _wire_out(color, ("",), "MP_SUBSURFACE_COLOR")
+        sources = {
+            "ClockSec": node("Time", -900, 110),
+            "PathUV": node("TextureCoordinate", -900, 240, coordinate_index=2),
+            "SwayUV": node("TextureCoordinate", -900, 380, coordinate_index=3),
+            "WindSpeed": collection("Speed", 530),
+            "WindDir": collection("Direction", 680),
+            "WindStrength": collection("Strength", 830),
+            "Amplitude": node("ScalarParameter", -900, 980, parameter_name="WindAmplitude", default_value=5.0),
+        }
+        inputs = [_props(unreal.CustomInput(), input_name=key) for key in sources]
+        wind = node("Custom", -420, 230, inputs=inputs, code=_WIND_CODE,
+                    output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+        for key, source in sources.items():
+            _wire(source, ("", "RGB"), wind, (key,))
+        _wire_out(wind, ("",), "MP_WORLD_POSITION_OFFSET")
+        errors = lib.recompile_material(mat)
+        if errors:
+            raise RuntimeError("Could not compile foliage material: " + str(errors))
+
+    return _asset(FOLIAGE, unreal.Material, unreal.MaterialFactoryNew, init)
+
+
+def _dress_foliage(mesh, path, base_dir, asset, height, tmp):
+    """Recover the exact texture and factor per glTF primitive, including kit atlases."""
+    with open(path, "rb") as f:
+        header = f.read(20)
+        size = struct.unpack_from("<I", header, 12)[0]
+        doc = json.loads(f.read(size))
+        f.read(8)  # BIN chunk header
+        binary = f.read()
+    master = _foliage_master(tmp)
+    lib = unreal.MaterialEditingLibrary
+    textures = {}
+    for slot, prim in enumerate(doc["meshes"][0]["primitives"]):
+        if not {"TEXCOORD_2", "TEXCOORD_3"}.issubset(prim["attributes"]):
+            raise ValueError("Wind channels missing in " + asset)
+        pbr = doc["materials"][prim["material"]].get("pbrMetallicRoughness", {}) if "material" in prim else {}
+        factor = unreal.LinearColor(*pbr.get("baseColorFactor", [1, 1, 1, 1]))
+        texture = None
+        if "baseColorTexture" in pbr:
+            ref = doc["textures"][pbr["baseColorTexture"]["index"]]
+            index = ref["source"]
+            if index not in textures:
+                img = doc["images"][index]
+                view = doc["bufferViews"][img["bufferView"]]
+                start = view.get("byteOffset", 0)
+                data = binary[start:start + view["byteLength"]]
+                name = "T_%s_Leaf_%d" % (asset, index)
+                fn = os.path.join(tmp, name + (".jpg" if img["mimeType"] == "image/jpeg" else ".png"))
+                with open(fn, "wb") as out:
+                    out.write(data)
+                sampler = doc["samplers"][ref["sampler"]] if "sampler" in ref else {}
+                textures[index] = _import_texture(fn, base_dir, name, "basecolor", sampler.get("magFilter") == 9728)
+            texture = textures[index]
+
+        def init(mi):
+            lib.set_material_instance_parent(mi, master)
+            lib.set_material_instance_vector_parameter_value(mi, "BaseFactor", factor)
+            lib.set_material_instance_scalar_parameter_value(mi, "WindAmplitude", min(30, max(0.5, height * 2.5)))
+            if texture:
+                lib.set_material_instance_texture_parameter_value(mi, "BaseColor", texture)
+            lib.update_material_instance(mi)
+
+        # Texture files update in place. Never overwrite an artist's instance overrides on resend.
+        mi = _asset("%s/MI_%s_Foliage_%d" % (base_dir, asset, slot), unreal.MaterialInstanceConstant,
+                    unreal.MaterialInstanceConstantFactoryNew, init)
+        mesh.set_material(slot, mi)
+
+
+def _point(xyz):
+    return [100 * xyz[0], 100 * xyz[2], 100 * xyz[1]]
+
+
+def _collision(mesh, sub, setup, height):
+    mode = setup["collision"]
+    if mode == "convex":
+        if not sub.set_convex_decomposition_collisions(mesh, 6, 16, 100000):
+            raise RuntimeError("Could not decompose the rock into convex hulls")
+        return
+    sub.remove_collisions(mesh)
+    if mode == "none":
+        return
+    shapes = []
+    # Skeleton-free inputs get a narrow centre proxy instead of enclosing the whole crown.
+    fallback = [{"a": [0, 0, 0], "b": [0, height * 0.72, 0], "r": max(0.02, height * 0.035)}]
+    for cap in setup.get("capsules") or fallback:
+        a, b = _point(cap["a"]), _point(cap["b"])
+        delta = [y-x for x, y in zip(a, b)]
+        length = math.sqrt(sum(x*x for x in delta))
+        radius = max(0.1, 100 * cap["r"])
+        center = unreal.Vector(*[(x+y)*0.5 for x, y in zip(a, b)])
+        rot = unreal.MathLibrary.make_rot_from_z(unreal.Vector(*delta))
+        if mode == "capsule":
+            shapes.append(_props(unreal.KSphylElem(), center=center, rotation=rot, radius=radius, length=length))
+        elif mode == "box":
+            shapes.append(_props(unreal.KBoxElem(), center=center, rotation=rot, x=2*radius, y=2*radius, z=length))
+        else:
+            raise ValueError("Unknown collision option")
+    body = mesh.get_editor_property("body_setup")
+    agg = body.get_editor_property("agg_geom")
+    agg.set_editor_property("sphyl_elems" if mode == "capsule" else "box_elems", shapes)
+    body.set_editor_property("agg_geom", agg)
+
+
+def _foliage_type(mesh, path, setup):
+    def init(ft):
+        small = setup["kind"] == "grass"
+        scale = _props(unreal.FloatInterval(), min=0.85, max=1.15)
+        slope = _props(unreal.FloatInterval(), min=0.0, max=42.0 if small else 32.0)
+        cull = _props(unreal.Int32Interval(), min=4500 if small else 25000, max=7000 if small else 35000)
+        _props(ft, mesh=mesh, scale_x=scale, ground_slope_angle=slope, density=140.0 if small else 2.0,
+               cull_distance=cull, cast_shadow=setup["shadows"])
+
+    ft = _asset(path, unreal.FoliageType_InstancedStaticMesh, unreal.FoliageType_InstancedStaticMeshFactory, init)
+    _props(ft, mesh=mesh, cast_shadow=setup["shadows"])
+    unreal.EditorAssetLibrary.save_loaded_asset(ft, False)
+    return ft
+
+
+def _place_layer(mesh, base_dir, asset, setup):
+    scene = _asset_name(setup["scene"])
+    # Each generated layer owns a separate type. Updating it cannot remove brush-painted instances.
+    ft = _foliage_type(mesh, "%s/FT_Scene_%s_%s" % (base_dir, scene, asset), setup)
+    transforms = []
+    for row in setup["transforms"]:
+        if len(row) != 10 or not all(math.isfinite(x) for x in row):
+            raise ValueError("Bad instance transform")
+        transforms.append(_props(unreal.Transform(), translation=unreal.Vector(*row[:3]),
+                                 rotation=unreal.Quat(*row[3:7]), scale3d=unreal.Vector(*row[7:])))
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    with unreal.ScopedEditorTransaction("Update jForge layer " + asset):
+        unreal.InstancedFoliageActor.remove_all_instances(world, ft)
+        if transforms:
+            unreal.InstancedFoliageActor.add_instances(world, ft, transforms)
+
+
+def _setup_mesh(mesh, path, base_dir, asset, meta, tmp):
+    setup = meta["unreal"]
+    sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    if setup["wind"]:
+        _dress_foliage(mesh, path, base_dir, asset, meta["height"], tmp)
+    _collision(mesh, sub, setup, meta["height"])
+    settings = sub.get_nanite_settings(mesh)
+    _props(settings, enabled=setup["nanite"], preserve_area=setup["nanite"] and setup["kind"] in ("tree", "grass", "bush"))
+    sub.set_nanite_settings(mesh, settings, True)
+    for lod in range(sub.get_lod_count(mesh)):
+        for section in range(mesh.get_num_sections(lod)):
+            sub.enable_section_cast_shadow(mesh, setup["shadows"], lod, section)
+    unreal.EditorAssetLibrary.save_loaded_asset(mesh, False)
+    if setup["foliage"]:
+        _foliage_type(mesh, base_dir + "/FT_" + asset, setup)
+    if "scene" in setup:
+        _place_layer(mesh, base_dir, asset, setup)
+
+
+
 def import_zip(data):
     names = []
     tmp = tempfile.mkdtemp(prefix="jforge_")
@@ -498,6 +739,10 @@ def import_zip(data):
                 _set_lods(meshes[0][0], [m[0] for m in meshes[1:]], meta.get("screen"))
             elif len(meshes) > 1:
                 unreal.log_warning("jForge link: %s LODs came in as several meshes, left them in %s/LODs" % (asset, base_dir))
+            if meta.get("unreal"):
+                if not meshes or len(meshes[0]) != 1:
+                    raise RuntimeError("Expected one merged static mesh for " + asset)
+                _setup_mesh(meshes[0][0], os.path.join(d, files[0]), base_dir, asset, meta, tmp)
             names.append(asset)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

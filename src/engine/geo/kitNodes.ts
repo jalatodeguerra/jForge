@@ -12,7 +12,7 @@ import type { ForgeParams } from '../types';
 /* ------------------------------------------------------------ what needs which pieces */
 
 /** The kind of plant (or rock) that is built from a kit. */
-export type KitShape = 'tree' | 'palm' | 'conifer' | 'bush' | 'grass' | 'fern' | 'reed' | 'pads' | 'mushroom' | 'vines' | 'rock';
+export type KitShape = 'tree' | 'palm' | 'conifer' | 'bush' | 'grass' | 'fern' | 'reed' | 'pads' | 'mushroom' | 'vines' | 'climber' | 'rock';
 
 export interface KitUse {
   shape: KitShape;
@@ -34,6 +34,7 @@ const USES: Record<KitShape, Omit<KitUse, 'shape'>> = {
   reed: { roles: ['reed'], piece: 'reed or seed head', instead: 'plain grass is built' },
   pads: { roles: ['pad'], piece: 'floating leaf', instead: 'plain grass is built' },
   mushroom: { roles: ['mushroom'], piece: 'mushroom', instead: 'plain grass is built' },
+  climber: { roles: ['clump', 'vine', 'blossom', 'flower', 'moss', 'mushroom'], piece: 'leaf, strand, flower, moss or mushroom', instead: 'the climber is empty' },
   vines: { roles: ['vine'], piece: 'hanging strand', instead: 'plain grass is built' },
   rock: { roles: ['rock'], piece: 'rock', instead: 'the built-in colours are used' },
 };
@@ -70,6 +71,7 @@ export type KitSlider = [key: keyof ForgeParams & string, label: string, min: nu
 
 const size = (label: string): KitSlider => ['kitClumpSize', label, 0.4, 2.5, 0.01];
 const density = (label: string): KitSlider => ['kitDensity', label, 0.4, 2, 0.05];
+const wind: KitSlider = ['kitWindDirection', 'Wind direction °', -180, 180, 1];
 const budget: KitSlider = ['kitTriangleTarget', 'Triangle target', 500, 100000, 500];
 const tint: KitSlider = ['kitTint', 'Colour variation', 0, 1, 0.01];
 const fruit: KitSlider[] = [
@@ -92,15 +94,18 @@ export const KIT_SLIDERS: Record<KitShape, KitSlider[]> = {
   palm: [budget, size('Frond size'), density('Fronds'), ['kitFruit', 'Fruit bunches', 0, 1, 0.01], ['kitFruitSize', 'Bunch size', 0.3, 3, 0.01], tint],
   conifer: [budget, size('Crown width'), density('Branches'), tint],
   bush: [budget, size('Clump size'), density('Clumps'), ...fruit, ['kitBushFlower', 'Flower amount', 0, 1, 0.01], tint],
-  grass: patch('Flowers'),
+  grass: [...patch('Flowers'), wind],
   fern: patch('Flowers', 'Ferns in patch'),
-  reed: patch('Flowers', 'Reeds in bed'),
-  pads: patch('Water flowers', 'Leaf pads'),
+  reed: [...patch('Flowers', 'Reeds in bed'), wind],
+  pads: [...patch('Water flowers', 'Leaf pads'), ['kitPetals', 'Floating petals', 0, 1, 0.01]],
   mushroom: patch(null, 'Mushrooms'),
+  climber: [budget, size('Piece size'), tint],
   vines: [
     budget,
     ['kitWidth', 'Width', 0.2, 12, 0.1],
     ['kitHeight', 'Hang from height', 0.3, 10, 0.05],
+    ['kitArch', 'Arch rise', 0, 6, 0.05],
+    ['kitTopLeaves', 'Leaves along top', 0, 1, 0.01],
     ['kitDrop', 'Length', 0.2, 8, 0.05],
     size('Strand size'),
     density('Strands'),
@@ -127,6 +132,7 @@ const KIT_NODE_KINDS: Record<string, KitNodeKind> = {
   tree_skeleton: 'tree',
   jforge_bush: 'bush',
   jforge_grass: 'grass',
+  kit_climber: 'grass',
   rock_shape: 'rock',
 };
 
@@ -157,6 +163,7 @@ export function nodeSetting<K extends keyof ForgeParams>(data: KitNodeData, key:
 /** How a kit applies to a node, or null when a kit does nothing for it. */
 export function nodeKitUse(data: KitNodeData): KitUse | null {
   const kind = KIT_NODE_KINDS[data.nodeType];
+  if (data.nodeType === 'kit_climber') return { shape: 'climber', ...USES.climber };
   if (!kind) return null;
   const of = <K extends keyof ForgeParams>(k: K) => nodeSetting(data, k);
   return kitUseOf({
@@ -191,7 +198,7 @@ const PRESET_SIZES: Record<KitNodeKind, [string, keyof ForgeParams][]> = {
 /** Whether a node's preset is one made for kits. */
 export function hasKitPreset(data: KitNodeData): boolean {
   const kind = KIT_NODE_KINDS[data.nodeType];
-  return !!kind && isKitPreset(kind, String(data.params?.preset || ''));
+  return data.nodeType === 'kit_climber' || !!kind && isKitPreset(kind, String(data.params?.preset || ''));
 }
 
 export interface PresetChange {

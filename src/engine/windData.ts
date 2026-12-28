@@ -139,7 +139,7 @@ export function nearest(sk: Skel, px: number, py: number, pz: number, out: numbe
 /** `mesh` is the mesh's name: a plant kit trunk shares its material with the leaves. */
 export const isWood = (m: THREE.Material | THREE.Material[], mesh = '') => {
   const n = (Array.isArray(m) ? m[0] : m)?.name || '';
-  return n === 'Bark' || n === 'Trunk' || n === 'Rock' || n === 'Snow' || mesh === 'KitTrunk';
+  return n === 'Bark' || n === 'Trunk' || n === 'Rock' || n === 'Snow' || mesh === 'KitTrunk' || mesh === 'ClimberStems';
 };
 
 /** Connected pieces of a mesh (shared indices or identical positions): one id per vertex. */

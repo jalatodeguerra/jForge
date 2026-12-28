@@ -13,6 +13,7 @@ import type { FacetPaint, RockPainter } from './riverRock';
 
 export type KitRole =
   | 'clump' | 'fruit' | 'blossom' | 'grass' | 'flower' | 'trunk' | 'rock' | 'moss' | 'none'
+  | 'segment' | 'leader' | 'petal'
   | 'frond' | 'bunch' | 'conifer' | 'fern' | 'vine' | 'pad' | 'waterflower' | 'reed' | 'mushroom';
 
 export const KIT_ROLES: Record<string, KitRole> = {
@@ -21,7 +22,10 @@ export const KIT_ROLES: Record<string, KitRole> = {
   Blossom: 'blossom',
   'Grass tuft': 'grass',
   Flower: 'flower',
-  'Trunk (colour)': 'trunk',
+  'Trunk': 'trunk',
+  'Trunk segment': 'segment',
+  'Conifer top': 'leader',
+  'Floating petal': 'petal',
   'Rock (colour)': 'rock',
   'Moss (colour)': 'moss',
   'Palm frond': 'frond',
@@ -56,7 +60,7 @@ export interface KitRecord {
 export const ROLE_VERSION = 2;
 
 /** Roles whose pieces are leaves: seasons and the Leaf colour settings change them. */
-export const LEAF_ROLES: ReadonlySet<KitRole> = new Set<KitRole>(['clump', 'vine', 'grass', 'fern', 'conifer', 'pad', 'reed', 'frond']);
+export const LEAF_ROLES: ReadonlySet<KitRole> = new Set<KitRole>(['clump', 'vine', 'grass', 'fern', 'conifer', 'pad', 'reed', 'frond', 'leader']);
 /**
  * Which season colour each corner of an emitted leaf mesh takes (see kitColour). Kept beside the
  * geometry, not in its userData, which would be written into every exported GLB.
@@ -143,10 +147,12 @@ function guessPlant(name: string): KitRole | null {
   const is = (...keys: string[]) => words.some((w) => keys.some((k) => w === k || w === k + 's' || w === k + 'es'));
   const has = (...keys: string[]) => words.some((w) => keys.some((k) => w === k || w === k + 's' || w === k + 'es' || w.endsWith(k) || w.endsWith(k + 's')));
   if (is('ucx', 'collision', 'full', 'half', 'halve', 'halved', 'slice')) return null;
+  if (has('trunk') && is('segment', 'section')) return 'segment';
   if (has('trunk') || is('bark', 'stump')) return null;
   const rock = has('rock', 'boulder', 'pebble', 'stone', 'cliff') || is('ledge');
   if (rock) return null;
   if (has('mushroom', 'toadstool', 'fungus') || is('fungi', 'shroom')) return 'mushroom';
+  if (has('petal')) return 'petal';
   if (has('lilypad') || (is('pad') && !is('grass')) || (is('lily', 'lotus') && is('leaf', 'leaves'))) return 'pad';
   if (has('waterlily', 'lotus') || (is('water') && (has('lily', 'flower', 'blossom') || is('lilies')))) return 'waterflower';
   if (has('grass', 'tuft')) return null;
@@ -155,7 +161,10 @@ function guessPlant(name: string): KitRole | null {
   if (has('fern') || is('bracken')) return 'fern';
   if (has('frond') || (is('palm') && is('leaf', 'leaves'))) return 'frond';
   if (has('bunch') && (has('palm', 'coconut', 'date', 'banana', 'fruit') || is('dates'))) return 'bunch';
+  if (is('tip', 'top', 'leader')) return 'leader';
   if (has('conifer') || is('bough') || (has('spruce', 'pine', 'fir', 'cedar') && is('branch', 'tier', 'skirt', 'layer', 'whorl'))) return 'conifer';
+  if (has('clump') || (is('leaf', 'leaves') && is('wisteria', 'ivy', 'vine', 'creeper'))) return 'clump';
+  if (has('blossom') || is('bloom')) return 'blossom';
   if (has('grapevine') || is('vine', 'ivy', 'wisteria', 'liana', 'creeper', 'strand')) return 'vine';
   return null;
 }
@@ -436,6 +445,7 @@ function sheetOf(p: KitPiece, role: KitRole): Sheet {
   if (!per) sheetCache.set(p, (per = new Map()));
   let hit = per.get(role);
   if (hit) return hit;
+  if (role === 'pad' || role === 'petal' || role === 'trunk') return p;
   const open = openTris(p);
   if (!open.some((o) => o)) {
     per.set(role, p);
@@ -445,8 +455,8 @@ function sheetOf(p: KitPiece, role: KitRole): Sheet {
   const radial = flat.includes(role) ? 0 : role === 'fern' || role === 'frond' ? 0.3 : 0.7;
   const blend = role === 'grass' || role === 'blossom' || role === 'reed' ? 0 : 0.45;
   const centre = p.min.clone().add(p.max).multiplyScalar(0.5);
-  // Keep the modeller's smooth vertices and UV/normal seams. Both windings of
-  // an open sheet use the same lighting normal, so only indices need doubling.
+  // Reed plumes need separate lighting normals on the back of each open face.
+  const offset = role === 'reed' ? p.pos.length / 3 : 0;
   const nor = p.nor.slice();
   const visited = new Uint8Array(p.pos.length / 3);
   const I: number[] = [];
@@ -458,6 +468,11 @@ function sheetOf(p: KitPiece, role: KitRole): Sheet {
     I.push(a, b, c);
     B.push(-1);
     if (!open[t]) continue;
+    if (offset) {
+      I.push(a + offset, c + offset, b + offset);
+      B.push(t);
+      continue;
+    }
     for (const i of [a, b, c]) {
       if (visited[i]) continue;
       visited[i] = 1;
@@ -470,6 +485,15 @@ function sheetOf(p: KitPiece, role: KitRole): Sheet {
     B.push(t);
   }
   hit = { ...p, nor, idx: Uint32Array.from(I), tris: I.length / 3, back: Int32Array.from(B) };
+  if (offset) {
+    const pair = (v: Float32Array, back = v) => {
+      const both = new Float32Array(v.length * 2);
+      both.set(v);
+      both.set(back, v.length);
+      return both;
+    };
+    Object.assign(hit, { pos: pair(p.pos), nor: pair(nor, nor.map(v => -v)), uv: pair(p.uv), col: pair(p.col) });
+  }
   per.set(role, hit);
   return hit;
 }
@@ -826,7 +850,7 @@ function trunkPool(kit: PlantKit): TrunkPool {
   let hit = trunkPools.get(kit);
   if (hit && hit.rev === kit.rev) return hit;
   const texel = kit.atlas ? texelsOf(kit.atlas) : null;
-  const pool = piecesOf(kit, 'trunk').flatMap((p) => {
+  const pool = [...piecesOf(kit, 'trunk'), ...piecesOf(kit, 'segment')].flatMap((p) => {
     const height = Math.max(1e-3, p.max.y);
     return facesOf(kit, p).map((f) => ({ f, h: THREE.MathUtils.clamp(f.y / height, 0, 1), lum: lumOf(f, texel) }));
   });
@@ -1639,6 +1663,7 @@ export interface KitGrassOptions {
   lod: number;
   count: number;
   radius: number;
+  wind?: number;
   /** Share of the patch that is flowers, 0..1 */
   flowers: number;
   size: number;
@@ -1684,7 +1709,7 @@ export function buildKitGrass(kit: PlantKit, o: KitGrassOptions): THREE.Mesh[] {
     // Flowers keep their own size (a little over), whatever the mound does
     const s = (isFlower ? o.size * 1.25 : sp.s) * grow;
     // A flower patch has no lean: any way round
-    const yaw = isFlower ? sp.yaw * 7 : sp.yaw;
+    const yaw = isFlower ? sp.yaw * 7 : sp.yaw + THREE.MathUtils.degToRad(o.wind ?? 0);
     const m = new THREE.Matrix4().compose(
       new THREE.Vector3(sp.x, 0, sp.z),
       new THREE.Quaternion().setFromAxisAngle(UP, yaw),

@@ -1305,6 +1305,16 @@ function evaluateNode(
       return { material: mat, color: colorField, height: heightField };
     }
 
+    case 'kit_climber': {
+      return { geometry: resolvers?.buildClimber({
+        kitParams: kitParamsOf(p), lod, seed: intIn('seed', 1) + globalSeed,
+        target: isConnected('target') ? realizeInstances(asGeoSet(getInput('target'))) : undefined,
+        support: p.support, starts: asGeoSet(getInput('starts')), mask: toFloatField(fieldIn('mask', 1), 1),
+        count: intIn('count', 7), length: numIn('length', 4), branching: numIn('branching', 0.4),
+        upward: numIn('upward', 1), gravity: numIn('gravity', 0.2),
+        cover: numIn('cover', 0.75), clearance: numIn('clearance', 0.08),
+      }) ?? emptyGeoSet() };
+    }
     case 'surface_vines': {
       return {
         curves: surfaceVines(asGeoSet(getInput('target')), {

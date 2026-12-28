@@ -82,13 +82,38 @@ node agent/bin/jforge-cli.mjs --mode headless --data-dir ./.jforge-agent export 
 node agent/bin/jforge-cli.mjs --mode desktop send --target godot
 ```
 
+## Meshes and scenes to Unreal
+
+Run the [version 3 receiver](../plugins/README.md) in Unreal and pair it first. To send four consecutive seeds with custom placement options, call `jforge_send_to_editor` with this payload.
+
+```json
+{
+  "target": "unreal",
+  "unreal": {
+    "variants": 4,
+    "wind": true,
+    "collision": "capsule",
+    "foliage": true,
+    "nanite": true,
+    "shadows": "on",
+    "screen": [0.25, 0.08]
+  }
+}
+```
+
+The example assumes three LODs. Omit `screen` for automatic distances. `variants` applies to a single asset and accepts 1–6. Collision accepts `auto`, `none`, `box`, `capsule` or `convex`. For shadows choose `auto`, `on` or `off`. The current Studio biome scene sends as instances. Use `scatter: true` for the open Scatter editor. Both scene operations change the active Unreal level.
+
+```bash
+node agent/bin/jforge-cli.mjs send --target unreal --variants 4 --wind --foliage --nanite --collision capsule --shadows on --screen 0.25,0.08
+```
+
 ## Textures to Unreal
 
 `jforge_send_to_editor` with `target: "unreal"` sends a texture set instead of a mesh when you
 pass `textureId` (a saved texture), `textures: true` (the maps of the open PBR Material graph) or
 `textureSize`. Also: `tileSize` (metres per tile, saved with the texture), `graphNormal`
 (`auto`, `opengl`, `directx`; what the graph makes, only needed if it cannot be worked out),
-`namePattern` (default `T_{name}_{map}`) and `height`. The plugin must be version 2.
+`namePattern` (default `T_{name}_{map}`) and `height`. Textures need receiver version 2 or later.
 
 `jforge_export` with `format: "texture_pack"` takes `namePattern`, `orm` and `normalFormat`
 (`graph`, `opengl`, `directx`). Without them the zip is as before.
@@ -114,11 +139,13 @@ node agent/bin/jforge-cli.mjs --mode headless --data-dir ./.jforge-agent set --p
 ```
 
 - Loading an edited GLB under the same name replaces the kit in place. Matching piece names keep their roles. Use another name to keep a separate version.
-- `kit load` takes `--name` and `--roles '{"SM_Thing":"fruit"}'` (roles: `clump`, `fruit`, `blossom`, `grass`, `flower`, `trunk`, `rock`, `moss`, `frond`, `bunch`, `conifer`, `fern`, `vine`, `pad`, `waterflower`, `reed`, `mushroom`, `none`).
+- `kit load` takes `--name` and `--roles '{"SM_Thing":"fruit"}'` (roles: `clump`, `fruit`, `blossom`, `grass`, `flower`, `trunk`, `segment`, `leader`, `petal`, `rock`, `moss`, `frond`, `bunch`, `conifer`, `fern`, `vine`, `pad`, `waterflower`, `reed`, `mushroom`, `none`).
 - `params.kit` accepts the kit's name or id; `""` builds without a kit.
-- In a node graph, `tree_skeleton`, `jforge_bush`, `jforge_grass` and `rock_shape` nodes take a `kit` param (the kit's id, `""` for none) and the `kit…` settings (`kitFruit`, `kitTufts`, …) as params of the same names. Setting `preset` this way does not pick a kit: set `kit` too.
+- In a node graph, `tree_skeleton`, `jforge_bush`, `jforge_grass`, `kit_climber` and `rock_shape` nodes take a `kit` param (the kit's id, `""` for none) and the `kit…` settings (`kitFruit`, `kitTufts`, …) as params of the same names. Setting `preset` this way does not pick a kit: set `kit` too.
 - The `Apricot` tree, `Orchard grass` and `River …` rock presets pick the last used kit that has the pieces they need, or the only one. Plants and rocks remember theirs separately.
-- Bushes (`Shrub`, `Boxwood hedge`), palms (`Palm`), conifers (`Spruce / Fir`) and patches (`Fern patch`, `Reed bed`, `Lily pads`, `Mushroom group`, `Hanging vines`) take a kit too: `create --mode grass --preset "Lily pads" --params '{"kit":"MyGarden"}'`. Their settings are `kitDensity`, `kitHedge`, `kitLength`, `kitBushFlower`, and for vines `kitWidth`, `kitHeight`, `kitDrop`.
+- Bushes (`Shrub`, `Boxwood hedge`), palms (`Palm`), conifers (`Spruce / Fir`) and patches (`Fern patch`, `Reed bed`, `Lily pads`, `Mushroom group`, `Hanging vines`) take a kit too: `create --mode grass --preset "Lily pads" --params '{"kit":"MyGarden"}'`. Their settings are `kitDensity`, `kitHedge`, `kitLength`, `kitBushFlower`, and for vines `kitWidth`, `kitHeight`, `kitDrop`, `kitArch` and `kitTopLeaves`. Set `kitPetals` for pads and `kitWindDirection` in degrees for grass or reeds.
+- `kitTrunk` accepts `generated`, `kit` or `segments`. Use a +Y trunk or segment with the centre line through the origin.
+- `kit_climber` accepts a geometry input named `target`, optional `starts` points and a float `mask`. Set `count`, `length`, `branching`, `upward`, `gravity`, `cover` and `clearance`. The `geometry` output contains only plants.
 - `tSeason` (`spring`, `blossom`, `autumn`, `winter`) recolours the leaves of any kit plant; `kitHue` (degrees), `kitSat`, `kitLight` and `kitVary` change the leaf colour by hand.
 - When the kit lacks the piece the asset needs, the answer of `jforge_create_asset`, `jforge_set_params` and `jforge_get_state` has a `kitNotice` saying so.
 - [River rocks](../README.md#river-rocks) without a kit: `create --mode rock --preset "River ledge" --seed 3`.

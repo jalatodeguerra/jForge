@@ -11,6 +11,8 @@ import {
   bleed,
   bridgeInputForCurrent,
   bridgeInputsForGroup,
+  unrealInputs,
+  unrealScatterInputs,
   buildLODBundleZip,
   buildSkinnedGLB,
   buildStudioTexturePackZip,
@@ -90,7 +92,7 @@ import {
   type GeoPinnedParam,
 } from '../engine/geo';
 import { godotZipFiles, loadGodotSettings, pingGodot, sendToGodot } from '../engine/godotExport';
-import { BRIDGES, loadBridgeSettings, pingBridge, sendToBridge, type BridgeId } from '../engine/bridges';
+import { BRIDGES, UNREAL_PLANT_VERSION, loadBridgeSettings, pingBridge, sendToBridge, type BridgeId } from '../engine/bridges';
 import type { CollisionMode } from '../engine/colliders';
 import { useForgeStore } from '../store/useForgeStore';
 import { remapFrames } from '../engine/geo/frames';
@@ -1092,7 +1094,10 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
           throw new Error(`${BRIDGES[id].label} link found, but the pairing token is missing or wrong.`);
         }
         const merged = BRIDGES[id].merged;
-        const inputs = wholeGroup && groupMode ? await bridgeInputsForGroup(merged) : [await bridgeInputForCurrent(merged)];
+        if (id === 'unreal' && ping.version < UNREAL_PLANT_VERSION) throw new Error('Update the plugin to Unreal link v3 before sending meshes.');
+        const inputs = id === 'unreal'
+          ? params?.scatter ? await unrealScatterInputs(params.unreal) : await unrealInputs(wholeGroup && !!groupMode,null,params?.unreal)
+          : wholeGroup && groupMode ? await bridgeInputsForGroup(merged) : [await bridgeInputForCurrent(merged)];
         const imported = await sendToBridge(id, inputs, cfg);
         return { target, imported };
       }

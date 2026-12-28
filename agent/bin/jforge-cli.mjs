@@ -19,6 +19,8 @@ Commands:
   export --format glb|lod_bundle|godot_zip|skinned_glb|sprites|texture_pack|godot_material --out <path> [--group] [--collision none|trunk|limbs] [--texture-id <id>] [--texture-size <px>]
            texture_pack also: [--name-pattern T_{name}_{map}] [--orm] [--height16] [--normal-format graph|opengl|directx]
   send --target godot|blender|unity|unreal [--group] [--port <p>] [--token <t>]
+    Unreal: [--variants 1..6] [--collision auto|none|capsule|box|convex] [--foliage] [--nanite]
+            [--wind true|false] [--shadows auto|on|off] [--screen 0.25,0.08] [--scatter]
        Unreal textures: (--texture-id <id> | --textures) [--texture-size <px>] [--tile-size <m>]
            [--graph-normal auto|opengl|directx] [--name-pattern T_{name}_{map}] [--no-height]
   kit load --file <kit.glb> [--name <n>] [--roles <json>]
@@ -262,6 +264,12 @@ async function main() {
           cleanDefined({
             target: flags.target,
             wholeGroup: flags.group === true ? true : undefined,
+            scatter: flags.scatter === true ? true : undefined,
+            unreal: flags.target === 'unreal' ? cleanDefined({
+              variants: toNum(flags.variants, '--variants'), collision: flags.collision, shadows: flags.shadows,
+              screen: flags.screen ? String(flags.screen).split(',').map(Number) : undefined,
+              ...Object.fromEntries(['wind','foliage','nanite'].filter(k => flags[k] !== undefined).map(k => [k, String(flags[k]) !== 'false'])),
+            }) : undefined,
             port: toNum(flags.port, '--port'),
             token: flags.token,
             textureId: flags['texture-id'],
