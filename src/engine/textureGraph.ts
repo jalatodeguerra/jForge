@@ -3796,10 +3796,6 @@ void main() {
     imgPos = mix(top, bot, st.y);
   }
   vec2 tuv = vec2(clamp(imgPos.x, 0.0, 1.0), 1.0 - clamp(imgPos.y, 0.0, 1.0));
-  if (u_clampCell) {
-    vec2 inset = 0.5 * min(vec2(cw,ch), 1.0 / u_imgSize);
-    tuv = clamp(tuv,vec2(cx,1.0-cy-ch)+inset,vec2(cx+cw,1.0-cy)-inset);
-  }
   vec4 texel = texture(u_tex, tuv);
   if (u_channel == 2) {
     outColor = vec4(vec3(texel.a), 1.0);

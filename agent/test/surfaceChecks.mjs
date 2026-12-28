@@ -48,6 +48,10 @@ window.runChecks = async () => {
   const select=node('cell','sheet_cell',{rows:8,columns:10,cell:69});
   const sheet = draw([input,select,out],[edge('src','cell','in'),edge('cell','out','albedo')],64).channelRaw.albedo;
   check(sheet.every((v,i)=>Math.abs(v-[0,255,0,255][i%4])<2),'cell 69, no neighbour bleed');
+  // A processed sheet uses the graph sampling path instead of the native Image crop.
+  const quad = node('quad','quad_grab',{src:'sheet',p0x:0,p0y:0,p1x:1,p1y:0,p2x:1,p2y:1,p3x:0,p3y:1});
+  const sampled = draw([quad,select,out],[edge('quad','cell','in'),edge('cell','out','albedo')],128).channelRaw.albedo;
+  check(at(sampled,64,64,1,128)>250 && at(sampled,64,64,0,128)<5,'cell 69 after Quad Grab');
   canvas.width=64;
   ctx.clearRect(0,0,64,64);
   ctx.fillStyle='#206020';

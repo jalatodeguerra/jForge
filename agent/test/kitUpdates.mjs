@@ -131,8 +131,8 @@ try {
   const nodes=[{id:'i',type:'textureNode',position:{x:0,y:0},data:{nodeType:'image',params:{src,fit:'stretch'}}},
     {id:'o',type:'textureNode',position:{x:100,y:0},data:{nodeType:'output',params:{}}}];
   const edges=[{id:'one',source:'i',sourceHandle:'out',target:'o',targetHandle:'albedo'}];
-  const leaf=await call('create_texture',{nodes,edges,applyTo:'leaf',tileSize:128});
-  assert.match(leaf.warning,/transparent/);
+  const cutout=await call('create_texture',{nodes,edges,applyTo:'leaf',tileSize:128});
+  assert.match(cutout.warning,/transparent/);
   const switched = await page(`(async()=>{
     for(let i=0;i<60;i++){
       const button=[...document.querySelectorAll('button')].find(e=>e.textContent.includes('Switch to image cards'));
