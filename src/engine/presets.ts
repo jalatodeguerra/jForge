@@ -42,6 +42,20 @@ export const P0: ForgeParams = {
   kitRadius: 1,
   kitTuftSize: 1,
   kitFlowers: 0.3,
+  // leaf colour of kit plants (no change at these values)
+  kitHue: 0,
+  kitSat: 1,
+  kitLight: 1,
+  kitVary: 0,
+  // the other kit plants
+  kitDensity: 1,
+  kitBushFlower: 0,
+  kitHedge: false,
+  kitLength: 2.4,
+  kitPatch: 'grass',
+  kitWidth: 2,
+  kitHeight: 2.2,
+  kitDrop: 1.3,
   gHMin: 0.35,
   gHMax: 0.75,
   gWidth: 0.05,
@@ -1012,8 +1026,9 @@ Object.assign(PRESETS, {
 });
 
 export const BUSH_PRESETS: Record<string, Partial<ForgeParams>> = {
-  Shrub: {},
+  Shrub: { kitFruit: 0, kitBlossom: 0.25 },
   'Boxwood hedge': {
+    kitHedge: true, kitFruit: 0, kitBlossom: 0,
     bRxz: 0.55, bRy: 0.65, bLift: 0.48, bCount: 220, bSize: 0.28, bSizeVar: 0.15, bShell: 0.85, bOutward: 0.4,
     tLeafColor: '#2f6324', tLeafColor2: '#699e42', tLeafSheet: 'small',
   },
@@ -1166,6 +1181,27 @@ export const GRASS_PRESETS: Record<string, Partial<ForgeParams>> = {
   'Orchard grass': {
     gCount: 110, gRadius: 0.42, gHMin: 0.14, gHMax: 0.38, gWidth: 0.032, gLean: 26, gBend: 48, gSegs: 3,
     gColor: '#4a7a24', gColor2: '#c0cf4c', kitTufts: 52, kitRadius: 0.9,
+  },
+  // Patches made for plant kits. The blade settings are what is built without one.
+  'Fern patch': {
+    kitPatch: 'fern', kitTufts: 11, kitRadius: 0.9, kitFlowers: 0.2,
+    gCount: 44, gRadius: 0.45, gHMin: 0.25, gHMax: 0.5, gWidth: 0.07, gLean: 34, gBend: 55, gColor: '#2c6326', gColor2: '#74ad44',
+  },
+  'Reed bed': {
+    kitPatch: 'reed', kitTufts: 36, kitRadius: 0.8, kitFlowers: 0,
+    gCount: 70, gRadius: 0.6, gHMin: 0.9, gHMax: 1.5, gWidth: 0.04, gLean: 9, gBend: 30, gSegs: 5, gColor: '#4d7a32', gColor2: '#c8cf6b',
+  },
+  'Lily pads': {
+    kitPatch: 'pads', kitTufts: 20, kitRadius: 1.3, kitFlowers: 0.3,
+    gCount: 40, gRadius: 0.6, gHMin: 0.04, gHMax: 0.09, gWidth: 0.09, gLean: 60, gBend: 20, gColor: '#2f6b34', gColor2: '#7ab356',
+  },
+  'Mushroom group': {
+    kitPatch: 'mushroom', kitTufts: 11, kitRadius: 0.55, kitFlowers: 0,
+    gCount: 18, gRadius: 0.25, gHMin: 0.08, gHMax: 0.16, gWidth: 0.03, gColor: '#3d6d28', gColor2: '#9ab848',
+  },
+  'Hanging vines': {
+    kitPatch: 'vines', kitWidth: 2, kitHeight: 2.2, kitDrop: 1.3, kitFlowers: 0,
+    gCount: 40, gRadius: 0.5, gHMin: 0.2, gHMax: 0.4, gWidth: 0.04, gColor: '#2e6638', gColor2: '#7ab356',
   },
 };
 
@@ -1433,7 +1469,15 @@ export const KIT_DEFAULTS: Partial<ForgeParams> = Object.fromEntries(
   Object.entries(P0).filter(([k]) => /^kit([A-Z]|$)/.test(k))
 );
 /** Presets that are dressed with a plant kit when the library has one. */
-export const KIT_PRESETS = new Set(['tree:Apricot', 'grass:Orchard grass']);
+export const KIT_PRESETS = new Set([
+  'tree:Apricot',
+  'grass:Orchard grass',
+  'grass:Fern patch',
+  'grass:Reed bed',
+  'grass:Lily pads',
+  'grass:Mushroom group',
+  'grass:Hanging vines',
+]);
 export const GRASS_DEFAULTS: Partial<ForgeParams> = Object.fromEntries(
   Object.entries(P0).filter(([k]) => /^g[A-Z]/.test(k) || k === 'gColor' || k === 'gColor2')
 );

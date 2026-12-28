@@ -76,7 +76,7 @@ export const KitsPanel: React.FC<{ variant: 'sidebar' | 'page' }> = ({ variant }
       )}
 
       {kits.length === 0 ? (
-        <div className="empty">Load your own low poly models (.glb) to make trees, grass and rocks from them.</div>
+        <div className="empty">Load your own low poly models (.glb) to make trees, bushes, grass, water plants and rocks from them.</div>
       ) : (
         <div className={page ? 'kit-list page' : 'kit-list'}>
           {kits.map((kit) => {

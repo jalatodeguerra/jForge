@@ -22,6 +22,15 @@ const TREE_PRESET_OPTS = presetOptions(PRESETS);
 const ROCK_PRESET_OPTS = presetOptions(ROCK_PRESETS);
 const GRASS_PRESET_OPTS = presetOptions(GRASS_PRESETS);
 const BUSH_PRESET_OPTS = presetOptions(BUSH_PRESETS);
+/** The season of a kit plant; '' leaves what the preset says (summer). */
+const KIT_SEASON_OPTS: GeoParamOption[] = [
+  { value: '', label: 'As preset' },
+  { value: 'summer', label: 'Summer' },
+  { value: 'spring', label: 'Spring' },
+  { value: 'blossom', label: 'Blossom (pink)' },
+  { value: 'autumn', label: 'Autumn' },
+  { value: 'winter', label: 'Winter' },
+];
 
 const STYLE_OPTS: GeoParamOption[] = [
   { value: 'lowpoly', label: 'Low poly' },
@@ -89,6 +98,24 @@ export const GEO_NODE_DEFS: Record<string, GeoNodeDef> = {
       { key: 'width', label: 'Blade Width', type: 'range', min: 0.01, max: 0.25, step: 0.005, default: 0.05, inspectorOnly: true },
       { key: 'lean', label: 'Lean', type: 'range', min: 0, max: 60, step: 1, default: 18, inspectorOnly: true },
       { key: 'bend', label: 'Bend', type: 'range', min: 0, max: 90, step: 1, default: 35, inspectorOnly: true },
+      { key: 'season', label: 'Season (kit)', type: 'select', options: KIT_SEASON_OPTS, default: '' },
+    ],
+  },
+  jforge_bush: {
+    type: 'jforge_bush',
+    label: 'Kit Bush / Hedge',
+    category: 'jForge',
+    description: 'A bush or straight hedge of a plant kit\'s leaf clumps (the ordinary bush without a kit)',
+    inputs: [
+      { id: 'seed', label: 'Seed', type: 'int', default: 1, min: 0, max: 9999, step: 1 },
+      { id: 'material', label: 'Material', type: 'material' },
+    ],
+    outputs: [{ id: 'geometry', label: 'Geometry', type: 'geometry' }],
+    params: [
+      { key: 'preset', label: 'Preset', type: 'select', options: BUSH_PRESET_OPTS, default: 'Shrub' },
+      { key: 'style', label: 'Style', type: 'select', options: STYLE_OPTS, default: 'stylized' },
+      { key: 'scale', label: 'Size', type: 'range', min: 0.3, max: 3, step: 0.05, default: 1 },
+      { key: 'season', label: 'Season (kit)', type: 'select', options: KIT_SEASON_OPTS, default: '' },
     ],
   },
   grass_blade: {
@@ -2443,6 +2470,7 @@ const GEO_NODE_SUBCATEGORY_MAP: Record<string, string> = {
   jforge_asset: 'Library & Assets',
   jforge_texture: 'Library & Assets',
   jforge_grass: 'Library & Assets',
+  jforge_bush: 'Library & Assets',
   sprite_atlas: 'Library & Assets',
   // Texture (native)
   material_preview: 'Materials & Maps',
@@ -2624,6 +2652,7 @@ const PRESET_INHERIT_NODES = new Set([
   'rock_shape',
   'rock_surface',
   'jforge_grass',
+  'jforge_bush',
 ]);
 
 export function isPresetInheritedNode(nodeType: string): boolean {
@@ -2705,6 +2734,10 @@ const NODE_PARAM_TO_FORGE_KEY: Record<string, Record<string, string>> = {
     width: 'gWidth',
     lean: 'gLean',
     bend: 'gBend',
+    season: 'tSeason',
+  },
+  jforge_bush: {
+    season: 'tSeason',
   },
 };
 
@@ -2750,6 +2783,7 @@ function resolvePresetPatchForNode(node: GeoGraphNode, graph?: GeoGraphData): Re
   }
   if (nt === 'rock_shape') return presetPatchOf(node, ROCK_PRESETS);
   if (nt === 'jforge_grass') return presetPatchOf(node, GRASS_PRESETS);
+  if (nt === 'jforge_bush') return presetPatchOf(node, BUSH_PRESETS);
   return {};
 }
 
