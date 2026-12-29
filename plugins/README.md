@@ -27,8 +27,8 @@ Unity 2021.3+ (port 47655)
 Unreal Engine 5.1+ (port 47656)
   - Enable the Python Editor Script Plugin. Run jforge_unreal.py from Tools > Execute Python
     Script, or add it to Project Settings > Plugins > Python > Startup Scripts.
-  - The token is printed in the Output Log and saved in Saved/jForge/token.txt. Running the
-    script again restarts the link. In the Python console, `import _jforge_link_state as j`
+  - The token is saved in Saved/jForge/token.txt; startup logs the token file path, not the
+    token. Running the script again restarts the link. In the Python console, `import _jforge_link_state as j`
     then `j.stop()` stops it and `j.start(renew_token=True)` makes a new token.
   - jForge sends one mesh per LOD (bark and leaves as material slots). The link imports them to
     /Game/jForge/<Asset>/SM_<Asset> and sets LOD1+ as its LODs. A resend reimports in place.
