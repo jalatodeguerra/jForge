@@ -85,7 +85,11 @@ Choose **Climbing plants** on a kit card or add **Kit Climber** to a graph. Load
 
 On a mesh, use **Roots** or wire a point cloud into **Start points**. Adjust length, branching, upward pull, gravity and cover. **Mask** accepts a field, including the selection of a painted mask. **Keep clear** leaves space near open edges and sharp returns. Drawn paths follow the supplied strokes directly. Export only the plant and place it at the support's origin. The support geometry stays in the project.
 
-Kit Climber spreads leaves, flowers and strands across stems. **Clump axis** automatically points +Y outward for domed tree clumps and +Z for flat ivy. Choose an axis explicitly for a thick ivy card or a shallow dome. A tight budget reduces the number of rings and sides on the stems. If many pieces are left out, the Inspector shows the target that fits the full plant.
+Adjust **Stem thickness**, **Leaf size** and **Strand size** independently. **Auto leaf size** starts new climbers with larger clumps on bigger supports or at lower triangle targets. On the preview wall at 4,000 triangles, this doubles the default leaf width. **Leaf size** multiplies that result. Turn off automatic sizing for a fixed scale. A saved **Piece size** carries over to each control with automatic sizing off.
+
+Shelf mushrooms stay level and face out from the side of the support. They skip surfaces that face mostly up or down. Mushrooms, moss and flowers have a separate size control, labelled **Other piece size** when several of these roles are present.
+
+**Clump axis** automatically points +Y outward for domed tree clumps and +Z for flat ivy. Choose an axis explicitly for a thick ivy card or a shallow dome. A tight budget reduces the number of rings and sides on the stems. If many pieces are left out, the Inspector shows the target that fits the full plant.
 
 For kit trees, **Triangle target** starts at 12,000. jForge removes hidden clumps, spreads larger clumps over the crown and limits fruit and blossoms. The trunk or minimum crown can exceed the target, so check the LOD0 count. **Single layer, two-sided material** omits generated leaf backs and can add a separate crown material.
 

@@ -57,7 +57,7 @@ export const NodeKitSettings: React.FC<{ graph: GeoGraphData; node: GeoGraphNode
     onChange: (v: number) => write(node.id, key, v),
   });
 
-  const toggle = (key: 'kitBark' | 'kitHedge' | 'kitSingleLayer', label: string): ControlDef => ({
+  const toggle = (key: 'kitBark' | 'kitHedge' | 'kitSingleLayer' | 'kitAutoLeafSize', label: string): ControlDef => ({
     t: 'b',
     key,
     label,
@@ -79,6 +79,18 @@ export const NodeKitSettings: React.FC<{ graph: GeoGraphData; node: GeoGraphNode
       if (nodeSetting(node.data, 'kitHedge')) push(controls, [['kitLength', 'Hedge length', 0.5, 12, 0.1]]);
     }
     push(controls, KIT_SLIDERS[shape]);
+    if (shape === 'climber') {
+      if (kitHas(kit, 'clump')) {
+        controls.push(toggle('kitAutoLeafSize', 'Auto leaf size'));
+        push(controls, [['kitLeafSize', 'Leaf size', 0.25, 3, 0.05]]);
+      }
+      if (kitHas(kit, 'vine')) push(controls, [['kitStrandSize', 'Strand size', 0.25, 3, 0.05]]);
+      const details = (['mushroom', 'moss', 'flower', 'blossom'] as const).filter(role => kitHas(kit, role));
+      if (details.length) {
+        const name = details.length === 1 ? details[0][0].toUpperCase() + details[0].slice(1) : 'Other piece';
+        push(controls, [['kitDetailSize', name + ' size', 0.25, 3, 0.05]]);
+      }
+    }
     if (shape !== 'rock') {
       controls.push(toggle('kitSingleLayer', 'Single layer, two-sided material'));
     }

@@ -67,6 +67,11 @@ export interface ForgeParams {
   /** Plant kit: id of a kit stored in the library ('' = none) */
   kit: string;
   kitClumpSize: number;
+  kitStemSize: number;
+  kitLeafSize: number;
+  kitStrandSize: number;
+  kitDetailSize: number;
+  kitAutoLeafSize: boolean;
   kitTriangleTarget: number;
   kitSingleLayer: boolean;
   kitFruit: number;
