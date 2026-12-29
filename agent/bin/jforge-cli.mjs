@@ -19,7 +19,7 @@ Commands:
   export --format glb|lod_bundle|godot_zip|skinned_glb|sprites|texture_pack|godot_material --out <path> [--group] [--collision none|trunk|limbs] [--texture-id <id>] [--texture-size <px>]
            texture_pack also: [--name-pattern T_{name}_{map}] [--orm] [--height16] [--normal-format graph|opengl|directx]
   send --target godot|blender|unity|unreal [--group] [--port <p>] [--token <t>]
-    Unreal: [--variants 1..6] [--collision auto|none|capsule|box|convex] [--foliage] [--nanite]
+    Unreal: [--variants 1..6] [--collision auto|none|disabled|capsule|box|convex] [--foliage] [--nanite]
             [--wind true|false] [--shadows auto|on|off] [--screen 0.25,0.08] [--scatter]
        Unreal textures: (--texture-id <id> | --textures) [--texture-size <px>] [--tile-size <m>]
            [--graph-normal auto|opengl|directx] [--name-pattern T_{name}_{map}] [--no-height]

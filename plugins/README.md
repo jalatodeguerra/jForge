@@ -30,8 +30,10 @@ Unreal Engine 5.1+ (port 47656)
   - The token is saved in Saved/jForge/token.txt; startup logs the token file path, not the
     token. Running the script again restarts the link. In the Python console, `import _jforge_link_state as j`
     then `j.stop()` stops it and `j.start(renew_token=True)` makes a new token.
-  - jForge sends one mesh per LOD (bark and leaves as material slots). The link imports them to
-    /Game/jForge/<Asset>/SM_<Asset> and sets LOD1+ as its LODs. A resend reimports in place.
+  - jForge sends one mesh per LOD. The link builds the LODs on one static mesh under
+    /Game/jForge/<Asset>/. Interchange may put the mesh in <File>/StaticMeshes/ inside
+    that folder. A resend reimports in place. If Unreal reports no imported paths, the
+    receiver checks the task objects and the current file's outputs.
 
   Plants and placement (link version 3)
 
@@ -43,13 +45,21 @@ Unreal Engine 5.1+ (port 47656)
     colours. Set Strength, Speed and Direction (XY) in /Game/jForge/Materials/MPC_jForge_Wind.
     Each material slot has an MI_<Asset>_Foliage_<slot> instance. Set Tint, SeasonTint and
     WindAmplitude (cm) there. A resend refreshes texture files and preserves instance overrides.
-  - Mixed kits keep each material in its own slot. Masked cards use M_jForge_Foliage_Card
+  - Each LOD section uses the shared slot for its GLB material, even if a lower LOD drops
+    or reorders materials. Wind applies across all LODs. Use distinct material names in
+    custom GLBs to match slots reliably. Masked cards use M_jForge_Foliage_Card
     with AlphaCutoff and emission from the GLB. Download and run the current script again
     to use these settings with an existing v3 link.
-  - Auto collision follows tree trunks with capsules, uses convex decomposition for rocks and
-    leaves grass and ferns clear. Choose boxes for a trunk or None to remove simple collision.
-    Meshes without a skeleton use a narrow centre proxy if you request a trunk shape.
-  - Create Foliage Type adds FT_<Asset> for the brush. Nanite preserves area for plants.
+  - Auto collision uses capsules on tree trunks, convex hulls on rocks and no simple
+    collision on grass, bushes and other meshes. A trunk without a skeleton gets a narrow
+    centre proxy when you request capsules or boxes.
+  - No simple collision (`none`) removes the simple shapes. Complex queries may still hit
+    the triangles, including grass cards, under the project's collision settings.
+    No simple or complex collision (`disabled`) removes simple shapes and sets the mesh to
+    Use Simple Collision As Complex, so neither query uses the triangles. Resending with
+    a different mode restores the previous complexity setting if the override is still active.
+  - Create Foliage Type adds FT_<Asset> for the brush. When Nanite is on, the receiver
+    selects Preserve Area for plants on both older and newer Unreal versions.
     Grass defaults to no shadows. Enter descending screen sizes for LOD1 onwards, for example
     0.25, 0.08 for three LODs, or leave this blank for automatic sizing.
   - Seed variants builds one to six consecutive seeds for a single asset. Group sends use each

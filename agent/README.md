@@ -101,7 +101,7 @@ Run the [version 3 receiver](../plugins/README.md) in Unreal and pair it first. 
 }
 ```
 
-The example assumes three LODs. Omit `screen` for automatic distances. `variants` applies to a single asset and accepts 1–6. Collision accepts `auto`, `none`, `box`, `capsule` or `convex`. For shadows choose `auto`, `on` or `off`. The current Studio biome scene sends as instances. Use `scatter: true` for the open Scatter editor. Both scene operations change the active Unreal level.
+The example assumes three LODs. Omit `screen` for automatic distances. `variants` applies to a single asset and accepts 1–6. Collision accepts `auto`, `none`, `disabled`, `box`, `capsule` or `convex`. The `none` setting removes simple shapes, so complex traces can still hit grass cards. Use `--collision disabled` with the updated receiver to exclude the mesh from both trace modes. For shadows choose `auto`, `on` or `off`. The current Studio biome scene sends as instances. Use `scatter: true` for the open Scatter editor. Both scene operations change the active Unreal level.
 
 ```bash
 node agent/bin/jforge-cli.mjs send --target unreal --variants 4 --wind --foliage --nanite --collision capsule --shadows on --screen 0.25,0.08

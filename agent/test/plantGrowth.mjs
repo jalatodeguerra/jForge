@@ -208,6 +208,7 @@ try {
     assert.equal(a.count,m.geometry.attributes.position.count);
     assert.ok(a.array.every(n=>n>=0 && n<=1));
   }
+  assert.equal(unrealOptions({collision:'disabled'}).collision,'disabled');
   assert.throws(()=>unrealOptions({variants:7}));
   assert.throws(()=>unrealOptions({screen:[.1,.8]}));
   const proto={meshes:[{}],instances:[]};

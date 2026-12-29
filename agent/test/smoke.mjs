@@ -1137,6 +1137,8 @@ async function testUnrealTextures() {
     assert.equal(sm.lods.length, 3);
 
     assert.equal(sm.collision, 'convex');
+    assert.equal(Object.keys(sm.materials).length, new Set(sm.sections.flat()).size, 'no unused rock slots');
+    assert.ok(sm.sections.every(row => row.every(slot => sm.sections[0].includes(slot))), 'rock slots shared across LODs');
 
     {
       // End-to-end mesh sends through the paired Python receiver.
@@ -1156,12 +1158,22 @@ async function testUnrealTextures() {
       assert.ok(palm.collision.box_elems.length>1);
       assert.equal(palm.nanite.preserve_area,true);
       assert.equal(st.assets[base+'FT_'+first].mesh,base+'SM_'+first);
+      const checkWind = mesh => {
+        assert.equal(Object.keys(mesh.materials).length, new Set(mesh.sections.flat()).size);
+        for (const slot of mesh.sections.flat()) {
+          const material = st.assets[mesh.materials[slot]];
+          assert.ok(material && [master, master+'_Card'].includes(material.parent), 'wind on every section');
+        }
+      };
+      checkWind(palm);
       const mi = palm.materials[0];
       assert.equal(st.assets[mi].parent,master);
       await ue.ask({cmd:'edit',asset:mi,scalar:'WindAmplitude',value:13});
       await ue.ask({cmd:'edit',asset:mi,vector:'SeasonTint',value:[1,0.4,0.1,1]});
       await client.callTool('jforge_send_to_editor',batch);
       st = await made();
+      checkWind(st.assets[base+'SM_'+first]);
+      assert.deepEqual(st.assets[base+'SM_'+first].sections, palm.sections);
       assert.equal(st.assets[mi].scalars.WindAmplitude,13);
       assert.deepEqual(st.assets[mi].vectors.SeasonTint,[1,0.4,0.1,1]);
       assert.equal(st.created.filter(x=>x===master).length,1);
@@ -1172,6 +1184,11 @@ async function testUnrealTextures() {
       const grass = st.assets['/Game/jForge/'+grassId+'/SM_'+grassId];
       assert.deepEqual(grass.collision,{});
       assert.ok(Object.values(grass.shadows).every(x=>!x));
+      assert.equal(grass.trace, 'CollisionTraceFlag.CTF_USE_DEFAULT');
+      await client.callTool('jforge_send_to_editor', {...link, unreal:{collision:'disabled'}});
+      const disabled = (await made()).assets['/Game/jForge/'+grassId+'/SM_'+grassId];
+      assert.deepEqual(disabled.collision, {});
+      assert.equal(disabled.trace, 'CollisionTraceFlag.CTF_USE_SIMPLE_AS_COMPLEX');
 
       const cardPath = path.join(tmpDir,'plumes.glb');
       fs.writeFileSync(cardPath, makeCardKitGlb());
@@ -1209,6 +1226,8 @@ async function testUnrealTextures() {
       const reeds = (await client.callTool('jforge_send_to_editor',link)).imported[0];
       st = await made();
       const meshPath = '/Game/jForge/'+reeds+'/SM_'+reeds;
+      checkWind(st.assets[meshPath]);
+      assert.deepEqual(st.assets[meshPath].sections, [[0, 1], [0, 1], [0, 1]]);
       const instances = Object.values(st.assets[meshPath].materials).map(id=>st.assets[id]);
       assert.equal(instances.length,2);
       const plume = instances.find(m=>m.parent===master+'_Card');
