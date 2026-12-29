@@ -79,6 +79,7 @@ import {
 } from './textureGraph';
 import {
   buildBiomeSceneGraph,
+  upgradeBiomeSource,
   buildGroupSceneGraph,
   buildModularGraphForMode,
   buildClimberGraph,
@@ -11142,6 +11143,9 @@ export async function importPlantKit(data: ArrayBuffer, fileName: string) {
 }
 
 export function migrateParams(p: any) {
+  if (p?.geoGraph?.kind === 'scene' && Array.isArray(p.geoGraph.nodes)) {
+    p.geoGraph.nodes = p.geoGraph.nodes.map(upgradeBiomeSource);
+  }
   if (p && p.impFrames !== undefined && p.impPreset === undefined) {
     const b = IMPOSTOR_PRESETS.balanced;
     p.impPreset = p.impFrames === b.frames && p.impRes === b.res ? 'balanced' : 'custom';

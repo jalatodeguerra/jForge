@@ -15,6 +15,20 @@ try {
   const {readSupport} = await load('geo/supportGlb');
   const {unrealTransform,unrealOptions,unrealLayers} = await load('unrealLink');
   const {addWindData} = await load('windData');
+  const {buildBiomeSceneGraph,upgradeBiomeSource} = await load('geo/modularGraphs');
+  const forest = buildBiomeSceneGraph('forest');
+  for (const [id,kind,preset] of [['src_0','tree','Oak'],['src_5','rock','Mossy boulder']]) {
+    const source = forest.nodes.find(n=>n.id===id);
+    const legacy = {...source,data:{nodeType:'jforge_'+kind,muted:true,label:source.data.label,
+      params:{preset,style:'lowpoly',seed:11}}};
+    const upgraded = upgradeBiomeSource(legacy);
+    assert.equal(upgraded.id,id);
+    assert.ok(upgraded.data.muted);
+    assert.equal(upgraded.data.group.outputs[0].id,'geometry');
+    assert.equal(upgraded.data.group.nodes[0].data.params.preset,preset);
+    assert.equal(upgradeBiomeSource(upgraded),upgraded,'only migrate once');
+    assert.equal(upgradeBiomeSource(source),source,'current templates need no migration');
+  }
   for (const [name,role] of Object.entries({
     Wisteria_Leaves_Clump_A:'clump', SM_Palm_Trunk_Segment_A:'segment', SM_Lotus_Petal_B:'petal',
     SM_Pine_Top_A:'leader', Fir_Tip:'leader', Spruce_Leader:'leader',
