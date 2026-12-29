@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { emit, halfWidth, piecesOf, pieceCost, plantBudget, omissionNote, rand, tintOf, type KitPiece, type PlantKit, type Inst, type KitRole } from '../plantKit';
+import { emit, halfWidth, piecesOf, pieceCost, plantBudget, omissionNote, patchLodShare, rand, tintOf, type KitPiece, type PlantKit, type Inst, type KitRole } from '../plantKit';
+import { climberSizes } from './kitNodes';
 import type { GeoField, GeoSet } from './types';
 import type { ForgeParams } from '../types';
 
@@ -61,6 +62,7 @@ function spatial<T extends { box: THREE.Box3 }>(items: T[]) {
 }
 
 function surface(meshes: { positions: ArrayLike<number>; indices: ArrayLike<number> }[]) {
+  let area = 0;
   const faces: { tri: THREE.Triangle; n: Point; box: THREE.Box3 }[] = [];
   const edges = new Map<string,{ line: THREE.Line3; n: Point; boundary: boolean; sharp: boolean; box: THREE.Box3 }>();
   const key = (v: Point) => v.toArray().map(a => Math.round(a*1e5)).join(',');
@@ -71,6 +73,7 @@ function surface(meshes: { positions: ArrayLike<number>; indices: ArrayLike<numb
       const tri = new THREE.Triangle(a,b,c);
       const n = tri.getNormal(new V());
       if (!n.lengthSq()) continue;
+      area += tri.getArea();
       faces.push({tri, n, box: new THREE.Box3().setFromPoints([a,b,c])});
       for (const [u,v] of [[a,b],[b,c],[c,a]]) {
         const id = [key(u), key(v)].sort().join('|');
@@ -98,15 +101,14 @@ function surface(meshes: { positions: ArrayLike<number>; indices: ArrayLike<numb
     });
     return hit;
   }
-  function clear(p: Point, gap: number) {
-    if (gap <= 0) return true;
-    let ok = true;
-    borders.visit(p, () => gap, e => {
-      if (e.line.closestPointToPoint(p,true,tmp).distanceTo(p) < gap) ok = false;
+  function room(p: Point, limit: number) {
+    borders.visit(p, () => limit, e => {
+      limit = Math.min(limit, e.line.closestPointToPoint(p,true,tmp).distanceTo(p));
     });
-    return ok;
+    return limit;
   }
-  return {box, project, clear};
+  const clear = (p: Point, gap: number) => gap <= 0 || room(p,gap) >= gap;
+  return {box, area, project, clear, room};
 }
 
 function stem(path: Sample[], radius: number, source: KitPiece, stride: number): Inst {
@@ -127,7 +129,7 @@ function stem(path: Sample[], radius: number, source: KitPiece, stride: number):
 /** Produce only kit geometry, in the coordinates of the support. */
 export function climb(kit: PlantKit, o: ClimberOptions, target: number): THREE.Mesh[] {
   const r = rand(o.seed + 467);
-  const size = o.kitParams.kitClumpSize ?? 1;
+  const sizes = climberSizes(o.kitParams);
   const tint = o.kitParams.kitTint ?? 0.1;
   const length = clamp(o.length,0.05,30);
   const step = [0.105,0.16,0.24][o.lod];
@@ -215,7 +217,15 @@ export function climb(kit: PlantKit, o: ClimberOptions, target: number): THREE.M
   const roles: KitRole[] = ['clump','blossom','flower','vine','moss','mushroom'];
   const available = roles.map(role => ({role, pool:piecesOf(kit,role), list:[] as Inst[]})).filter(a=>a.pool.length);
   if (!available.length) return [];
-  const radius = 0.012 * size;
+  const radius = 0.012 * sizes.kitStemSize;
+  // The reference wall uses double-size clumps at 4k. Use surface area
+  // so rotating a wall doesn't change its coverage. For a curve, estimate
+  // a strip a quarter as wide as the span. Dampen extreme area/budget ratios.
+  const area = support.area || span.lengthSq()/4;
+  const fullTarget = o.kitParams.kitTriangleTarget ?? target / patchLodShare(o.lod);
+  const leafFactor = sizes.kitAutoLeafSize
+    ? clamp(2 * Math.pow((area / 7.2) * (4000 / Math.max(1,fullTarget)), 0.25), 0.6, 3)
+    : 1;
   const bark = piecesOf(kit,'trunk')[0] ?? available[0].pool[0];
   const take = plantBudget(kit,target);
   const queues = paths.map(() => available.map(() => [] as Inst[]));
@@ -228,13 +238,32 @@ export function climb(kit: PlantKit, o: ClimberOptions, target: number): THREE.M
       const top = a.p.y >= bounds.max.y - Math.max(step,0.12*span.y);
       for (const [index,{role,pool}] of available.entries()) {
         const strand = role === 'vine';
+        const shelf = role === 'mushroom';
+        if (shelf && Math.abs(a.n.y) > Math.SQRT1_2) continue;
         const flower = role === 'blossom' || role === 'flower';
         const chance = strand ? (top ? 0.7 : 0.08) : (top ? 1.7 : 0.82)*(flower ? 0.35 : 1);
         if (r.next() > chance*cover*mask(a,i) && !(top && i===path.length-1 && cover>0.5)) continue;
         const piece = pool[Math.floor(r.next()*pool.length)];
-        const s = size * r.range(0.7,1.1) * Math.min(1,(strand ? 0.22 : 0.135)/Math.max(0.001,halfWidth(piece)));
-        const width = halfWidth(piece)*s;
-        if (gap && !support.clear(a.p,gap+width)) continue;
+        const leaf = role === 'clump';
+        const size = strand ? sizes.kitStrandSize : leaf ? sizes.kitLeafSize : sizes.kitDetailSize;
+        const half = halfWidth(piece);
+        let s = size * r.range(0.7,1.1) * Math.min(1,(strand ? 0.22 : 0.135)/Math.max(0.001,half));
+        // Sample before clearance checks so changing size doesn't reroll later pieces.
+        const roll = strand || shelf ? 0 : r.sym()*0.55;
+        const colour = tintOf(r,tint);
+        let factor = leaf ? leafFactor : 1;
+        if (gap && half*s > 0) {
+          const limit = gap + half*s*factor;
+          const room = support.room(a.p,limit);
+          if (room < limit) {
+            // Automatic growth can use spare space up to an edge. A piece
+            // that would not fit at its manual size still respects Keep clear.
+            if (factor <= 1 || room < gap + half*s) continue;
+            factor = (room-gap)/(half*s);
+          }
+        }
+        s *= factor;
+        const width = half*s;
         const at = a.p.clone().addScaledVector(a.n,radius+width*0.65);
         if (strand) {
           const drop = Math.max(0,-piece.min.y*s);
@@ -249,12 +278,13 @@ export function climb(kit: PlantKit, o: ClimberOptions, target: number): THREE.M
         // Roll about the chosen local axis so the piece stays normal to the support.
         const axis = o.kitParams.kitClumpAxis ?? 'auto';
         const flat = piece.max.z - piece.min.z <= 0.18 * Math.min(piece.max.x-piece.min.x, piece.max.y-piece.min.y);
-        const outward = role === 'clump' && (axis === 'up' || (axis === 'auto' && !flat)) ? up : front;
-        const rot = new THREE.Quaternion().setFromUnitVectors(outward,a.n);
-        if (strand) rot.setFromAxisAngle(up,Math.atan2(a.n.x,a.n.z));
-        else rot.multiply(new THREE.Quaternion().setFromAxisAngle(outward, r.sym()*0.55));
+        const outward = leaf && (axis === 'up' || (axis === 'auto' && !flat)) ? up : front;
+        // Shelf caps stay level even on inclined sides. Only yaw towards the support normal.
+        const rot = new THREE.Quaternion();
+        if (strand || shelf) rot.setFromAxisAngle(up,Math.atan2(a.n.x,a.n.z));
+        else rot.setFromUnitVectors(outward,a.n).multiply(new THREE.Quaternion().setFromAxisAngle(outward,roll));
         const m = new THREE.Matrix4().compose(at,rot,new V(s,s,s));
-        const it = {piece,m,tint:tintOf(r,tint),scale:s};
+        const it = {piece,m,tint:colour,scale:s};
         queues[j][index].push(it);
         requested++;
         required += pieceCost(kit, it, role);

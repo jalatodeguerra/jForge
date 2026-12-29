@@ -728,6 +728,23 @@ async function testKitUi() {
       assert.ok(st.geoGraph.nodes.find((n) => n.data.nodeType === node)?.data.params.kit, `${label}: the node holds the kit`);
       assert.equal(st.stats.mats, 1, `${label}: one material`);
       assert.equal(st.kitNotice, undefined, label);
+      if (node === 'kit_climber') {
+        const control = label => `document.querySelector('.insp-kit [aria-label="${label}"]')`;
+        const auto = control('Auto leaf size');
+        assert.equal(await page(`${auto}?.getAttribute('aria-checked')`), 'true');
+        await page(`${auto}.click()`);
+        await until(`${auto}?.getAttribute('aria-checked') === 'false'`, 'manual leaf size');
+        for (const [label, value] of [['Stem thickness', 0.5], ['Leaf size', 2], ['Strand size', 1.5]]) {
+          await page(`(() => {
+            const slider = ${control(label)};
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(slider, ${value});
+            slider.dispatchEvent(new Event('input', { bubbles: true }));
+          })()`);
+          await until(`Number(${control(label)}?.getAttribute('aria-valuetext')) === ${value}`, label);
+        }
+        const { params } = (await state()).geoGraph.nodes.find(n => n.data.nodeType === node).data;
+        assert.deepEqual([params.kitAutoLeafSize, params.kitStemSize, params.kitLeafSize, params.kitStrandSize], [false, 0.5, 2, 1.5]);
+      }
       if (label === 'Palm') {
         assert.ok(await choose('.insp-kit select[aria-label="Trunk"]', 'From kit'));
         await until(`document.querySelector('.insp-kit select[aria-label="Trunk"]')?.value === 'kit'`, 'modelled trunk');

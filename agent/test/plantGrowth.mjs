@@ -114,6 +114,63 @@ try {
   assert.ok(direction(dome)>.999);
   assert.ok(Math.abs(direction(dome,'front'))<1e-5);
   assert.ok(Math.abs(direction(piece('clump',[0,0,0,0,.1,0,.05,0,0])))<1e-5);
+  // The local Y and Z edges of a shelf must stay vertical and horizontal.
+  const shelf=piece('mushroom',[0,0,0,0,.1,0,0,0,.2]);
+  const growOn=(angle,pieces=[shelf],params={},budget=4000,extent=3,lod=0)=>{
+    const normal=new V(.6*Math.cos(angle),Math.sin(angle),.8*Math.cos(angle));
+    const u=new V(.8,0,-.6), v=normal.clone().cross(u);
+    const positions=[[-1,-1],[1,-1],[1,1],[-1,1]].flatMap(([x,y])=>
+      u.clone().multiplyScalar(x*extent/2).addScaledVector(v,y*extent*.4).toArray());
+    const meshes=climb({...costly,pieces},{...opts,kitParams:params,lod,
+      starts:{points:{positions:[0,0,0]}},clearance:0,target:{meshes:[{positions,indices:[0,1,2,0,2,3]}]}},budget);
+    return Object.fromEntries(meshes.map(m=>[m.name,m.geometry.attributes.position]));
+  };
+  const edge=(pos,i=0,k=1)=>new V().fromBufferAttribute(pos,i+k).sub(new V().fromBufferAttribute(pos,i));
+  for (const angle of [0,.5,-.5]) {
+    const caps=growOn(angle).Climber_mushroom;
+    assert.ok(caps?.count>=3);
+    for(let i=0;i<caps.count;i+=3) {
+      assert.ok(edge(caps,i).normalize().y>.99999,'shelf mushroom tilted');
+      assert.ok(edge(caps,i,2).normalize().distanceTo(new V(.6,0,.8))<1e-5,'shelf faces away from the wall');
+    }
+  }
+  for(const angle of [1.3,-1.3,Math.PI/2,-Math.PI/2]) {
+    const flat=growOn(angle,[shelf,dome]);
+    assert.ok(flat.Climber_clump,'growth still reaches horizontal faces');
+    assert.equal(flat.Climber_mushroom,undefined,'shelf on top or underside');
+  }
+  const sizes=[piece('clump',[-.3,0,0,.3,0,0,0,.2,.1]),piece('vine',[0,0,0,0,-.6,0,.04,0,0]),shelf];
+  const growSized=(p={},budget=4000,extent=3,lod=0)=>growOn(0,sizes,p,budget,extent,lod);
+  const base=growSized();
+  const width=pos=>edge(pos).length();
+  for(const [key,name] of [['kitStemSize','ClimberStems'],['kitLeafSize','Climber_clump'],['kitStrandSize','Climber_vine'],['kitDetailSize','Climber_mushroom']]) {
+    const bigger=growSized({[key]:2});
+    for(const role of ['ClimberStems','Climber_clump','Climber_vine','Climber_mushroom']) {
+      assert.equal(bigger[role].count,base[role].count);
+      assert.ok(Math.abs(width(bigger[role])/width(base[role])-(name===role?2:1))<1e-5,key+' changed the wrong size for '+role);
+    }
+  }
+  // Compare identical samples on each support to cancel the seeded variation.
+  const leafWidth=(...args)=>width(growSized(...args).Climber_clump);
+  const factor=(...args)=>leafWidth({},...args)/leafWidth({kitAutoLeafSize:false},...args);
+  assert.ok(Math.abs(factor()-2)<1e-5);
+  assert.ok(factor()>factor(16000));
+  assert.ok(factor(4000,6)>factor());
+  assert.ok(Math.abs(factor(1600,3,2)-factor())<1e-5);
+  assert.ok(Math.abs(leafWidth({kitAutoLeafSize:false},4000)-leafWidth({kitAutoLeafSize:false},16000))<1e-5);
+  const legacy=growSized({kitClumpSize:1.75});
+  const fixed=growSized({kitAutoLeafSize:false});
+  for (const role of Object.keys(fixed)) assert.ok(Math.abs(width(legacy[role])/width(fixed[role])-1.75)<1e-5);
+  const {nodeSetting,kitParamsOf}=await load('geo/kitNodes');
+  const oldNode={nodeType:'kit_climber',params:{kitClumpSize:1.75,kitLeafSize:2}};
+  assert.equal(nodeSetting(oldNode,'kitAutoLeafSize'),false);
+  assert.equal(nodeSetting(oldNode,'kitStemSize'),1.75);
+  assert.equal(nodeSetting(oldNode,'kitLeafSize'),2);
+  assert.deepEqual(kitParamsOf(oldNode.params),oldNode.params);
+  // A larger auto clump near a side edge can fill only the space left by Keep clear.
+  const border=climb({...costly,pieces:[sizes[0]]},{...opts,starts:{points:{positions:[1.25,0,0]}},
+    length:.5,clearance:.07},4000).find(m=>m.name==='Climber_clump');
+  assert.ok(border && border.geometry.boundingBox.max.x<=1.43+1e-5);
   const starts={points:{positions:Array.from({length:7},(_,i)=>[(i-3)*.4,0,0]).flat()}};
   let message='';
   const run = budget=>climb(costly,{...opts,starts,count:7,cover:.8,report:m=>message=m},budget);

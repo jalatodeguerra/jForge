@@ -99,7 +99,7 @@ export const KIT_SLIDERS: Record<KitShape, KitSlider[]> = {
   reed: [...patch('Flowers', 'Reeds in bed'), wind],
   pads: [...patch('Water flowers', 'Leaf pads'), ['kitPetals', 'Floating petals', 0, 1, 0.01]],
   mushroom: patch(null, 'Mushrooms'),
-  climber: [budget, size('Piece size'), tint],
+  climber: [budget, ['kitStemSize', 'Stem thickness', 0.25, 3, 0.05], tint],
   vines: [
     budget,
     ['kitWidth', 'Width', 0.2, 12, 0.1],
@@ -151,9 +151,26 @@ export function kitParamsOf(params: Record<string, any>): Partial<ForgeParams> {
   return out;
 }
 
+// Older climbers stored one explicit Piece size. Keep it as the starting
+// value of each independent control, with no second automatic multiplier.
+export function climberSizes(p: Partial<ForgeParams>) {
+  const legacy = p.kitClumpSize;
+  return {
+    kitStemSize: p.kitStemSize ?? legacy ?? P0.kitStemSize,
+    kitLeafSize: p.kitLeafSize ?? legacy ?? P0.kitLeafSize,
+    kitStrandSize: p.kitStrandSize ?? legacy ?? P0.kitStrandSize,
+    kitDetailSize: p.kitDetailSize ?? legacy ?? P0.kitDetailSize,
+    kitAutoLeafSize: p.kitAutoLeafSize ?? (legacy == null && P0.kitAutoLeafSize),
+  };
+}
+
 /** The value a forge setting has for this node: its own, else the converted asset's, else the preset's. */
 export function nodeSetting<K extends keyof ForgeParams>(data: KitNodeData, key: K): ForgeParams[K] {
   const p = data.params || {};
+  if (data.nodeType === 'kit_climber') {
+    const sizes: Partial<ForgeParams> = climberSizes(p);
+    if (sizes[key] !== undefined) return sizes[key];
+  }
   const kind = KIT_NODE_KINDS[data.nodeType];
   const classic: Partial<ForgeParams> = p.classic && p.classic.preset === (p.preset || '') ? p.classic.params : {};
   const preset: Partial<ForgeParams> = (kind && PRESETS_OF[kind][p.preset]) || {};
