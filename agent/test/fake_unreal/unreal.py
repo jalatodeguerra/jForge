@@ -8,6 +8,7 @@ behaves the same; the names follow Epic's Python API reference (5.1 and 5.8).
 import json
 import os
 import sys
+import struct
 
 LOG = {"info": [], "warning": [], "error": []}
 ASSETS = {}
@@ -98,24 +99,38 @@ class Texture2D(_Object):
         self.source = b""
 
 
+class StaticMaterial(_Object):
+    PROPS = ("material_interface", "material_slot_name", "imported_material_slot_name")
+
+    def __init__(self, path, name):
+        super().__init__()
+        self.props.update(material_interface=path, material_slot_name=name, imported_material_slot_name=name)
+
+
 class StaticMesh(_Object):
-    PROPS = ("body_setup",)
+    PROPS = ("body_setup", "static_materials", "asset_import_data")
+
+    @property
+    def materials(self):
+        return {i: slot.props["material_interface"] for i, slot in enumerate(self.props["static_materials"])}
 
     def set_material(self, slot, material):
-        self.materials[slot] = material.path
+        self.props["static_materials"][slot].props["material_interface"] = material.path
 
     def get_num_sections(self, lod):
-        return max(1, len(self.materials))
+        return len(self.sections[lod])
 
     def __init__(self):
         super().__init__()
         self.lods = [None]
-        self.materials = {}
+        self.sections = [[]]
+        self.tags = {}
         self.shadows = {}
         self.nanite = {}
         self.collision = None
+        self.props["static_materials"] = []
         self.props["body_setup"] = BodySetup()
-        self.props["body_setup"].props["agg_geom"] = KAggregateGeom()
+        self.props["body_setup"].props.update(agg_geom=KAggregateGeom(), collision_trace_flag=CollisionTraceFlag.CTF_USE_DEFAULT)
 
 
 class _Expression(_Object):
@@ -232,8 +247,11 @@ class KAggregateGeom(_Object):
     PROPS = ("sphyl_elems", "box_elems")
 
 
+CollisionTraceFlag = _enum("CollisionTraceFlag", "CTF_USE_DEFAULT CTF_USE_SIMPLE_AS_COMPLEX CTF_USE_SIMPLE_AND_COMPLEX CTF_USE_COMPLEX_AS_SIMPLE")
+
+
 class BodySetup(_Object):
-    PROPS = ("agg_geom",)
+    PROPS = ("agg_geom", "collision_trace_flag")
 
 
 class MathLibrary:
@@ -324,6 +342,15 @@ class _AssetTools:
                 a.source = data
             else:
                 a.lods = [None]
+                # Interchange gives every GLB its own material assets, even
+                # when the material names are identical on two levels.
+                doc = json.loads(data[20:20 + struct.unpack_from("<I", data, 12)[0]])
+                materials = doc.get("materials") or [{}]
+                a.props["static_materials"] = [
+                    StaticMaterial(path + "/Material_%d" % i, m.get("name", "Material_%d" % i))
+                    for i, m in enumerate(materials)]
+                a.sections = [[p.get("material", 0) for p in doc["meshes"][0]["primitives"]]]
+                a.shadows = {}
             IMPORTS.append(path)
             t.imported_object_paths = [path + "." + t.destination_name]
 
@@ -361,6 +388,10 @@ class EditorAssetLibrary:
     @staticmethod
     def delete_asset(path):
         return ASSETS.pop(_asset_path(path), None) is not None
+
+    @staticmethod
+    def does_directory_exist(folder):
+        return any(p.startswith(folder + "/") for p in ASSETS)
 
     @staticmethod
     def list_assets(folder, recursive=True):
@@ -464,6 +495,13 @@ class StaticMeshEditorSubsystem:
     def get_lod_count(self, mesh):
         return len(mesh.lods)
 
+    def get_lod_material_slot(self, mesh, lod, section):
+        return mesh.sections[lod][section]
+
+    def set_lod_material_slot(self, mesh, slot, lod, section):
+        assert 0 <= slot < len(mesh.materials)
+        mesh.sections[lod][section] = slot
+
     def enable_section_cast_shadow(self, mesh, cast_shadow, lod, section):
         mesh.shadows[str((lod, section))] = cast_shadow
 
@@ -478,14 +516,29 @@ class StaticMeshEditorSubsystem:
     def set_lods_with_notification(self, mesh, options, apply):
         mesh.screen = [st.screen_size for st in options.reduction_settings]
         mesh.lods = [None] * len(options.reduction_settings)
+        mesh.sections = [mesh.sections[0]] + [[] for _ in mesh.lods[1:]]
         return len(mesh.lods)
 
     def remove_lods(self, mesh):
         del mesh.lods[1:]
+        del mesh.sections[1:]
 
     def set_lod_from_static_mesh(self, mesh, index, source, source_lod, reuse_slots):
         mesh.lods += [None] * (index + 1 - len(mesh.lods))
         mesh.lods[index] = source.path
+        slots = mesh.props["static_materials"]
+        indices = []
+        for slot in source.sections[source_lod]:
+            material = source.props["static_materials"][slot]
+            if reuse_slots and material.props["material_interface"] in mesh.materials.values():
+                indices.append(list(mesh.materials.values()).index(material.props["material_interface"]))
+            else:
+                indices.append(len(slots))
+                slots.append(StaticMaterial(material.props["material_interface"], material.props["material_slot_name"]))
+        while len(mesh.sections) <= index:
+            mesh.sections.append([])
+        mesh.sections[index] = indices
+        return index
 
 
 class StaticMeshReductionOptions:
@@ -523,6 +576,8 @@ def state():
             o["vectors"] = a.vectors
         elif isinstance(a, StaticMesh):
             o["lods"] = a.lods
+            o["sections"] = a.sections
+            o["trace"] = a.props["body_setup"].props["collision_trace_flag"]
             o.update(nanite=a.nanite, materials=a.materials, shadows=a.shadows, screen=getattr(a, "screen", []))
             geom = a.props["body_setup"].props["agg_geom"].props
             o["collision"] = a.collision or {k: [shape.props for shape in v] for k, v in geom.items()}

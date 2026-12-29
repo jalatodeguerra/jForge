@@ -316,7 +316,7 @@ export const TOOLS = [
           type: 'object', additionalProperties: false,
           properties: {
             wind: { type: 'boolean' }, foliage: { type: 'boolean' }, nanite: { type: 'boolean' },
-            collision: { type: 'string', enum: ['auto','none','capsule','box','convex'] },
+            collision: { type: 'string', enum: ['auto','none','disabled','capsule','box','convex'], description: 'none removes simple shapes. disabled excludes simple and complex traces.' },
             shadows: { type: 'string', enum: ['auto','on','off'] },
             variants: { type: 'integer', minimum: 1, maximum: 6 },
             screen: { type: 'array', items: { type: 'number' } },

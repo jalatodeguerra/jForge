@@ -5,7 +5,7 @@ import type { Capsule } from './colliders';
 
 export type UnrealOptions = {
   wind: boolean;
-  collision: 'auto' | 'none' | 'capsule' | 'box' | 'convex';
+  collision: 'auto' | 'none' | 'disabled' | 'capsule' | 'box' | 'convex';
   foliage: boolean;
   nanite: boolean;
   shadows: 'auto' | 'on' | 'off';
@@ -32,7 +32,7 @@ export type UnrealSetup = {
 export function unrealOptions(over?: Partial<UnrealOptions>): UnrealOptions {
   const o = { ...unrealDefaults, ...over };
   if (!Number.isInteger(o.variants) || o.variants < 1 || o.variants > 6) throw new Error('Choose 1 to 6 seed variants.');
-  if (!['auto','none','capsule','box','convex'].includes(o.collision) || !['auto','on','off'].includes(o.shadows))
+  if (!['auto','none','disabled','capsule','box','convex'].includes(o.collision) || !['auto','on','off'].includes(o.shadows))
     throw new Error('Unknown Unreal collision or shadow option.');
   if (!Array.isArray(o.screen) || o.screen.some((n,i) => !(Number.isFinite(n) && n > 0 && n < (i ? o.screen[i-1] : 1))))
     throw new Error('LOD screen sizes must decrease from 1 to 0.');

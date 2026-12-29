@@ -106,9 +106,12 @@ function UnrealSendOptions() {
       {([['wind','Foliage wind'],['foliage','Create Foliage Type'],['nanite','Nanite · preserve leaf area']] as const).map(([key,label]) =>
         <label key={key}><input type="checkbox" checked={o[key]} onChange={e=>change({[key]:e.target.checked})} /> {label}</label>)}
       <label>Collision <select className="tex-node-select" value={o.collision} onChange={e=>change({collision:e.target.value as UnrealOptions['collision']})}>
-        <option value="auto">Auto by asset</option><option value="none">None</option><option value="capsule">Trunk capsules</option>
+        <option value="auto">Auto by asset</option><option value="none">No simple collision</option>
+        <option value="disabled">No simple or complex collision</option><option value="capsule">Trunk capsules</option>
         <option value="box">Trunk boxes</option><option value="convex">Convex pieces</option>
       </select></label>
+      {o.collision === 'none' && <span>Complex traces can still hit mesh triangles.</span>}
+      {o.collision === 'disabled' && <span>Use the latest Unreal receiver to exclude the mesh from both trace modes.</span>}
       <label>Cast shadows <select className="tex-node-select" value={o.shadows} onChange={e=>change({shadows:e.target.value as UnrealOptions['shadows']})}>
         <option value="auto">Auto</option><option value="on">On</option><option value="off">Off</option>
       </select></label>

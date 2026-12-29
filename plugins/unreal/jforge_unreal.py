@@ -178,7 +178,21 @@ def _tick(_dt):
             unreal.log_error("jForge link: import failed: %s" % e)
 
 
+def _mesh_candidates(dest, stem, name):
+    """Only this GLB's Interchange subfolder or its flat legacy destination."""
+    lib = unreal.EditorAssetLibrary
+    nested = dest + "/" + stem + "/StaticMeshes"
+    found = set(lib.list_assets(nested, recursive=True)) if lib.does_directory_exist(nested) else set()
+    for leaf in {name, stem, "SM_" + stem}:
+        flat = dest + "/" + leaf
+        if lib.does_asset_exist(flat):
+            found.add(flat)
+    return found
+
+
 def _import_file(path, dest_path, name):
+    stem = os.path.splitext(os.path.basename(path))[0]
+    before = _mesh_candidates(dest_path, stem, name)
     t = unreal.AssetImportTask()
     t.filename = path
     t.destination_path = dest_path
@@ -192,15 +206,22 @@ def _import_file(path, dest_path, name):
         a = unreal.load_asset(p)
         if isinstance(a, unreal.StaticMesh):
             out.append(a)
+    if not out and hasattr(t, "get_objects"):
+        out = [obj for obj in t.get_objects() if isinstance(obj, unreal.StaticMesh)]
     if not out:
-        # Interchange may not report the paths: look in the folder instead, preferring our name
-        found = []
-        for p in unreal.EditorAssetLibrary.list_assets(dest_path, recursive=False):
-            a = unreal.load_asset(p)
-            if isinstance(a, unreal.StaticMesh):
-                found.append(a)
-        named = [a for a in found if a.get_name() == name]
-        out = named or found
+        # Interchange can ignore destination_name. A resend updates the same
+        # object, but each zip has its own temporary source directory.
+        source = os.path.normcase(os.path.abspath(path))
+        for p in sorted(_mesh_candidates(dest_path, stem, name)):
+            mesh = unreal.load_asset(p)
+            if not isinstance(mesh, unreal.StaticMesh):
+                continue
+            if p in before:
+                data = mesh.get_editor_property("asset_import_data")
+                filename = data.get_first_filename() if data else ""
+                if not filename or os.path.normcase(os.path.abspath(filename)) != source:
+                    continue
+            out.append(mesh)
     return out
 
 
@@ -212,7 +233,7 @@ def _reduction_types():
     return None, None
 
 
-def _set_lods(base, lods, screen):
+def _set_lods(base, lods, screen, reuse_slots=True):
     sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
     n = len(lods) + 1
     sizes = [1.0] + [float(x) for x in (screen or [])]
@@ -240,8 +261,8 @@ def _set_lods(base, lods, screen):
         except Exception:  # noqa: BLE001
             pass
     for i, m in enumerate(lods, start=1):
-        sub.set_lod_from_static_mesh(base, i, m, 0, True)
-    unreal.EditorAssetLibrary.save_loaded_asset(base)
+        if sub.set_lod_from_static_mesh(base, i, m, 0, reuse_slots) != i:
+            raise RuntimeError("Could not copy LOD%d into %s" % (i, base.get_name()))
 
 
 # ---- texture sets ----
@@ -590,19 +611,85 @@ def _foliage_master(tmp, card=False):
     return _asset(FOLIAGE + ("_Card" if card else ""), unreal.Material, unreal.MaterialFactoryNew, init)
 
 
-def _dress_foliage(mesh, path, base_dir, asset, height, tmp):
-    """Recover the exact texture and factor per glTF primitive, including kit atlases."""
+def _mesh_document(path):
     with open(path, "rb") as f:
         header = f.read(20)
         size = struct.unpack_from("<I", header, 12)[0]
-        doc = json.loads(f.read(size))
-        f.read(8)  # BIN chunk header
+        return json.loads(f.read(size)), 28 + size
+
+
+def _share_materials(mesh, sub, paths, wind):
+    """Match GLB materials, not the distinct Unreal assets created per file."""
+    slots = list(mesh.get_editor_property("static_materials"))
+    shared = {}
+    keep = []
+    remap = []
+    bindings = []
+    for lod, path in enumerate(paths):
+        doc, _ = _mesh_document(path)
+        primitives = doc["meshes"][0]["primitives"]
+        materials = doc.get("materials", [])
+        if wind and any(not {"TEXCOORD_2", "TEXCOORD_3"}.issubset(p["attributes"]) for p in primitives):
+            raise ValueError("Wind channels missing in " + os.path.basename(path))
+        # jForge exports one primitive per material. A lower level can drop
+        # bark or introduce a new card. Distinguish repeated material names.
+        names = [materials[p["material"]].get("name", "") if "material" in p else "" for p in primitives]
+        unique = {name: i for i, name in enumerate(names) if name and names.count(name) == 1}
+        count = mesh.get_num_sections(lod)
+        if count <= 0:
+            raise RuntimeError("No sections for LOD%d on %s" % (lod, mesh.get_name()))
+        matches = []
+        for section in range(count):
+            old = sub.get_lod_material_slot(mesh, lod, section)
+            if not 0 <= old < len(slots):
+                raise RuntimeError("Missing material slot for LOD%d section %d" % (lod, section))
+            # Prefer the original slot name if Interchange reordered the
+            # sections. Generated slot names fall back to primitive order.
+            imported = str(slots[old].get_editor_property("imported_material_slot_name"))
+            index = unique.get(imported, section)
+            if index >= len(primitives):
+                raise RuntimeError("No matching GLB primitive for LOD%d section %d" % (lod, section))
+            matches.append((index, section, old))
+
+        # Keep the original primitive order for existing MI_<asset>_*_<slot>
+        # overrides even if Unreal orders the sections differently on resend.
+        new = {}
+        for index, section, old in sorted(matches):
+            key = (names[index], names[:index].count(names[index]))
+            if key not in shared:
+                shared[key] = len(keep)
+                new[index] = len(keep)
+                keep.append(slots[old])
+            remap.append((lod, section, shared[key]))
+        bindings.append(new)
+
+    # Move every reference into the retained prefix before removing any
+    # appended or stale slots. The editor setter takes the slot before LOD.
+    for lod, section, slot in remap:
+        if sub.get_lod_material_slot(mesh, lod, section) != slot:
+            sub.set_lod_material_slot(mesh, slot, lod, section)
+
+    def verify():
+        if any(sub.get_lod_material_slot(mesh, lod, section) != slot for lod, section, slot in remap):
+            raise RuntimeError("Could not remap LOD material slots on " + mesh.get_name())
+
+    verify()
+    if keep != slots:
+        mesh.set_editor_property("static_materials", keep)
+        verify()
+    return bindings
+
+
+def _dress_foliage(mesh, path, base_dir, asset, height, tmp, lod, bindings):
+    """Create wind instances only for the materials first seen on this level."""
+    doc, offset = _mesh_document(path)
+    with open(path, "rb") as f:
+        f.seek(offset)
         binary = f.read()
     lib = unreal.MaterialEditingLibrary
     textures = {}
-    for slot, prim in enumerate(doc["meshes"][0]["primitives"]):
-        if not {"TEXCOORD_2", "TEXCOORD_3"}.issubset(prim["attributes"]):
-            raise ValueError("Wind channels missing in " + asset)
+    for primitive_index, slot in bindings.items():
+        prim = doc["meshes"][0]["primitives"][primitive_index]
         source = doc["materials"][prim["material"]] if "material" in prim else {}
         pbr = source.get("pbrMetallicRoughness", {})
         masked = source.get("alphaMode") == "MASK"
@@ -621,7 +708,8 @@ def _dress_foliage(mesh, path, base_dir, asset, height, tmp):
                 view = doc["bufferViews"][img["bufferView"]]
                 start = view.get("byteOffset", 0)
                 data = binary[start:start + view["byteLength"]]
-                name = "T_%s_Leaf_%d" % (asset, index)
+                suffix = "LOD%d_" % lod if lod else ""
+                name = "T_%s_Leaf_%s%d" % (asset, suffix, index)
                 fn = os.path.join(tmp, name + (".jpg" if img["mimeType"] == "image/jpeg" else ".png"))
                 with open(fn, "wb") as out:
                     out.write(data)
@@ -662,12 +750,32 @@ def _point(xyz):
 
 def _collision(mesh, sub, setup, height):
     mode = setup["collision"]
+    if mode != "convex":
+        sub.remove_collisions(mesh)
+    # "none" has always removed only simple collision. For "disabled",
+    # route both trace modes to the empty simple geometry. Only undo our
+    # own override when the asset is sent with another collision setting.
+    lib = unreal.EditorAssetLibrary
+    tag = "jForge.PreviousCollisionTraceFlag"
+    previous = lib.get_metadata_tag(mesh, tag)
+    if mode == "disabled" or previous:
+        body = mesh.get_editor_property("body_setup")
+        flags = unreal.CollisionTraceFlag
+        current = body.get_editor_property("collision_trace_flag")
+        if mode == "disabled":
+            if not previous:
+                names = ("CTF_USE_DEFAULT", "CTF_USE_SIMPLE_AND_COMPLEX", "CTF_USE_SIMPLE_AS_COMPLEX", "CTF_USE_COMPLEX_AS_SIMPLE")
+                lib.set_metadata_tag(mesh, tag, next(key for key in names if getattr(flags, key) == current))
+            body.set_editor_property("collision_trace_flag", flags.CTF_USE_SIMPLE_AS_COMPLEX)
+        else:
+            if current == flags.CTF_USE_SIMPLE_AS_COMPLEX:
+                body.set_editor_property("collision_trace_flag", getattr(flags, previous, flags.CTF_USE_DEFAULT))
+            lib.set_metadata_tag(mesh, tag, "")
     if mode == "convex":
         if not sub.set_convex_decomposition_collisions(mesh, 6, 16, 100000):
             raise RuntimeError("Could not decompose the rock into convex hulls")
         return
-    sub.remove_collisions(mesh)
-    if mode == "none":
+    if mode in ("none", "disabled"):
         return
     shapes = []
     # Skeleton-free inputs get a narrow centre proxy instead of enclosing the whole crown.
@@ -723,14 +831,23 @@ def _place_layer(mesh, base_dir, asset, setup):
             unreal.InstancedFoliageActor.add_instances(world, ft, transforms)
 
 
-def _setup_mesh(mesh, path, base_dir, asset, meta, tmp):
+def _setup_mesh(mesh, paths, base_dir, asset, meta, tmp):
     setup = meta["unreal"]
     sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    bindings = _share_materials(mesh, sub, paths, setup["wind"])
     if setup["wind"]:
-        _dress_foliage(mesh, path, base_dir, asset, meta["height"], tmp)
+        for lod, new in enumerate(bindings):
+            if new:
+                _dress_foliage(mesh, paths[lod], base_dir, asset, meta["height"], tmp, lod, new)
     _collision(mesh, sub, setup, meta["height"])
     settings = sub.get_nanite_settings(mesh)
-    _props(settings, enabled=setup["nanite"], preserve_area=setup["nanite"] and setup["kind"] in ("tree", "grass", "bush"))
+    enabled = setup["nanite"]
+    preserve = enabled and setup["kind"] in ("tree", "grass", "bush")
+    shape = getattr(unreal, "NaniteShapePreservation", None)
+    if shape is not None:
+        _props(settings, enabled=enabled, shape_preservation=shape.PRESERVE_AREA if preserve else shape.NONE)
+    else:
+        _props(settings, enabled=enabled, preserve_area=preserve)
     sub.set_nanite_settings(mesh, settings, True)
     for lod in range(sub.get_lod_count(mesh)):
         for section in range(mesh.get_num_sections(lod)):
@@ -771,14 +888,22 @@ def import_zip(data):
                 sub_dir = base_dir if i == 0 else "%s/LODs/LOD%d" % (base_dir, i)
                 got = _import_file(os.path.join(d, fn), sub_dir, "SM_" + asset + ("" if i == 0 else "_LOD%d" % i))
                 meshes.append(got)
-            if len(meshes) > 1 and all(len(m) == 1 for m in meshes):
-                _set_lods(meshes[0][0], [m[0] for m in meshes[1:]], meta.get("screen"))
+            merged = meshes and all(len(m) == 1 for m in meshes)
+            if meta.get("unreal") and not merged:
+                raise RuntimeError("Expected one merged static mesh per LOD for " + asset)
+            if len(meshes) > 1 and merged:
+                _set_lods(meshes[0][0], [m[0] for m in meshes[1:]], meta.get("screen"),
+                          reuse_slots=not meta.get("unreal"))
+                if not meta.get("unreal"):
+                    unreal.EditorAssetLibrary.save_loaded_asset(meshes[0][0])
             elif len(meshes) > 1:
                 unreal.log_warning("jForge link: %s LODs came in as several meshes, left them in %s/LODs" % (asset, base_dir))
             if meta.get("unreal"):
-                if not meshes or len(meshes[0]) != 1:
-                    raise RuntimeError("Expected one merged static mesh for " + asset)
-                _setup_mesh(meshes[0][0], os.path.join(d, files[0]), base_dir, asset, meta, tmp)
+                base = meshes[0][0]
+                sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+                if len(files) == 1 and sub.get_lod_count(base) > 1:
+                    sub.remove_lods(base)
+                _setup_mesh(base, [os.path.join(d, fn) for fn in files], base_dir, asset, meta, tmp)
             names.append(asset)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
