@@ -2,8 +2,8 @@
 #
 # A small HTTP server on 127.0.0.1 that lets the jForge app send assets into the open project.
 # Run it from Tools > Execute Python Script (or add it to Project Settings > Python > Startup
-# Scripts). The pairing token is printed to the Output Log and kept in
-# <Project>/Saved/jForge/token.txt.
+# Scripts). The pairing token is saved in <Project>/Saved/jForge/token.txt; startup logs
+# the token file path rather than the token itself.
 #
 #   GET  /ping    -> {"ok": true, "name": "jforge-unreal", "version": 3, "auth": bool}
 #   POST /import  -> body is a zip: <Asset>/<Asset>[_LODn].glb and <Asset>/<Asset>.jforge.json,
@@ -797,7 +797,7 @@ def start(port=PORT, renew_token=False):
     threading.Thread(target=srv.serve_forever, name="jforge-link", daemon=True).start()
     _state["server"] = srv
     _state["tick"] = unreal.register_slate_post_tick_callback(_tick)
-    _log("listening on 127.0.0.1:%d, pairing token: %s" % (port, _state["token"]))
+    _log("listening on 127.0.0.1:%d, pairing token file: %s" % (port, _token_path()))
 
 
 def stop():

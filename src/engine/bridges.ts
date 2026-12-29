@@ -44,7 +44,7 @@ export const BRIDGES: Record<BridgeId, BridgeInfo> = {
     label: 'Unreal Engine',
     port: 47656,
     merged: true,
-    install: 'Unreal 5.1+ with the Python Editor Script Plugin: Tools > Execute Python Script > jforge_unreal.py (or add it to Startup Scripts). The token is printed in the Output Log.',
+    install: 'Unreal 5.1+ with the Python Editor Script Plugin: Tools > Execute Python Script > jforge_unreal.py (or add it to Startup Scripts). The token is saved in Saved/jForge/token.txt (its path is printed in the Output Log).',
   },
 };
 export const BRIDGE_IDS = Object.keys(BRIDGES) as BridgeId[];
