@@ -13,7 +13,7 @@ try {
   const {climb} = await load('geo/climber');
   const {modelledTrunk} = await load('modelledTrunk');
   const {readSupport} = await load('geo/supportGlb');
-  const {unrealTransform,unrealOptions,unrealLayers} = await load('unrealLink');
+  const {unrealTransform,unrealOptions,unrealLayers,unrealSetup,fitUnrealCollision} = await load('unrealLink');
   const {addWindData} = await load('windData');
   const {buildBiomeSceneGraph,upgradeBiomeSource} = await load('geo/modularGraphs');
   const forest = buildBiomeSceneGraph('forest');
@@ -223,6 +223,26 @@ try {
     assert.ok(a.array.every(n=>n>=0 && n<=1));
   }
   assert.equal(unrealOptions({collision:'disabled'}).collision,'disabled');
+  const trunkOnly = unrealOptions({collision:'trunk'});
+  for (const kind of ['rock','bush','grass','other']) {
+    assert.deepEqual(unrealSetup(trunkOnly,kind,1),unrealSetup(unrealOptions(),kind,1));
+  }
+  const setup = unrealSetup(trunkOnly,'tree',1);
+  const stem = {
+    level:0, length:8, pts:[new V(1,0,-1),new V(1,2,-1),new V(1,4,-1),new V(3,6,0),new V(5,8,2)],
+    rad:[.8,.2,.17,.1,.02],
+  };
+  const thicker = {...stem,rad:[2,1,.6,.4,.1]};
+  fitUnrealCollision(setup,[
+    {...thicker,level:1}, {...thicker,root:true}, {...stem,rad:[.9,.1,.1,.1,.1]}, stem,
+  ]);
+  assert.equal(setup.collision,'capsule');
+  assert.equal(setup.trunkOnly,true);
+  assert.deepEqual(setup.capsules,[{a:[1,.2,-1],b:[1,5.56,-1],r:.2}], 'ignore roots, limbs, flare and crown lean');
+  assert.equal(stem.pts[0].y,0,'fit does not alter the skeleton');
+  const fallback = unrealSetup(trunkOnly,'tree',1);
+  fitUnrealCollision(fallback,[{...stem,pts:[],rad:[]}]);
+  assert.equal(fallback.capsules,undefined,'receiver supplies a centre proxy without a usable stem');
   assert.throws(()=>unrealOptions({variants:7}));
   assert.throws(()=>unrealOptions({screen:[.1,.8]}));
   const proto={meshes:[{}],instances:[]};

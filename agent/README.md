@@ -101,7 +101,9 @@ Run the [version 3 receiver](../plugins/README.md) in Unreal and pair it first. 
 }
 ```
 
-The example assumes three LODs. Omit `screen` for automatic distances. `variants` applies to a single asset and accepts 1–6. Collision accepts `auto`, `none`, `disabled`, `box`, `capsule` or `convex`. The `none` setting removes simple shapes, so complex traces can still hit grass cards. Use `--collision disabled` with the updated receiver to exclude the mesh from both trace modes. For shadows choose `auto`, `on` or `off`. The current Studio biome scene sends as instances. Use `scatter: true` for the open Scatter editor. Both scene operations change the active Unreal level.
+The example assumes three LODs. Omit `screen` for automatic distances. `variants` applies to a single asset and accepts 1–6. For shadows choose `auto`, `on` or `off`. The current Studio biome scene sends as instances. Use `scatter: true` for the open Scatter editor. Both scene operations change the active Unreal level.
+
+Collision accepts `auto`, `none`, `disabled`, `box`, `trunk`, `capsule` or `convex`. For walkable forests, use `--collision trunk` with the updated receiver. It places one upright capsule per tree and uses Auto for other assets. Choose `capsule` for segmented trunks. The `none` setting removes simple shapes, so complex traces can still hit grass cards. Use `--collision disabled` to exclude the mesh from both trace modes. Send options override one send. To save a preset with the asset, set `params.unreal.collision` in `jforge_set_params` or use the Unreal options in the app.
 
 ```bash
 node agent/bin/jforge-cli.mjs send --target unreal --variants 4 --wind --foliage --nanite --collision capsule --shadows on --screen 0.25,0.08

@@ -122,7 +122,7 @@ import {
 } from './geo/kitNodes';
 import { dressKit, type LeafLook } from './kitColour';
 import { crownLeaves, hedge, palmFruit, solidPatch } from './solidPlants';
-import { unrealKind, unrealLayers, unrealOptions, unrealSetup, unrealTransform, type UnrealOptions, type UnrealSetup } from './unrealLink';
+import { fitUnrealCollision, unrealKind, unrealLayers, unrealOptions, unrealSetup, unrealTransform, type UnrealOptions, type UnrealSetup } from './unrealLink';
 import { climb } from './geo/climber';
 import { labelPieces } from './sheetPieces';
 import { modelledTrunk } from './modelledTrunk';
@@ -9523,10 +9523,7 @@ export async function exportFiles(
       const seed = meta?.unreal?.seed ?? P.seed;
       let o: THREE.Object3D = seed === P.seed ? buildObject(l,pieceOverride,fromNode) :
         withTempForgeParams({seed}, () => buildObject(l,pieceOverride,fromNode));
-      if (!l && meta?.unreal && ['capsule','box'].includes(meta.unreal.collision)) {
-        const branches = skeletonOf.get(o);
-        if (branches?.length && branches[0].rad) meta.unreal.capsules = treeCapsules(branches, 'trunk');
-      }
+      if (!l && meta?.unreal) fitUnrealCollision(meta.unreal, skeletonOf.get(o));
       if (wind && P.mode !== 'rock') addWindData(o, skeletonOf.get(o));
       o.name = safeName(P.name) + suffix + (lodCount > 1 ? '_LOD' + l : '');
       if (merge) o = mergeForExport(o);
@@ -9640,7 +9637,7 @@ async function unrealBiome(options: UnrealOptions) {
       layer.skeleton?.length || /trunk|bark/i.test(names) ? 'tree' : 'grass';
     const setup = unrealSetup(options,kind,P.seed);
     if (setup.wind) addWindData(obj,layer.skeleton);
-    if (kind==='tree' && layer.skeleton?.[0]?.rad) setup.capsules = treeCapsules(layer.skeleton,'trunk');
+    if (kind === 'tree') fitUnrealCollision(setup, layer.skeleton);
     inputs.push(await scenePrototype(obj,scene+'_Layer'+inputs.length,{...setup,scene,transforms}));
   }
   return inputs;
@@ -10700,6 +10697,7 @@ setGeoResolvers({
     const obj = buildAssetObject(a, lod);
     if (!obj) return null;
     const set = threeObjectToGeoSet(obj);
+    if (a.mode === 'tree') set.skeleton = skeletonOf.get(obj);
     disposeObj(obj);
     return set;
   },

@@ -215,8 +215,22 @@ class CollectionVectorParameter(CollectionScalarParameter):
     pass
 
 
+CollisionEnabled = _enum("CollisionEnabled", "NO_COLLISION QUERY_ONLY QUERY_AND_PHYSICS")
+
+
+class BodyInstance(_Object):
+    PROPS = ("collision_profile_name", "collision_enabled")
+
+
 class FoliageType_InstancedStaticMesh(_Object):
-    PROPS = ("mesh", "scale_x", "ground_slope_angle", "density", "cull_distance", "cast_shadow")
+    PROPS = ("mesh", "scale_x", "ground_slope_angle", "density", "cull_distance", "cast_shadow", "body_instance")
+
+    def __init__(self):
+        super().__init__()
+        self.tags = {}
+        self.props["body_instance"] = BodyInstance()
+        self.props["body_instance"].props.update(collision_profile_name="NoCollision",
+                                                 collision_enabled=CollisionEnabled.NO_COLLISION)
 
 
 class FloatInterval(_Object):
@@ -586,6 +600,7 @@ def state():
         elif isinstance(a, FoliageType_InstancedStaticMesh):
             o["density"] = a.props["density"]
             o["mesh"] = a.props["mesh"].path
+            o["body"] = a.props["body_instance"].props
             o["instances"] = InstancedFoliageActor.layers.get(path, [])
         out[path] = o
     return json.loads(json.dumps({"assets": out, "imports": IMPORTS, "created": CREATED, "log": LOG}))
