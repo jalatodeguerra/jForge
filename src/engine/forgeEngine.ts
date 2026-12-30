@@ -17500,10 +17500,21 @@ export async function sendTexturesToUnreal(
 /** A zip of the texture set with the chosen names, packing and normal convention. */
 export async function buildTextureZip(
   textureId: string | null,
-  opts: { size?: number; names?: 'jforge' | 'pattern'; pattern?: string; orm?: boolean; height16?: boolean; normal?: 'graph' | NormalConvention } = {}
+  opts: {
+    size?: number;
+    names?: 'jforge' | 'pattern';
+    pattern?: string;
+    orm?: boolean;
+    height16?: boolean;
+    normal?: 'graph' | NormalConvention;
+    graphNormal?: 'auto' | NormalConvention;
+  } = {}
 ) {
   const settings = loadTexExportSettings();
   const src = textureSource(textureId);
+  // textureSource returns a fresh descriptor. A per-export choice must never
+  // overwrite the convention saved on a texture or the open Studio graph.
+  if (opts.graphNormal !== undefined) src.convention = opts.graphNormal === 'auto' ? undefined : opts.graphNormal;
   const studio = !textureId;
   const out = await texturePackFiles(src, {
     size: opts.size ?? settings.size,
@@ -17521,6 +17532,7 @@ export async function buildTextureZip(
     files: out.files.map((f) => f.name),
     channels: out.channels,
     size: out.baked.size,
+    normal: { from: out.baked.normal, traced: out.baked.traced, assumed: out.baked.assumed },
   };
 }
 

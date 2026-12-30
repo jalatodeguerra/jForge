@@ -250,3 +250,35 @@ test('Texture Maker recipes separate graph dialects and reject invalid preview a
   delete item.texture;
   assert.throws(run,/Use kind "texture"/);
 });
+
+test('texture sources and targets have distinct conventions, and only explicit variants affect map names', t => {
+  const dir = temp(t);
+  const file = join(dir,'recipe.json');
+  writeFileSync(join(dir,'graph.json'), JSON.stringify({
+    nodes:[{id:'node',data:{nodeType:'voronoi',params:{}}},{id:'out',data:{nodeType:'output',params:{}}}],
+    edges:[{source:'node',target:'out',targetHandle:'albedo'}],
+  }));
+  const item = { id:'Slate', kind:'texture', source:{graphFile:'graph.json'}, outputs:['texture_pack'],
+    texture:{normalFormat:'directx',namePattern:'T_{name}_{map}'} };
+  const resolve = () => {
+    writeFileSync(file, JSON.stringify({schemaVersion:1,items:[item]}));
+    return readRecipe(file);
+  };
+  for (const graphNormal of ['auto','opengl','directx']) {
+    item.texture.graphNormal = graphNormal;
+    const [job] = resolve();
+    assert.equal(job.spec.texture.graphNormal,graphNormal);
+    assert.equal(job.id,'Slate.default');
+    assert.equal(job.textureName,'Slate');
+  }
+  for (const bad of ['graph','dx',false,null]) {
+    item.texture.graphNormal = bad;
+    assert.throws(resolve, e => e.code === 'INVALID_INPUT' && e.details.field === '$.items[0].texture.graphNormal');
+  }
+  item.texture.graphNormal='directx';
+  item.texture.normalFormat='auto';
+  assert.throws(resolve, {code:'INVALID_INPUT'});
+  item.texture.normalFormat='graph';
+  item.variants=[{id:'wet',nodeParams:{node:{seed:2}}},{id:'default',nodeParams:{node:{seed:1}}}];
+  assert.deepEqual(resolve().map(job=>job.textureName),['Slate.wet','Slate.default']);
+});

@@ -354,6 +354,12 @@ async function pingAllEditors() {
   return { godot, blender, unity, unreal };
 }
 
+function graphNormalOption(value: unknown) {
+  if (value === undefined) return undefined;
+  if (value === 'auto' || value === 'opengl' || value === 'directx') return value;
+  throw new Error('graphNormal must be auto, opengl or directx.');
+}
+
 async function dispatchAgentCall(method: string, params: any = {}): Promise<any> {
   await ready;
 
@@ -965,7 +971,8 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
       if (format === 'texture_pack' || format === 'godot_material') {
         const size = Math.max(16, Math.min(4096, Math.round(Number(params?.textureSize) || 1024)));
         // A file name pattern, ORM packing or a normal convention goes through the texture set export
-        const packing = params?.height16 === true || params?.namePattern !== undefined || params?.orm === true || params?.normalFormat !== undefined;
+        const packing = params?.height16 === true || params?.namePattern !== undefined || params?.orm === true ||
+          params?.normalFormat !== undefined || params?.graphNormal !== undefined;
         if (format === 'texture_pack' && packing) {
           const open = !params?.textureId && studioTextureSource();
           const id = params?.textureId
@@ -980,6 +987,7 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
             orm: params.orm === true,
             height16: params.height16 === true,
             normal,
+            graphNormal: graphNormalOption(params.graphNormal),
             names: params.namePattern !== undefined ? 'pattern' : 'jforge',
             ...(params.namePattern !== undefined ? { pattern: String(params.namePattern) } : {}),
           });
@@ -989,7 +997,7 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
             byteLength: pack.bytes.byteLength,
             base64: bytesToBase64(pack.bytes),
             files: pack.files,
-            meta: { ...(id ? { textureId: id } : { assetId: ed.id, assetName: P.name }), channels: pack.channels, size: pack.size },
+            meta: { ...(id ? { textureId: id } : { assetId: ed.id, assetName: P.name }), channels: pack.channels, size: pack.size, normal: pack.normal },
           };
         }
         if (format === 'texture_pack' && !params?.textureId && P.mode === 'nodes' && P.geoGraph) {
@@ -1053,10 +1061,7 @@ async function dispatchAgentCall(method: string, params: any = {}): Promise<any>
       if (wantsTextures) {
         if (target !== 'unreal') throw new Error('Sending textures works with target "unreal" only. For other editors use jforge_export.');
         const textureId = params.textureId ? String(params.textureId) : null;
-        const graphNormal = params.graphNormal;
-        if (graphNormal !== undefined && !['auto', 'opengl', 'directx'].includes(graphNormal)) {
-          throw new Error('graphNormal must be auto, opengl or directx.');
-        }
+        const graphNormal = graphNormalOption(params.graphNormal);
         textureSource(textureId); // fail early when there is nothing to send
         if (params.tileSize !== undefined || graphNormal !== undefined) {
           setTextureExportProps(textureId, {

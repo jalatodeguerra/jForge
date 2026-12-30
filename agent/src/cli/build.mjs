@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { verify, checkMaps, checkPng, meshCounts, checkLods } from './artifacts.mjs';
-import { buildTexture } from './texture.mjs';
+import { verify, checkPng, meshCounts, checkLods } from './artifacts.mjs';
+import { buildTexture, exportMaps } from './texture.mjs';
 import { filenames } from './recipe.mjs';
 
 // All calls below operate on the same active asset. Never overlap two builds.
@@ -12,9 +12,9 @@ export async function buildItem(client, job, dir, entry) {
   const call = (name, args) => client.callTool('jforge_' + name, args);
   const local = name => path.join(dir, name);
   const save = (name, data) => fs.writeFileSync(local(name), JSON.stringify(data, null, 2) + '\n');
-  if (spec.kind === 'texture') return buildTexture(job, call, local, save, metrics);
+  if (spec.kind === 'texture') return buildTexture(job, call, local, save, entry);
   const material = spec.kind === 'material';
-  const base = { name: job.id, save: false };
+  const base = { name: job.textureName ?? job.id, save: false };
   if (spec.kind === 'asset') {
     const { kitFile, params, ...options } = source;
     let kit = '';
@@ -90,13 +90,7 @@ export async function buildItem(client, job, dir, entry) {
   if (material) {
     for (const channel of checks.requiredChannels || []) verify(metrics.channels.includes(channel),
       'Missing material source channel ' + channel, { actual: metrics.channels, expected: channel });
-    if (outputs.includes('texture_pack')) {
-      const { size = 1024, normalFormat = 'graph', orm = false, height16 = false } = spec.texture || {};
-      const outPath = local(filenames.texture_pack);
-      const exported = await call('export', { format: 'texture_pack', outPath, textureSize: size, normalFormat, orm, height16, namePattern: spec.texture?.namePattern });
-      verify(!exported.meta?.textureId, 'Exporter fell back to a different saved texture');
-      metrics.maps = checkMaps(outPath, exported.meta, { size, orm, height16, names: exported.files }, metrics.channels);
-    }
+    if (outputs.includes('texture_pack')) await exportMaps(spec, call, local, entry);
     return;
   }
   for (const format of ['glb', 'lod_bundle']) {

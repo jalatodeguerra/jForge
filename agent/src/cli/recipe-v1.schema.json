@@ -80,6 +80,7 @@
           "type": "object", "additionalProperties": false,
           "properties": {
             "size": { "type": "integer", "minimum": 16, "maximum": 4096 },
+            "graphNormal": { "enum": ["auto", "opengl", "directx"] },
             "normalFormat": { "enum": ["graph", "opengl", "directx"] },
             "orm": { "type": "boolean" },
             "height16": { "type": "boolean" },
