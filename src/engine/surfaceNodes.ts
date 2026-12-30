@@ -26,6 +26,7 @@ const seed = (p: Record<string, number | string>) => ({
 });
 
 const MAX_STONES = 128;
+const ROW_STRIDE = MAX_STONES + 1; // Last texel stores the wrapped row origin.
 
 /** Cumulative UV joints, bottom course first. A bounded draw leaves a
  * feasible remainder for all later stones, including the last one. */
@@ -36,7 +37,12 @@ export function masonryJoints(p: Record<string, number | string>) {
   const max = Math.min(1, Math.max(0, num(p, 'maxWidth', 0)) || 1);
   const explicit = String(p.rowWidths || '').trim();
   if (!explicit && !min && !p.maxWidth) return null;
-  const lists = explicit ? explicit.split(/[;\n]/).map(row => row.trim().split(/[ ,]+/).map(Number)) : [];
+  const lists = explicit ? explicit.split(/[;\n]/).map(row => {
+    const colon = row.indexOf(':');
+    const prefix = colon < 0 ? '' : row.slice(0, colon).trim();
+    const start = prefix && Number.isFinite(Number(prefix)) ? Number(prefix) : undefined;
+    return { start, values: row.slice(colon + 1).trim().split(/[ ,]+/).map(Number) };
+  }) : [];
   const first = Math.max(1, Math.ceil(1 / max - 1e-8));
   const last = Math.min(MAX_STONES, Math.floor(1 / min + 1e-8));
   // Prefer a feasible count with slack. Five 0.2-wide stones would use
@@ -46,9 +52,13 @@ export function masonryJoints(p: Record<string, number | string>) {
   else if (first < last && count * max <= 1 + 1e-8) count++;
   let state = seed(p).i >>> 0;
   const random = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
+  // Separate stream so shifting a course never changes its stone widths.
+  let phase = (seed(p).i ^ 0x9e3779b9) >>> 0;
+  const offset = Math.min(1, Math.max(0, num(p, 'offset', 1)));
   const table: number[] = [];
   for (let row = 0; row < rows; row++) {
-    const list = lists.length ? lists[row % lists.length] : undefined;
+    const entry = lists.length ? lists[row % lists.length] : undefined;
+    const list = entry?.values;
     const widths = list && list.length <= MAX_STONES && list.every(w => Number.isFinite(w) && w > 0) ? list : null;
     const total = widths?.reduce((a,b) => a+b, 0) || 1;
     const n = widths?.length ?? count;
@@ -60,7 +70,10 @@ export function masonryJoints(p: Record<string, number | string>) {
       x += widths ? widths[i] / total : first > last ? 1/n : lo + random() * (hi-lo);
       table.push(remaining ? x : 1);
     }
-    while (table.length < (row+1) * MAX_STONES) table.push(1);
+    while (table.length < row * ROW_STRIDE + MAX_STONES) table.push(1);
+    phase = (Math.imul(phase, 1664525) + 1013904223) >>> 0;
+    const start = entry?.start ?? (phase / 4294967296) * offset / n;
+    table.push(start - Math.floor(start));
   }
   return table;
 }
@@ -83,7 +96,7 @@ const masonry: ExtraNodeSpec = {
       range('rows', 'Rows', 8, 1, 32, 1),
       range('minWidth', 'Minimum width (UV)', 0, 0, 1, 0.001),
       range('maxWidth', 'Maximum width (UV)', 0, 0, 1, 0.001),
-      { key: 'rowWidths', label: 'Row widths (a,b,c; d,e)', type: 'string', default: '', inspectorOnly: true },
+      { key: 'rowWidths', label: 'Row widths (start: a,b,c; d,e)', type: 'string', default: '', inspectorOnly: true },
       range('radius', 'Corner radius', 0, 0, 1, 0.005),
       range('radiusVar', 'Radius variation', 0),
       range('overlap', 'Row overlap', 0, 0, 0.8, 0.01),
@@ -150,11 +163,16 @@ void main() {
     float row = mod(base,u_count.y), pair = floor(row*0.5)*2.;
     float x = floor(g.x);
     vec2 lo, hi;
+    float localX = g.x;
     if(u_exact==1) {
+      // Work in the same wrapped row space for the lookup and all distance,
+      // normal and local coordinate outputs, including overhanging layers.
+      float u = fract(v_uv.x - texelFetch(u_layout,ivec2(${MAX_STONES},int(row)),0).r);
+      localX = u * u_count.x;
       int a=0, b=${MAX_STONES - 1};
       for(int k=0;k<7;k++) {
         int mid=(a+b)/2;
-        if(v_uv.x < texelFetch(u_layout,ivec2(mid,int(row)),0).r) b=mid;
+        if(u < texelFetch(u_layout,ivec2(mid,int(row)),0).r) b=mid;
         else a=mid+1;
       }
       x=float(a);
@@ -171,7 +189,7 @@ void main() {
       x=mod(x,u_count.x);
     }
     vec2 key = vec2(x,row);
-    p = (g-(lo+hi)*0.5)*units;
+    p = (vec2(localX,g.y)-(lo+hi)*0.5)*units;
     halfSize = (hi-lo)*units*0.5;
     vec2 edge = halfSize-abs(p);
     rnd = hash22t(key,u_seed+73);
@@ -222,7 +240,7 @@ void main() {
   uniforms: (p) => {
     const joints = masonryJoints(p);
     return {
-      u_layout: { table: joints ?? [1], width: joints ? MAX_STONES : 1 },
+      u_layout: { table: joints ?? [1], width: joints ? ROW_STRIDE : 1 },
       u_exact: { i: joints ? 1 : 0 },
       u_radius: +p.radius,
       u_radiusVar: +p.radiusVar,
