@@ -101,7 +101,14 @@ test('coaxial sets slide with their hubs and leave unrelated beams in place', ()
   assert(!('beam' in moved));
   assert.deepEqual(moved['hub-3'].translation,[-3,1,1.2]);
   assert.deepEqual(moved.hub3.translation,[3,1,1.2]);
-  assert.equal(linked.find(c => c.name === 'axis.spin').nodes.length,8);
+  const spin = linked.find(c => c.name === 'axis.spin');
+  assert.equal(spin.nodes.length,8);
+  const turned = spin.update(moved,90);
+  for (const x of [-3,3]) {
+    const [a,b] = [0,2].map(i => turned['p'+x+i].translation);
+    close((a[1]+b[1])/2,1);
+    close((a[2]+b[2])/2,1.2);
+  }
 });
 
 test('automatic links stop at nested transforms, reject non-round bodies and avoid shearing a tilted cap', () => {

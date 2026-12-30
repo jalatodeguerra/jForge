@@ -110,7 +110,9 @@ export function linkedControls(root, nodes, inputs, params, base) {
         (near(p.translation[1], pivot[1]) && near(p.translation[cross], pivot[cross])));
       link('axis.slide', linked, radius * 0.25, v => ({ translation: axisVector(cross, v) }));
     }
-    link('axis.spin', [...members], 3, v => ({ rotation: axisVector(axis, v) }), pivot);
+    // The centroid of opposing pairs follows the shaft if a slide won.
+    // Recompute it from the current state instead of using the original hub.
+    link('axis.spin', [...members], 3, v => ({ rotation: axisVector(axis, v) }), separated ? undefined : pivot);
     if (!separated) link('axis.size', [...members], 0.045, v => ({ scale: unit.map(() => 1+v) }), pivot);
   }
 
