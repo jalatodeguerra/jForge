@@ -147,8 +147,8 @@ export async function runBatch(client, dist, jobs, flags, preflight) {
     const previous = fs.existsSync(manifest) ? readManifest(manifest) : [];
     const old = new Map(previous.map(e => [e.id, e]));
     let skipped = 0;
-    const requested = jobs.map(({ id, spec, dependencies }) => {
-      const fingerprint = hash(canonical({ version: 1, id, spec, dependencies, engine }));
+    const requested = jobs.map(({ id, spec, dependencies, textureName }) => {
+      const fingerprint = hash(canonical({ version: 1, id, spec, dependencies, engine, textureName }));
       const entry = { id, item: spec.id, recipe: spec, dependencies, engine, fingerprint, status: 'pending', metrics: {}, warnings: [] };
       if (flags.resume && reusable(root, old.get(id), entry)) {
         skipped++;

@@ -32,7 +32,7 @@ Existing commands:
   biome --key <key> [--open] [--scene-graph]
   preview [--angle 3/4|front|side|top|back] [--view-mode shaded|wireframe|overdraw|uv] [--lod <n>] [--size <px>] [--bg <hex>] [--out <path>]
   export --format glb|lod_bundle|godot_zip|skinned_glb|sprites|texture_pack|godot_material --out <path> [--group] [--collision none|trunk|limbs] [--texture-id <id>] [--texture-size <px>]
-           texture_pack also: [--name-pattern T_{name}_{map}] [--orm] [--height16] [--normal-format graph|opengl|directx]
+           texture_pack also: [--name-pattern T_{name}_{map}] [--orm] [--height16] [--graph-normal auto|opengl|directx] [--normal-format graph|opengl|directx]
   send --target godot|blender|unity|unreal [--group] [--port <p>] [--token <t>]
     Unreal: [--variants 1..6] [--collision auto|none|disabled|trunk|capsule|box|convex] [--foliage] [--nanite]
             [--wind true|false] [--shadows auto|on|off] [--screen 0.25,0.08] [--scatter]
@@ -154,6 +154,7 @@ async function legacy({ command, flags, positional, agentMode, dataDir }) {
             namePattern: flags['name-pattern'],
             height16: flags.height16 ? true : undefined,
             orm: flags.orm ? true : undefined,
+            graphNormal: flags['graph-normal'],
             normalFormat: flags['normal-format'],
           })
         );

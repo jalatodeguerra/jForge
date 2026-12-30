@@ -150,6 +150,9 @@ export function resolveRecipe(doc, file, only) {
         ...source, inputs: { ...source.inputs, ...variant.inputs }, nodeParams: mergeNodes(source.nodeParams, variant.nodeParams),
       };
       const job = { id, field, spec: { ...spec, source: resolved, bindings }, files, dependencies };
+      // The synthetic default is a manifest key, not part of the asset name.
+      // A variant explicitly named "default" still needs its suffix.
+      if (item.kind === 'texture' || item.kind === 'material') job.textureName = variants ? id : item.id;
       if (item.kind === 'geometry' && files.graph) {
         const model = expandModel(files.graph.graph, resolved.nodeParams);
         if (model) {
