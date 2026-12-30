@@ -137,6 +137,19 @@ The report includes each trial's transform, score, aspect ratio and triangle cou
 
 The score is the percentage intersection over union of the two centered silhouettes. The CLI keeps the largest four-connected area differing from the corner by more than 13 in any RGB channel, or with alpha above 13 for a transparent corner. It uniformly scales the longer side to 512 pixels. Shadows, disconnected parts, low contrast and camera differences can affect the result. Inspect the other views to check proportions, topology and details hidden from this camera.
 
+### Automatic shape optimization
+
+```sh
+node agent/bin/jforge-cli.mjs refine agent/test/recipes/modeling.json --auto --budget 36 --references targets --edge-weight 0.25 --out build/optimized.json --json
+node agent/bin/jforge-cli.mjs batch build/optimized.json --out build/optimized --json
+```
+
+This mode needs a starting geometry graph and reference images. It discovers controls upstream of the geometry output and generates the trials itself. Omit `--node`, `--components` and `--candidates`. It can fit a final transform regardless of its name, bend the radius profile of a `cli_profile`, and vary the thickness of up to four groups of matching `cli_bevel_box` sizes. It leaves connected transform controls and unrelated nodes alone.
+
+The CLI estimates a horizontal correction from the reference aspect ratios, excluding top views. It then searches yaw, width, depth and local shape controls in progressively smaller steps. Only a strictly better measured score advances the search. Trial limits include the original shape and apply per item (1–256, default 32). Each trial renders every requested view. A perfect score or six completed sweeps can end the search early. The JSON report includes the trials, selected index, stages and winning overrides.
+
+This is a local fit with fixed topology. It cannot infer missing pieces or test physical contact. Use multiple views to constrain depth and inspect the resulting model before export.
+
 ### Fit individual parts
 
 Use `refine --components parts.json` to fit selected parts while keeping the rest of the graph fixed. The [example component file](test/recipes/components.json) adjusts one ring on the [flask](test/recipes/profile.json). A file is keyed by item ID. Each item lists stages in the order to try. For example, the following search moves the axle and both wheels together, then adjusts a single plank.

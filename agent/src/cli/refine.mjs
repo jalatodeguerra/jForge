@@ -8,6 +8,7 @@ import { rebase } from './patch.mjs';
 import { offlineCheck } from './catalog.mjs';
 import { expandModel } from './modeling.mjs';
 import { prepareComponents, moveParts } from './components.mjs';
+import { discoverShape, optimizeShape } from './autoFit.mjs';
 import { scoringOptions, references, loadTargets, evaluate } from './scoring.mjs';
 
 function pose(value, field) {
@@ -20,6 +21,11 @@ function pose(value, field) {
 
 export function prepareRefine(file, flags) {
   const { views, weight } = scoringOptions(flags);
+  const budget = Number(flags.budget ?? 32);
+  if (flags.budget !== undefined && (!flags.auto || !Number.isInteger(budget) || budget < 1 || budget > 256))
+    invalid('--budget', 'Use --auto with a trial budget of 1 to 256 including the starting shape');
+  if (flags.auto && (flags.node || flags.components || flags.candidates))
+    invalid('--auto', 'Automatic fitting discovers its own controls. Omit --node, --components and --candidates.');
   if (flags.components && (flags.node || flags.candidates))
     invalid('--components', 'Choose component groups or a single-node pose search');
   const out = path.resolve(flags.out);
@@ -38,6 +44,7 @@ export function prepareRefine(file, flags) {
     if (spec.kind !== 'geometry' || !files.graph || item.variants)
       invalid(job.field, 'Refine one graphFile per geometry item without variants. Use --only for a mixed recipe.');
     const refs = references(flags.references, spec.id, views);
+    if (flags.auto) return { job, item, refs, auto: discoverShape(job, item.source.nodeParams), budget };
     if (flags.components) {
       const parts = prepareComponents(Object.hasOwn(hints, spec.id) ? hints[spec.id] : undefined, job, item.source.nodeParams);
       return { job, item, refs, parts };
@@ -62,7 +69,7 @@ export function prepareRefine(file, flags) {
         const { item } = plan;
         const entry = await refineItem(client, node, plan, weight);
         if (entry.selected) {
-          const patch = plan.parts ? entry.nodeParams : { [node]: entry.trials[entry.selected].params };
+          const patch = (plan.auto || plan.parts) ? entry.nodeParams : { [node]: entry.trials[entry.selected].params };
           item.source.nodeParams = mergeNodes(item.source.nodeParams, patch);
         }
         results.push(entry);
@@ -72,13 +79,13 @@ export function prepareRefine(file, flags) {
       offlineCheck(resolveRecipe(doc, out, flags.only));
       fs.mkdirSync(path.dirname(out), { recursive: true });
       fs.writeFileSync(out, JSON.stringify(doc, null, 2) + '\n', { flag: 'wx' });
-      return { out, node: flags.components ? undefined : node, views, angle: views.length === 1 ? views[0] : undefined,
+      return { out, node: flags.auto || flags.components ? undefined : node, budget: flags.auto ? budget : undefined, views, angle: views.length === 1 ? views[0] : undefined,
         edgeWeight: weight, metric: weight ? 'weighted silhouette IoU and edge F1 (%)' : 'silhouette IoU (%)', results };
     },
   };
 }
 
-async function refineItem(client, node, { job, item, base, candidates, parts, refs }, weight) {
+async function refineItem(client, node, { job, item, base, candidates, parts, refs, auto, budget }, weight) {
   const { id, source, preview, checks = {} } = job.spec;
   const targets = loadTargets(refs);
   const size = preview?.size ?? 512;
@@ -91,7 +98,7 @@ async function refineItem(client, node, { job, item, base, candidates, parts, re
     seen.add(key);
     // Profiles require rebuilding the native field curves. Transform-only trials
     // can reuse the loaded graph and change just their node controls.
-    const expanded = parts?.profiles && expandModel(job.files.graph.original, mergeNodes(item.source.nodeParams, patch));
+    const expanded = (parts?.profiles || (auto && job.files.graph.original)) && expandModel(job.files.graph.original, mergeNodes(item.source.nodeParams, patch));
     const { geoEval, kitNotice } = await client.callTool('jforge_set_geo_graph', {
       name: job.id, save: false, inputs: source.inputs,
       graph: expanded ? expanded.graph : trials.length ? undefined : job.files.graph.graph,
@@ -112,6 +119,10 @@ async function refineItem(client, node, { job, item, base, candidates, parts, re
       return true;
     }
     return false;
+  }
+  if (auto) {
+    const result = await optimizeShape(auto, targets, budget, trials, trial);
+    return { id, size, selected, trials, ...result };
   }
   if (parts) {
     let current = parts.base;

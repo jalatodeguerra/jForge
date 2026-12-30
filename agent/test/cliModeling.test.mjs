@@ -248,3 +248,85 @@ test('all requested views contribute to a decision even if the front view alone 
   assert.equal(row.selected, 0);
   assert.equal(read(flags.out).items[0].source.nodeParams, undefined);
 });
+
+test('auto discovers shape controls, respects the trial budget and replays the winning state', async t => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'jforge-auto-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const flags = { references: dir, out: join(dir, 'best.json'), auto: true, budget: '9', views: 'front,side' };
+  const doc = read(fixture);
+  const input = join(dir, 'input.json');
+  const g = model();
+  g.nodes[2].id = 'last';
+  g.edges[1].target = g.edges[2].source = 'last';
+  doc.items[0].source.nodeParams = { last: { translation: [0,1,0] }, vessel: { sides: 8 } };
+  fs.writeFileSync(input, JSON.stringify(doc));
+  fs.writeFileSync(join(dir,'profile.json'), JSON.stringify(g));
+  for (const view of ['front','side']) fs.writeFileSync(join(dir,'flask-'+view+'.png'), png(1,1,12,12));
+  for (const extra of [{ components: 'parts' }, { node: 'last' }, { budget:'0' }, { budget:'1.5' }, { budget:'257' }, { auto:false }])
+    assert.throws(() => prepareRefine(input, { ...flags, ...extra }), { code: 'INVALID_INPUT' });
+  const calls = [];
+  let renders = 0;
+  const report = await prepareRefine(input, flags).run({ async callTool(name, args) {
+    if (name === 'jforge_set_geo_graph') {
+      calls.push(args);
+      return { geoEval: { ok: true, kind: 'asset' } };
+    }
+    if (name === 'jforge_render_preview') {
+      renders++;
+      const width = calls.length === 8 ? 12 : 10;
+      return { stats: { tris: 64 }, base64: png(1,1,width,12).toString('base64') };
+    }
+  } });
+  const [result] = report.results;
+  assert.equal(result.trials.length, 8); // Perfect fit stops early
+  assert.equal(renders, 16);
+  assert.equal(result.selected, 7);
+  assert.deepEqual(calls[2].nodeParams.last.scale, [1.1,1,1.1]);
+  assert.deepEqual(calls[3].nodeParams.last.scale, [1,1,1]);
+  const [winner] = resolveRecipe(read(flags.out), flags.out);
+  assert.deepEqual(winner.spec.source.nodeParams.last.translation, [0,1,0]);
+  assert.deepEqual(winner.spec.source.nodeParams.last.rotation, calls.at(-1).nodeParams.last.rotation);
+  assert.deepEqual(read(input), doc);
+});
+
+test('auto fits a profile without a named pose and preserves ties', async t => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'jforge-profile-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const g = model(), input = join(dir,'input.json');
+  g.nodes.splice(2,1);
+  g.edges.splice(2,1);
+  g.edges[1].target = 'out';
+  fs.writeFileSync(join(dir,'profile.json'), JSON.stringify(g));
+  fs.writeFileSync(input, JSON.stringify(read(fixture)));
+  fs.writeFileSync(join(dir,'flask.png'), png(1,1,12,12));
+  for (const tie of [true,false]) {
+    const flags = { references: dir, auto: true, budget:'3', out: join(dir, String(tie)+'.json') };
+    const seen = [];
+    const { results: [r] } = await prepareRefine(input, flags).run({ async callTool(name, args) {
+      if (name === 'jforge_set_geo_graph') {
+        seen.push(args.graph);
+        return { geoEval: { ok:true, kind:'asset' } };
+      }
+      if (name === 'jforge_render_preview')
+        return { stats: { tris: 96 }, base64: png(1,1,!tie && seen.length===2 ? 11 : 9,12).toString('base64') };
+    } });
+    assert.equal(r.trials.length, 3);
+    assert.equal(r.selected, tie ? 0 : 1);
+    const [replay] = resolveRecipe(read(flags.out), flags.out);
+    assert.deepEqual(replay.files.graph.graph, seen[r.selected]);
+    assert.equal(!!read(flags.out).items[0].source.nodeParams, !tie);
+  }
+});
+
+test('auto discovery ignores disconnected shapes and leaves wired transform inputs alone', async () => {
+  const { discoverShape } = await import('../src/cli/autoFit.mjs');
+  const [job] = resolveRecipe(read(fixture), fixture);
+  const g = job.files.graph.original;
+  g.nodes.push({ ...g.nodes[0], id:'orphan' });
+  g.edges.push({ source:'driver', target:'pose', targetHandle:'scale' });
+  const control = discoverShape(job);
+  assert.deepEqual(Object.keys(control.base).sort(), ['pose','vessel']);
+  assert.deepEqual(control.base.pose, { rotation:[0,0,0] });
+  g.edges.push({ source:'driver', target:'pose', targetHandle:'rotation' });
+  assert.equal(discoverShape(job).pose, undefined);
+});

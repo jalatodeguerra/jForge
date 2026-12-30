@@ -17,7 +17,7 @@ const options = {
   render: ['out', 'only', 'before', 'references'],
   compare: ['only'],
   score: ['only', 'before', 'references', 'views', 'maps', 'edge-weight'],
-  refine: ['only', 'out', 'node', 'references', 'candidates', 'components', 'views', 'edge-weight'],
+  refine: ['auto', 'budget', 'only', 'out', 'node', 'references', 'candidates', 'components', 'views', 'edge-weight'],
   patch: ['only', 'out', 'inputs', 'params', 'node-params', 'texture', 'preview'],
 };
 export const commands = Object.keys(options);
@@ -30,7 +30,7 @@ function checkOptions({ command, positional, flags, agentMode, dataDir }) {
   for (const [key, value] of Object.entries(flags)) {
     if (key === 'backend' && value === 'headless') continue;
     if (!options[command].includes(key)) invalid('--' + key, 'Unknown option for ' + command, { expected: options[command] });
-    if (['offline', 'failed', 'fail-fast', 'resume'].includes(key) ? value !== true : typeof value !== 'string' || !value)
+    if (['auto', 'offline', 'failed', 'fail-fast', 'resume'].includes(key) ? value !== true : typeof value !== 'string' || !value)
       invalid('--' + key, 'Invalid or missing option value');
   }
   if (options[command].includes('out') && !flags.out) invalid('--out', 'Provide an output path');
