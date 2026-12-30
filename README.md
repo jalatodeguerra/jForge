@@ -20,7 +20,7 @@ The desktop builds are unsigned. Windows SmartScreen and macOS Gatekeeper may sh
 
 The following changes are available in the [web app](https://jalatodeguerra.github.io/jForge/) and when [building from source](#run). The desktop downloads above contain v0.2.0.
 
-- **Unreal link v3** shares wind materials across LODs and supports brush-ready Foliage Types, Nanite and shadow settings. Choose **No simple or complex collision** to keep grass cards out of both trace modes. Send up to six seeds or place a scatter scene in the open level. [Update the receiver](plugins/README.md) before sending meshes.
+- **Unreal link v3** shares wind materials across LODs and supports brush-ready Foliage Types, Nanite and shadow settings. Choose **Trunk only (single capsule)** to walk under branches or **No simple or complex collision** to keep grass cards out of both trace modes. Send up to six seeds or place a scatter scene in the open level. [Update the receiver](plugins/README.md) before sending meshes.
 - **Climbing plants** follow a wall, an imported support GLB or a curve. Kit trees can use modelled trunks, repeated segments and conifer leaders.
 - **Painted foliage** starts with a cell from a sprite sheet. Simplify colours, smooth cutout edges and grow a dome of outward-facing image cards.
 - **Kits** can mix an opaque atlas with masked, emissive or two-sided pieces. They keep their asset links and matching piece roles when you reload an edited GLB under the same name. Palm trunks face outwards, fronds keep their relative lengths and whole ferns stay upright.

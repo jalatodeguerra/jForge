@@ -29,6 +29,7 @@ interface Grown {
   rad: number[];
   level: number;
   length: number;
+  root?: boolean;
 }
 
 function at(b: Grown, t: number) {
@@ -40,6 +41,28 @@ function at(b: Grown, t: number) {
 }
 
 const r3 = (v: THREE.Vector3): [number, number, number] => [v.x, v.y, v.z].map((x) => Math.round(x * 1000) / 1000) as any;
+
+/** A single upright blocker at the foot of the thickest stem. Never widen
+ * it for a bend, a fork, the root flare or the spread of the canopy. */
+export function trunkCapsule(branches: Grown[]): Capsule | undefined {
+  let best: Capsule | undefined;
+  for (const stem of branches) {
+    if (stem.level !== 0 || stem.root || !stem.pts || stem.pts.length < 2 || stem.rad?.length !== stem.pts.length) continue;
+    const base = stem.pts[0];
+    let height = 0;
+    for (const p of stem.pts) height = Math.max(height, p.y - base.y);
+    // The generator's root flare ends one quarter of the way up the trunk.
+    // On coarse stems skip the first segment so it cannot blend in the flare.
+    const t = stem.pts.length === 2 ? 0.25 : Math.max(0.25, 1 / (stem.pts.length - 1));
+    // Match the receiver's centre proxy height and leave room for both rounded ends.
+    const top = 0.72 * height;
+    const r = Math.round(Math.min(at(stem, t).r, top * 0.45) * 1000) / 1000;
+    if (!(r > 0 && top > 2 * r) || (best && r <= best.r)) continue;
+    // Endpoints are the hemisphere centres. Keep the lower cap on the ground.
+    best = { a: r3(base.clone().setY(base.y + r)), b: r3(base.clone().setY(base.y + top - r)), r };
+  }
+  return best;
+}
 
 /** Capsules along the trunk(s), plus up to 8 main limbs for 'limbs'. */
 export function treeCapsules(branches: Grown[], mode: CollisionMode): Capsule[] {

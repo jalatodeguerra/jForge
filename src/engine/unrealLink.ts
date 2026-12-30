@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import type { ForgeParams } from './types';
 import type { GeoSet } from './geo/types';
-import type { Capsule } from './colliders';
+import { treeCapsules, trunkCapsule, type Capsule } from './colliders';
 
 export type UnrealOptions = {
   wind: boolean;
-  collision: 'auto' | 'none' | 'disabled' | 'capsule' | 'box' | 'convex';
+  collision: 'auto' | 'none' | 'disabled' | 'trunk' | 'capsule' | 'box' | 'convex';
   foliage: boolean;
   nanite: boolean;
   shadows: 'auto' | 'on' | 'off';
@@ -23,7 +23,9 @@ export type UnrealSetup = {
   nanite: boolean;
   shadows: boolean;
   foliage: boolean;
-  collision: Exclude<UnrealOptions['collision'],'auto'>;
+  collision: Exclude<UnrealOptions['collision'],'auto' | 'trunk'>;
+  /** Older v3 receivers still import the single shape as an ordinary capsule. */
+  trunkOnly?: boolean;
   capsules?: Capsule[];
   scene?: string;
   transforms?: number[][];
@@ -32,7 +34,7 @@ export type UnrealSetup = {
 export function unrealOptions(over?: Partial<UnrealOptions>): UnrealOptions {
   const o = { ...unrealDefaults, ...over };
   if (!Number.isInteger(o.variants) || o.variants < 1 || o.variants > 6) throw new Error('Choose 1 to 6 seed variants.');
-  if (!['auto','none','disabled','capsule','box','convex'].includes(o.collision) || !['auto','on','off'].includes(o.shadows))
+  if (!['auto','none','disabled','trunk','capsule','box','convex'].includes(o.collision) || !['auto','on','off'].includes(o.shadows))
     throw new Error('Unknown Unreal collision or shadow option.');
   if (!Array.isArray(o.screen) || o.screen.some((n,i) => !(Number.isFinite(n) && n > 0 && n < (i ? o.screen[i-1] : 1))))
     throw new Error('LOD screen sizes must decrease from 1 to 0.');
@@ -51,11 +53,24 @@ export function unrealKind(p: ForgeParams): UnrealKind {
 
 export function unrealSetup(o: UnrealOptions, kind: UnrealKind, seed: number): UnrealSetup {
   const plant = kind === 'tree' || kind === 'grass' || kind === 'bush';
+  const auto = kind === 'tree' ? 'capsule' : kind === 'rock' ? 'convex' : 'none';
   return {
     kind, seed, wind: plant && o.wind, nanite: o.nanite, foliage: o.foliage,
-    collision: o.collision !== 'auto' ? o.collision : kind === 'tree' ? 'capsule' : kind === 'rock' ? 'convex' : 'none',
+    collision: o.collision === 'auto' || o.collision === 'trunk' ? auto : o.collision,
+    ...(o.collision === 'trunk' && kind === 'tree' && { trunkOnly: true }),
     shadows: o.shadows === 'auto' ? kind !== 'grass' : o.shadows === 'on',
   };
+}
+
+/** Use the same LOD0 skeleton for individual sends and instanced scene prototypes. */
+export function fitUnrealCollision(setup: UnrealSetup, branches?: GeoSet['skeleton']) {
+  if (!branches?.length || (setup.collision !== 'capsule' && setup.collision !== 'box')) return;
+  if (setup.trunkOnly) {
+    const cap = trunkCapsule(branches);
+    if (cap) setup.capsules = [cap];
+  } else if (branches[0].rad) {
+    setup.capsules = treeCapsules(branches, 'trunk');
+  }
 }
 
 /** Column-major glTF transform to Unreal centimetres, Z up, left handed. */

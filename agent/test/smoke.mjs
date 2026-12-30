@@ -976,8 +976,56 @@ async function startUnrealHarness(savedDir) {
   };
 }
 
+async function testTrunkCollision(client, link, made) {
+  const tree = await client.callTool('jforge_create_asset', {
+    mode: 'tree', preset: 'Pine', name: 'Forest Pine', seed: 123,
+    params: { lodCount: 2, tTrunkRad: 0.334, tFlare: 1.6, tTaper: 1, tSegs: 12, unreal: { foliage: true } },
+  });
+  const send = async (unreal) => {
+    const [name] = (await client.callTool('jforge_send_to_editor', { ...link, unreal })).imported;
+    const { assets } = await made();
+    const base = '/Game/jForge/' + name + '/';
+    return { mesh: assets[base + 'SM_' + name], foliage: assets[base + 'FT_' + name] };
+  };
+  const original = await send();
+  assert.equal(original.mesh.collision.sphyl_elems.length, 6);
+
+  // Select the preset in the same control that schedules the asset autosave.
+  const page = js => client._getHeadless().cdp.evaluate(js);
+  await page('document.querySelector("#menuExport [data-k=bridges]").click()');
+  await page(`(() => {
+    const select = document.querySelector('[data-bridge=unreal] option[value=trunk]').parentElement;
+    select.value = 'trunk';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  for (let i = 0; ; i++) {
+    const state = await client.callTool('jforge_get_state');
+    if (state.asset.saveState === 'saved' && state.params.unreal.collision === 'trunk') break;
+    if (i >= 50) assert.fail('timeout waiting for the trunk preset autosave');
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  const { mesh, foliage } = await send();
+  assert.equal(mesh.trace, 'CollisionTraceFlag.CTF_USE_SIMPLE_AS_COMPLEX');
+  assert.equal(foliage.body.collision_profile_name, 'BlockAll');
+  assert.equal(foliage.body.collision_enabled, 'CollisionEnabled.QUERY_AND_PHYSICS');
+  assert.equal(mesh.collision.sphyl_elems.length, 1);
+  const cap = mesh.collision.sphyl_elems[0];
+  assert.ok(Math.abs(cap.radius - 33.4) < 0.01, 'radius in cm excludes the root flare');
+  assert.ok(Math.abs(cap.center[2] - cap.length / 2 - cap.radius) < 0.01, 'rounded base touches ground');
+  assert.ok(cap.length > 180 && cap.rotation[0] === 0 && cap.rotation[1] === 0);
+  // A 34 cm radius player sweeping past this upright capsule at ground level.
+  const blocked = offset => Math.hypot(offset - cap.center[0], cap.center[1]) < cap.radius + 34;
+  assert.ok(blocked(0) && blocked(65) && !blocked(75), 'blocks at the trunk and clears under the boughs');
+
+  await client.close();
+  await client.callTool('jforge_load_asset', { id: tree.id });
+  assert.equal((await client.callTool('jforge_get_state')).params.unreal.collision, 'trunk');
+  assert.deepEqual(await send(), { mesh, foliage }, 'reload and resend keep one identical capsule');
+  assert.deepEqual(await send({ collision: 'capsule', foliage: false }), original, 'also restore an existing brush type');
+}
+
 async function testUnrealTextures() {
-  process.stdout.write('[10/10] Testing texture sets to Unreal and in zips...\n');
+  process.stdout.write('[10/10] Testing Unreal textures, meshes, trunk collision and foliage layers...\n');
   const dataDir = path.join(tmpDir, 'unreal-data');
   const ue = await startUnrealHarness(path.join(tmpDir, 'ue-saved'));
   const client = new JForgeClient({ mode: 'headless', dataDir });
@@ -1178,6 +1226,7 @@ async function testUnrealTextures() {
       assert.deepEqual(st.assets[mi].vectors.SeasonTint,[1,0.4,0.1,1]);
       assert.equal(st.created.filter(x=>x===master).length,1);
       assert.equal((await client.callTool('jforge_get_state',{})).params.seed,123);
+      await testTrunkCollision(client, link, made);
       await client.callTool('jforge_create_asset',{mode:'grass',preset:'Orchard grass',name:'Low grass',params:{lodCount:1}});
       const grassId = (await client.callTool('jforge_send_to_editor',link)).imported[0];
       st = await made();
@@ -1237,11 +1286,17 @@ async function testUnrealTextures() {
       assert.notEqual(instances[0].textures.BaseColor,instances[1].textures.BaseColor);
 
       await client.callTool('jforge_set_geo_graph',{template:'Forest Scene'});
-      await client.callTool('jforge_send_to_editor',link);
+      const forest = { ...link, unreal: { collision: 'trunk' } };
+      await client.callTool('jforge_send_to_editor',forest);
       st = await made();
       const layers = state => Object.entries(state.assets).filter(([id])=>id.includes('/FT_Scene_')).map(([,a])=>a.instances.length);
       assert.ok(layers(st).some(n=>n>1),'biome instances');
-      await client.callTool('jforge_send_to_editor',link);
+      const types = Object.entries(st.assets).filter(([id]) => id.includes('/FT_Scene_')).map(([,ft]) => ft);
+      const trees = types.filter(ft => ft.body.collision_profile_name === 'BlockAll');
+      assert.equal(trees.length, 2, 'only oak and birch block in the forest');
+      for (const ft of trees) assert.equal(st.assets[ft.mesh].collision.sphyl_elems.length, 1);
+      assert.ok(types.some(ft => st.assets[ft.mesh].collision === 'convex'), 'rocks retain convex collision');
+      await client.callTool('jforge_send_to_editor',forest);
       assert.deepEqual(layers(await made()),layers(st),'resending the biome replaces its layers');
 
 

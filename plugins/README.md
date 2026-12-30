@@ -53,6 +53,14 @@ Unreal Engine 5.1+ (port 47656)
   - Auto collision uses capsules on tree trunks, convex hulls on rocks and no simple
     collision on grass, bushes and other meshes. A trunk without a skeleton gets a narrow
     centre proxy when you request capsules or boxes.
+  - For walkable forests, choose **Trunk only (single capsule)** (`trunk`). Each tree gets
+    one upright capsule at the base of its thickest stem. Its radius comes from above
+    the root flare, so the crown and overhanging branches stay clear. Other assets use
+    Auto. Use **Trunk capsules** (`capsule`) for segmented collision along multiple stems.
+    Download and rerun the current receiver to use the capsule for both simple and
+    complex queries. It switches the tree Foliage Type from NoCollision to BlockAll,
+    preserves custom profiles, and restores its overrides when you change presets.
+    If your project uses a custom profile, check that it blocks Pawn.
   - No simple collision (`none`) removes the simple shapes. Complex queries may still hit
     the triangles, including grass cards, under the project's collision settings.
     No simple or complex collision (`disabled`) removes simple shapes and sets the mesh to

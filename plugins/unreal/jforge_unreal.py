@@ -748,21 +748,26 @@ def _point(xyz):
     return [100 * xyz[0], 100 * xyz[2], 100 * xyz[1]]
 
 
+def _trunk_only(setup):
+    return setup.get("trunkOnly") and setup["collision"] == "capsule" and setup["kind"] == "tree"
+
+
 def _collision(mesh, sub, setup, height):
     mode = setup["collision"]
     if mode != "convex":
         sub.remove_collisions(mesh)
-    # "none" has always removed only simple collision. For "disabled",
-    # route both trace modes to the empty simple geometry. Only undo our
-    # own override when the asset is sent with another collision setting.
+    # Route both kinds of query to the trunk (or to empty geometry for
+    # "disabled"). Keep the original flag even when switching between them.
+    trunk = _trunk_only(setup)
+    simple_only = mode == "disabled" or trunk
     lib = unreal.EditorAssetLibrary
     tag = "jForge.PreviousCollisionTraceFlag"
     previous = lib.get_metadata_tag(mesh, tag)
-    if mode == "disabled" or previous:
+    if simple_only or previous:
         body = mesh.get_editor_property("body_setup")
         flags = unreal.CollisionTraceFlag
         current = body.get_editor_property("collision_trace_flag")
-        if mode == "disabled":
+        if simple_only:
             if not previous:
                 names = ("CTF_USE_DEFAULT", "CTF_USE_SIMPLE_AND_COMPLEX", "CTF_USE_SIMPLE_AS_COMPLEX", "CTF_USE_COMPLEX_AS_SIMPLE")
                 lib.set_metadata_tag(mesh, tag, next(key for key in names if getattr(flags, key) == current))
@@ -779,7 +784,9 @@ def _collision(mesh, sub, setup, height):
         return
     shapes = []
     # Skeleton-free inputs get a narrow centre proxy instead of enclosing the whole crown.
-    fallback = [{"a": [0, 0, 0], "b": [0, height * 0.72, 0], "r": max(0.02, height * 0.035)}]
+    radius = max(0.02, height * 0.035)
+    inset = radius if trunk else 0
+    fallback = [{"a": [0, inset, 0], "b": [0, height * 0.72 - inset, 0], "r": radius}]
     for cap in setup.get("capsules") or fallback:
         a, b = _point(cap["a"]), _point(cap["b"])
         delta = [y-x for x, y in zip(a, b)]
@@ -799,6 +806,32 @@ def _collision(mesh, sub, setup, height):
     body.set_editor_property("agg_geom", agg)
 
 
+def _foliage_collision(ft, setup):
+    # Foliage has its own profile, independent of the static mesh. Only
+    # replace the stock NoCollision profile, and undo only our own change.
+    lib = unreal.EditorAssetLibrary
+    tag = "jForge.PreviousFoliageProfile"
+    previous = lib.get_metadata_tag(ft, tag)
+    trunk = _trunk_only(setup)
+    if not trunk and not previous:
+        return False
+    body = ft.get_editor_property("body_instance")
+    profile = str(body.get_editor_property("collision_profile_name"))
+    enabled = unreal.CollisionEnabled
+    if trunk and profile == "NoCollision":
+        lib.set_metadata_tag(ft, tag, profile)
+        _props(body, collision_profile_name="BlockAll", collision_enabled=enabled.QUERY_AND_PHYSICS)
+        ft.set_editor_property("body_instance", body)
+    elif previous and not trunk:
+        if profile == "BlockAll" and body.get_editor_property("collision_enabled") == enabled.QUERY_AND_PHYSICS:
+            _props(body, collision_profile_name=previous, collision_enabled=enabled.NO_COLLISION)
+            ft.set_editor_property("body_instance", body)
+        lib.set_metadata_tag(ft, tag, "")
+    else:
+        return False
+    return True
+
+
 def _foliage_type(mesh, path, setup):
     def init(ft):
         small = setup["kind"] == "grass"
@@ -810,6 +843,7 @@ def _foliage_type(mesh, path, setup):
 
     ft = _asset(path, unreal.FoliageType_InstancedStaticMesh, unreal.FoliageType_InstancedStaticMeshFactory, init)
     _props(ft, mesh=mesh, cast_shadow=setup["shadows"])
+    _foliage_collision(ft, setup)
     unreal.EditorAssetLibrary.save_loaded_asset(ft, False)
     return ft
 
@@ -853,8 +887,15 @@ def _setup_mesh(mesh, paths, base_dir, asset, meta, tmp):
         for section in range(mesh.get_num_sections(lod)):
             sub.enable_section_cast_shadow(mesh, setup["shadows"], lod, section)
     unreal.EditorAssetLibrary.save_loaded_asset(mesh, False)
+    path = base_dir + "/FT_" + asset
     if setup["foliage"]:
-        _foliage_type(mesh, base_dir + "/FT_" + asset, setup)
+        _foliage_type(mesh, path, setup)
+    elif unreal.EditorAssetLibrary.does_asset_exist(path):
+        # A previous send may have created a brush type that is still in use.
+        ft = unreal.load_asset(path)
+        if isinstance(ft, unreal.FoliageType_InstancedStaticMesh) and ft.get_editor_property("mesh") == mesh:
+            if _foliage_collision(ft, setup):
+                unreal.EditorAssetLibrary.save_loaded_asset(ft, False)
     if "scene" in setup:
         _place_layer(mesh, base_dir, asset, setup)
 

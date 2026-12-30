@@ -15,7 +15,7 @@ import { isRiverForm } from '../riverRock';
 import type { ForgeParams } from '../types';
 import { buildDefaultPathMaskDataUrl } from './maskCache';
 import { createGeoNode } from './nodes';
-import type { GeoGraphData, GeoGraphEdge, GeoPinnedParam } from './types';
+import type { GeoGraphData, GeoGraphEdge, GeoGraphNode, GeoGroupDef, GeoPinnedParam } from './types';
 
 export function buildClimberGraph(kit: string): GeoGraphData {
   return {
@@ -816,6 +816,30 @@ const LAYER_DEFAULTS: Record<string, { density: number; spacing: number; maxCoun
   grass: { density: 24, spacing: 0.65, maxCount: 95, minScale: 0.75, maxScale: 1.35, maxSlope: 40, align: 0.55, sink: 0.04 },
 };
 
+/** Wrap a modular generator in a single editable source for its scatter layer. */
+function biomeGroup(mode: 'tree' | 'rock', id: string, name: string, { preset, style, seed }: GeoGraphNode['data']['params']): GeoGroupDef {
+  const overrides = mode === 'tree' ? PRESETS[preset] : ROCK_PRESETS[preset];
+  const graph = buildModularGraphForMode(mode, { preset, style, seed, overrides });
+  const output = graph.edges.find(e => e.target === 'out')!;
+  return {
+    id: 'biome_' + id, name,
+    nodes: graph.nodes.filter(n => n.id !== 'gi' && n.id !== 'out'),
+    edges: graph.edges.filter(e => e.source !== 'gi' && e.target !== 'out'),
+    inputs: [],
+    outputs: [{ id: 'geometry', label: 'Geometry', type: 'geometry', nodeId: output.source, port: output.sourceHandle }],
+  };
+}
+
+/** Repair only the obsolete placeholders emitted by the biome templates.
+ * Preserve existing connections, position and mute state. */
+export function upgradeBiomeSource(node: GeoGraphNode): GeoGraphNode {
+  const { nodeType, params, label } = node.data;
+  if (nodeType !== 'jforge_tree' && nodeType !== 'jforge_rock') return node;
+  if (!/^src_\d+$/.test(node.id) || !params?.preset || Object.keys(params).some(k => !['preset', 'style', 'seed'].includes(k))) return node;
+  const group = biomeGroup(nodeType === 'jforge_tree' ? 'tree' : 'rock', node.id, label || params.preset, params);
+  return { ...node, data: { ...node.data, nodeType: 'geo_group', params: {}, group } };
+}
+
 export function buildBiomeSceneGraph(
   biomeKey: string,
   linkedItems?: LinkedSceneItem[]
@@ -899,21 +923,14 @@ export function buildBiomeSceneGraph(
     const modeKey = item.mode === 'rock' || item.mode === 'bush' || item.mode === 'grass' ? item.mode : 'tree';
     const d = LAYER_DEFAULTS[modeKey];
 
+    const source = { id: srcId, label: item.name };
+    const params = { preset: item.preset, style: 'lowpoly', seed: item.seed };
+    const position = { x: -120, y };
     const srcNode = item.isLinked
-      ? createGeoNode('jforge_asset', { x: -120, y }, {
-          id: srcId,
-          label: item.name,
-          params: { assetId: item.assetId },
-        })
-      : createGeoNode(`jforge_${modeKey}`, { x: -120, y }, {
-          id: srcId,
-          label: item.name,
-          params: {
-            preset: item.preset,
-            style: 'lowpoly',
-            seed: item.seed,
-          },
-        });
+      ? createGeoNode('jforge_asset', position, { ...source, params: { assetId: item.assetId } })
+      : modeKey === 'tree' || modeKey === 'rock'
+        ? createGeoNode('geo_group', position, { ...source, group: biomeGroup(modeKey, srcId, item.name, params) })
+        : createGeoNode(`jforge_${modeKey}`, position, { ...source, params });
 
     const scatter = createGeoNode('scene_scatter', { x: 260, y }, {
       id: scId,

@@ -119,6 +119,35 @@ class ImportTests(unittest.TestCase):
             self.assertEqual(mesh.collision, "convex")
         self.assertFalse(send([["Stone"]], legacy=True).materials[0].endswith("Foliage_0"))
 
+    def test_trunk_profile_and_trace_restore(self):
+        mesh = send([["Bark"]])
+        body = mesh.props["body_setup"].props
+        flag = unreal.CollisionTraceFlag
+        body["collision_trace_flag"] = flag.CTF_USE_COMPLEX_AS_SIMPLE
+        ft = unreal.load_asset("/Game/jForge/Oak/FT_Oak")
+        sub = unreal.StaticMeshEditorSubsystem()
+        tree = dict(kind="tree", collision="capsule", trunkOnly=True)
+        for setup in [tree, tree, dict(collision="disabled"), tree]:
+            link._collision(mesh, sub, setup, 6)
+            link._foliage_collision(ft, setup)
+            self.assertEqual(body["collision_trace_flag"], flag.CTF_USE_SIMPLE_AS_COMPLEX)
+            shapes = body["agg_geom"].props.get("sphyl_elems", [])
+            self.assertEqual(len(shapes), 1 if setup == tree else 0)
+            self.assertEqual(ft.props["body_instance"].props["collision_profile_name"],
+                             "BlockAll" if setup == tree else "NoCollision")
+        send([["Bark"]], collision="box")
+        self.assertEqual(body["collision_trace_flag"], flag.CTF_USE_COMPLEX_AS_SIMPLE)
+        self.assertEqual(list(body["agg_geom"].props), ["box_elems"])
+        instance = ft.props["body_instance"].props
+        self.assertEqual(instance["collision_enabled"], unreal.CollisionEnabled.NO_COLLISION)
+        # A custom collision profile belongs to the project, even if edited after a send.
+        link._foliage_collision(ft, tree)
+        instance.update(collision_profile_name="Forest", collision_enabled=unreal.CollisionEnabled.QUERY_ONLY)
+        for setup in [dict(collision="none"), tree]:
+            link._foliage_collision(ft, setup)
+            self.assertEqual(instance["collision_profile_name"], "Forest")
+            self.assertEqual(instance["collision_enabled"], unreal.CollisionEnabled.QUERY_ONLY)
+
     def test_grass_trace_modes(self):
         flag = unreal.CollisionTraceFlag
         for mode, expected in [("none", flag.CTF_USE_DEFAULT), ("disabled", flag.CTF_USE_SIMPLE_AS_COMPLEX),
