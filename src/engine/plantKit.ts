@@ -1,3 +1,4 @@
+import { thinCards } from './cardLod';
 /*
  * Plant kits: one GLB whose top-level objects are reusable pieces (leaf clumps, fruit, blossoms,
  * grass tufts, flowers, a trunk), with one or more materials. jForge grows the trunk and branches
@@ -86,6 +87,9 @@ export interface KitPiece {
   slots?: Uint16Array;
   /** Preserve card topology rather than replacing it with a solid LOD proxy. */
   cards?: boolean;
+  cutoutSlots?: number[];
+  /** Authored siblings share the original pivot and placement. */
+  lods?: Partial<Record<1 | 2, KitPiece>>;
   min: THREE.Vector3;
   max: THREE.Vector3;
   /** Area weighted centre of the surface */
@@ -263,9 +267,17 @@ export async function parseKit(record: KitRecord): Promise<PlantKit> {
 
   const v = new THREE.Vector3();
   const nm = new THREE.Matrix3();
-  const trunks = found.filter(f => (record.roles?.[f.name] ?? guessRole(f.name, !record.v)) === 'trunk');
+  // Only fold a sibling into its base when a matching base is present.
+  const bases = new Map(found.filter(f => !/_LOD[12]$/i.test(f.name))
+    .map(f => [f.name.replace(/_LOD0$/i,'').toLowerCase(), f.name]));
+  const sibling = (name:string) => {
+    const match = /^(.*)_LOD([12])$/i.exec(name);
+    const base = match && bases.get(match[1].toLowerCase());
+    return base && match ? { base, level:Number(match[2]) as 1 | 2 } : undefined;
+  };
+  const trunks = found.filter(f => !sibling(f.name) && (record.roles?.[f.name] ?? guessRole(f.name, !record.v)) === 'trunk');
   if (trunks.length === 1 && !trunks[0].crowns.length) trunks[0].crowns.push(...looseCrowns);
-  const pieces: KitPiece[] = found.map(({ name, meshes, origin, crowns }) => {
+  const allPieces: KitPiece[] = found.map(({ name, meshes, origin, crowns }) => {
     const P: number[] = [];
     const N: number[] = [];
     const U: number[] = [];
@@ -339,12 +351,21 @@ export async function parseKit(record: KitRecord): Promise<PlantKit> {
       idx: Uint32Array.from(I),
       maps: Uint16Array.from(M),
       slots: Uint16Array.from(slots),
+      cutoutSlots: [...new Set(slots)].filter(i => skins[i].material.alphaTest > 0),
       cards: slots.some(i => skins[i].material.alphaTest > 0) || new Set(slots).size > 1,
       min,
       max,
       mid,
       tris: I.length / 3,
     };
+  });
+  const byName = new Map(allPieces.map(p => [p.name,p]));
+  const pieces = allPieces.filter(piece => {
+    const match = sibling(piece.name);
+    if (!match) return true;
+    const base = byName.get(match.base)!;
+    (base.lods ??= {})[match.level] = piece;
+    return false;
   });
   pieces.sort((a, b) => a.name.localeCompare(b.name));
 
@@ -718,7 +739,8 @@ export function unseenOf(p: KitPiece, share: number): Uint8Array {
  */
 const thinCache = new WeakMap<KitPiece, KitPiece>();
 export function thinOf(p: KitPiece): KitPiece {
-  if (p.cards) return p;
+  if (p.lods?.[1]) return p.lods[1];
+  if (p.cards) return thinCards(p);
   let hit = thinCache.get(p);
   if (hit) return hit;
   const open = openTris(p);
@@ -1128,7 +1150,8 @@ export function rockSkin(kit: PlantKit): RockSkin | null {
 /** A cheap stand-in for a clump: a faceted ball of its size, coloured from its outermost leaves. */
 const proxyCache = new WeakMap<KitPiece, KitPiece>();
 export function proxyOf(kit: PlantKit, p: KitPiece): KitPiece {
-  if (p.cards) return p;
+  if (p.lods?.[2]) return p.lods[2];
+  if (p.cards) return thinCards(thinOf(p));
   let hit = proxyCache.get(p);
   if (hit) return hit;
   const detail = p.tris >= 200 ? 1 : 0;

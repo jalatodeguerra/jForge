@@ -69,7 +69,8 @@ function checkItem(item, field) {
   if (Object.keys(checks).some(k => (k === 'requiredChannels') !== isMaterial)) reject('checks', 'Incompatible checks for ' + kind);
   if (isAsset && source.params?.lodCount !== undefined &&
       ![1, 2, 3].includes(source.params.lodCount)) reject('source.params.lodCount', 'Expected 1, 2 or 3');
-  if (checks.lodCount && !outputs.includes('lod_bundle')) reject('checks.lodCount', 'LOD checks require lod_bundle');
+  for (const key of ['lodCount', 'maxTrianglesLOD1', 'maxTrianglesLOD2'])
+    if (checks[key] && !outputs.includes('lod_bundle')) reject('checks.' + key, 'LOD checks require lod_bundle');
   for (const key of ['mode','style','seed','name','kit','geoGraph','geoInputs']) {
     if (Object.hasOwn(source.params || {}, key)) reject('source.params.' + key, 'Reserved setting ' + key + '. Use source fields, kitFile or seeds.');
   }

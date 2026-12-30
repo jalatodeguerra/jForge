@@ -105,6 +105,9 @@ export async function buildItem(client, job, dir, entry) {
     if (format === 'glb') verify(counts.length === 1, 'Expected one GLB scene');
     if (format === 'lod_bundle') {
       metrics.lods = counts;
+      for (let i = 1; i < counts.length; i++) {
+        if (counts[i] >= counts[i-1]) entry.warnings.push('LOD' + i + ' does not reduce the triangle count (' + counts[i] + ')');
+      }
       for (const { lod, triangles } of Object.values(metrics.views || {})) {
         if (lod) verify(lod < counts.length && counts[lod] === triangles, 'Missing or inconsistent preview LOD', {
           lod, actual: triangles, levels: counts,
@@ -116,6 +119,8 @@ export async function buildItem(client, job, dir, entry) {
   for (const [field, actual, pass] of [
     ['minTriangles', metrics.triangles, metrics.triangles >= checks.minTriangles],
     ['maxTrianglesLOD0', metrics.triangles, metrics.triangles <= checks.maxTrianglesLOD0],
+    ['maxTrianglesLOD1', metrics.lods?.[1], metrics.lods?.[1] <= checks.maxTrianglesLOD1],
+    ['maxTrianglesLOD2', metrics.lods?.[2], metrics.lods?.[2] <= checks.maxTrianglesLOD2],
     ['lodCount', metrics.lods?.length, metrics.lods?.length === checks.lodCount],
   ]) {
     if (checks[field] !== undefined) verify(pass, 'Failed ' + field, { field, actual, expected: checks[field] });

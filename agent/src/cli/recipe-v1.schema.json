@@ -94,6 +94,8 @@
           "properties": {
             "minTriangles": { "type": "integer", "minimum": 1 },
             "maxTrianglesLOD0": { "type": "integer", "minimum": 1 },
+            "maxTrianglesLOD1": { "type": "integer", "minimum": 1 },
+            "maxTrianglesLOD2": { "type": "integer", "minimum": 1 },
             "lodCount": { "type": "integer", "minimum": 1 },
             "requiredChannels": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/name" } }
           }

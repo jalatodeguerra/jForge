@@ -211,3 +211,14 @@ test('preview settings, LOD verification and unknown controls fail early', async
   tower.spec.source.nodeParams = { cube: { seg: 2 } };
   await assert.rejects(catalog.validate([tower]), e => e.details.suggestion === 'segs');
 });
+
+test('distance triangle budgets require exported levels', t => {
+  const file = join(temp(t),'lod.json');
+  const item = { id:'tree',kind:'asset',source:{mode:'tree'},outputs:['glb'],checks:{maxTrianglesLOD1:64,maxTrianglesLOD2:32} };
+  const write = () => writeFileSync(file, JSON.stringify({schemaVersion:1,items:[item]}));
+  write();
+  assert.throws(()=>readRecipe(file), /LOD checks require/);
+  item.outputs=['lod_bundle'];
+  write();
+  assert.equal(readRecipe(file)[0].spec.checks.maxTrianglesLOD2,32);
+});
