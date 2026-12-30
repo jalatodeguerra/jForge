@@ -14,11 +14,15 @@ const options = {
   generate: ['out', 'only', 'resume'],
   batch: ['out', 'only', 'resume', 'fail-fast'],
   inspect: ['failed', 'only', 'fields'],
+  render: ['out', 'only', 'before', 'references'],
+  compare: ['only'],
+  patch: ['only', 'out', 'inputs', 'params', 'node-params', 'texture', 'preview'],
 };
 export const commands = Object.keys(options);
 
 function checkOptions({ command, positional, flags, agentMode, dataDir }) {
-  if (positional.length !== (command === 'doctor' ? 0 : 1)) invalid('args', 'See jforge-cli --help for ' + command + ' usage');
+  const count = command === 'doctor' ? 0 : command === 'compare' ? 2 : 1;
+  if (positional.length !== count) invalid('args', 'See jforge-cli --help for ' + command + ' usage');
   if (dataDir || (agentMode && agentMode !== 'headless'))
     invalid('--backend', 'Recipe commands use an isolated headless library. Omit --data-dir and --backend.');
   for (const [key, value] of Object.entries(flags)) {
@@ -27,7 +31,7 @@ function checkOptions({ command, positional, flags, agentMode, dataDir }) {
     if (['offline', 'failed', 'fail-fast', 'resume'].includes(key) ? value !== true : typeof value !== 'string' || !value)
       invalid('--' + key, 'Invalid or missing option value');
   }
-  if (options[command].includes('out') && !flags.out) invalid('--out', 'Provide an output directory');
+  if (options[command].includes('out') && !flags.out) invalid('--out', 'Provide an output path');
   if (flags.node && flags.template) invalid('--node', 'Choose either --template or --node');
 }
 
@@ -50,8 +54,13 @@ export async function runRecipeCommand(args) {
   checkOptions(args);
   const { command, flags, positional: [file] } = args;
   if (command === 'inspect') return (await import('./batch.mjs')).inspect(file, flags);
-  let jobs;
-  if (command !== 'doctor' && command !== 'describe') {
+  if (command === 'compare') return (await import('./review.mjs')).compare(file, args.positional[1], flags.only);
+  if (command === 'render') return (await import('./review.mjs')).render(file, flags);
+  let jobs, revision;
+  if (command === 'patch') {
+    revision = (await import('./patch.mjs')).preparePatch(file, flags);
+    jobs = revision.jobs;
+  } else if (command !== 'doctor' && command !== 'describe') {
     jobs = readRecipe(file, flags.only);
     offlineCheck(jobs);
     if (command === 'generate' && new Set(jobs.map(j => j.spec.id)).size !== 1)
@@ -76,6 +85,7 @@ export async function runRecipeCommand(args) {
     const catalog = new Catalog(client);
     if (command === 'describe') return await catalog.describe(file, flags);
     await catalog.validate(jobs);
+    if (revision) return revision.write();
     return { valid: true, variants: jobs.length, deferred: ['evaluation', 'artifacts'] };
   } finally {
     await client.close();

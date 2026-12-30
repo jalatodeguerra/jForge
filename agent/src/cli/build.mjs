@@ -63,14 +63,26 @@ export async function buildItem(client, job, dir, entry) {
 
   // A preview gives measured bounds even when the caller only wants a mesh.
   if (!material || outputs.includes('preview')) {
-    const preview = await call('render_preview', { angle: '3/4', lod: 0, size: outputs.includes('preview') ? 512 : 128,
+    const size = outputs.includes('preview') ? (spec.preview?.size ?? 512) : 128;
+    const preview = await call('render_preview', { angle: '3/4', lod: 0, size,
       outPath: local(filenames.preview) });
-    checkPng(fs.readFileSync(local(filenames.preview)), preview.width);
+    checkPng(fs.readFileSync(local(filenames.preview)), size);
     if (!material) {
       const bounds = preview.bounds;
       verify(['min','max','size'].every(key => bounds?.[key]?.length === 3 && bounds[key].every(Number.isFinite)) &&
         bounds.size.some(n => n > 0) && preview.stats.tris > 0, 'Empty geometry or non-finite bounds');
       Object.assign(metrics, { bounds, triangles: preview.stats.tris, vertices: preview.stats.verts, materials: state.stats.mats });
+    }
+    // Keep the original three-quarter image and measurements as the baseline.
+    for (const view of spec.preview?.views || []) {
+      const angle = ['front', 'side', 'top', 'back'].includes(view) ? view : '3/4';
+      const viewMode = ['wireframe', 'overdraw', 'uv'].includes(view) ? view : 'shaded';
+      const lod = view.startsWith('lod') ? Number(view.slice(3)) : 0;
+      const outPath = local('preview-' + view + '.png');
+      const frame = await call('render_preview', { angle, viewMode, lod, size, outPath });
+      checkPng(fs.readFileSync(outPath), size);
+      metrics.views ??= {};
+      metrics.views[view] = { angle, viewMode, lod, size, triangles: frame.stats.tris };
     }
   }
   if (material) {
@@ -91,7 +103,14 @@ export async function buildItem(client, job, dir, entry) {
     const exported = await call('export', { format, outPath });
     const counts = format === 'glb' ? meshCounts(fs.readFileSync(outPath)) : checkLods(outPath, exported.meta?.tris);
     if (format === 'glb') verify(counts.length === 1, 'Expected one GLB scene');
-    if (format === 'lod_bundle') metrics.lods = counts;
+    if (format === 'lod_bundle') {
+      metrics.lods = counts;
+      for (const { lod, triangles } of Object.values(metrics.views || {})) {
+        if (lod) verify(lod < counts.length && counts[lod] === triangles, 'Missing or inconsistent preview LOD', {
+          lod, actual: triangles, levels: counts,
+        });
+      }
+    }
     verify(counts[0] === metrics.triangles, 'Preview and exported LOD0 differ', { expected: metrics.triangles, actual: counts[0] });
   }
   for (const [field, actual, pass] of [

@@ -59,6 +59,11 @@ function checkItem(item, field) {
   if (isAsset && variants) reject('variants', 'Use seeds for assets');
   if (!isAsset && (item.seeds || bindings)) reject('source', 'Use graph inputs or nodeParams for graph variants and material links');
   if (item.texture && !outputs.includes('texture_pack')) reject('texture', 'texture settings require texture_pack');
+  if (item.preview && !outputs.includes('preview')) reject('preview', 'Preview settings require preview output');
+  for (const view of item.preview?.views || []) {
+    if (view.startsWith('lod') && !outputs.includes('lod_bundle'))
+      reject('preview.views', 'LOD views require lod_bundle so the actual level can be verified');
+  }
   if (outputs.some(o => o !== 'preview' && (o === 'texture_pack') !== isMaterial)) reject('outputs', 'Incompatible format for ' + kind);
   if (Object.keys(checks).some(k => (k === 'requiredChannels') !== isMaterial)) reject('checks', 'Incompatible checks for ' + kind);
   if (isAsset && source.params?.lodCount !== undefined &&
@@ -93,7 +98,7 @@ function loadFile(base, file, field) {
   return { graph, digest };
 }
 
-function mergeNodes(base, patches) {
+export function mergeNodes(base, patches) {
   const result = Object.assign(Object.create(null), base);
   for (const [id, params] of Object.entries(patches || {})) {
     if (!object(params)) invalid('nodeParams.' + id, 'Expected an object');
@@ -103,7 +108,10 @@ function mergeNodes(base, patches) {
 }
 
 export function readRecipe(file, only) {
-  const doc = readJsonFile(file);
+  return resolveRecipe(readJsonFile(file), file, only);
+}
+
+export function resolveRecipe(doc, file, only) {
   check(doc, schema, '$');
   unique(doc.items.map(i => i.id), 'items');
   const base = file === '-' ? process.cwd() : path.dirname(path.resolve(file));

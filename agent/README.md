@@ -82,6 +82,25 @@ Repeat a command with `--resume` to reuse passed variants whose recipe, dependen
 
 A JSON response contains `version: 1`, `ok` and either `result` or `error`. A partial batch returns `ok: false` with per-item errors in `result.entries` and the highest applicable exit code. The CLI omits credentials, binary data and full graphs from the JSON response by default. To explicitly fetch the active graph, use `state --geo-graph`.
 
+### Review and revise a build
+
+Add `"preview": { "size": 768, "views": ["front", "side", "wireframe"] }` to an item with `preview` in its outputs. The standard three-quarter image remains `preview.png`. Extra files use names such as `preview-front.png`. Size is 128–1024 pixels, with 512 as the default. Also available are `top`, `back`, `uv`, `overdraw`, `lod1` and `lod2`. LOD views require a bundle. The CLI checks the requested level and triangle count against the exported scenes.
+
+The following example assumes the mixed build above exists. Save the original manifest beside the current one so its relative paths keep working. Artifact folders survive selective rebuilds.
+
+```sh
+cp build/forest/manifest.json build/forest/before.json
+node agent/bin/jforge-cli.mjs patch agent/test/recipes/mixed.json --only tower --inputs '{"twist_angle":0}' --preview '{"views":["front","side","wireframe"]}' --out agent/test/recipes/revision.json
+node agent/bin/jforge-cli.mjs batch agent/test/recipes/revision.json --out build/forest --resume
+node agent/bin/jforge-cli.mjs compare build/forest/before.json build/forest/manifest.json --json
+node agent/bin/jforge-cli.mjs render build/forest/manifest.json --before build/forest/before.json --out build/review.html
+```
+
+- `patch` writes a new JSON recipe after local and headless catalog checks. Choose an exact item ID, or a named graph variant for `--inputs` and `--node-params`. Node overrides are keyed by ID, for example `--node-params '{"box":{"size":[3,4,1]}}'`. Use `--params` for preset controls and `--texture` for map export settings. Arrays replace whole values. Graph and kit files stay untouched. Keep the revision beside the original for maximum reuse. Moving it can change relative paths and build fingerprints.
+- `compare` matches variant IDs and reports before/after paths, input changes, dependency hashes, triangle and material deltas, bounds, LODs and channels. A missing side is `null`. It reads stored measurements without assessing visual similarity.
+- `render` creates a standalone HTML contact sheet from saved PNGs and material maps. Add `--references ./targets` for a square PNG named after each selected item, e.g. `targets/tower.png`. The limit is 4096 pixels per side. Use `--before` for an earlier preview. Rerun the recipe with `batch --resume` to replace missing views. The sheet embeds the selected images, so use `--only` for large map sets.
+- Both review commands work offline and accept `--only`. Use a new output file for each revision and sheet. Existing files are never overwritten.
+
 ### CLI tests
 
 Run `node --test agent/test/cliRecipes.test.mjs` for fast offline checks. After building, run `node agent/test/cliHeadless.mjs` for mixed recipes and `node agent/test/cliResume.mjs` for the longer 20-seed interruption and recovery test. Windows runs the corruption and recovery portion without sending a Unix interrupt.

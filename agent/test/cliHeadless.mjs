@@ -32,6 +32,9 @@ try {
     fs.copyFileSync(new URL('./recipes/' + name, import.meta.url), join(root, name));
   }
   const doc = read(recipe);
+  doc.items[0].preview = { size: 256, views: ['front', 'side', 'wireframe'] };
+  doc.items[2].preview = { views: ['lod1', 'lod2'] };
+  write(recipe, doc);
   const batch = ['batch', recipe, '--out', out, '--resume'];
   const first = cli(batch);
   assert.equal(first.built, 4);
@@ -44,6 +47,25 @@ try {
   assert.deepEqual(box.metrics.bounds.size, [2, 4, 1]);
   assert.equal(box.metrics.triangles, 12);
   for (const row of first.entries) assert.equal(artifact(row, 'preview.png').readUInt32BE(), 0x89504e47);
+
+  assert.equal(artifact(tower, 'preview-wireframe.png').readUInt32BE(16), 256);
+  assert.notDeepEqual(artifact(tower, 'preview-wireframe.png'), artifact(tower, 'preview.png'));
+  assert.equal(spruce.metrics.views.lod2.triangles, spruce.metrics.lods[2]);
+  const sheet = join(root, 'sheet.html');
+  const review = cli(['render', first.manifest, '--out', sheet]);
+  assert.equal(review.images, 4 + 3 + 2 + 4);
+  assert.match(fs.readFileSync(sheet, 'utf8'), /data:image\/png;base64,/);
+
+  const before = join(out, 'before.json');
+  fs.copyFileSync(first.manifest, before);
+  const revised = join(root, 'revision.json');
+  cli(['patch', recipe, '--only', 'tower', '--inputs', '{"twist_angle":0}', '--out', revised]);
+  const rebuilt = cli(['batch', revised, '--out', out, '--resume']);
+  assert.equal(rebuilt.built, 1);
+  assert.deepEqual(rebuilt.entries[1].paths, bark.paths);
+  const comparison = cli(['compare', before, rebuilt.manifest, '--only', 'tower']);
+  assert.deepEqual(comparison.entries[0].changes, [{ field: 'source.inputs.twist_angle', before: 1.2, after: 0 }]);
+  assert.equal(comparison.entries[0].delta.triangles, 0);
 
   const alone = cli(['generate', recipe, '--only', 'box', '--out', join(root, 'alone')]);
   assert.deepEqual(alone.entries[0].metrics, box.metrics);

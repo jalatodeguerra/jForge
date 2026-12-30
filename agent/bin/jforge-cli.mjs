@@ -13,6 +13,9 @@ Recipe commands (isolated headless builds):
   generate <recipe.json|-> --out <dir> [--only <id>] [--resume]
   batch <recipe.json|-> --out <dir> [--only <id>] [--resume] [--fail-fast]
   inspect <manifest.json> [--failed] [--only <id>] [--fields id,status,metrics]
+  render <manifest.json> --out <sheet.html> [--only <id>] [--before <manifest.json>] [--references <png-dir>]
+  compare <before.json> <after.json> [--only <id>]
+  patch <recipe.json> --only <id> --out <new.json> [--inputs <json>] [--node-params <json>] [--params <json>] [--texture <json>] [--preview <json>]
 
 Existing commands:
   status [--no-editors]

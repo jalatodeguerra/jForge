@@ -66,6 +66,16 @@
             }
           }
         },
+        "preview": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "size": { "type": "integer", "minimum": 128, "maximum": 1024 },
+            "views": {
+              "type": "array", "uniqueItems": true,
+              "items": { "enum": ["front", "side", "back", "top", "wireframe", "uv", "overdraw", "lod1", "lod2"] }
+            }
+          }
+        },
         "texture": {
           "type": "object", "additionalProperties": false,
           "properties": {

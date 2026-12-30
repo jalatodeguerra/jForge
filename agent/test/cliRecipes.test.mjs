@@ -153,3 +153,61 @@ test('failed graph evaluation is a failed check and stops export', async t => {
   assert.equal(result.entries[0].error.nodes.lift, 'invalid transform');
   assert.deepEqual(result.entries[0].paths, []);
 });
+
+test('review compares variants offline, escapes text and rejects unsafe artifact paths', t => {
+  const dir = temp(t);
+  const a = join(dir, 'a.json'), b = join(dir, 'b.json');
+  const save = (f, entries) => writeFileSync(f, JSON.stringify({ schemaVersion: 1, entries }));
+  const old = { id: 'a.low', item: 'a', status: 'passed', metrics: { triangles: 12, bounds: { size: [1,2,3] } },
+    recipe: { source: { inputs: { twist: 1 } } }, files: [] };
+  const next = { ...old, metrics: { triangles: 16, bounds: { size: [1,3,3] } },
+    recipe: { source: { inputs: { twist: 0 } } } };
+  save(a, [old, { ...old, id: 'removed.default', item: 'removed' }]);
+  save(b, [next, { ...next, id: '<script>', item: 'added' }]);
+  const rows = invoke(['compare', a, b], 0).result.entries;
+  assert.equal(rows[0].delta.triangles, 4);
+  assert.deepEqual(rows[0].delta.bounds.size, [0,1,0]);
+  assert.equal(rows[0].changes[0].after, 0);
+  assert.equal(rows[1].after, null);
+  assert.equal(rows[2].before, null);
+  const out = join(dir, 'review.html');
+  invoke(['render', b, '--out', out, '--before', a], 0);
+  assert.match(readFileSync(out, 'utf8'), /&lt;script&gt;/);
+  save(b, [{ ...next, files: [{ path: '../preview.png' }] }]);
+  invoke(['render', b, '--out', join(dir, 'bad.html')], 2);
+  assert.equal(existsSync(join(dir, 'bad.html')), false);
+});
+
+test('patches preserve references, arrays, siblings and the source file', async t => {
+  const { preparePatch } = await import('../src/cli/patch.mjs');
+  const out = join(temp(t), 'nested', 'new.json');
+  const original = readFileSync(fixture, 'utf8');
+  const flags = { only: 'box', out, 'node-params': '{"box":{"size":[1,1,1]}}' };
+  const patch = preparePatch(fixture, flags);
+  assert.equal(existsSync(out), false);
+  patch.write();
+  const jobs = readRecipe(out);
+  assert.deepEqual(jobs.at(-1).spec.source.nodeParams.box.size, [1,1,1]);
+  assert.deepEqual(jobs[0].spec, readRecipe(fixture)[0].spec);
+  assert.equal(readFileSync(fixture, 'utf8'), original);
+  assert.throws(() => preparePatch(fixture, flags), /new recipe path/);
+  const bad = { ...flags, out: out + '.new', 'node-params': '{"Box":{"size":[1,1,1]}}' };
+  assert.throws(() => preparePatch(fixture, bad), /node ID/);
+  invoke(['patch', fixture, '--only', 'box', '--out', bad.out, '--texture', '{"size":256}'], 2);
+  assert.equal(existsSync(bad.out), false);
+});
+
+test('preview settings, LOD verification and unknown controls fail early', async () => {
+  for (const preview of [{ size: 96 }, { views: ['side','side'] }, { views: ['lod2'] }, { views: ['../x'] }]) {
+    const item = { ...recipe().items[0], preview };
+    invoke(['validate', '-', '--offline'], 2, JSON.stringify({ schemaVersion: 1, items: [item] }));
+  }
+  const catalog = new Catalog({ async callTool() { return { nodes: [
+    { type: 'mesh_cube', inputs: [{ id: 'segs', type: 'int' }] },
+  ] }; } });
+  const tower = readRecipe(fixture)[0];
+  catalog.cache.set('template:Twisted Tower', { kind: 'asset', inputs: [{ id: 'twist_angle' }],
+    nodes: [{ id: 'cube', nodeType: 'mesh_cube', params: {} }] });
+  tower.spec.source.nodeParams = { cube: { seg: 2 } };
+  await assert.rejects(catalog.validate([tower]), e => e.details.suggestion === 'segs');
+});

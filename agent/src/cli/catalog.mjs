@@ -43,6 +43,22 @@ function validateInputs(source, inputs, nodes, field) {
   }
 }
 
+function validateOverrides(source, nodes, catalog, field) {
+  for (const [id, patch] of Object.entries(source.nodeParams)) {
+    const node = nodes.find(n => n.id === id);
+    const data = node.data || node;
+    const def = catalog.get(data.nodeType);
+    if (!def) continue; // Group ports are defined by the instance.
+    const controls = new Map((def.inputs || []).map(p => [p.id, p]));
+    for (const p of def.params || []) controls.set(p.key, p);
+    for (const [key, value] of Object.entries(patch)) {
+      const at = field + '.nodeParams.' + id + '.' + key;
+      if (!Object.hasOwn(data.params || {}, key)) known(at, key, [...controls.keys()], 'node parameter');
+      paramValue(at, value, controls.get(key));
+    }
+  }
+}
+
 // Static port lists come from the runtime. Groups have instance-specific ports.
 function graphCheck(graph, field, catalog, outer) {
   if (!Array.isArray(graph?.nodes) || !Array.isArray(graph?.edges) ||
@@ -171,8 +187,11 @@ export class Catalog {
         const info = await this.template(s.template);
         if (info.kind !== (spec.kind === 'material' ? 'texture' : 'asset')) invalid(at + '.template', 'Template kind does not match ' + spec.kind);
         validateInputs(s, info.inputs, info.nodes, at);
+        if (Object.keys(s.nodeParams).length) validateOverrides(s, info.nodes, byType(await this.get('geo')), at);
       } else {
-        graphCheck(files.graph.graph, at + '.graphFile', byType(await this.get('geo')));
+        const catalog = byType(await this.get('geo'));
+        graphCheck(files.graph.graph, at + '.graphFile', catalog);
+        validateOverrides(s, files.graph.graph.nodes, catalog, at);
       }
     }
   }

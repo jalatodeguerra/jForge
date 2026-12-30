@@ -64,7 +64,7 @@ function checkpoint(file, entries) {
   }
 }
 
-function readManifest(file) {
+export function readManifest(file) {
   const doc = readJsonFile(file);
   if (doc?.schemaVersion !== 1 || !Array.isArray(doc.entries) ||
       doc.entries.some(e => !e?.id || !e.item || !['passed','failed','pending'].includes(e.status)))
@@ -76,6 +76,7 @@ function reusable(dir, old, next) {
   if (old?.status !== 'passed' || old.fingerprint !== next.fingerprint || !Array.isArray(old.files)) return false;
   const names = new Set(old.files.map(f => path.posix.basename(f.path)));
   const expected = next.recipe.outputs.map(format => filenames[format]);
+  for (const view of next.recipe.preview?.views || []) expected.push('preview-' + view + '.png');
   expected.push(next.recipe.kind === 'asset' ? 'params.json' : 'graph.json');
   if (next.dependencies.kit) expected.push('kit.glb');
   for (const binding of next.recipe.bindings) if (binding.texture.graphFile) expected.push(binding.slot + '.json');
