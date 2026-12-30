@@ -10,7 +10,7 @@ function parseCli(argv) {
       positional.push(...argv.slice(i + 1));
       break;
     }
-    if (['--offline', '--resume', '--failed', '--fail-fast', '--help'].includes(a)) {
+    if (['--auto', '--offline', '--resume', '--failed', '--fail-fast', '--help'].includes(a)) {
       flags[a.slice(2)] = true;
     } else if (a.startsWith('--no-')) {
       flags[a.slice(5)] = false;
