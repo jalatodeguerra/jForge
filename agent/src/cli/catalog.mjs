@@ -1,5 +1,6 @@
 import { invalid } from './contract.mjs';
 import { object } from './recipe.mjs';
+import { modelingNodes } from './modeling.mjs';
 
 function distance(a, b) {
   let row = [...Array(b.length + 1).keys()];
@@ -147,6 +148,11 @@ export class Catalog {
     known('section', section, ['geo', 'textures', 'material', 'tree', 'rock', 'grass', 'bush']);
     const data = await this.get(section === 'textures' ? 'textures' : 'geo');
     if (flags.node) {
+      if (section === 'geo' && Object.hasOwn(modelingNodes, flags.node)) {
+        const type = flags.node;
+        return { type, cliOnly: true, example: modelingNodes[type], inputs: type === 'cli_shade' ? ['geometry'] : [],
+          outputs: ['geometry'], ...(type === 'cli_profile' ? { section: 'Replace sides with [x,z] points ordered from +Z towards +X' } : {}) };
+      }
       known('--node', flags.node, data.nodes.map(n => n.type), 'node');
       return data.nodes.find(n => n.type === flags.node);
     }
@@ -162,7 +168,8 @@ export class Catalog {
       templates: data.templates.filter(name => name.endsWith(' Material')),
       nodes: data.nodes.filter(n => n.type.startsWith('tex_') || n.type.includes('material')).map(n => n.type),
     };
-    return { templates: data.templates, nodes: data.nodes.map(n => n.type) };
+    return { templates: data.templates, nodes: data.nodes.map(n => n.type),
+      ...(section === 'geo' ? { recipeNodes: Object.keys(modelingNodes) } : {}) };
   }
 
   async validate(jobs) {

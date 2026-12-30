@@ -101,9 +101,45 @@ node agent/bin/jforge-cli.mjs render build/forest/manifest.json --before build/f
 - `render` creates a standalone HTML contact sheet from saved PNGs and material maps. Add `--references ./targets` for a square PNG named after each selected item, e.g. `targets/tower.png`. The limit is 4096 pixels per side. Use `--before` for an earlier preview. Rerun the recipe with `batch --resume` to replace missing views. The sheet embeds the selected images, so use `--only` for large map sets.
 - Both review commands work offline and accept `--only`. Use a new output file for each revision and sheet. Existing files are never overwritten.
 
+### Shape and shade geometry from the CLI
+
+Use the [flask recipe](test/recipes/modeling.json) and its [profile graph](test/recipes/profile.json) as a starting point. Run these commands from the repository root.
+
+```sh
+node agent/bin/jforge-cli.mjs describe geo --node cli_profile --json
+node agent/bin/jforge-cli.mjs generate agent/test/recipes/modeling.json --out build/flask --json
+```
+
+These three recipe nodes work at the top level of a geometry `graphFile`. Set `data.nodeType` and `data.params` as shown below. All three expose a `geometry` output. The CLI expands each variant into native nodes before evaluation. The exported `graph.json` contains that expanded graph. Keep the original file to edit parameters or apply `source.nodeParams` and variant overrides.
+
+| Node | Example parameters | Behavior |
+| --- | --- | --- |
+| `cli_bevel_box` | `{"size":[2,1,1],"bevel":0.06}` | Centered solid with one chamfer per edge and 64 triangles. Use a positive inset smaller than half the shortest side. |
+| `cli_profile` | `{"rings":[[0,0.8],[0.7,1],[1,0.4]],"sides":12}` | Capped solid through 2–25 increasing Y levels. Each row is `[y,radiusX]` or `[y,radiusX,radiusZ]`. Both radii must be positive. The default section is a 12-sided circle. |
+| `cli_shade` | `{"smooth":false,"range":[0,1],"ramp":[[0,"#8899aa"],[1,"#ffffff"]]}` | Connect one `geometry` input after assigning the material. Select smooth or flat normals. Optionally multiply vertex colors by a tint gradient along Y in the incoming geometry's coordinates. |
+
+For a custom profile, replace `sides` with `"section":[[0,1],[1,0],[0,-1],[-1,0]]`. Use 3–48 XZ points in a single turn about the origin from +Z toward +X. Each ray from the origin must meet the perimeter once. The CLI scales this section at each level, with caps only at the two ends. This supports star shapes and tapered or elliptical solids. Vertex-index curves follow the installed Three.js cylinder layout, so build the CLI and engine from the same checkout.
+
+### Refine a silhouette against a reference
+
+Put a reference PNG named after each selected item in a directory such as `targets/flask.png`. Use a clear background with an empty upper-left corner, or a transparent background. References can be up to 4096 pixels per side, non-interlaced, 8-bit RGB or RGBA.
+
+```sh
+node agent/bin/jforge-cli.mjs refine agent/test/recipes/modeling.json --references targets --out build/fitted.json --json
+node agent/bin/jforge-cli.mjs batch build/fitted.json --out build/fitted --json
+```
+
+Use a geometry graph file with a `transform_geometry` node named `pose` near the output, or pass its ID with `--node`. Leave rotation and scale unconnected. Select a single item in a mixed recipe with `--only`. Each selected item needs a single source graph without named variants.
+
+The command renders the starting pose, tries yaw offsets of ±6° and ±12°, then tests three horizontal scale adjustments around the strongest yaw. It uses the recipe preview size or 512 pixels, LOD0 and the three-quarter camera. To try up to 32 explicit alternatives per item, use `--candidates choices.json` with a document such as `{"flask":[{"rotation":[0,10,0]},{"scale":[1.05,1,1.05]}]}`. Each candidate starts from the original transform. Items without a candidate list use the automatic search.
+
+The report includes each trial's transform, score, aspect ratio and triangle count. The first highest score wins. The CLI writes a new recipe with the selected transforms and rebased paths. It preserves the input files and refuses to overwrite an existing recipe.
+
+The score is the percentage intersection over union of the two centered silhouettes. The CLI keeps the largest four-connected area differing from the corner by more than 13 in any RGB channel, or with alpha above 13 for a transparent corner. It uniformly scales the longer side to 512 pixels. Shadows, disconnected parts, low contrast and camera differences can affect the result. Inspect the other views to check proportions, topology and details hidden from this camera.
+
 ### CLI tests
 
-Run `node --test agent/test/cliRecipes.test.mjs` for fast offline checks. After building, run `node agent/test/cliHeadless.mjs` for mixed recipes and `node agent/test/cliResume.mjs` for the longer 20-seed interruption and recovery test. Windows runs the corruption and recovery portion without sending a Unix interrupt.
+Run `node --test agent/test/cliRecipes.test.mjs agent/test/cliModeling.test.mjs` for fast offline checks. After building, run `node agent/test/cliHeadless.mjs` for mixed recipes and `node agent/test/cliResume.mjs` for the longer 20-seed interruption and recovery test. Windows runs the corruption and recovery portion without sending a Unix interrupt.
 
 ## MCP Setup
 

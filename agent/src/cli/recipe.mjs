@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { readJsonFile, parseJsonFlag } from './args.mjs';
 import { invalid } from './contract.mjs';
+import { expandModel } from './modeling.mjs';
 
 export const filenames = {
   glb: 'model.glb', preview: 'preview.png', lod_bundle: 'lods.zip', texture_pack: 'maps.zip',
@@ -136,7 +137,18 @@ export function resolveRecipe(doc, file, only) {
       const resolved = item.kind === 'asset' ? { ...source, seed: variant.seed } : {
         ...source, inputs: { ...source.inputs, ...variant.inputs }, nodeParams: mergeNodes(source.nodeParams, variant.nodeParams),
       };
-      jobs.push({ id, field, spec: { ...spec, source: resolved, bindings }, files, dependencies });
+      const job = { id, field, spec: { ...spec, source: resolved, bindings }, files, dependencies };
+      if (item.kind === 'geometry' && files.graph) {
+        const model = expandModel(files.graph.graph, resolved.nodeParams);
+        if (model) {
+          resolved.nodeParams = model.nodeParams;
+          // A variant can override the macro itself. Fingerprint what the engine will receive.
+          const digest = hash(canonical(model.graph));
+          job.files = { ...files, graph: { graph: model.graph, digest } };
+          job.dependencies = { ...dependencies, graph: digest };
+        }
+      }
+      jobs.push(job);
     }
   }
   if (!jobs.length) invalid('--only', 'No matching item', { actual: only, expected: doc.items.map(i => i.id) });

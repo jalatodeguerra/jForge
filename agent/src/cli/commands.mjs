@@ -16,6 +16,7 @@ const options = {
   inspect: ['failed', 'only', 'fields'],
   render: ['out', 'only', 'before', 'references'],
   compare: ['only'],
+  refine: ['only', 'out', 'node', 'references', 'candidates'],
   patch: ['only', 'out', 'inputs', 'params', 'node-params', 'texture', 'preview'],
 };
 export const commands = Object.keys(options);
@@ -56,8 +57,11 @@ export async function runRecipeCommand(args) {
   if (command === 'inspect') return (await import('./batch.mjs')).inspect(file, flags);
   if (command === 'compare') return (await import('./review.mjs')).compare(file, args.positional[1], flags.only);
   if (command === 'render') return (await import('./review.mjs')).render(file, flags);
-  let jobs, revision;
-  if (command === 'patch') {
+  let jobs, revision, refinement;
+  if (command === 'refine') {
+    refinement = (await import('./refine.mjs')).prepareRefine(file, flags);
+    jobs = refinement.jobs;
+  } else if (command === 'patch') {
     revision = (await import('./patch.mjs')).preparePatch(file, flags);
     jobs = revision.jobs;
   } else if (command !== 'doctor' && command !== 'describe') {
@@ -85,6 +89,7 @@ export async function runRecipeCommand(args) {
     const catalog = new Catalog(client);
     if (command === 'describe') return await catalog.describe(file, flags);
     await catalog.validate(jobs);
+    if (refinement) return await refinement.run(client);
     if (revision) return revision.write();
     return { valid: true, variants: jobs.length, deferred: ['evaluation', 'artifacts'] };
   } finally {

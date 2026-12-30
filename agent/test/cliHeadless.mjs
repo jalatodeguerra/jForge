@@ -89,6 +89,33 @@ try {
   doc.items[0].source.inputs = { twist_angl: 1.2 };
   write(recipe, doc);
   assert.equal(cli(['validate', recipe], 2).suggestion, 'twist_angle');
+  // Exercise the same native graph path as ordinary recipe builds and compare a real preview.
+  for (const name of ['modeling.json', 'profile.json']) {
+    fs.copyFileSync(new URL('./recipes/' + name, import.meta.url), join(root, name));
+  }
+  const modeling = join(root, 'modeling.json');
+  const flask = cli(['generate', modeling, '--out', join(root, 'flask')]).entries[0];
+  assert.deepEqual(flask.metrics.bounds.size, [2, 2, 2]);
+  assert.equal(flask.metrics.triangles, 96);
+  const saved = read(join(root, 'flask', flask.paths.find(p => p.endsWith('/graph.json'))));
+  assert.ok(saved.nodes.every(n => !n.data.nodeType.startsWith('cli_')));
+  fs.copyFileSync(join(root, 'flask', flask.paths.find(p => p.endsWith('/preview.png'))), join(root, 'flask.png'));
+  const stretched = read(modeling);
+  stretched.items[0].source.nodeParams = { pose: { scale: [1, 2, 1] } };
+  write(modeling, stretched);
+  const candidates = join(root, 'candidates.json');
+  write(candidates, { flask: [{ scale: [1, 1, 1] }] });
+  const result = cli(['refine', modeling, '--references', root, '--candidates', candidates, '--out', join(root, 'fitted.json')]);
+  assert.equal(result.results[0].selected, 1);
+  assert.equal(result.results[0].trials[1].iou, 100);
+  assert.deepEqual(read(result.out).items[0].source.nodeParams.pose.scale, [1, 1, 1]);
+  assert.deepEqual(read(modeling), stretched);
+  const beveled = read(join(root, 'profile.json'));
+  beveled.nodes[0].data = { nodeType: 'cli_bevel_box', params: { size: [2, 3, 1], bevel: 0.1 } };
+  write(join(root, 'profile.json'), beveled);
+  const boxResult = cli(['generate', result.out, '--out', join(root, 'beveled')]).entries[0];
+  assert.deepEqual(boxResult.metrics.bounds.size, [2, 3, 1]);
+  assert.equal(boxResult.metrics.triangles, 64);
   console.log('Mixed mesh, material, bindings, isolation, partial rebuild and rejection checks passed');
 } finally {
   fs.rmSync(root, { force: true, recursive: true });

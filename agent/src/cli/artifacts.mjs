@@ -62,11 +62,12 @@ export function checkLods(file, expected) {
   return actual;
 }
 
-export function checkPng(data, size) {
+export function pngRows(data, size) {
   verify(data?.length >= 33 && data.toString('hex', 0, 8) === '89504e470d0a1a0a', 'Invalid PNG');
   const width = data.readUInt32BE(16);
   const height = data.readUInt32BE(20);
-  verify(width === size && height === size, 'Unexpected image size', { expected: size, actual: [width, height] });
+  verify(width > 0 && height > 0 && width <= 4096 && height <= 4096, 'PNG dimensions outside 1..4096');
+  if (size !== undefined) verify(width === size && height === size, 'Unexpected image size', { expected: size, actual: [width, height] });
   const channels = { 0: 1, 2: 3, 4: 2, 6: 4 }[data[25]];
   const depth = data[24];
   const parts = [];
@@ -81,6 +82,11 @@ export function checkPng(data, size) {
   const expected = (width * channels * depth / 8 + 1) * height;
   const pixels = inflateSync(Buffer.concat(parts), { maxOutputLength: expected });
   verify(pixels.length === expected, 'Truncated PNG');
+  return { width, height, channels, depth, pixels };
+}
+
+export function checkPng(data, size) {
+  const { width, height, channels, depth } = pngRows(data, size);
   return { width, height, channels, depth };
 }
 

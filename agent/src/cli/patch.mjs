@@ -26,6 +26,20 @@ export function preparePatch(file, flags) {
     else if (key === 'node-params') target.nodeParams = mergeNodes(target.nodeParams, values);
     else target[key] = { ...target[key], ...values };
   }
+  rebase(doc, base, out);
+  const jobs = resolveRecipe(doc, out);
+  offlineCheck(jobs);
+  return {
+    jobs,
+    write() {
+      fs.mkdirSync(path.dirname(out), { recursive: true });
+      fs.writeFileSync(out, JSON.stringify(doc, null, 2) + '\n', { flag: 'wx' });
+      return { out, target: flags.only, fields };
+    },
+  };
+}
+
+export function rebase(doc, base, out) {
   // Rebase relative dependencies without modifying any original graphs or kits.
   if (base !== path.dirname(out)) {
     for (const i of doc.items) {
@@ -37,14 +51,4 @@ export function preparePatch(file, flags) {
       }
     }
   }
-  const jobs = resolveRecipe(doc, out);
-  offlineCheck(jobs);
-  return {
-    jobs,
-    write() {
-      fs.mkdirSync(path.dirname(out), { recursive: true });
-      fs.writeFileSync(out, JSON.stringify(doc, null, 2) + '\n', { flag: 'wx' });
-      return { out, target: flags.only, fields };
-    },
-  };
 }
