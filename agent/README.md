@@ -150,7 +150,11 @@ node agent/bin/jforge-cli.mjs batch build/optimized.json --out build/optimized -
 
 This mode needs a starting geometry graph and reference images. It discovers controls upstream of the geometry output and generates the trials itself. Omit `--node`, `--components` and `--candidates`. It can fit a final transform regardless of its name, bend the radius profile of a `cli_profile`, and vary the thickness of up to four groups of matching `cli_bevel_box` sizes. It leaves connected transform controls and unrelated nodes alone.
 
-The CLI estimates a horizontal correction from the reference aspect ratios, excluding top views. It then searches yaw, width, depth and local shape controls in progressively smaller steps. Only a strictly better measured score advances the search. Trial limits include the original shape and apply per item (1–256, default 32). Each trial renders every requested view. A perfect score or six completed sweeps can end the search early. The JSON report includes the trials, selected index, stages and winning overrides.
+The optimizer looks for parts in the same coordinate system. It can turn opposing spokes about a shared pivot, move coaxial assemblies with their hubs, adjust matching profile tiers together, or reposition attachments on a round profile. It also checks for centered caps. These groups are inferred from geometry and wiring. They require no naming convention. Radial pair discovery is skipped above 512 eligible transforms to bound its cost.
+
+For aspect errors above 2%, the CLI first tries horizontal corrections based on the average ratio across non-top views. It then tests positive and negative changes from a common starting point. For primary controls it can use those scores and the starting score to predict an intermediate step or extend the search by up to half a step. Each prediction costs a normal trial. Later sweeps prioritize controls that improved the score and use smaller steps.
+
+Only a strictly better measured score advances the search. Trial limits include the original shape and apply per item (1–256, default 32). Each trial renders every requested view. A perfect score or six completed sweeps can end the search early. The JSON report includes the trials, selected index, stages and winning overrides. Linked stages include node IDs. A trial with `params.predicted` used score interpolation or extrapolation. Steps are requested changes, subject to bounds on dimensions. Use the resulting recipe to replay the exact winning settings.
 
 This is a local fit with fixed topology. It cannot infer missing pieces or test physical contact. Use multiple views to constrain depth and inspect the resulting model before export.
 
@@ -206,7 +210,7 @@ Edge detection uses luminance within the same normalized foreground as the silho
 
 ### CLI tests
 
-Run `node --test agent/test/cliRecipes.test.mjs agent/test/cliModeling.test.mjs` for fast offline checks. After building, run `node agent/test/cliHeadless.mjs` for mixed recipes and `node agent/test/cliResume.mjs` for the longer 20-seed interruption and recovery test. Windows runs the corruption and recovery portion without sending a Unix interrupt.
+Run `node --test agent/test/cliRecipes.test.mjs agent/test/cliModeling.test.mjs agent/test/cliAutoFit.test.mjs` for fast offline checks. After building, run `node agent/test/cliHeadless.mjs` for mixed recipes and `node agent/test/cliResume.mjs` for the longer 20-seed interruption and recovery test. Windows runs the corruption and recovery portion without sending a Unix interrupt.
 
 ## MCP Setup
 
