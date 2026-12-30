@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "items": [{
+    "id": "wall",
+    "kind": "texture",
+    "source": { "template": "Brick Wall" },
+    "outputs": ["texture_pack", "preview"],
+    "texture": {
+      "size": 512, "normalFormat": "directx", "orm": true,
+      "height16": true, "tileSize": 2.5, "namePattern": "T_{name}_{map}"
+    },
+    "preview": { "size": 512, "views": ["tiled"] }
+  }]
+}

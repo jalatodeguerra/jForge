@@ -7,7 +7,7 @@ export function verify(condition, message, details) {
   if (!condition) throw new CliError(4, 'CHECK_FAILED', message, details);
 }
 
-function archive(file) {
+export function archive(file) {
   try {
     const data = unzipSync(fs.readFileSync(file));
     return Object.fromEntries(Object.entries(data).map(([name, bytes]) => [name, Buffer.from(bytes)]));
@@ -91,7 +91,7 @@ export function checkPng(data, size) {
 }
 
 export function checkMaps(file, meta, settings, sources) {
-  const zip = archive(file);
+  const zip = settings.zip ?? archive(file);
   const required = new Set(sources);
   if (settings.orm) {
     required.delete('roughness');
@@ -102,9 +102,13 @@ export function checkMaps(file, meta, settings, sources) {
   verify(required.size && [...required].every(ch => channels.includes(ch)), 'Missing exported maps', {
     expected: [...required], actual: channels,
   });
-  return Object.fromEntries(channels.map(channel => {
-    const name = Object.keys(zip).find(n => n.endsWith('_' + channel + '.png'));
-    verify(name, 'Missing PNG for ' + channel);
+  // The exporter emits file names and channel names in the same order.
+  // Custom patterns need not end in a channel suffix.
+  const names = settings.names;
+  if (names) verify(names.length === channels.length && new Set(names).size === names.length, 'Invalid texture file list');
+  return Object.fromEntries(channels.map((channel, i) => {
+    const name = names ? names[i] : Object.keys(zip).find(n => n === channel + '.png' || n.endsWith('_' + channel + '.png'));
+    verify(name && Object.hasOwn(zip, name) && name.endsWith('.png'), 'Missing PNG for ' + channel);
     const info = checkPng(zip[name], settings.size);
     if (channel === 'orm') verify(info.channels >= 3, 'ORM requires RGB channels');
     if (channel === 'height' && settings.height16) verify(info.depth === 16, 'Expected 16-bit height');

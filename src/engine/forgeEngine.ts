@@ -7470,7 +7470,11 @@ function buildTrunkSolid(t: ReturnType<typeof genTree>, lod: number) {
     : t.branches;
   const kit = activeKit();
   if (kit && t.modelled) {
-    const trunks = emitKit(kit, 'trunk', [t.modelled], KIT_TRUNK);
+    // Keep LOD0's pivot, scale and crown anchors even if the authored
+    // lower-detail trunk has different bounds or no Crown_* markers.
+    const original = t.modelled.piece;
+    const piece = lod >= 2 ? original.lods?.[2] ?? original.lods?.[1] : lod === 1 ? original.lods?.[1] : undefined;
+    const trunks = emitKit(kit, 'trunk', [{ ...t.modelled, piece: piece ?? original }], KIT_TRUNK);
     for (const mesh of trunks) partsOf.set(mesh, { trunk: stats(mesh).tris, branches: 0, roots: 0 });
     dressKit(kit, trunks, kitLook());
     return trunks;

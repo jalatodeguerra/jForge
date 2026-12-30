@@ -91,6 +91,38 @@ try {
   assert.ok(normals.count > result.leaves.length,'no seeded branch clumps');
   assert.deepEqual(normals.outputs,[true,true],'lost crown normals in GLB');
   console.log('Modelled trunk and crown placements passed');
+  // Unindexed card pairs, distributed across a clump. Distant levels keep
+  // both triangles of each survivor and leave the attachment points alone.
+  const cards = n => {
+    const s = new Shape();
+    for(let i=0;i<n;i++) {
+      const x=(i%8)*.13-.45,y=Math.floor(i/8)*.12,z=i*.006;
+      s.tri([x,y,z],[x+.09,y,z],[x,y+.1,z],'light');
+      s.tri([x+.09,y,z],[x+.09,y+.1,z],[x,y+.1,z],'light');
+    }
+    return s;
+  };
+  for (const authored of [false,true]) {
+    const parts = [{name:'Trunk',shape,crowns:markers},{name:'Clump',shape:cards(40)}];
+    if (authored) parts.push(
+      {name:'Trunk_LOD1',shape:new Shape().tri([0,0,0],[.1,0,0],[0,2,0],'bark').tri([0,0,0],[0,0,.1],[0,2,0],'bark')},
+      {name:'Trunk_LOD2',shape:new Shape().tri([0,0,0],[.1,0,0],[0,2,0],'bark')},
+      {name:'Clump_LOD1',shape:cards(9)},{name:'Clump_LOD2',shape:cards(3)});
+    const kit = await load('cards'+authored,writeGlb(parts,true));
+    await create('Maple',kit,{kitTrunk:'modelled',tTrunkLen:5,tAge:1,kitSingleLayer:true,kitBranchClumps:0,kitCrownNormals:1});
+    const levels = await page(`[0,1,2].map(lod=>{
+      const g = __ff.buildObject(lod);
+      const leaves = g.getObjectByName('KitClumps'), trunk = g.getObjectByName('KitTrunk');
+      const data = { cards:__ff.stats(leaves).tris, wood:__ff.stats(trunk).tris,
+        normals:Array.from(leaves.geometry.attributes.normal.array).every(Number.isFinite) };
+      g.children.forEach(m=>m.geometry.dispose());
+      return data;
+    })`);
+    console.log(authored?'Authored kit LODs':'Automatic card LODs',levels);
+    assert.deepEqual(levels.map(v=>v.cards),(authored?[80,18,6]:[80,40,20]).map(n=>n*markers.length));
+    assert.deepEqual(levels.map(v=>v.wood),authored?[3,2,1]:[3,3,3]);
+    assert.ok(levels.every(v=>v.normals));
+  }
 } finally {
   await client.close();
   rmSync(root,{recursive:true,force:true,maxRetries:5});

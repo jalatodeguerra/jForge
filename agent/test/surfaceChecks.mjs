@@ -311,15 +311,27 @@ window.cellChecks = (cpu = false) => {
       edge('c','out',['albedo','ao','roughness','height'][i],port))).channelRaw;
     for(const key of ['albedo','ao','roughness','height']) check(distinct(maps[key])>5,name+' flat '+key);
   }
-  const layout=render('masonry',{rows:2,heightVar:0,rowWidths:'1,3; 3,1'},'id',128);
+  const layout=render('masonry',{rows:2,heightVar:0,offset:0,rowWidths:'1,3; 3,1'},'id',128);
   check(read(layout,31,96)!==read(layout,32,96) && read(layout,95,32)!==read(layout,96,32),'explicit row joints');
-  const bounds=render('masonry',{rows:5,minWidth:.2,maxWidth:.425,heightVar:0},'x',128);
-  for(let y=10;y<128;y+=26) {
-    let last=0;
-    for(let x=1;x<=128;x++) if(x===128||read(bounds,x,y)<read(bounds,x-1,y)) {
-      check(x-last>=25 && x-last<=55,'stone width '+(x-last));
-      last=x;
+  const shifted=render('masonry',{rows:2,heightVar:0,rowWidths:'0.125: 1,3; -0.125: 3,1'},'id',128);
+  for(let x=0;x<128;x++) {
+    check(read(shifted,x,96)===read(layout,(x+112)%128,96),'explicit positive offset');
+    check(read(shifted,x,32)===read(layout,(x+16)%128,32),'explicit negative offset');
+  }
+  for(const offset of [0,1]) {
+    const bounds=render('masonry',{rows:5,cols:4,minWidth:.2,maxWidth:.425,heightVar:0,span:0,offset},'x',128);
+    let wrapped=0;
+    for(let y=10;y<128;y+=26) {
+      const starts=[];
+      for(let x=0;x<128;x++) if(read(bounds,x,y)<read(bounds,(x+127)%128,y)) starts.push(x);
+      check(starts.length===4,'exact stone count');
+      if(starts[0]!==0) wrapped++;
+      starts.forEach((start,i)=>{
+        const width=(starts[i+1]??starts[0]+128)-start;
+        check(width>=25 && width<=55,'wrapped stone width '+width);
+      });
     }
+    check(offset ? wrapped>=4 : wrapped===0,'exact rows respect Random Offset');
   }
   for(const type of ['gradient','color_ramp','curves','leaf_shape','leaf_clump']) {
     const n=node('lut',type,{});

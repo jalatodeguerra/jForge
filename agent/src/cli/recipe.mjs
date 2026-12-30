@@ -38,6 +38,8 @@ function check(value, rule, field) {
     if (!Array.isArray(value) || value.length < rule.minItems) fail('non-empty array');
     if (rule.uniqueItems && new Set(value).size !== value.length) fail('unique entries');
     value.forEach((v, i) => check(v, rule.items, field + '[' + i + ']'));
+  } else if (rule.type === 'number') {
+    if (!Number.isFinite(value) || value < rule.minimum || value > rule.maximum) fail('number between ' + rule.minimum + ' and ' + rule.maximum);
   } else if (rule.type === 'integer') {
     if (!Number.isSafeInteger(value) || value < rule.minimum || value > rule.maximum) fail('integer >= ' + rule.minimum + (rule.maximum ? ' and <= ' + rule.maximum : ''));
   } else if (rule.type === 'string') {
@@ -52,16 +54,25 @@ function unique(values, field) {
 function checkItem(item, field) {
   const { kind, source, outputs, variants, bindings, checks = {} } = item;
   const isAsset = kind === 'asset';
-  const isMaterial = kind === 'material';
+  const maker = kind === 'texture';
+  const isMaterial = kind === 'material' || maker;
   const reject = (key, message) => invalid(field + '.' + key, message);
   if (isAsset !== !!source.mode) reject('source', isAsset ? 'Asset requires mode' : 'Specify template or graphFile');
   const keys = isAsset ? ['inputs', 'nodeParams'] : ['params', 'kitFile', 'ps1', 'style', 'preset'];
   for (const key of keys) if (key in source) reject('source.' + key, key + ' is incompatible with ' + kind);
   if (isAsset && variants) reject('variants', 'Use seeds for assets');
   if (!isAsset && (item.seeds || bindings)) reject('source', 'Use graph inputs or nodeParams for graph variants and material links');
-  if (item.texture && !outputs.includes('texture_pack')) reject('texture', 'texture settings require texture_pack');
+  if (maker && (source.inputs || variants?.some(v => v.inputs)))
+    reject('source.inputs', 'Texture Maker graphs use nodeParams instead of exposed inputs');
+  if (maker && source.template && (source.nodeParams || variants))
+    reject('source.template', 'Use a Texture Maker graphFile to override node parameters');
+  if (!maker && item.texture?.tileSize !== undefined)
+    reject('texture.tileSize', 'Real-world tile size requires a Texture Maker item');
+  if (item.texture && !isMaterial) reject('texture', 'Texture settings require a material or texture item');
+  if (item.texture && !maker && !outputs.includes('texture_pack')) reject('texture', 'texture settings require texture_pack');
   if (item.preview && !outputs.includes('preview')) reject('preview', 'Preview settings require preview output');
   for (const view of item.preview?.views || []) {
+    if ((view === 'tiled') !== maker) reject('preview.views', 'Only Texture Maker items support tiled previews. Use tiled as their only extra view.');
     if (view.startsWith('lod') && !outputs.includes('lod_bundle'))
       reject('preview.views', 'LOD views require lod_bundle so the actual level can be verified');
   }
@@ -69,7 +80,8 @@ function checkItem(item, field) {
   if (Object.keys(checks).some(k => (k === 'requiredChannels') !== isMaterial)) reject('checks', 'Incompatible checks for ' + kind);
   if (isAsset && source.params?.lodCount !== undefined &&
       ![1, 2, 3].includes(source.params.lodCount)) reject('source.params.lodCount', 'Expected 1, 2 or 3');
-  if (checks.lodCount && !outputs.includes('lod_bundle')) reject('checks.lodCount', 'LOD checks require lod_bundle');
+  for (const key of ['lodCount', 'maxTrianglesLOD1', 'maxTrianglesLOD2'])
+    if (checks[key] && !outputs.includes('lod_bundle')) reject('checks.' + key, 'LOD checks require lod_bundle');
   for (const key of ['mode','style','seed','name','kit','geoGraph','geoInputs']) {
     if (Object.hasOwn(source.params || {}, key)) reject('source.params.' + key, 'Reserved setting ' + key + '. Use source fields, kitFile or seeds.');
   }
