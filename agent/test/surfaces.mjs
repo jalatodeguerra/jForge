@@ -19,6 +19,9 @@ try {
   });
   writeFileSync(join(distDir, 'index.html'), '<script type="module" src="./checks.js"></script>');
   await session.start();
+  console.log(await session.cdp.evaluate("window.cellChecks(); 'Cell checks passed'", 120000));
+  if (process.env.JFORGE_STRESS) console.log(await session.cdp.evaluate('window.wideBlurCheck()', 300000));
+  if (process.env.JFORGE_STRESS) console.log(await session.cdp.evaluate('window.largeGraphCheck()', 300000));
   console.log(await session.cdp.evaluate('window.runChecks()', 180000));
   // A fresh module runs the same extraction through the canvas fallback.
   await session.cdp.evaluate(`(async () => {
@@ -29,6 +32,7 @@ try {
       };
       await import('./checks.js?cpu');
       window.checkSheet(true);
+      window.cellChecks(true);
     } finally { HTMLCanvasElement.prototype.getContext = get; }
   })()`, 120000);
   console.log('Sheet checks passed on CPU');

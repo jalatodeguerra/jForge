@@ -402,7 +402,7 @@ export const ControlRow: React.FC<ControlRowProps> = ({ control }) => {
     case 't':
       return <TextControl control={control as ControlDef} />;
     case 'i':
-      if (control.key === 'kitNote' || control.key === 'vineBudget')
+      if (control.key === 'kitNote')
         return (
           <div className="row">
             <div className="lbl" style={{ whiteSpace: 'normal' }}>{control.label}</div>

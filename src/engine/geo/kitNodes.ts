@@ -90,10 +90,15 @@ const patch = (flowers: string | null, count = 'Plants in patch'): KitSlider[] =
 ];
 
 export const KIT_SLIDERS: Record<KitShape, KitSlider[]> = {
-  tree: [budget, size('Clump size'), ...fruit, tint],
-  palm: [budget, size('Frond size'), density('Fronds'), ['kitFruit', 'Fruit bunches', 0, 1, 0.01], ['kitFruitSize', 'Bunch size', 0.3, 3, 0.01], tint],
+  tree: [budget, size('Clump size'), ['kitCrownNormals', 'Crown normals', 0, 1, 0.01], ...fruit, tint],
+  palm: [
+    budget, size('Frond size'), ['tFronds', 'Fronds', 5, 48, 1],
+    ['kitPitchUpper', 'Upper pitch °', -90, 90, 1], ['kitPitchLower', 'Lower pitch °', -90, 90, 1],
+    ['tFrondDroop', 'Extra droop °', 0, 180, 1], ['kitFrondRoll', 'Extra roll °', 0, 90, 1],
+    ['kitFruit', 'Fruit bunches', 0, 1, 0.01], ['kitFruitSize', 'Bunch size', 0.3, 3, 0.01], tint],
   conifer: [budget, size('Crown width'), density('Branches'), tint],
-  bush: [budget, size('Clump size'), density('Clumps'), ...fruit, ['kitBushFlower', 'Flower amount', 0, 1, 0.01], tint],
+  bush: [budget, size('Clump size'), density('Clumps'), ...fruit, ['kitBushFlower', 'Flower amount', 0, 1, 0.01],
+    ['kitFlowerDepth', 'Flower depth', 0, 1, 0.01], ['kitFlowerSides', 'Flowers down sides', 0, 1, 0.01], tint],
   grass: [...patch('Flowers'), wind],
   fern: patch('Flowers', 'Ferns in patch'),
   reed: [...patch('Flowers', 'Reeds in bed'), wind],
@@ -136,7 +141,7 @@ const KIT_NODE_KINDS: Record<string, KitNodeKind> = {
   rock_shape: 'rock',
 };
 
-const KIT_KEYS = Object.keys(KIT_DEFAULTS);
+const KIT_KEYS = [...Object.keys(KIT_DEFAULTS), 'tFronds', 'tFrondDroop'];
 const PRESETS_OF: Record<KitNodeKind, Record<string, Partial<ForgeParams>>> = { tree: PRESETS, bush: BUSH_PRESETS, grass: GRASS_PRESETS, rock: ROCK_PRESETS };
 
 interface KitNodeData {

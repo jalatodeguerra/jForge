@@ -1,6 +1,6 @@
 import type { ExtraNodeSpec } from './textureNodesExtra';
 import type { TextureNodeDef } from './types';
-import { hex, num, pick, SEED } from './textureNodesFoliage';
+import { CELL_PARAMS, CELL_PORTS, hex, num, pick, SEED } from './textureNodesFoliage';
 import { TILING_HEAD } from './textureNodesTiling';
 
 type Param = TextureNodeDef['params'][number];
@@ -25,6 +25,46 @@ const seed = (p: Record<string, number | string>) => ({
   i: Math.round(num(p, 'seed', 1)) + 127 * pick(p, 'variant', ['A', 'B', 'C', 'D'], 'A').i,
 });
 
+const MAX_STONES = 128;
+
+/** Cumulative UV joints, bottom course first. A bounded draw leaves a
+ * feasible remainder for all later stones, including the last one. */
+export function masonryJoints(p: Record<string, number | string>) {
+  const rows = Math.max(1, Math.min(32, Math.round(num(p, 'rows', 8))));
+  const cols = Math.max(1, Math.min(MAX_STONES, Math.round(num(p, 'cols', 5))));
+  const min = Math.max(0, Math.min(1, num(p, 'minWidth', 0)));
+  const max = Math.min(1, Math.max(0, num(p, 'maxWidth', 0)) || 1);
+  const explicit = String(p.rowWidths || '').trim();
+  if (!explicit && !min && !p.maxWidth) return null;
+  const lists = explicit ? explicit.split(/[;\n]/).map(row => row.trim().split(/[ ,]+/).map(Number)) : [];
+  const first = Math.max(1, Math.ceil(1 / max - 1e-8));
+  const last = Math.min(MAX_STONES, Math.floor(1 / min + 1e-8));
+  // Prefer a feasible count with slack. Five 0.2-wide stones would use
+  // the entire tile and silently remove variation for a 0.2..0.425 range.
+  let count = first <= last ? Math.min(last, Math.max(first, cols)) : cols;
+  if (first < last && count * min >= 1 - 1e-8) count--;
+  else if (first < last && count * max <= 1 + 1e-8) count++;
+  let state = seed(p).i >>> 0;
+  const random = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const table: number[] = [];
+  for (let row = 0; row < rows; row++) {
+    const list = lists.length ? lists[row % lists.length] : undefined;
+    const widths = list && list.length <= MAX_STONES && list.every(w => Number.isFinite(w) && w > 0) ? list : null;
+    const total = widths?.reduce((a,b) => a+b, 0) || 1;
+    const n = widths?.length ?? count;
+    let x = 0;
+    for (let i = 0; i < n; i++) {
+      const remaining = n - i - 1;
+      const lo = Math.max(min, 1 - x - remaining * max);
+      const hi = Math.min(max, 1 - x - remaining * min);
+      x += widths ? widths[i] / total : first > last ? 1/n : lo + random() * (hi-lo);
+      table.push(remaining ? x : 1);
+    }
+    while (table.length < (row+1) * MAX_STONES) table.push(1);
+  }
+  return table;
+}
+
 const masonry: ExtraNodeSpec = {
   def: {
     type: 'masonry',
@@ -35,13 +75,18 @@ const masonry: ExtraNodeSpec = {
       { id: 'out', label: 'Color' },
       { id: 'height', label: 'Height' },
       { id: 'normal', label: 'Normal' },
-      { id: 'id', label: 'Cell ID' },
-      { id: 'edge', label: 'Edge Dist' },
+      ...CELL_PORTS,
     ],
-    portParams: { height: { output: 'height' }, normal: { output: 'normal' }, id: { output: 'id' }, edge: { output: 'edge' } },
+    portParams: { height: { output: 'height' }, normal: { output: 'normal' }, ...CELL_PARAMS },
     params: [
       range('cols', 'Columns', 5, 1, 24, 1),
       range('rows', 'Rows', 8, 1, 32, 1),
+      range('minWidth', 'Minimum width (UV)', 0, 0, 1, 0.001),
+      range('maxWidth', 'Maximum width (UV)', 0, 0, 1, 0.001),
+      { key: 'rowWidths', label: 'Row widths (a,b,c; d,e)', type: 'string', default: '', inspectorOnly: true },
+      range('radius', 'Corner radius', 0, 0, 1, 0.005),
+      range('radiusVar', 'Radius variation', 0),
+      range('overlap', 'Row overlap', 0, 0, 0.8, 0.01),
       range('widthVar', 'Width Variation', 0.75),
       range('heightVar', 'Course Variation', 0.5),
       range('offset', 'Random Offset', 1),
@@ -61,6 +106,9 @@ const masonry: ExtraNodeSpec = {
   },
   fs: `${TILING_HEAD}
 uniform int u_seed, u_out;
+uniform highp sampler2D u_layout;
+uniform int u_exact;
+uniform float u_radius, u_radiusVar, u_overlap;
 uniform vec2 u_count;
 uniform float u_w, u_h, u_shift, u_span, u_jitter, u_chip, u_share, u_gap, u_bevel, u_facets;
 uniform vec3 u_dark, u_light, u_mortar;
@@ -87,30 +135,60 @@ vec2 corner(vec2 g) {
 }
 void main() {
   vec2 g = v_uv*u_count;
-  g += (corner(g)-0.5)*0.32*u_jitter;
+  if (u_exact==0) g += (corner(g)-0.5)*0.32*u_jitter;
   float y = floor(g.y);
   if(g.y < course(y)) y--; else if(g.y >= course(y+1.)) y++;
-  float row = mod(y,u_count.y), pair = floor(row*0.5)*2.;
-  float x = floor(g.x);
-  for(int i=0; i<2; ++i) if(g.x < joint(x,row,pair)) x--;
-  if(g.x >= joint(x+1.,row,pair)) x++;
-  bool tall = spans(x,pair);
-  if(tall) y -= row-pair;
-  vec2 key = vec2(mod(x,u_count.x),tall ? pair : row);
-  vec2 lo = vec2(joint(x,row,pair),course(y));
-  vec2 hi = vec2(joint(x+1.,row,pair),course(y+(tall ? 2. : 1.)));
   vec2 units = max(u_count.x,u_count.y)/u_count;
-  vec2 p = (g-(lo+hi)*0.5)*units;
-  vec2 halfSize = (hi-lo)*units*0.5;
-  vec2 edge = halfSize-abs(p);
-  vec2 rnd = hash22t(key,u_seed+73);
-  float d = min(edge.x,edge.y);
-  vec2 n = edge.x<edge.y ? vec2(sign(p.x),0) : vec2(0,sign(p.y));
-  if(rnd.y < u_share) {
-    float cut = min(halfSize.x,halfSize.y)*u_chip*(0.1+hash21t(key+sign(p)*4.7,u_seed+61)*0.74);
-    float chamfer = (edge.x+edge.y-cut)*0.707107;
-    if(chamfer<d) { d=chamfer; n=sign(p)*0.707107; }
+  vec2 p, halfSize, rnd, n;
+  float d;
+  // Try the overhanging slate first. Its gaps and rounded lip reveal the
+  // course underneath, including across the periodic top/bottom boundary.
+  for(int layer=1; layer>=0; --layer) {
+    float base = y + float(layer);
+    float lip = course(base) - u_overlap * (course(base) - course(base-1.));
+    if(layer==1 && g.y<lip) continue;
+    float row = mod(base,u_count.y), pair = floor(row*0.5)*2.;
+    float x = floor(g.x);
+    vec2 lo, hi;
+    if(u_exact==1) {
+      int a=0, b=${MAX_STONES - 1};
+      for(int k=0;k<7;k++) {
+        int mid=(a+b)/2;
+        if(v_uv.x < texelFetch(u_layout,ivec2(mid,int(row)),0).r) b=mid;
+        else a=mid+1;
+      }
+      x=float(a);
+      float left=a==0 ? 0. : texelFetch(u_layout,ivec2(a-1,int(row)),0).r;
+      lo=vec2(left*u_count.x,lip);
+      hi=vec2(texelFetch(u_layout,ivec2(a,int(row)),0).r*u_count.x,course(base+1.));
+    } else {
+      for(int i=0; i<2; ++i) if(g.x < joint(x,row,pair)) x--;
+      if(g.x >= joint(x+1.,row,pair)) x++;
+      bool tall = spans(x,pair);
+      if(tall) { base -= row-pair; row=pair; lip=course(base); }
+      lo=vec2(joint(x,row,pair),lip);
+      hi=vec2(joint(x+1.,row,pair),course(base+(tall ? 2. : 1.)));
+      x=mod(x,u_count.x);
+    }
+    vec2 key = vec2(x,row);
+    p = (g-(lo+hi)*0.5)*units;
+    halfSize = (hi-lo)*units*0.5;
+    vec2 edge = halfSize-abs(p);
+    rnd = hash22t(key,u_seed+73);
+    d = min(edge.x,edge.y);
+    n = edge.x<edge.y ? vec2(sign(p.x),0) : vec2(0,sign(p.y));
+    if(u_radius > 0.) {
+      float r=min(halfSize.x,halfSize.y)*min(1.,u_radius*(1.+u_radiusVar*(2.*rnd.y-1.)));
+      vec2 q=max(vec2(0.),r-edge);
+      if(dot(q,q)>0.) { d=r-length(q); n=sign(p)*normalize(q); }
+    } else if(rnd.y < u_share) {
+      float cut = min(halfSize.x,halfSize.y)*u_chip*(0.1+hash21t(key+sign(p)*4.7,u_seed+61)*0.74);
+      float chamfer = (edge.x+edge.y-cut)*0.707107;
+      if(chamfer<d) { d=chamfer; n=sign(p)*0.707107; }
+    }
+    if(d>u_gap*0.5) break;
   }
+  vec2 local=clamp(0.5+0.5*p/halfSize,0.,1.);
   float dist = max(0.,d-u_gap*0.5);
   float t = clamp(dist/u_bevel,0.,1.);
   float ramp = t*t*(3.-2.*t);
@@ -124,6 +202,10 @@ void main() {
     if(v>plane) { plane=v; slope=dir/halfSize; }
   }
   float top = 0.78+0.18*rnd.x-plane*0.17*u_facets;
+  if(u_overlap>0.) {
+    top *= 1.-0.45*local.y;
+    slope.y += 0.22/halfSize.y;
+  }
   float h = ramp*top;
   vec2 normal = n*(6.*t*(1.-t)*top) + slope*0.17*u_facets*ramp;
   vec3 stone = mix(u_dark,u_light,rnd.x)*(0.8+0.24*h);
@@ -132,27 +214,37 @@ void main() {
   if(u_out==2) rgb=normalize(vec3(normal,1.))*0.5+0.5;
   if(u_out==3) rgb=vec3(rnd.x);
   if(u_out==4) rgb=vec3(clamp(2.*dist,0.,1.));
+  if(u_out==5) rgb=vec3(local.x);
+  if(u_out==6) rgb=vec3(local.y);
   outColor=vec4(rgb,1.);
 }
 `,
-  uniforms: (p) => ({
-    u_count: [Math.max(1, Math.round(num(p, 'cols', 5))), Math.max(1, Math.round(num(p, 'rows', 8)))],
-    u_w: +p.widthVar,
-    u_h: +p.heightVar,
-    u_shift: +p.offset,
-    u_span: +p.span,
-    u_jitter: +p.jitter,
-    u_chip: +p.chips,
-    u_share: +p.share,
-    u_gap: +p.gap,
-    u_bevel: +p.bevel,
-    u_facets: +p.facets,
-    u_dark: hex(p.dark),
-    u_light: hex(p.light),
-    u_mortar: hex(p.mortar),
-    u_seed: seed(p),
-    u_out: pick(p, 'output', ['color', 'height', 'normal', 'id', 'edge'], 'color'),
-  }),
+  uniforms: (p) => {
+    const joints = masonryJoints(p);
+    return {
+      u_layout: { table: joints ?? [1], width: joints ? MAX_STONES : 1 },
+      u_exact: { i: joints ? 1 : 0 },
+      u_radius: +p.radius,
+      u_radiusVar: +p.radiusVar,
+      u_overlap: +p.overlap,
+      u_count: [Math.max(1, Math.round(num(p, 'cols', 5))), Math.max(1, Math.min(32, Math.round(num(p, 'rows', 8))))],
+      u_w: +p.widthVar,
+      u_h: +p.heightVar,
+      u_shift: +p.offset,
+      u_span: +p.overlap > 0 ? 0 : +p.span,
+      u_jitter: +p.jitter,
+      u_chip: +p.chips,
+      u_share: +p.share,
+      u_gap: +p.gap,
+      u_bevel: +p.bevel,
+      u_facets: +p.facets,
+      u_dark: hex(p.dark),
+      u_light: hex(p.light),
+      u_mortar: hex(p.mortar),
+      u_seed: seed(p),
+      u_out: pick(p, 'output', ['color', 'height', 'normal', 'id', 'edge', 'x', 'y'], 'color'),
+    };
+  },
 };
 
 const kinds = ['Packed Dirt Path', 'Short Grass', 'Tilled Soil', 'Sand', 'Pebbles', 'Plaster', 'Thatch'];

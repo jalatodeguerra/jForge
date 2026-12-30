@@ -8,8 +8,8 @@ const vite = await createServer({configFile:false,server:{middlewareMode:true},a
 const load = name => vite.ssrLoadModule('/src/engine/'+name+'.ts');
 const V = THREE.Vector3;
 try {
-  const {guessRole,emit} = await load('plantKit');
-  const {kitTrunks,buildKitPatch,buildKitConifer} = await load('kitPlants');
+  const {guessRole,emit,buildKitCanopy} = await load('plantKit');
+  const {kitTrunks,buildKitPatch,buildKitConifer,buildKitPalm,buildKitBush} = await load('kitPlants');
   const {climb} = await load('geo/climber');
   const {modelledTrunk} = await load('modelledTrunk');
   const {readSupport} = await load('geo/supportGlb');
@@ -53,6 +53,53 @@ try {
   assert.equal(reed.index.count,6);
   assert.equal(reed.attributes.normal.getZ(reed.index.getX(3)),-1);
   const common = {target:6000,count:12,radius:1,flowers:1,tint:0,size:1,seed:12,lod:0};
+  assert.equal(guessRole('Palm_Heart'), 'heart');
+  const authored = {...leaf('clump'),cards:true};
+  const cards = emit(kit,'clump',[{piece:authored,m:new THREE.Matrix4(),scale:1,tint:[1,1,1]}],'cards');
+  assert.deepEqual(cards[0].geometry.attributes.normal.array,authored.nor,'preserve authored card normals');
+  const palm = {...kit,twoSided:false,pieces:[piece('frond',[0,0,0,1,0,-.1,1,0,.1]),leaf('bunch')]};
+  const palmOpts = {...common, crowns:[{top:new V(0,3,0),rad:.1}],length:1,upper:0,lower:0,
+    droop:0,roll:0,around:true,bunch:1,bunchSize:1};
+  for (const count of [5,7,9]) {
+    const meshes = buildKitPalm(palm,{...palmOpts,count});
+    const geo = name => meshes.find(m=>m.name===name).geometry;
+    assert.equal(geo('KitFronds').index.count,count*3);
+    const pos = geo('KitFronds').attributes.position;
+    for (let i=0;i<pos.count;i+=3) {
+      assert.equal(pos.getY(i),pos.getY(i+1),'no extra bend');
+      assert.ok(geo('KitHearts').boundingBox.containsPoint(new V().fromBufferAttribute(pos,i)));
+    }
+    assert.equal(geo('KitBunches').index.count,3);
+    assert.ok(geo('KitBunches').boundingBox.getCenter(new V()).distanceTo(new V(0,3.05,0))<1e-5);
+  }
+  assert.equal(buildKitPalm({...palm,pieces:[...palm.pieces,leaf('heart')]},palmOpts)
+    .find(m=>m.name==='KitHearts').geometry.index.count,3);
+  const extra = modelledTrunk(kit,21,3,4).tips;
+  assert.equal(extra.length,modelledTrunk(kit,21,3).tips.length+4);
+  assert.deepEqual(extra,modelledTrunk(kit,21,3,4).tips);
+  assert.notDeepEqual(extra,modelledTrunk(kit,25,3,4).tips);
+  const canopy = strength=>buildKitCanopy({...kit,twoSided:false},{...common,anchors:extra,native:1,
+    fruit:0,blossom:0,vary:0,clumpSize:1,wood:[],crownNormals:strength}).clumps[0].geometry;
+  const bent=canopy(1), original=canopy(0);
+  assert.deepEqual(bent.attributes.position.array,original.attributes.position.array);
+  assert.notDeepEqual(bent.attributes.normal.array,original.attributes.normal.array);
+  const centre=bent.boundingBox.getCenter(new V());
+  for(let i=0;i<bent.attributes.position.count;i++) {
+    const radial=new V().fromBufferAttribute(bent.attributes.position,i).sub(centre).normalize();
+    assert.ok(radial.dot(new V().fromBufferAttribute(bent.attributes.normal,i))>0.999);
+  }
+  const ball = new THREE.IcosahedronGeometry(.25,1);
+  const shrub = {...kit,twoSided:false,pieces:[piece('clump',ball.attributes.position.array,
+    Array.from({length:ball.attributes.position.count},(_,i)=>i)),leaf('flower')]};
+  const bushOpts={...common,rx:1,ry:.8,lift:.75,length:2,hedge:false,density:1,fruit:0,blossom:0,
+    blossomSize:.6,flowerSides:1,flowerDepth:0};
+  for(const lod of [0,1,2]) {
+    let note='';
+    const shrubMeshes=buildKitBush(shrub,{...bushOpts,target:500,lod,report:s=>note=s});
+    assert.ok(shrubMeshes.some(m=>m.name==='KitFlowers'),'flowers at LOD '+lod);
+    assert.ok(shrubMeshes.reduce((n,m)=>n+m.geometry.index.count/3,0)<=500);
+    if(!lod) assert.match(note,/target/);
+  }
   const pads = buildKitPatch(kit,'pads',{...common,petals:1});
   assert.ok(pads.find(m=>m.name==='KitWaterFlowers').geometry.boundingBox.min.y<-.3);
   assert.ok(pads.some(m=>m.name==='KitPetals'));

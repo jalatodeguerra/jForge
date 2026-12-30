@@ -255,3 +255,101 @@ window.runChecks = async () => {
   }
   return 'Surface checks passed';
 };
+
+// Exercise the same graph with GPU and canvas evaluation.
+window.cellChecks = (cpu = false) => {
+  const size=128;
+  const graph=(nodes,edges,n=size,opts={})=>{
+    const r=evaluateTextureGraph([...nodes,out],edges,n,{raw:true,thumbs:false,...opts});
+    check(r.usedFallback===cpu,'wrong rendering backend for '+nodes.map(n=>n.data.nodeType));
+    return r;
+  };
+  const cell=node('c','voronoi',{cellsX:4,cellsY:2,jitter:0,seed:42});
+  const read=(data,x,y)=>at(data,x,y,0,size);
+  const map=graph([cell],['id','edge','x','y','facet'].map((port,i)=>
+    edge('c','out',['albedo','ao','roughness','normal','height'][i],port))).channelRaw;
+  const count=(alongX)=>{
+    let n=1, prev=read(map.albedo,0,0);
+    for(let i=1;i<size;i++) {
+      const v=read(map.albedo,alongX?i:0,alongX?0:i);
+      if(v!==prev) n++;
+      prev=v;
+    }
+    return n;
+  };
+  check(count(true)===4 && count(false)===2,'anisotropic Voronoi count');
+  check(read(map.ao,16,32)>100 && read(map.ao,0,32)<10,'Voronoi edge');
+  check(Math.abs(read(map.roughness,16,32)-128)<3 && Math.abs(read(map.normal,16,32)-128)<3,'centre coordinates');
+  check(distinct(map.height)>40,'missing facet tilt');
+  for(let x=3;x<29;x++) {
+    const row=i=>read(map.height,i,26);
+    check(Math.abs(row(x-1)+row(x+1)-2*row(x))<=2,'non-planar facet');
+  }
+  const rect=graph([node('r','shape',{shape:'rectangle',repeat:1,size:.36,height:.36,positionX:.25,
+    positionY:.5,softness:0,radius:.16})],[edge('r','out','albedo')]).channelRaw.albedo;
+  check(read(rect,32,64)>250 && read(rect,64,64)<5 && read(rect,11,43)<5,'rounded shape position');
+  const math=graph([node('c','solid_color',{color:'#bfbfbf'}),node('sum','math'),node('diff','math',{operation:'subtract'}),
+      node('abs','math',{operation:'abs'})],
+    [edge('c','sum','a'),edge('c','sum','b'),edge('c','diff','a'),edge('sum','diff','b'),
+      edge('diff','abs','a'),edge('abs','out','albedo')]).channelRaw.albedo;
+  check(Math.abs(math[0]-191)<=1,'clamped math intermediate '+math[0]);
+  const mask=new Uint8Array(64*64);
+  mask[32*64]=1;
+  for(const bevel of [true,false]){
+    const image=bevel ? mask.map(v=>1-v) : mask;
+    const field=wrap=>distanceField(image,64,{mode:'outside',radius:16,maxDist:16,curve:1,wrap},bevel);
+    check(field('off')[33*64-1]===1 && field('on')[33*64-1]===.25,'distance wrap');
+  }
+  const thumbs=graph([node('a','solid_color',{color:'#7a7a7a'}),node('b','invert')],
+    [edge('a','b','in'),edge('a','out','height'),edge('b','out','albedo')],256,{thumbs:true,targetNodeId:'b'});
+  check(thumbs.nodeCanvases.a.width===128 && thumbs.nodeCanvases.b.width===256 && thumbs.channels.height.width===256,
+    'thumbnail and full resolution outputs');
+  check(thumbs.channelRaw.height[0]===122 && Math.abs(thumbs.channelRaw.albedo[0]-133)<=1,'released shared node');
+  if(cpu) return;
+  for(const name of ['tile_grid','tile_sampler','bark','masonry']) {
+    const maps=graph([node('c',name,{})],['id','edge','x','y'].map((port,i)=>
+      edge('c','out',['albedo','ao','roughness','height'][i],port))).channelRaw;
+    for(const key of ['albedo','ao','roughness','height']) check(distinct(maps[key])>5,name+' flat '+key);
+  }
+  const layout=render('masonry',{rows:2,heightVar:0,rowWidths:'1,3; 3,1'},'id',128);
+  check(read(layout,31,96)!==read(layout,32,96) && read(layout,95,32)!==read(layout,96,32),'explicit row joints');
+  const bounds=render('masonry',{rows:5,minWidth:.2,maxWidth:.425,heightVar:0},'x',128);
+  for(let y=10;y<128;y+=26) {
+    let last=0;
+    for(let x=1;x<=128;x++) if(x===128||read(bounds,x,y)<read(bounds,x-1,y)) {
+      check(x-last>=25 && x-last<=55,'stone width '+(x-last));
+      last=x;
+    }
+  }
+  for(const type of ['gradient','color_ramp','curves','leaf_shape','leaf_clump']) {
+    const n=node('lut',type,{});
+    graph([n],[edge('lut','out','height')]);
+  }
+};
+
+window.largeGraphCheck = () => {
+  const nodes=[node('c0','solid_color',{color:'#808080'})], edges=[];
+  let prev='c0';
+  for(let i=1;i<220;i++) {
+    nodes.push(node('c'+i,'solid_color',{color:'#808080'}),node('m'+i,'blend',{mode:'mix',opacity:.5}));
+    edges.push(edge(prev,'m'+i,'a'),edge('c'+i,'m'+i,'b'));
+    prev='m'+i;
+  }
+  const result=draw([...nodes,out],[...edges,edge(prev,'out','height')],2048);
+  check(Math.abs(result.channelRaw.height[0]-128)<=1,'large graph lost its result');
+  return '440 nodes at 2048 passed';
+};
+
+window.wideBlurCheck = () => {
+  // At 2048, the radius of 8 used to skip every second input texel.
+  const source=node('s','shape',{shape:'stripes',repeat:1,size:.002,softness:0});
+  const result=draw([source,node('b','blur',{radius:8}),out],
+    [edge('s','b','in'),edge('b','out','height')],2048);
+  const a=result.height16, start=2048*1024+1024;
+  check(a[start]>1000 && a[start+75]===0,'blur width');
+  for(let i=1;i<58;i++) {
+    const j=start+i;
+    check(a[j]<=a[j-1]+2 && Math.abs(2*a[j]-a[j-1]-a[j+1])<24,'blur ripple '+i);
+  }
+  return '2048 wide blur passed';
+};

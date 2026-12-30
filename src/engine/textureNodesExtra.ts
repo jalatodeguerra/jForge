@@ -9,7 +9,7 @@
  */
 import type { TextureNodeDef, TextureNodeType } from './types';
 import { FOLIAGE_NODES } from './textureNodesFoliage';
-import { DEFAULT_CURVE, GLSL_LUT, LUT_N, curveLut, serializeCurve } from './rampCurve';
+import { DEFAULT_CURVE, GLSL_LUT, curveLut, serializeCurve } from './rampCurve';
 import { NEW_NODES } from './textureNodesNew';
 import { SURFACE_NODES } from './surfaceNodes';
 import { TILING_NODES } from './textureNodesTiling';
@@ -21,7 +21,7 @@ function legacyCurve(p: Record<string, number | string>): string {
   return serializeCurve(['p0', 'p25', 'p50', 'p75', 'p100'].map((k, i) => [d[i], num(p, k, d[i])]));
 }
 
-export type UniformValue = number | { i: number } | number[] | { fv: number[] } | { v3v: number[] } | { v4v: number[] };
+export type UniformValue = number | { i: number } | number[] | { fv: number[] } | { table: number[]; width?: number } | { v4v: number[] };
 
 export interface ExtraNodeSpec {
   def: TextureNodeDef;
@@ -268,7 +268,7 @@ void main() {
 
 const FS_CURVES = `${HEAD}${GLSL_LUT}
 uniform sampler2D u_in;
-uniform float u_curve[${LUT_N}];
+uniform highp sampler2D u_curve;
 uniform int u_chan; // 0 rgb, 1 r, 2 g, 3 b, 4 alpha, 5 luminance
 void main() {
   vec4 c = texture(u_in, v_uv);
@@ -471,6 +471,27 @@ const out1 = [{ id: 'out', label: 'Out' }];
 const inIn = [{ id: 'in', label: 'In' }];
 
 export const EXTRA_NODES: Partial<Record<TextureNodeType, ExtraNodeSpec>> = {
+  math: {
+    def: {
+      type: 'math', label: 'Math', category: 'Filter',
+      inputs: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], outputs: out1,
+      params: [{ key: 'operation', label: 'Operation', type: 'select', default: 'add', options: [
+        { value: 'add', label: 'Add (unclamped)' }, { value: 'subtract', label: 'Subtract (unclamped)' },
+        { value: 'abs', label: 'Absolute value of A' },
+      ] }],
+    },
+    samplers: [['u_a','a'], ['u_b','b']],
+    fs: `${HEAD}
+uniform highp sampler2D u_a, u_b;
+uniform int u_op, u_has_b;
+void main() {
+  vec4 a = texture(u_a, v_uv);
+  vec3 b = u_has_b == 1 ? texture(u_b, v_uv).rgb : vec3(0.);
+  outColor = vec4(u_op == 2 ? abs(a.rgb) : u_op == 1 ? a.rgb-b : a.rgb+b, a.a);
+}
+`,
+    uniforms: p => ({ u_op: { i: p.operation === 'abs' ? 2 : p.operation === 'subtract' ? 1 : 0 } }),
+  },
   solid_color: {
     def: {
       type: 'solid_color',
@@ -815,7 +836,7 @@ export const EXTRA_NODES: Partial<Record<TextureNodeType, ExtraNodeSpec>> = {
     fs: FS_CURVES,
     samplers: [['u_in', 'in']],
     uniforms: (p) => ({
-      u_curve: { fv: curveLut(p.curve ?? legacyCurve(p)) },
+      u_curve: { table: curveLut(p.curve ?? legacyCurve(p)) },
       u_chan: { i: Math.max(0, ['rgb', 'r', 'g', 'b', 'a', 'luma'].indexOf(str(p, 'channel', 'rgb'))) },
     }),
   },
@@ -840,6 +861,8 @@ export const EXTRA_NODES: Partial<Record<TextureNodeType, ExtraNodeSpec>> = {
         },
         { key: 'source', label: 'Source', type: 'select', default: 'luma', fallback: () => 'alpha',
           options: [{ value: 'luma', label: 'Luminance' }, { value: 'alpha', label: 'Alpha' }] },
+        { key: 'wrap', label: 'Wrap edges', type: 'select', default: 'on',
+          options: [{ value: 'on', label: 'Repeat' }, { value: 'off', label: 'No wrapping' }] },
         { key: 'maxDist', label: 'Max Distance', type: 'range', min: 2, max: 96, step: 1, default: 24 },
         { key: 'threshold', label: 'Threshold', type: 'range', min: 0.05, max: 0.95, step: 0.05, default: 0.5 },
       ],

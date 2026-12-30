@@ -43,6 +43,9 @@ function convertTexParam(p: TextureNodeDef['params'][number]): GeoParamDef | nul
     case 'color':
       type = 'color';
       break;
+    case 'string':
+      type = 'string';
+      break;
     case 'curve':
       type = 'curve';
       break;
@@ -105,6 +108,7 @@ const TEX_COLOR_FILTERS = new Set<string>([
 ]);
 const TEX_BLEND_FILTERS = new Set<string>([
   'blend',
+  'math',
   'height_blend',
   'mask_select',
   'rgba_pack',

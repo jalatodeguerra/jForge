@@ -52,7 +52,7 @@ try {
   const original = await load('Plants', palm(1), { MyPiece: 'frond' });
   await create('tree', 'Palm', {
     kit: 'Plants', tBend: 0, tWobbleAmt: 0, tTrunkGnarl: 0, tTrunkSpread: 0,
-    tFrondDroop: 0, kitSingleLayer: true, lodCount: 3,
+    tFronds: 7, kitDensity: 2, tFrondDroop: 0, kitSingleLayer: true, lodCount: 3,
   });
   const first = await exportModel();
   const updated = await load('plants', palm(.25));
@@ -83,6 +83,8 @@ try {
   }
   assert.ok(sides > 20 && outward / sides > .95, 'outward palm sides ' + outward + '/' + sides);
   const fronds = second.positions('KitFronds');
+  assert.equal(fronds.length, 7*4, 'kit frond count should override legacy density');
+  assert.ok(second.positions('KitHearts').length > 0, 'missing generated palm heart');
   const dim = (i,j) => Math.hypot(...fronds[i].map((x,k) => x - fronds[j][k]));
   assert.equal(fronds.length * 1.5, second.json.accessors[second.part('KitFronds').indices].count);
   const lengths = [dim(0, 3), dim(4, 7)].sort((a, b) => a - b);
