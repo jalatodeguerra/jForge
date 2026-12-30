@@ -8,6 +8,84 @@ jForge exposes its asset generator, Geometry Nodes, Texture Maker, biomes, offsc
 
 Make sure `npm run build` has produced `dist/` if using headless mode.
 
+## CLI recipes
+
+Use Node 22 or later. Run `npm ci` and `npm run build` from the repository root. Set `JFORGE_CHROME` to a Chromium executable or `JFORGE_DIST` to another matching app build if needed. The recipe commands use a new temporary headless library per invocation and one browser for the entire job. They ignore `JFORGE_DATA_DIR` and desktop discovery. Omit `--data-dir` and desktop or auto backend flags.
+
+### Try a complete build
+
+The [mixed example](test/recipes/mixed.json) makes a twisted tower, an oak bark material, a winter spruce with bark applied and a [custom box graph](test/recipes/box.json). Run these commands from the repository root.
+
+```sh
+node agent/bin/jforge-cli.mjs doctor --json
+node agent/bin/jforge-cli.mjs describe geo --node mesh_cube --json
+node agent/bin/jforge-cli.mjs describe material --template "Oak Bark Material" --json
+node agent/bin/jforge-cli.mjs validate agent/test/recipes/mixed.json --offline --json
+node agent/bin/jforge-cli.mjs batch agent/test/recipes/mixed.json --out ./build/forest --resume --json
+node agent/bin/jforge-cli.mjs inspect ./build/forest/manifest.json --fields id,status,metrics --json
+node agent/bin/jforge-cli.mjs generate agent/test/recipes/mixed.json --only spruce.42 --out ./build/forest --json
+```
+
+Use `--json` for one stdout document, including on failure. Progress goes to stderr. The existing commands retain their default output. For example, `--backend headless create --mode tree --file tree.json --seed 0` takes its preset and other settings from the file. Explicit flags win. Keys in `--params` replace the matching file keys, including whole arrays. Use `--no-save` to suppress the explicit save. The older leading `--mode headless` form remains supported.
+
+### Write a recipe
+
+Start with the [v1 JSON Schema](src/cli/recipe-v1.schema.json). A document has `schemaVersion: 1` and an `items` array. Every item requires a unique `id`, `kind`, `source` and list of `outputs`. IDs use ASCII letters, numbers, underscores and hyphens, beginning with a letter or number. Relative files resolve from the recipe directory, or from the working directory when reading stdin with `-`.
+
+| Kind | Source | Outputs |
+| --- | --- | --- |
+| `asset` | `mode` of `tree`, `rock`, `grass` or `bush` with optional `preset`, `style`, `ps1`, `params` and local GLB `kitFile` | `glb`, `lod_bundle`, `preview` |
+| `geometry` | Studio `template` or `graphFile` with an asset graph | `glb`, `lod_bundle`, `preview` |
+| `material` | Studio `template` or `graphFile` with `kind: "texture"` | `texture_pack`, `preview` |
+
+- For presets, `seeds: [0, 7, 42]` produces three variants. The default seed is 1. For a graph, use `inputs` and `nodeParams` keyed by exact IDs. Named `variants` override those settings individually. A graph without variants uses `default`.
+- Use `describe tree` for controls, `describe geo --template "Twisted Tower"` for exposed inputs and node IDs, and `describe textures` for Texture Maker nodes and templates. Use `describe material` to list Studio material templates. A graph file contains native `nodes` and `edges` with optional `exposedInputs`. Embed groups and use self-contained graphs. Private library IDs from other sessions do not resolve.
+- For a preset, `bindings` applies Texture Maker templates or custom texture graphs to supported slots. Trees accept `bark` and `leaf`, bushes `leaf`, grass `grass` and rocks `rock`. The exported model contains the applied material. Binding IDs are temporary. For a separate set of maps, create a `material` item.
+- Material `texture` options include `size` (16–4096, default 1024), `normalFormat` (`graph`, `opengl` or `directx`), `orm` and `height16`. `checks.requiredChannels` checks connected source maps before packing. A scalar roughness can supply ORM without being a connected roughness map.
+- Mesh checks accept `minTriangles` and `maxTrianglesLOD0`. Use `checks.lodCount` with `lod_bundle`. The CLI compares actual exported scene counts with the LOD table. A single `glb` holds LOD0. A failed budget preserves the measurements and any completed preview.
+
+For example, build two towers from the same graph with these inputs.
+
+```json
+{
+  "schemaVersion": 1,
+  "items": [{
+    "id": "tower",
+    "kind": "geometry",
+    "source": { "template": "Twisted Tower" },
+    "variants": [
+      { "id": "straight", "inputs": { "twist_angle": 0 } },
+      { "id": "twisted", "inputs": { "twist_angle": 2.5 }, "nodeParams": { "cube": { "segs": 5 } } }
+    ],
+    "outputs": ["glb", "preview"]
+  }]
+}
+```
+
+### Validate, resume and inspect
+
+`validate --offline` checks the recipe, referenced files and graph endpoints without starting Chromium. Full `validate` also queries the running catalog and probes templates in scratch assets. Check `deferred` for work that still requires evaluation or export. Generation runs preflight automatically before writing a manifest.
+
+`generate` accepts one item, including all its variants. `batch` processes items sequentially and continues after an individual build failure unless given `--fail-fast`. Select one item or variant with `--only tower` or `--only tower.twisted`. Use one output directory per project. A lock excludes concurrent writers. Each variant is staged separately and the manifest is replaced atomically after each result. A normal interrupt leaves pending entries for the next run.
+
+Repeat a command with `--resume` to reuse passed variants whose recipe, dependencies, app build and file checksums match. A fully reusable run needs no browser. A changed graph, corrupt output or failed check causes a rebuild. The current `manifest.json` is authoritative. Paths are relative to its directory. Earlier artifact directories remain available after replacement, so read the manifest instead of scanning the directory.
+
+`inspect manifest.json --failed --json` reads saved diagnostics offline. `--fields` accepts comma-separated `id,item,status,metrics,paths,warnings,error`. The full manifest includes the resolved recipe per variant, fingerprint, engine digest, checksums and paths to the saved graphs or parameters. Use the original recipe and dependencies to rebuild.
+
+| Exit | Meaning for recipe commands and `--json` |
+| --- | --- |
+| 0 | Success |
+| 2 | Invalid input |
+| 3 | Runtime unavailable |
+| 4 | Graph, binding or artifact check failed |
+| 5 | Execution, interruption or I/O failure |
+
+A JSON response contains `version: 1`, `ok` and either `result` or `error`. A partial batch returns `ok: false` with per-item errors in `result.entries` and the highest applicable exit code. The CLI omits credentials, binary data and full graphs from the JSON response by default. To explicitly fetch the active graph, use `state --geo-graph`.
+
+### CLI tests
+
+Run `node --test agent/test/cliRecipes.test.mjs` for fast offline checks. After building, run `node agent/test/cliHeadless.mjs` for mixed recipes and `node agent/test/cliResume.mjs` for the longer 20-seed interruption and recovery test. Windows runs the corruption and recovery portion without sending a Unix interrupt.
+
 ## MCP Setup
 
 ### Claude Code / Cursor / Antigravity / Codex

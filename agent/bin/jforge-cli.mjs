@@ -1,17 +1,27 @@
 #!/usr/bin/env node
-import fs from 'node:fs';
 import { JForgeClient } from '../src/client.mjs';
+import { parseArgs, assetArgs, cleanDefined, parseJsonFlag, readJsonFile, toNum } from '../src/cli/args.mjs';
+import { diagnostic, failure, encode, invalid } from '../src/cli/contract.mjs';
+import { commands, runRecipeCommand } from '../src/cli/commands.mjs';
 
-const USAGE = `Usage: jforge-cli [--mode auto|desktop|headless] [--data-dir <dir>] <command> [options]
+const USAGE = `Usage: jforge-cli [--json] [--backend auto|desktop|headless] [--data-dir <dir>] <command> [options]
 
-Commands:
+Recipe commands (isolated headless builds):
+  doctor
+  describe geo|material|textures|tree|grass|rock|bush [--node <type> | --template <name>]
+  validate <recipe.json|-> [--offline]
+  generate <recipe.json|-> --out <dir> [--only <id>] [--resume]
+  batch <recipe.json|-> --out <dir> [--only <id>] [--resume] [--fail-fast]
+  inspect <manifest.json> [--failed] [--only <id>] [--fields id,status,metrics]
+
+Existing commands:
   status [--no-editors]
   catalog [--section overview|presets|biomes|geo|textures|params] [--mode grass|bush|tree|rock|nodes]
   state [--no-params] [--geo-graph]
   library [--project-id <id>]
-  create [--mode <m>] [--style <s>] [--preset <p>] [--name <n>] [--seed <num>] [--params <json>] [--no-save]
+  create [--file <json>] [--mode <m>] [--style <s>] [--preset <p>] [--name <n>] [--seed <num>] [--params <json>] [--no-save]
   load (--id <id> | --name <name>)
-  set [--mode <m>] [--style <s>] [--preset <p>] [--name <n>] [--seed <num>] [--params <json>] [--no-save]
+  set [--file <json>] [--mode <m>] [--style <s>] [--preset <p>] [--name <n>] [--seed <num>] [--params <json>] [--no-save]
   geo [--template <name>] [--file <graph.json>] [--graph <json>] [--kind asset|scene|texture] [--inputs <json>] [--node-params <json>] [--group-selection <json>] [--name <n>] [--no-save]
   texture [--template <name>] [--name <n>] [--file <spec.json>] [--apply-to bark|leaf|grass|rock|ground] [--tile-size <m>]
   biome --key <key> [--open] [--scene-graph]
@@ -28,108 +38,8 @@ Commands:
   rpc --method <name> [--params <json>] [--file <params.json>]
 `;
 
-function parseCli(argv) {
-  const flags = {};
-  const positional = [];
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === '--') {
-      positional.push(...argv.slice(i + 1));
-      break;
-    }
-    if (a.startsWith('--no-')) {
-      flags[a.slice(5)] = false;
-    } else if (a.startsWith('--')) {
-      const eq = a.indexOf('=');
-      if (eq >= 0) {
-        flags[a.slice(2, eq)] = a.slice(eq + 1);
-      } else if (i + 1 < argv.length && !argv[i + 1].startsWith('--')) {
-        flags[a.slice(2)] = argv[++i];
-      } else {
-        flags[a.slice(2)] = true;
-      }
-    } else if (a === '-h') {
-      flags.help = true;
-    } else {
-      positional.push(a);
-    }
-  }
-  return { command: positional[0] || '', positional: positional.slice(1), flags };
-}
-
-function parseJsonFlag(val, label) {
-  if (val === undefined) return undefined;
-  try {
-    return JSON.parse(String(val));
-  } catch (err) {
-    throw new Error(`Invalid JSON for ${label}: ${err?.message || err}`);
-  }
-}
-
-function readJsonFile(filePath) {
-  const text = fs.readFileSync(filePath, 'utf8');
-  return JSON.parse(text);
-}
-
-function toNum(val, label) {
-  if (val === undefined) return undefined;
-  const n = Number(val);
-  if (!Number.isFinite(n)) throw new Error(`Invalid number for ${label}: ${val}`);
-  return n;
-}
-
-function cleanDefined(obj) {
-  const out = {};
-  for (const [k, v] of Object.entries(obj)) {
-    if (v !== undefined) out[k] = v;
-  }
-  return out;
-}
-
-async function main() {
-  const rawArgv = process.argv.slice(2);
-  let agentMode;
-  let dataDir;
-  let restStart = 0;
-  while (restStart < rawArgv.length) {
-    const a = rawArgv[restStart];
-    if (a === '--mode' && restStart + 1 < rawArgv.length && ['auto', 'desktop', 'headless'].includes(rawArgv[restStart + 1])) {
-      agentMode = rawArgv[restStart + 1];
-      restStart += 2;
-    } else if (a.startsWith('--mode=') && ['auto', 'desktop', 'headless'].includes(a.slice(7))) {
-      agentMode = a.slice(7);
-      restStart += 1;
-    } else if (a === '--backend' && restStart + 1 < rawArgv.length) {
-      agentMode = rawArgv[restStart + 1];
-      restStart += 2;
-    } else if (a.startsWith('--backend=')) {
-      agentMode = a.slice(10);
-      restStart += 1;
-    } else if (a === '--data-dir' && restStart + 1 < rawArgv.length) {
-      dataDir = rawArgv[restStart + 1];
-      restStart += 2;
-    } else if (a.startsWith('--data-dir=')) {
-      dataDir = a.slice(11);
-      restStart += 1;
-    } else {
-      break;
-    }
-  }
-
-  const { command, positional, flags } = parseCli(rawArgv.slice(restStart));
-  if (flags.help || !command) {
-    process.stdout.write(USAGE);
-    process.exit(flags.help ? 0 : 1);
-  }
-
-  if (typeof flags.backend === 'string') agentMode = flags.backend;
-  if (typeof flags['data-dir'] === 'string') dataDir = flags['data-dir'];
-
-  const client = new JForgeClient({
-    mode: agentMode,
-    dataDir,
-  });
-
+async function legacy({ command, flags, positional, agentMode, dataDir }) {
+  const client = new JForgeClient({ mode: agentMode, dataDir });
   try {
     let out;
     switch (command) {
@@ -160,21 +70,7 @@ async function main() {
       case 'create':
       case 'set': {
         const tool = command === 'create' ? 'jforge_create_asset' : 'jforge_set_params';
-        const extra = flags.file ? readJsonFile(flags.file) : {};
-        const paramsObj = parseJsonFlag(flags.params, '--params');
-        out = await client.callTool(
-          tool,
-          cleanDefined({
-            ...extra,
-            mode: flags.mode,
-            style: flags.style,
-            preset: flags.preset,
-            name: flags.name,
-            seed: toNum(flags.seed, '--seed'),
-            params: paramsObj || extra.params,
-            save: flags.save,
-          })
-        );
+        out = await client.callTool(tool, assetArgs(flags));
         break;
       }
       case 'load':
@@ -302,13 +198,33 @@ async function main() {
       default:
         throw new Error(`Unknown command: ${command}\n\n${USAGE}`);
     }
-    process.stdout.write(JSON.stringify(out, null, 2) + '\n');
+    return out;
   } finally {
     await client.close();
   }
 }
 
-main().catch((err) => {
-  process.stderr.write(`Error: ${err?.message || err}\n`);
-  process.exit(1);
-});
+const argv = process.argv.slice(2);
+const json = argv.includes('--json');
+let recipeCommand = false;
+try {
+  const args = parseArgs(argv);
+  recipeCommand = commands.includes(args.command);
+  if (args.flags.help || !args.command) {
+    if (!args.flags.help && json) invalid('command', 'Expected a command');
+    process.stdout.write(json ? encode({ version: 1, ok: true, result: { usage: USAGE } }) + '\n' : USAGE);
+    process.exitCode = args.flags.help ? 0 : 1;
+  } else {
+    const result = recipeCommand ? await runRecipeCommand(args) : await legacy(args);
+    const exit = recipeCommand ? result.exitCode ?? 0 : 0;
+    process.exitCode = exit;
+    const output = json
+      ? encode({ version: 1, ok: !exit, result }, args.flags['geo-graph'] === true)
+      : JSON.stringify(result, null, 2);
+    process.stdout.write(output + '\n');
+  }
+} catch (error) {
+  process.exitCode = json || recipeCommand ? failure(error).exit : 1;
+  if (json) process.stdout.write(encode({ version: 1, ok: false, error: diagnostic(error) }) + '\n');
+  else process.stderr.write('Error: ' + error.message + '\n');
+}
