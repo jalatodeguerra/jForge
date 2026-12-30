@@ -144,12 +144,15 @@ node agent/bin/jforge-cli.mjs --mode headless --data-dir ./.jforge-agent set --p
 - For a trunk that bends along the generated stem set `kitTrunk` to `kit` or `segments` and adjust `kitTrunkThickness` (0.25–3, default 1). Mixed kit materials and masked planes stay separate on export.
 - For a flat rosette set `mode: "grass"`, `style: "cards"` and params `{"gRadius":0,"gLean":90,"gLeanVar":0,"gEven":true,"gBend":0}`. For leaf litter use `gGround: true`, `gGroundTilt` in degrees (default 4) and `gGroundLift` in metres (default 0.003).
 - Connect `image` → `sheet_cell` (rows, columns, cell starting at 1) → `simplify` → `smooth_outline`. Both filters take a radius of 1–8 pixels. Use `jforge_create_texture` with `applyTo: "clump"` for a clump source. For card bushes, `bCardShape` accepts `auto`, `dome` or `ball`.
-- `kit load` takes `--name` and `--roles '{"SM_Thing":"fruit"}'` (roles: `clump`, `fruit`, `blossom`, `grass`, `flower`, `trunk`, `segment`, `leader`, `petal`, `rock`, `moss`, `frond`, `bunch`, `conifer`, `fern`, `vine`, `pad`, `waterflower`, `reed`, `mushroom`, `none`).
+- `kit load` takes `--name` and `--roles '{"SM_Thing":"fruit"}'` (roles: `clump`, `fruit`, `blossom`, `grass`, `flower`, `trunk`, `segment`, `leader`, `petal`, `rock`, `moss`, `frond`, `heart`, `bunch`, `conifer`, `fern`, `vine`, `pad`, `waterflower`, `reed`, `mushroom`, `none`).
 - `params.kit` accepts the kit's name or id; `""` builds without a kit.
 - In a node graph, `tree_skeleton`, `jforge_bush`, `jforge_grass`, `kit_climber` and `rock_shape` nodes take a `kit` param (the kit's id, `""` for none) and the `kit…` settings (`kitFruit`, `kitTufts`, …) as params of the same names. Setting `preset` this way does not pick a kit: set `kit` too.
 - The `Apricot` tree, `Orchard grass` and `River …` rock presets pick the last used kit that has the pieces they need, or the only one. Plants and rocks remember theirs separately.
 - Bushes (`Shrub`, `Boxwood hedge`), palms (`Palm`), conifers (`Spruce / Fir`) and patches (`Fern patch`, `Reed bed`, `Lily pads`, `Mushroom group`, `Hanging vines`) take a kit too: `create --mode grass --preset "Lily pads" --params '{"kit":"MyGarden"}'`. Their settings are `kitDensity`, `kitHedge`, `kitLength`, `kitBushFlower`, and for vines `kitWidth`, `kitHeight`, `kitDrop`, `kitArch` and `kitTopLeaves`. Set `kitPetals` for pads and `kitWindDirection` in degrees for grass or reeds.
 - `kitTrunk` accepts `generated`, `kit`, `segments` or `modelled`. Use `modelled` for uniform scaling and crowns at the trunk's `Crown_*` empties or automatically detected peaks.
+- For a modelled trunk, `kitBranchClumps` adds up to 64 seeded clumps on the upper branches. `kitCrownNormals` blends the original leaf normals toward the whole crown from 0 to 1.
+- For palms, `tFronds` sets the number per crown (5–48 before budget and LOD reductions). Try `{"tFronds":7,"kitPitchUpper":20,"kitPitchLower":-10,"tFrondDroop":0,"kitFrondRoll":0,"kitBunchAround":true}` for already arched fronds and one axial bunch. Supply a `heart` piece or let jForge generate one.
+- On bushes, `kitBushFlower` controls the amount of `flower` pieces. Set `kitFlowerDepth` to 0 for exposed heads or 1 to bury them. Increase `kitFlowerSides` toward 1 to include the lower sides. Flowers get reserved room in the triangle budget and enlarged heads at the last LOD.
 - `sheet_cell` accepts `mode: "grid"` (default) or `"piece"` and a one-based `cell`. Set `removeCrumbs`, `expand` and `trim` to `"on"` or `"off"`. `minSize` is a percentage (default 3). `merge` and `margin` are source pixels.
 - `kit_climber` accepts a geometry input named `target`, optional `starts` points and a float `mask`. Set `count`, `length`, `branching`, `upward`, `gravity`, `cover` and `clearance`. Use `kitClumpAxis` with `auto`, `up` (+Y) or `front` (+Z). The `geometry` output contains only plants.
 - On `kit_climber`, set `kitStemSize` (thickness), `kitLeafSize` (clumps), `kitStrandSize` (hanging vines) and `kitDetailSize` (mushrooms, flowers and moss) independently. Each multiplier defaults to 1. Set `kitAutoLeafSize` to `false` to stop adapting clumps to the support and full-detail triangle target. Older graphs with an explicit `kitClumpSize` use that value for any unset multipliers and default to manual sizing.
@@ -187,14 +190,29 @@ The `ground` node has a `largeVariation` slider (0–1, default 0.2) and a separ
 
 Use a separate `--data-dir` for each simultaneous headless session. Reuse that directory on later commands to open the same library.
 
+### Tiling surfaces
+
+The **Roof shingles** and **Rock facets** templates include albedo, normal, roughness, AO and height. In a graph, use the socket ID as the edge's `sourceHandle`.
+
+- `masonry`, `tile_grid`, `tile_sampler` and `bark` expose `id`, `edge`, `x` and `y`. Local X and Y range from 0 to 1. In overlapping patterns they refer to the visible tile. For continuous birch and fibrous bark they follow the warped texture grid.
+- On a two-metre tile, `{"minWidth":0.2,"maxWidth":0.425,"heightVar":0}` gives level courses and 40–85 cm joint spacing. Width bounds are fractions of one repeat. Use a range that can fill one repeat with 1–128 stones. Impossible ranges fall back to equal widths at the selected column count.
+- For exact joints use `"rowWidths":"1,2,1; 2,1,1"`. Each row is normalized to one repeat. Rows start at the bottom and repeat upward. Explicit lists take priority over the bounds. Either layout disables horizontal offsets, jitter and double courses. Set `radius` and `radiusVar` for rounded corners, and `overlap` for courses that cover the row below.
+- Voronoi accepts integer `cellsX` and `cellsY`. Zero follows the existing `scale`. Its `id`, `edge`, `x`, `y` and `facet` outputs share the same sites. For signed offsets in cell units use `3 * (value - 0.5)`. The `tilt` slider controls the facet slope.
+- Set `shape` to `rectangle` with `size`, `height`, `radius` and `radiusVar`. All shapes support `positionX` and `positionY` (0.5 is the default centre). Set `wrap` to `off` on `distance_field` or `bevel` for isolated masks.
+- The `math` node accepts `a` and `b` and operations `add`, `subtract` and `abs` (A only). Intermediate RGB values can exceed 0–1. Display and integer export still clamp to that range.
+
 ### Focused regression tests
 
 After `npm run build`, run these from the repository root with the same Chromium configuration as `npm run test:agent`.
 
 ```sh
 node agent/test/surfaces.mjs
+node agent/test/plantGrowth.mjs
+node agent/test/kitCrowns.mjs
 node agent/test/studioTexture.mjs
 node agent/test/solidPlants.mjs
 node agent/test/kitUpdates.mjs
 node agent/test/parallelLibraries.mjs
 ```
+
+Set `JFORGE_STRESS=1` when running the surface suite to include the 440-node graph at 2048 × 2048.

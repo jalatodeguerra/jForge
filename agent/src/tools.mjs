@@ -349,10 +349,10 @@ export const TOOLS = [
         name: { type: 'string', description: 'Name in the library (default: the file name).' },
         roles: {
           type: 'object',
-          description: 'Optional piece name to role overrides: clump, fruit, blossom, grass, flower, trunk, segment, rock, moss, frond, bunch, conifer, leader, petal, fern, vine, pad, waterflower, reed, mushroom or none.',
+          description: 'Optional piece name to role overrides: clump, fruit, blossom, grass, flower, trunk, segment, rock, moss, frond, heart, bunch, conifer, leader, petal, fern, vine, pad, waterflower, reed, mushroom or none.',
           additionalProperties: {
             type: 'string',
-            enum: ['clump', 'fruit', 'blossom', 'grass', 'flower', 'trunk', 'segment', 'rock', 'moss', 'frond', 'bunch', 'conifer', 'leader', 'petal', 'fern', 'vine', 'pad', 'waterflower', 'reed', 'mushroom', 'none'],
+            enum: ['clump', 'fruit', 'blossom', 'grass', 'flower', 'trunk', 'segment', 'rock', 'moss', 'frond', 'heart', 'bunch', 'conifer', 'leader', 'petal', 'fern', 'vine', 'pad', 'waterflower', 'reed', 'mushroom', 'none'],
           },
         },
       },

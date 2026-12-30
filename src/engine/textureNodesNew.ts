@@ -7,7 +7,7 @@
 import type { TextureNodeDef } from './types';
 import type { ExtraNodeSpec } from './textureNodesExtra';
 import { FOLIAGE_HEAD, OUTPUTS, OUTPUT_PARAM, PORT_PARAMS, SEED, hex, num, outIdx, pick, str } from './textureNodesFoliage';
-import { GLSL_LUT, LUT_N, curveLut, gradientLut } from './rampCurve';
+import { GLSL_LUT, curveLut, gradientLut } from './rampCurve';
 
 type Param = TextureNodeDef['params'][number];
 
@@ -23,7 +23,7 @@ uniform float u_size;
 uniform sampler2D u_in;
 uniform sampler2D u_mask;
 uniform int u_has_mask;
-uniform vec3 u_pal[${LUT_N}];
+uniform highp sampler2D u_pal;
 uniform float u_season;
 uniform float u_strength;
 uniform float u_variation;
@@ -115,7 +115,7 @@ const seasonTint: ExtraNodeSpec = {
     ['u_mask', 'mask'],
   ],
   uniforms: (p) => ({
-    u_pal: { v3v: gradientLut(p.palette ?? SEASON_PALETTE, 'linear') },
+    u_pal: { table: gradientLut(p.palette ?? SEASON_PALETTE, 'linear') },
     u_season: num(p, 'season', 0.5),
     u_strength: num(p, 'strength', 1),
     u_variation: num(p, 'variation', 0.35),
@@ -608,8 +608,8 @@ const LEAF_OUTLINE = '[[0,0],[0.12,0.5],[0.4,0.95],[0.72,0.72],[1,0]]';
 const LEAF_RIB = '[[0,0.5],[1,0.5]]';
 
 const FS_LEAF_SHAPE = `${FOLIAGE_HEAD}${GLSL_LUT}
-uniform float u_outline[${LUT_N}];
-uniform float u_rib[${LUT_N}];
+uniform highp sampler2D u_outline;
+uniform highp sampler2D u_rib;
 uniform sampler2D u_veinsIn;
 uniform int u_has_veins;
 uniform float u_length;
@@ -706,8 +706,8 @@ const leafShape: ExtraNodeSpec = {
   fs: FS_LEAF_SHAPE,
   samplers: [['u_veinsIn', 'veins']],
   uniforms: (p) => ({
-    u_outline: { fv: curveLut(p.outline ?? LEAF_OUTLINE) },
-    u_rib: { fv: curveLut(p.midrib ?? LEAF_RIB) },
+    u_outline: { table: curveLut(p.outline ?? LEAF_OUTLINE) },
+    u_rib: { table: curveLut(p.midrib ?? LEAF_RIB) },
     u_length: num(p, 'length', 0.95),
     u_width: num(p, 'width', 0.55),
     u_asym: num(p, 'asym', 0),

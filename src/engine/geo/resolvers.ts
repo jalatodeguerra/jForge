@@ -161,6 +161,7 @@ export interface GeoGrassBuildOpts {
 }
 
 export interface GeoBushBuildOpts {
+  report?: (message: string) => void;
   /** Kit settings set on the node (see kitNodes.ts) */
   kitParams?: Partial<ForgeParams>;
   season?: ForgeParams['tSeason'];

@@ -65,6 +65,31 @@ try {
     assert.ok(near(result.trunk,point),'trunk changed shape');
     assert.ok(near(result.leaves,markers[i]),'missing crown at '+markers[i]);
   }
+  await create('Maple',trunk,{kitTrunk:'modelled',tTrunkLen:5,tAge:1,kitSingleLayer:true,kitBranchClumps:3,kitCrownNormals:1});
+  // Inspect the actual GLB accessors for both standalone and merged Unreal wind exports.
+  const normals = await page(`(async()=>{
+    const g=__ff.buildObject(0).getObjectByName('KitClumps').geometry;
+    const expected=Array.from(g.attributes.normal.array);
+    const outputs=[];
+    for(const merged of [false,true]) {
+      const [{data}]=await __ff.exportFiles(null,'',undefined,merged,merged,null,1);
+      const view=new DataView(data.buffer,data.byteOffset,data.byteLength);
+      const end=20+view.getUint32(12,true);
+      const json=JSON.parse(new TextDecoder().decode(data.subarray(20,end)));
+      const values=[];
+      for(const mesh of json.meshes) for(const prim of mesh.primitives) {
+        const attr=json.accessors[prim.attributes.NORMAL], buf=json.bufferViews[attr.bufferView];
+        for(let i=0;i<attr.count;i++) {
+          const start=end+8+(buf.byteOffset||0)+(attr.byteOffset||0)+i*(buf.byteStride||12);
+          values.push([0,4,8].map(k=>view.getFloat32(start+k,true)));
+        }
+      }
+      outputs.push(expected.every((_,i)=>i%3!==0||values.some(v=>v.every((x,k)=>Math.abs(x-expected[i+k])<1e-5))));
+    }
+    return {count:expected.length,outputs};
+  })()`);
+  assert.ok(normals.count > result.leaves.length,'no seeded branch clumps');
+  assert.deepEqual(normals.outputs,[true,true],'lost crown normals in GLB');
   console.log('Modelled trunk and crown placements passed');
 } finally {
   await client.close();

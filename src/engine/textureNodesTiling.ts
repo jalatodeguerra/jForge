@@ -8,7 +8,7 @@
  *  - Tileable Transform (tile_transform): lattice-locked rotation/scale/shear/flip with optional normal-map tangent rotation
  */
 import type { ExtraNodeSpec } from './textureNodesExtra';
-import { hex, num, str, pick, SEED } from './textureNodesFoliage';
+import { CELL_PARAMS, CELL_PORTS, hex, num, str, pick, SEED } from './textureNodesFoliage';
 
 export const TILING_HEAD = `#version 300 es
 precision highp float;
@@ -613,6 +613,7 @@ void main() {
   float bestOrder = -1.0;
   float bestId = 0.0;
   float bestEdge = 0.0;
+  vec2 bestUV = vec2(0.);
   vec3 bestNorm = vec3(0.5, 0.5, 1.0);
 
   // A rotated plank may cross several rows. Bound the search using the
@@ -669,6 +670,7 @@ void main() {
         } else {
           bestCol = vec4(tileRgb, max(u_bgAlpha, s.a));
         }
+        bestUV = suv;
         bestId = hash21t(wcell + 3.1, u_seed + 97);
         vec2 ed = min(suv, 1.0 - suv) * 2.0;
         bestEdge = isProc ? h : clamp(min(ed.x, ed.y) * s.a, 0.0, 1.0);
@@ -682,6 +684,7 @@ void main() {
   else if (u_out == 2) outColor = vec4(bestNorm, 1.0);
   else if (u_out == 3) outColor = vec4(vec3(bestId), 1.0);
   else if (u_out == 4) outColor = vec4(vec3(bestEdge), 1.0);
+  else if (u_out >= 5) outColor = vec4(vec3(u_out == 5 ? bestUV.x : bestUV.y),1.0);
   else outColor = bestCol;
 }
 `;
@@ -701,14 +704,12 @@ const tileGrid: ExtraNodeSpec = {
       { id: 'out', label: 'Color' },
       { id: 'height', label: 'Height' },
       { id: 'normal', label: 'Normal' },
-      { id: 'id', label: 'Cell ID' },
-      { id: 'edge', label: 'Edge Dist' },
+      ...CELL_PORTS,
     ],
     portParams: {
       height: { output: 'height' },
       normal: { output: 'normal' },
-      id: { output: 'id' },
-      edge: { output: 'edge' },
+      ...CELL_PARAMS,
     },
     params: [
       {
@@ -801,7 +802,7 @@ const tileGrid: ExtraNodeSpec = {
     u_bgColor: hex(p.bgColor ?? '#1a1b1e'),
     u_bgAlpha: str(p, 'bgAlpha', 'opaque') === 'transparent' ? 0 : 1,
     u_seed: { i: Math.round(num(p, 'seed', 1)) },
-    u_out: pick(p, 'output', ['color', 'height', 'normal', 'id', 'edge'], 'color'),
+    u_out: pick(p, 'output', ['color', 'height', 'normal', 'id', 'edge', 'x', 'y'], 'color'),
   }),
 };
 

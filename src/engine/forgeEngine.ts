@@ -4179,7 +4179,8 @@ export function genTree(rng: RNG) {
   const roots: BranchSpec[] = [];
   if (P.kitTrunk === 'modelled') {
     const kit = activeKit();
-    const model = kit && modelledTrunk(kit, P.seed, P.tTrunkLen * lerp(0.35, 1, clamp(P.tAge ?? 1, 0.05, 1)));
+    const model = kit && modelledTrunk(kit, P.seed, P.tTrunkLen * lerp(0.35, 1, clamp(P.tAge ?? 1, 0.05, 1)),
+      kitShape() === 'tree' ? P.kitBranchClumps : 0);
     if (model) {
       // Skeleton paths are for crown placement, wind and graph outputs only.
       // The bark mesh itself is the original model and never follows these lines.
@@ -7592,6 +7593,7 @@ function buildTreeKit(kit: PlantKit, t: ReturnType<typeof genTree>, lod: number,
     seed: P.seed,
     lod,
     anchors,
+    crownNormals: P.kitCrownNormals,
     triangleTarget,
     wood,
     radius: size,
@@ -7633,18 +7635,18 @@ function kitLook(): LeafLook {
 function buildTreePalm(kit: PlantKit, t: ReturnType<typeof genTree>, lod: number, ageK: number, triangleTarget: number) {
   const crowns = t.branches.filter((b) => b.level === 0).map((b) => ({ top: b.pts[b.pts.length - 1], rad: b.rad[b.rad.length - 1] }));
   const season = seasonBearing();
-  const fronds = piecesOf(kit, 'frond');
-  const cost = fronds.reduce((sum, p) => sum + p.tris, 0) * (kit.twoSided ? 2 : 1) / fronds.length;
-  const affordable = Math.floor(triangleTarget / Math.max(1, cost * crowns.length));
   return buildKitPalm(kit, {
     target: triangleTarget,
     seed: P.seed,
     lod,
     crowns,
-    count: Math.min(affordable, Math.max(16, P.tFronds * 1.8) * P.kitDensity),
+    count: P.tFronds,
     length: P.tFrondLen * P.kitClumpSize * ageK,
-    rise: P.tFrondRise,
-    droop: P.tFrondDroop * 0.8,
+    upper: P.kitPitchUpper,
+    lower: P.kitPitchLower,
+    roll: P.kitFrondRoll,
+    droop: P.tFrondDroop,
+    around: P.kitBunchAround,
     bunch: season.fruit,
     bunchSize: P.kitFruitSize * ageK,
     tint: P.kitTint,
@@ -8034,7 +8036,7 @@ function finishKitPlant(kit: PlantKit, meshes: THREE.Mesh[]) {
   }
 }
 
-const vineBudgetNotes = new WeakMap<THREE.Object3D, string>();
+const plantBudgetNotes = new WeakMap<THREE.Object3D, string>();
 
 function patchTarget(lod: number) {
   return Math.max(1, Math.floor(P.kitTriangleTarget * patchLodShare(lod)));
@@ -8071,7 +8073,7 @@ function buildGrassOrKit(rng: RNG, lod: number, pieces: Parameters<typeof genGra
 }
 
 /** A bush or hedge of the kit's leaf clumps. */
-function buildBushKit(kit: PlantKit, lod: number): THREE.Mesh[] {
+function buildBushKit(kit: PlantKit, lod: number, report?: (message: string) => void): THREE.Mesh[] {
   const meshes = buildKitBush(P.kitSingleLayer ? { ...kit, twoSided: false } : kit, {
     seed: P.seed,
     target: patchTarget(lod),
@@ -8087,6 +8089,9 @@ function buildBushKit(kit: PlantKit, lod: number): THREE.Mesh[] {
     fruitSize: P.kitFruitSize,
     blossomSize: P.kitBlossomSize,
     flowers: P.tSeason === 'winter' ? 0 : P.kitBushFlower,
+    flowerDepth: P.kitFlowerDepth,
+    flowerSides: P.kitFlowerSides,
+    report,
     tint: P.kitTint,
   });
   finishKitPlant(kit, meshes);
@@ -8147,9 +8152,9 @@ function buildObjectRaw(lod: number, pieceOverride: number | null = null, fromNo
     return g;
   }
   if (P.mode === 'grass') {
-    meshes = buildGrassOrKit(rng, lod, pieces, message => vineBudgetNotes.set(g, message));
+    meshes = buildGrassOrKit(rng, lod, pieces, message => plantBudgetNotes.set(g, message));
   } else if (P.mode === 'bush' && activeKit()) {
-    meshes = buildBushKit(activeKit()!, lod);
+    meshes = buildBushKit(activeKit()!, lod, message => plantBudgetNotes.set(g, message));
     meshes.push(...bushExtras(genBush(rng), meshes, lod));
   } else if (P.mode === 'bush' && solidStyle()) {
     const b = genBush(rng);
@@ -10654,7 +10659,7 @@ setGeoResolvers({
       const b = genBush(rng);
       const kit = activeKit();
       const meshes = kit
-        ? buildBushKit(kit, lod)
+        ? buildBushKit(kit, lod, opts.report)
         : solidStyle()
           ? buildBushSolid(b, lod)
           : buildDenseCards(b.cards, b.center, b.radii, lod, pieceList(null), P.bSize);
@@ -10870,8 +10875,8 @@ function kitShape(): KitShape | null {
 const needsKit = (use: KitUse) =>
   ['fern', 'reed', 'pads', 'mushroom', 'vines', 'climber'].includes(use.shape) ? `This patch is made from a kit with a ${use.piece} piece; without one ${use.instead}.` : '';
 
-/** Why the current asset is built without the kit it asks for ('' when nothing is wrong). */
-export function kitNotice(): string {
+/** Missing kit, missing roles, or omitted pieces for the current asset. */
+export function kitNotice(includeBudget = true): string {
   if (P.mode === 'nodes') return (P.geoGraph?.nodes || []).map((n: any) => nodeKitNotice(n.data)).find(Boolean) || '';
   const need = kitNeed();
   if (!need) return '';
@@ -10881,7 +10886,7 @@ export function kitNotice(): string {
   if (!activeKit()) return `"${kit.name}" has no ${need.piece} piece, so ${need.instead}. Piece roles are set under the kit's Pieces.`;
   const skin = P.mode === 'rock' ? rockSkin(kit) : null;
   if (skin && !skin.paint.moss && P.rMoss > 0 && P.rMossPatches > 0) return `"${kit.name}" has no moss (piece or green faces), so no moss is laid. Set Moss / lichen to 0 to silence this.`;
-  return '';
+  return (includeBudget && current && plantBudgetNotes.get(current)) || '';
 }
 
 /** Why a graph node is built without the kit it asks for ('' when nothing is wrong). */
@@ -10982,7 +10987,7 @@ export function nodePresetParams(node: GeoGraphNode, preset: string, edges: GeoG
 
 const kitWarned = new Set<string>();
 function warnKit() {
-  const msg = kitNotice();
+  const msg = kitNotice(false);
   if (!msg || !lib.ready || kitWarned.has(P.kit + msg)) return;
   kitWarned.add(P.kit + msg);
   note(msg);
@@ -14634,8 +14639,6 @@ function kitControls(): ControlDef[] {
     AC('loadPlantKit', 'Load kit (GLB)…', () => actions.loadPlantKit()),
     OP('kit', 'Kit', opts, { show: () => kits.length > 0 || !!P.kit, onChange: (v: string) => v && rememberKit(v) }),
     IN('kitNote', kitNotice(), { show: () => !!kitNotice() }),
-    ...(shape === 'vines' && current && vineBudgetNotes.has(current)
-      ? [IN('vineBudget', vineBudgetNotes.get(current)!)] : []),
     ...(shape === 'tree' ? [SL('tBlobs', 'Clumps', 1, 60, 1, { show: () => has() && P.style === 'cards' })] : []),
     ...(shape === 'bush'
       ? [
@@ -14644,6 +14647,8 @@ function kitControls(): ControlDef[] {
         ]
       : []),
     ...(shape ? sliders(KIT_SLIDERS[shape]) : []),
+    BO('kitBunchAround', 'Fruit around the stem', { show: () => has() && shape === 'palm' }),
+    SL('kitBranchClumps', 'Extra branch clumps', 0, 64, 1, { show: () => has() && shape === 'tree' && P.kitTrunk === 'modelled' }),
     BO('kitSingleLayer', 'Single layer, two-sided material', { show: () => has() && plant }),
     IN('kitBudget', `Asset has ${engineStats.tris.toLocaleString()} triangles, above the ${(P.kitTriangleTarget ?? 12000).toLocaleString()} target.`,
       { show: () => has() && plant && engineStats.tris > P.kitTriangleTarget }),
@@ -15221,10 +15226,10 @@ export const SECTIONS: SectionDef[] = [
           setLeafBase(makeLeafAtlas(P.tLeafSheet));
         },
       }),
-      SL('tFronds', 'Fronds', 1, 40, 1),
+      SL('tFronds', 'Fronds', 1, 40, 1, { show: () => !activeKit() }),
       SL('tFrondLen', 'Length', 0.2, 8, 0.05),
-      SL('tFrondRise', 'Rise °', -30, 85, 1),
-      SL('tFrondDroop', 'Droop °', 0, 180, 1),
+      SL('tFrondRise', 'Rise °', -30, 85, 1, { show: () => !activeKit() }),
+      SL('tFrondDroop', 'Droop °', 0, 180, 1, { show: () => !activeKit() }),
       SL('tFrondSegs', 'Segments', 2, 16, 1),
       SL('tLeafWidth', 'Frond width scale', 0.2, 3, 0.05),
     ],

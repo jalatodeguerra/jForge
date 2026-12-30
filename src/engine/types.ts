@@ -101,6 +101,14 @@ export interface ForgeParams {
   kitDensity: number;
   /** Share of flowers on a kit bush */
   kitBushFlower: number;
+  kitPitchUpper: number;
+  kitPitchLower: number;
+  kitFrondRoll: number;
+  kitBunchAround: boolean;
+  kitFlowerDepth: number;
+  kitFlowerSides: number;
+  kitBranchClumps: number;
+  kitCrownNormals: number;
   /** A kit bush built as a straight hedge of kitLength along X */
   kitHedge: boolean;
   kitLength: number;
@@ -875,6 +883,7 @@ export type ScreenName = 'welcome' | 'project' | 'studio';
 export type TextureNodeType =
   | 'simplex'
   | 'voronoi'
+  | 'math'
   | 'fibers'
   | 'gradient'
   | 'shape'
@@ -984,7 +993,7 @@ export interface TextureParamDef {
    * 'curve': JSON points [[x,y],...]; 'gradient': JSON stops [[pos,"#hex"],...].
    * Both get inline editor widgets (see rampCurve.ts / TexWidgets.tsx).
    */
-  type: 'range' | 'select' | 'color' | 'image' | 'texture' | 'curve' | 'gradient' | 'asset';
+  type: 'range' | 'select' | 'color' | 'image' | 'texture' | 'curve' | 'gradient' | 'asset' | 'string';
   /** Show only in the Node Inspector, not on the node itself (keeps nodes compact). */
   inspectorOnly?: boolean;
   /** Value used when a node has no value for this key (e.g. derived from legacy params of older saves). */

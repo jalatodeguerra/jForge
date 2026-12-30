@@ -495,7 +495,9 @@ function evaluateNode(
 
     case 'jforge_bush': {
       if (!resolvers) return { geometry: emptyGeoSet() };
+      let budgetNote: string | undefined;
       const res = resolvers.buildBush({
+        report: message => { budgetNote = message; },
         preset: p.preset,
         style: p.style,
         seed: intIn('seed', 1) + globalSeed,
@@ -506,7 +508,7 @@ function evaluateNode(
         kitParams: kitParamsOf(p),
         material: isConnected('material') ? resolveMaterialInput(getInput('material'), 'Leaf', resolvers) : undefined,
       });
-      return { geometry: res };
+      return { geometry: res, __budgetNote: budgetNote };
     }
 
     case 'tree_skeleton': {

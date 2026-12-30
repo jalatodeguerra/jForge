@@ -1,3 +1,4 @@
+import { CELL_PARAMS, CELL_PORTS } from './textureNodesFoliage';
 import type {
   TextureEvalResult,
   TextureGraphEdge,
@@ -135,9 +136,16 @@ const BASE_NODE_DEFS = {
     label: 'Voronoi',
     category: 'Generator',
     inputs: [],
-    outputs: [{ id: 'out', label: 'Out' }],
+    outputs: [
+      { id: 'out', label: 'Out' }, { id: 'id', label: 'Cell ID' }, { id: 'edge', label: 'Edge Distance' },
+      { id: 'x', label: 'From centre X' }, { id: 'y', label: 'From centre Y' }, { id: 'facet', label: 'Facet height' },
+    ],
+    portParams: { id: { mode: 'cell' }, edge: { mode: 'edge' }, x: { mode: 'x' }, y: { mode: 'y' }, facet: { mode: 'facet' } },
     params: [
       { key: 'scale', label: 'Scale', type: 'range', min: 1, max: 32, step: 1, default: 6 },
+      { key: 'cellsX', label: 'Cells X (0 = Scale)', type: 'range', min: 0, max: 128, step: 1, default: 0 },
+      { key: 'cellsY', label: 'Cells Y (0 = Scale)', type: 'range', min: 0, max: 128, step: 1, default: 0 },
+      { key: 'tilt', label: 'Facet tilt', type: 'range', min: 0, max: 1, step: 0.01, default: 0.8 },
       { key: 'jitter', label: 'Jitter', type: 'range', min: 0, max: 1, step: 0.05, default: 0.85 },
       {
         key: 'mode',
@@ -147,6 +155,7 @@ const BASE_NODE_DEFS = {
           { value: 'f1', label: 'F1 Distance' },
           { value: 'f2mf1', label: 'F2 - F1 Cracks' },
           { value: 'edge', label: 'Edge Distance' },
+          { value: 'facet', label: 'Facet height' },
           { value: 'cell', label: 'Cell ID' },
         ],
         default: 'f1',
@@ -221,6 +230,7 @@ const BASE_NODE_DEFS = {
         label: 'Shape',
         type: 'select',
         options: [
+          { value: 'rectangle', label: 'Rounded rectangle' },
           { value: 'circle', label: 'Circle' },
           { value: 'polygon', label: 'Polygon' },
           { value: 'grid', label: 'Grid' },
@@ -229,6 +239,11 @@ const BASE_NODE_DEFS = {
         ],
         default: 'circle',
       },
+      { key: 'positionX', label: 'Position X', type: 'range', min: 0, max: 1, step: 0.001, default: 0.5 },
+      { key: 'positionY', label: 'Position Y', type: 'range', min: 0, max: 1, step: 0.001, default: 0.5 },
+      { key: 'height', label: 'Rectangle height', type: 'range', min: 0.01, max: 1, step: 0.01, default: 0.5 },
+      { key: 'radius', label: 'Corner radius', type: 'range', min: 0, max: 0.5, step: 0.005, default: 0.08 },
+      { key: 'radiusVar', label: 'Radius variation', type: 'range', min: 0, max: 1, step: 0.01, default: 0 },
       { key: 'repeat', label: 'Repeat', type: 'range', min: 1, max: 16, step: 1, default: 2 },
       { key: 'size', label: 'Size', type: 'range', min: 0.05, max: 1, step: 0.05, default: 0.7 },
       { key: 'softness', label: 'Softness', type: 'range', min: 0, max: 0.5, step: 0.02, default: 0.08 },
@@ -846,6 +861,8 @@ const BASE_NODE_DEFS = {
     inputs: [{ id: 'in', label: 'In' }],
     outputs: [{ id: 'out', label: 'Out' }],
     params: [
+        { key: 'wrap', label: 'Wrap edges', type: 'select', default: 'on',
+          options: [{ value: 'on', label: 'Repeat' }, { value: 'off', label: 'No wrapping' }] },
       { key: 'radius', label: 'Radius', type: 'range', min: 1, max: 16, step: 1, default: 6 },
       { key: 'curve', label: 'Curve', type: 'range', min: 0.3, max: 3.0, step: 0.1, default: 1.0 },
       { key: 'threshold', label: 'Threshold', type: 'range', min: 0.05, max: 0.95, step: 0.05, default: 0.5 },
@@ -1055,7 +1072,8 @@ const BASE_NODE_DEFS = {
       { id: 'in', label: 'Pattern' },
       { id: 'mask', label: 'Mask' },
     ],
-    outputs: [{ id: 'out', label: 'Out' }],
+    outputs: [{ id: 'out', label: 'Out' }, ...CELL_PORTS],
+    portParams: CELL_PARAMS,
     params: [
       { key: 'tileX', label: 'Tile X', type: 'range', min: 1, max: 16, step: 1, default: 4 },
       { key: 'tileY', label: 'Tile Y', type: 'range', min: 1, max: 16, step: 1, default: 4 },
@@ -1587,6 +1605,8 @@ const surfaceColors: Record<string, [string, string]> = {
   Sand: ['#bf905a', '#f4dda9'],
   Pebbles: ['#625749', '#c4b8a0'],
   'Flagstone Paving': ['#71685a', '#b7ac97'],
+  'Roof shingles': ['#283848', '#75879a'],
+  'Rock facets': ['#403d42', '#c2aa8c'],
   Plaster: ['#ac967d', '#f2e3bf'],
   Thatch: ['#7d5027', '#e7c468'],
 };
@@ -1599,20 +1619,34 @@ function surfaceTemplate(name: string) {
   const channels: TextureOutputChannel[] = ['albedo', 'normal', 'roughness', 'ao', 'height'];
   const layer = (kind: string, id: string, y: number) => {
     const [dark, light] = surfaceColors[kind];
-    const paving = kind === 'Flagstone Paving';
+    const height = id + 'height';
+    if (kind === 'Rock facets') {
+      nodes.push(
+        createTextureNode('voronoi', { x: -340, y }, { cellsX: 9, cellsY: 4, jitter: 0.9, tilt: 1, seed: 29 }, 'rock'),
+        createTextureNode('colorize', { x: 0, y: y+430 }, { colorA: dark, colorB: '#827367', colorC: light }, id),
+        createTextureNode('levels', { x: -40, y: y+850 }, { inMax: 0.07, outMin: 0.52 }, 'cracks'),
+        createTextureNode('blend', { x: 240, y: y+520 }, { mode: 'multiply', opacity: 0.85 }, 'stone')
+      );
+      edges.push(mkEdge('rock',id,'in','id'), mkEdge('rock','cracks','in','edge'),
+        mkEdge(id,'stone','a'), mkEdge('cracks','stone','b'), mkEdge('rock',height,'in','facet'));
+    } else {
+      const roof = kind === 'Roof shingles', paving = kind === 'Flagstone Paving';
+      nodes.push(createTextureNode(roof || paving ? 'masonry' : 'ground', { x: 0, y }, roof
+        ? { cols: 7, rows: 9, dark, light, mortar: '#182331', jitter: 0.07, gap: 0.035, span: 0,
+            widthVar: 0.35, heightVar: 0.08, overlap: 0.34, radius: 0.22, radiusVar: 0.35, facets: 0.12 }
+        : paving ? { cols: 5, rows: 6, dark, light, jitter: 0.6, gap: 0.035, span: 0.24 }
+        : { kind, dark, light }, id));
+      edges.push(mkEdge(id, height, 'in', 'height'));
+    }
     nodes.push(
-      createTextureNode(paving ? 'masonry' : 'ground', { x: 0, y }, paving
-        ? { cols: 5, rows: 6, dark, light, jitter: 0.6, gap: 0.035, span: 0.24 }
-        : { kind, dark, light }, id),
       // A common height range leaves headroom for height-based blending in the engine.
       createTextureNode('levels', { x: 290, y }, { outMin: 0.2, outMax: 0.8 }, id + 'height'),
       createTextureNode('normal', { x: 570, y }, { strength: 2.4 }, id + 'normal'),
       createTextureNode('levels', { x: 570, y: y + 220 }, { outMin: 0.97, outMax: 0.62 }, id + 'roughness'),
       createTextureNode('ao', { x: 570, y: y + 530 }, { radius: 5, strength: 1.2 }, id + 'ao')
     );
-    edges.push(mkEdge(id, id + 'height', 'in', 'height'));
     for (const ch of ['normal', 'roughness', 'ao']) edges.push(mkEdge(id + 'height', id + ch, 'in'));
-    return (ch: string) => ch === 'albedo' ? id : id + ch;
+    return (ch: string) => ch === 'albedo' ? (kind === 'Rock facets' ? 'stone' : id) : id + ch;
   };
   const strip = name === 'Transition Strip' || name === 'Grass to Dirt';
   if (strip) nodes.push(createTextureNode('transition_strip', { x: 300, y: -320 }, {}, 'strip'));
@@ -2593,18 +2627,24 @@ void main() {
 }
 `;
 
+function voronoiCounts(p: Record<string, number | string>) {
+  const scale = numParam(p, 'scale', 6);
+  const count = (k: string) => Math.max(1, Math.round(numParam(p, k, 0) || scale));
+  return { x: count('cellsX'), y: count('cellsY') };
+}
+
 const FS_VORONOI = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 outColor;
-uniform float u_scale;
+uniform vec2 u_count;
+uniform float u_tilt;
 uniform float u_jitter;
 uniform int u_mode; // 0=f1, 1=f2mf1, 2=edge, 3=cell
 uniform int u_seed;
 ${GLSL_NOISE_COMMON}
 void main() {
-  int p = max(1, int(round(u_scale)));
-  ivec2 period = ivec2(p);
+  ivec2 period = ivec2(u_count);
   vec2 x = fract(v_uv) * vec2(period);
   ivec2 n = ivec2(floor(x));
   vec2 f = fract(x);
@@ -2654,6 +2694,12 @@ void main() {
     }
     md = clamp(md, 0.0, 1.0);
     val = md;
+  } else if (u_mode == 4 || u_mode == 5) {
+    // Centred, signed offsets encoded into [0,1]. One cell unit = 1/3.
+    val = 0.5 - (u_mode == 4 ? mr.x : mr.y) / 3.;
+  } else if (u_mode == 6) {
+    float a = hash22(n + bestG, period, u_seed + 79).y * 6.2831853;
+    val = 0.4 + cellVal * 0.2 - dot(mr, vec2(cos(a),sin(a))) * (0.28 * u_tilt);
   } else {
     val = cellVal;
   }
@@ -2704,7 +2750,7 @@ uniform float u_repeat;
 uniform float u_offset;
 uniform float u_smooth;
 uniform float u_steps;
-uniform vec4 u_ramp[${LUT_N}];
+uniform highp sampler2D u_ramp;
 ${GLSL_LUT}
 void main() {
   float rep = max(1.0, round(u_repeat));
@@ -2758,16 +2804,27 @@ uniform float u_size;
 uniform float u_softness;
 uniform float u_sides;
 uniform vec2 u_texel;
+uniform vec2 u_position;
+uniform vec3 u_rect;
+${GLSL_NOISE_COMMON}
 void main() {
+  vec2 uv = v_uv + 0.5 - u_position;
   float rep = max(1.0, round(u_repeat));
   float soft = max(u_texel.x * rep * 1.5, u_softness);
   float val = 0.0;
-  if (u_shape == 0) {
-    vec2 p = fract(v_uv * rep) - 0.5;
+  if (u_shape == 5) {
+    vec2 halfSize = vec2(u_size, u_rect.x)*0.5;
+    float rnd = hash22(ivec2(floor(uv*rep)), ivec2(int(rep)), 17).x;
+    float radius = min(min(halfSize.x,halfSize.y), u_rect.y*(1.+(2.*rnd-1.)*u_rect.z));
+    vec2 q = abs(fract(uv*rep)-0.5)-halfSize+radius;
+    float sd = length(max(q,0.)) + min(max(q.x,q.y),0.) - radius;
+    val = 1. - smoothstep(-soft,soft,sd*2.);
+  } else if (u_shape == 0) {
+    vec2 p = fract(uv * rep) - 0.5;
     float d = length(p) * 2.0;
     val = 1.0 - smoothstep(u_size - soft, u_size + soft, d);
   } else if (u_shape == 1) {
-    vec2 p = (fract(v_uv * rep) - 0.5) * 2.0;
+    vec2 p = (fract(uv * rep) - 0.5) * 2.0;
     float n = max(3.0, round(u_sides));
     float len = length(p);
     float d = 0.0;
@@ -2782,7 +2839,7 @@ void main() {
     if (u_size >= 0.999) {
       val = 1.0;
     } else {
-      vec2 p = fract(v_uv * rep);
+      vec2 p = fract(uv * rep);
       float edge = min(min(p.x, 1.0 - p.x), min(p.y, 1.0 - p.y)) * 2.0;
       float thr = 1.0 - u_size;
       float lo = max(0.0, thr - soft);
@@ -2794,7 +2851,7 @@ void main() {
       val = 1.0;
     } else {
       float rows = rep * 2.0;
-      vec2 st = vec2(v_uv.x * rep, v_uv.y * rows);
+      vec2 st = vec2(uv.x * rep, uv.y * rows);
       float row = floor(st.y);
       st.x += mod(row, 2.0) * 0.5;
       vec2 p = fract(st);
@@ -2807,7 +2864,7 @@ void main() {
       val = thr <= 0.001 ? 1.0 : smoothstep(lo, hi, edge);
     }
   } else {
-    vec2 p = fract(v_uv * rep);
+    vec2 p = fract(uv * rep);
     float d = abs(p.x - 0.5) * 2.0;
     val = 1.0 - smoothstep(u_size - soft, u_size + soft, d);
   }
@@ -2972,12 +3029,16 @@ void main() {
   vec4 acc = vec4(0.0);
   float wsum = 0.0;
   float inv2s2 = 1.0 / (2.0 * u_sigma * u_sigma);
-  for (int i = -32; i <= 32; i++) {
-    if (i < -u_taps || i > u_taps) continue;
+  // Cover consecutive texels even for large radii. One bilinear fetch
+  // evaluates two adjacent weighted taps exactly when the spacing is one.
+  bool pair = u_step == 1.0;
+  for (int i = -u_taps; i <= u_taps; i += (pair ? 2 : 1)) {
     float dist = float(i) * u_step;
     float w = exp(-(dist * dist) * inv2s2);
-    acc += texture(u_in, v_uv + u_dir * dist) * w;
-    wsum += w;
+    float w2 = pair && i < u_taps ? exp(-((dist+1.) * (dist+1.)) * inv2s2) : 0.;
+    float offset = dist + w2 / max(w + w2, 1e-12);
+    acc += texture(u_in, v_uv + u_dir * offset) * (w + w2);
+    wsum += w + w2;
   }
   outColor = acc / max(wsum, 0.0001);
 }
@@ -3390,7 +3451,7 @@ uniform float u_edgeSoft;
 uniform float u_maskThresh;
 uniform float u_maskScale;
 uniform int u_blendMode; // 0=max, 1=alpha, 2=add, 3=height
-uniform int u_seed;
+uniform int u_seed, u_data;
 ${GLSL_NOISE_COMMON}
 vec3 hueShift(vec3 col, float shift) {
   const vec3 k = vec3(0.57735);
@@ -3406,6 +3467,8 @@ void main() {
   int rad = (u_scale * (1.0 + u_scaleRand) + u_posRand) > 1.35 ? 2 : 1;
   vec4 acc = vec4(0.0);
   float bestH = -1.0;
+  float score = -1.;
+  vec4 data = vec4(0.);
   for (int j = -2; j <= 2; j++) {
     if (abs(j) > rad) continue;
     int gy = baseY + j;
@@ -3447,6 +3510,16 @@ void main() {
           col = clamp(hueShift(col, (rnd3.y - 0.5) * 6.2831853 * u_hueRand), 0.0, 1.0);
         }
         float alpha = falloff * maskVal * texel.a;
+        // Metadata belongs to the top visible tile (alpha), or the strongest
+        // contributor (max/add/height). Preserve its transformed pattern UV.
+        if (u_data > 0) {
+          float h = dot(col,vec3(0.299,0.587,0.114))*alpha;
+          if (alpha > (u_blendMode==3 ? 0.005 : 0.) && (u_blendMode==1 || h>=score)) {
+            score=h;
+            data=vec4(rnd1.x,2.*edgeDist,suv);
+          }
+          continue;
+        }
         if (u_blendMode == 1) {
           acc.rgb = col * alpha + acc.rgb * (1.0 - alpha);
           acc.a = alpha + acc.a * (1.0 - alpha);
@@ -3466,7 +3539,8 @@ void main() {
       }
     }
   }
-  if (u_blendMode == 1) {
+  if (u_data>0) outColor=vec4(vec3(data[u_data-1]),1.);
+  else if (u_blendMode == 1) {
     vec3 outRgb = acc.a > 0.0001 ? acc.rgb / acc.a : vec3(0.0);
     outColor = vec4(clamp(outRgb, 0.0, 1.0), clamp(acc.a, 0.0, 1.0));
   } else {
@@ -4366,7 +4440,7 @@ precision highp float;
 in vec2 v_uv;
 out vec4 outColor;
 uniform sampler2D u_in;
-uniform vec4 u_ramp[${LUT_N}];
+uniform highp sampler2D u_ramp;
 uniform int u_src; // 0 luminance, 1 red, 2 alpha
 uniform int u_alphaMode; // 0 multiply, 1 replace, 2 keep
 ${GLSL_LUT}
@@ -4997,6 +5071,52 @@ function bindTex(gl: WebGL2RenderingContext, unit: number, tex: WebGLTexture | n
    WEBGL2 GRAPH EVALUATOR
    ============================================================================ */
 
+// Finish a branch before evaluating its siblings. Breadth-first traversal
+// can leave hundreds of full-size source images live at the same time.
+function texturePlan(nodes: TextureGraphNode[], edges: TextureGraphEdge[]) {
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const incoming = new Map<string, Map<string, string>>();
+  for (const e of edges) {
+    if (!byId.has(e.source) || !byId.has(e.target)) continue;
+    let m = incoming.get(e.target);
+    if (!m) incoming.set(e.target, m = new Map());
+    m.set(e.targetHandle || 'in', e.source);
+  }
+  const uses = new Map<string, number>();
+  for (const inputs of incoming.values()) {
+    for (const id of inputs.values()) uses.set(id, (uses.get(id) ?? 0) + 1);
+  }
+  // Evaluate the deeper input first even if the user connected it last.
+  // Otherwise a long stack of blends retains one side input per level.
+  const depth = new Map<string, number>();
+  for (const n of topoSortNodes(nodes, edges)) {
+    const sources = [...(incoming.get(n.id)?.values() ?? [])];
+    depth.set(n.id, 1 + Math.max(0, ...sources.map(id => depth.get(id) ?? 0)));
+  }
+  const ordered: TextureGraphNode[] = [];
+  const seen = new Set<string>();
+  const visit = (n: TextureGraphNode) => {
+    if (seen.has(n.id)) return;
+    seen.add(n.id);
+    const sources = [...(incoming.get(n.id)?.values() ?? [])];
+    sources.sort((a,b) => depth.get(b)! - depth.get(a)!);
+    for (const id of sources) visit(byId.get(id)!);
+    ordered.push(n);
+  };
+  for (const n of nodes) if (!uses.has(n.id)) visit(n);
+  for (const n of nodes) visit(n);
+  // Output nodes skip this step so their inputs survive until channel readback.
+  const consumed = (node: TextureGraphNode, release: (id: string) => void) => {
+    for (const id of incoming.get(node.id)?.values() ?? []) {
+      const remaining = uses.get(id)! - 1;
+      uses.set(id, remaining);
+      if (!remaining) release(id);
+    }
+    if (!uses.get(node.id)) release(node.id);
+  };
+  return { ordered, incoming, consumed };
+}
+
 function evaluateTextureGraphWebGL2(
   st: GLState,
   nodes: TextureGraphNode[],
@@ -5014,20 +5134,27 @@ function evaluateTextureGraphWebGL2(
     st.canvas.height = size;
   }
 
-  const ordered = topoSortNodes(nodes, edges);
-  const incoming = new Map<string, Map<string, string>>();
-  for (const e of edges) {
-    let m = incoming.get(e.target);
-    if (!m) {
-      m = new Map();
-      incoming.set(e.target, m);
-    }
-    m.set(e.targetHandle || 'in', e.source);
-  }
+  const { ordered, incoming, consumed } = texturePlan(nodes, edges);
+  const thumbSize = Math.min(size, 128);
 
-  const targets = new Map<string, { tex: WebGLTexture; fbo: WebGLFramebuffer }>();
+  const targets = new Map<string, ReturnType<typeof createRenderTarget>>();
+  const pool: ReturnType<typeof createRenderTarget>[] = [];
   const scratchTargets: { tex: WebGLTexture; fbo: WebGLFramebuffer }[] = [];
   const tempTextures: WebGLTexture[] = [];
+  // Float tables keep 256-entry curves and row layouts off the fragment
+  // uniform budget, including shaders that sample two independent curves.
+  const table = (loc: WebGLUniformLocation | null, unit: number, data: number[], rowWidth?: number) => {
+    const tex = gl.createTexture()!;
+    tempTextures.push(tex);
+    bindTex(gl, unit, tex, loc);
+    const width = rowWidth ?? LUT_N;
+    const channels = rowWidth ? 1 : data.length / width;
+    const format = channels === 4 ? gl.RGBA : channels === 3 ? gl.RGB : gl.RED;
+    const internal = channels === 4 ? gl.RGBA32F : channels === 3 ? gl.RGB32F : gl.R32F;
+    gl.texImage2D(gl.TEXTURE_2D, 0, internal, width, data.length / (width * channels), 0, format, gl.FLOAT, new Float32Array(data));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  };
   const readCanvases = new Map<string, HTMLCanvasElement>();
   const nodeThumbs: Record<string, string> = {};
   const nodeCanvases: Record<string, HTMLCanvasElement> = {};
@@ -5076,18 +5203,18 @@ function evaluateTextureGraphWebGL2(
     let hpBlurRT: { tex: WebGLTexture; fbo: WebGLFramebuffer } | null = null;
     let outputNode: TextureGraphNode | null = null;
 
-    // Release full-resolution intermediates after their last consumer. Output
-    // sockets retain their buffers until the final readback.
-    const uses = new Map<string, number>();
-    for (const inputs of incoming.values()) {
-      for (const id of inputs.values()) uses.set(id, (uses.get(id) ?? 0) + 1);
-    }
+    const preview = includeThumbs && size > thumbSize ? createRenderTarget(st, thumbSize) : null;
+    if (preview) scratchTargets.push(preview);
     const release = (id: string) => {
       const t = targets.get(id);
-      if (!t || uses.get(id)) return;
-      gl.deleteTexture(t.tex);
-      gl.deleteFramebuffer(t.fbo);
+      if (!t) return;
+      if (pool.length < 2) pool.push(t);
+      else {
+        gl.deleteTexture(t.tex);
+        gl.deleteFramebuffer(t.fbo);
+      }
       targets.delete(id);
+      readRaws.delete(id);
     };
     for (const node of ordered) {
       const nt = node.data?.nodeType;
@@ -5104,7 +5231,7 @@ function evaluateTextureGraphWebGL2(
         return srcId ? targets.get(srcId)?.tex ?? null : null;
       };
 
-      let rt = createRenderTarget(st, size);
+      let rt = pool.pop() ?? createRenderTarget(st, size);
       targets.set(node.id, rt);
       gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fbo);
 
@@ -5125,8 +5252,10 @@ function evaluateTextureGraphWebGL2(
         const prog = getProgram(st, 'voronoi');
         gl.useProgram(prog);
         const modeStr = strParam(params, 'mode', 'f1');
-        const mode = modeStr === 'f2mf1' ? 1 : modeStr === 'edge' ? 2 : modeStr === 'cell' ? 3 : 0;
-        gl.uniform1f(gl.getUniformLocation(prog, 'u_scale'), numParam(params, 'scale', 6));
+        const mode = Math.max(0, ['f1','f2mf1','edge','cell','x','y','facet'].indexOf(modeStr));
+        const count = voronoiCounts(params);
+        gl.uniform2f(gl.getUniformLocation(prog, 'u_count'), count.x, count.y);
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_tilt'), numParam(params, 'tilt', 0.8));
         gl.uniform1f(gl.getUniformLocation(prog, 'u_jitter'), numParam(params, 'jitter', 0.85));
         gl.uniform1i(gl.getUniformLocation(prog, 'u_mode'), mode);
         gl.uniform1i(gl.getUniformLocation(prog, 'u_seed'), Math.round(numParam(params, 'seed', 1)));
@@ -5165,14 +5294,16 @@ function evaluateTextureGraphWebGL2(
         gl.uniform1f(gl.getUniformLocation(prog, 'u_offset'), numParam(params, 'offset', 0));
         gl.uniform1f(gl.getUniformLocation(prog, 'u_smooth'), numParam(params, 'smooth', 0.5));
         gl.uniform1f(gl.getUniformLocation(prog, 'u_steps'), numParam(params, 'steps', 0));
-        gl.uniform4fv(gl.getUniformLocation(prog, 'u_ramp'), rampLutFor(params, DEFAULT_GRADIENT, 'linear'));
+        table(gl.getUniformLocation(prog, 'u_ramp'), 1, rampLutFor(params, DEFAULT_GRADIENT, 'linear'));
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       } else if (nt === 'shape') {
         const prog = getProgram(st, 'shape');
         gl.useProgram(prog);
         const shapeStr = strParam(params, 'shape', 'circle');
         const shape =
-          shapeStr === 'polygon' ? 1 : shapeStr === 'grid' ? 2 : shapeStr === 'brick' ? 3 : shapeStr === 'stripes' ? 4 : 0;
+          shapeStr === 'polygon' ? 1 : shapeStr === 'grid' ? 2 : shapeStr === 'brick' ? 3 : shapeStr === 'stripes' ? 4 : shapeStr === 'rectangle' ? 5 : 0;
+        gl.uniform2f(gl.getUniformLocation(prog, 'u_position'), +params.positionX, +params.positionY);
+        gl.uniform3f(gl.getUniformLocation(prog, 'u_rect'), +params.height, +params.radius, +params.radiusVar);
         gl.uniform1i(gl.getUniformLocation(prog, 'u_shape'), shape);
         gl.uniform1f(gl.getUniformLocation(prog, 'u_repeat'), numParam(params, 'repeat', 2));
         gl.uniform1f(gl.getUniformLocation(prog, 'u_size'), numParam(params, 'size', 0.7));
@@ -5273,8 +5404,8 @@ function evaluateTextureGraphWebGL2(
           if (!blurPing) blurPing = getScratch();
           const passes = radPx > 64 ? 2 : 1;
           const passRad = passes === 2 ? radPx / Math.SQRT2 : radPx;
-          const taps = Math.min(32, Math.max(1, Math.ceil(passRad)));
-          const step = passRad / taps;
+          const taps = Math.min(512, Math.max(1, Math.ceil(passRad)));
+          const step = passRad > 32 ? 1 : passRad / taps;
           const sigma = Math.max(0.5, passRad * 0.45);
           gl.uniform1f(gl.getUniformLocation(prog, 'u_step'), step);
           gl.uniform1i(gl.getUniformLocation(prog, 'u_taps'), taps);
@@ -5393,6 +5524,7 @@ function evaluateTextureGraphWebGL2(
         gl.useProgram(prog);
         const texIn = getInTex('in');
         const texMask = getInTex('mask');
+        gl.uniform1i(gl.getUniformLocation(prog, 'u_data'), CELL_PORTS.findIndex(c => c.id === params.output) + 1);
         const bmStr = strParam(params, 'blendMode', 'max');
         const bm = bmStr === 'alpha' ? 1 : bmStr === 'add' ? 2 : bmStr === 'height' ? 3 : 0;
         bindTex(gl, 0, texIn || neutralRT.tex, gl.getUniformLocation(prog, 'u_in'));
@@ -5719,7 +5851,7 @@ function evaluateTextureGraphWebGL2(
         const prog = getProgram(st, 'color_ramp');
         gl.useProgram(prog);
         bindTex(gl, 0, getInTex('in') || neutralRT.tex, gl.getUniformLocation(prog, 'u_in'));
-        gl.uniform4fv(gl.getUniformLocation(prog, 'u_ramp'), rampLutFor(params));
+        table(gl.getUniformLocation(prog, 'u_ramp'), 1, rampLutFor(params));
         const srcStr = strParam(params, 'source', 'luma');
         gl.uniform1i(gl.getUniformLocation(prog, 'u_src'), srcStr === 'r' ? 1 : srcStr === 'alpha' ? 2 : 0);
         const aStr = strParam(params, 'alphaMode', 'multiply');
@@ -5771,8 +5903,8 @@ function evaluateTextureGraphWebGL2(
         } else {
           const passes = radPx > 64 ? 2 : 1;
           const passRad = passes === 2 ? radPx / Math.SQRT2 : radPx;
-          const taps = Math.min(32, Math.max(1, Math.ceil(passRad)));
-          const step = passRad / taps;
+          const taps = Math.min(512, Math.max(1, Math.ceil(passRad)));
+          const step = passRad > 32 ? 1 : passRad / taps;
           const sigma = Math.max(0.5, passRad * 0.45);
           gl.uniform1f(gl.getUniformLocation(blurProg, 'u_step'), step);
           gl.uniform1i(gl.getUniformLocation(blurProg, 'u_taps'), taps);
@@ -5825,8 +5957,8 @@ function evaluateTextureGraphWebGL2(
         } else {
           const passes = radPx > 64 ? 2 : 1;
           const passRad = passes === 2 ? radPx / Math.SQRT2 : radPx;
-          const taps = Math.min(32, Math.max(1, Math.ceil(passRad)));
-          const step = passRad / taps;
+          const taps = Math.min(512, Math.max(1, Math.ceil(passRad)));
+          const step = passRad > 32 ? 1 : passRad / taps;
           const sigma = Math.max(0.5, passRad * 0.45);
           gl.uniform1f(gl.getUniformLocation(blurProg, 'u_step'), step);
           gl.uniform1i(gl.getUniformLocation(blurProg, 'u_taps'), taps);
@@ -5875,7 +6007,7 @@ function evaluateTextureGraphWebGL2(
           if (!loc) continue;
           if (typeof val === 'number') gl.uniform1f(loc, val);
           else if ('fv' in val) gl.uniform1fv(loc, val.fv);
-          else if ('v3v' in val) gl.uniform3fv(loc, val.v3v);
+          else if ('table' in val) table(loc, unit++, val.table, val.width);
           else if ('v4v' in val) gl.uniform4fv(loc, val.v4v);
           else if (Array.isArray(val)) {
             if (val.length === 2) gl.uniform2f(loc, val[0], val[1]);
@@ -5961,7 +6093,7 @@ function evaluateTextureGraphWebGL2(
         const prog = getProgram(st, 'curves');
         gl.useProgram(prog);
         bindTex(gl, 0, rt.tex, gl.getUniformLocation(prog, 'u_in'));
-        gl.uniform1fv(gl.getUniformLocation(prog, 'u_curve'), curveLut(remap));
+        table(gl.getUniformLocation(prog, 'u_curve'), 1, curveLut(remap));
         gl.uniform1i(gl.getUniformLocation(prog, 'u_chan'), 0);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         gl.deleteFramebuffer(rt.fbo);
@@ -5971,17 +6103,20 @@ function evaluateTextureGraphWebGL2(
       }
 
       if ((includeThumbs && !skipThumb(node.id)) || (targetNodeId && node.id === targetNodeId)) {
-        const nodeCanvas = getNodeCanvas(node.id, rt.fbo);
+        let nodeCanvas: HTMLCanvasElement;
+        if (preview && node.id !== targetNodeId) {
+          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, rt.fbo);
+          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, preview.fbo);
+          gl.blitFramebuffer(0, 0, size, size, 0, 0, thumbSize, thumbSize, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+          nodeCanvas = rawToCanvas(readFBORaw(gl, preview.fbo, thumbSize), thumbSize);
+        } else nodeCanvas = getNodeCanvas(node.id, rt.fbo);
         nodeCanvases[node.id] = nodeCanvas;
         const dataUrl = nodeCanvas.toDataURL('image/png');
         nodeDataUrls[node.id] = dataUrl;
         if (includeThumbs) nodeThumbs[node.id] = dataUrl;
       }
-      for (const id of inMap?.values() ?? []) {
-        uses.set(id, uses.get(id)! - 1);
-        release(id);
-      }
-      release(node.id);
+      while (tempTextures.length) gl.deleteTexture(tempTextures.pop()!);
+      consumed(node, release);
     }
 
     // Resolve output node channels
@@ -6043,7 +6178,7 @@ function evaluateTextureGraphWebGL2(
   } finally {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.bindVertexArray(null);
-    for (const rt of targets.values()) {
+    for (const rt of [...targets.values(), ...pool]) {
       gl.deleteFramebuffer(rt.fbo);
       gl.deleteTexture(rt.tex);
     }
@@ -6147,8 +6282,8 @@ function cpuGaussianBlur(src: Float32Array, out: Float32Array, size: number, rad
   }
   const passes = radPx > 64 ? 2 : 1;
   const passRad = passes === 2 ? radPx / Math.SQRT2 : radPx;
-  const taps = Math.min(32, Math.max(1, Math.ceil(passRad)));
-  const step = passRad / taps;
+  const taps = Math.min(512, Math.max(1, Math.ceil(passRad)));
+  const step = passRad > 32 ? 1 : passRad / taps;
   const sigma = Math.max(0.5, passRad * 0.45);
   const inv2s2 = 1 / (2 * sigma * sigma);
 
@@ -6280,18 +6415,16 @@ function evaluateTextureGraphFallback(
     offsetCache.set(rad, list);
     return list;
   };
-  const ordered = topoSortNodes(nodes, edges);
-  const incoming = new Map<string, Map<string, string>>();
-  for (const e of edges) {
-    let m = incoming.get(e.target);
-    if (!m) {
-      m = new Map();
-      incoming.set(e.target, m);
-    }
-    m.set(e.targetHandle || 'in', e.source);
-  }
+  const { ordered, incoming, consumed } = texturePlan(nodes, edges);
+  const thumbSize = Math.min(size, 128);
 
   const buffers = new Map<string, Float32Array>();
+  const pool: Float32Array[] = [];
+  const release = (id: string) => {
+    const buf = buffers.get(id);
+    if (buf && pool.length < 2) pool.push(buf);
+    buffers.delete(id);
+  };
   const nodeThumbs: Record<string, string> = {};
   const nodeCanvases: Record<string, HTMLCanvasElement> = {};
   const nodeDataUrls: Record<string, string> = {};
@@ -6325,8 +6458,24 @@ function evaluateTextureGraphFallback(
       return id ? buffers.get(id) ?? null : null;
     };
 
-    const out = new Float32Array(size * size * 4);
-    if (nt === 'distance_field' || nt === 'bevel') {
+    const out = pool.pop() ?? new Float32Array(size * size * 4);
+    const cellCounts = voronoiCounts(params);
+    if (nt === 'solid_color') {
+      const [r, g, b] = parseHexRGB(params.color);
+      const alpha = numParam(params, 'alpha', 1);
+      for (let i = 0; i < out.length; i += 4) {
+        out[i] = r;
+        out[i + 1] = g;
+        out[i + 2] = b;
+        out[i + 3] = alpha;
+      }
+    } else if (nt === 'math') {
+      const a = getIn('a') ?? neutral, b = getIn('b');
+      const sign = params.operation === 'subtract' ? -1 : 1;
+      for (let i = 0; i < out.length; i++) {
+        out[i] = i % 4 === 3 ? a[i] : params.operation === 'abs' ? Math.abs(a[i]) : a[i] + sign * (b?.[i] ?? 0);
+      }
+    } else if (nt === 'distance_field' || nt === 'bevel') {
       const mask = new Uint8Array(size * size);
       classifyMask(mask, 0, getIn('in') || neutral, params);
       const values = distanceField(mask, size, params, nt === 'bevel');
@@ -6622,12 +6771,12 @@ function evaluateTextureGraphFallback(
             }
             r = g = b = clamp01(sum / Math.max(norm, 1e-4));
           } else if (nt === 'voronoi') {
-            const p = Math.max(1, Math.round(numParam(params, 'scale', 6)));
+            const p = cellCounts;
             const jit = numParam(params, 'jitter', 0.85);
             const mode = strParam(params, 'mode', 'f1');
             const seed = Math.round(numParam(params, 'seed', 1));
-            const xu = u * p;
-            const yv = v * p;
+            const xu = u * p.x;
+            const yv = v * p.y;
             const nx = Math.floor(xu);
             const ny = Math.floor(yv);
             const fx = xu - nx;
@@ -6641,7 +6790,7 @@ function evaluateTextureGraphFallback(
             let cellVal = 0;
             for (let j = -2; j <= 2; j++) {
               for (let i = -2; i <= 2; i++) {
-                const rnd = cpuHash(nx + i, ny + j, p, p, seed);
+                const rnd = cpuHash(nx + i, ny + j, p.x, p.y, seed);
                 const rx = i - fx + 0.5 + (rnd[0] - 0.5) * jit;
                 const ry = j - fy + 0.5 + (rnd[1] - 0.5) * jit;
                 const d = rx * rx + ry * ry;
@@ -6667,7 +6816,7 @@ function evaluateTextureGraphFallback(
                 for (let i = -2; i <= 2; i++) {
                   const gx = bestGx + i;
                   const gy = bestGy + j;
-                  const rnd = cpuHash(nx + gx, ny + gy, p, p, seed);
+                  const rnd = cpuHash(nx + gx, ny + gy, p.x, p.y, seed);
                   const rx = gx - fx + 0.5 + (rnd[0] - 0.5) * jit;
                   const ry = gy - fy + 0.5 + (rnd[1] - 0.5) * jit;
                   const dx = rx - mrx;
@@ -6682,6 +6831,11 @@ function evaluateTextureGraphFallback(
               val = clamp01(md);
             } else if (mode === 'cell') {
               val = cellVal;
+            } else if (mode === 'x' || mode === 'y') {
+              val = 0.5 - (mode === 'x' ? mrx : mry) / 3;
+            } else if (mode === 'facet') {
+              const angle = cpuHash(nx+bestGx, ny+bestGy, p.x, p.y, seed+79)[1] * Math.PI * 2;
+              val = 0.4 + cellVal * 0.2 - (mrx*Math.cos(angle)+mry*Math.sin(angle)) * 0.28 * numParam(params,'tilt',0.8);
             } else {
               val = clamp01(Math.sqrt(md1));
             }
@@ -6765,6 +6919,7 @@ function evaluateTextureGraphFallback(
             b = lut[i0 * 4 + 2] + (lut[i0 * 4 + 6] - lut[i0 * 4 + 2]) * f;
             alpha = lut[i0 * 4 + 3] + (lut[i0 * 4 + 7] - lut[i0 * 4 + 3]) * f;
           } else if (nt === 'shape') {
+            const sx0 = u + 0.5 - Number(params.positionX), sy0 = v + 0.5 - Number(params.positionY);
             const shape = strParam(params, 'shape', 'circle');
             const rep = Math.max(1, Math.round(numParam(params, 'repeat', 2)));
             const sz = numParam(params, 'size', 0.7);
@@ -6772,13 +6927,22 @@ function evaluateTextureGraphFallback(
             const sides = Math.max(3, Math.round(numParam(params, 'sides', 6)));
             const soft = Math.max((1 / size) * rep * 1.5, softness);
             let val = 0;
-            if (shape === 'circle') {
-              const rx = u * rep - Math.floor(u * rep) - 0.5;
-              const ry = v * rep - Math.floor(v * rep) - 0.5;
+            if (shape === 'rectangle') {
+              const x = sx0 * rep, y = sy0 * rep;
+              const rnd = cpuHash(Math.floor(x),Math.floor(y),rep,rep,17)[0];
+              const h = Number(params.height);
+              const radius = Math.min(sz/2,h/2,Number(params.radius)*(1+(2*rnd-1)*Number(params.radiusVar)));
+              const qx = Math.abs(x-Math.floor(x)-0.5)-sz/2+radius;
+              const qy = Math.abs(y-Math.floor(y)-0.5)-h/2+radius;
+              const sd = Math.hypot(Math.max(qx,0),Math.max(qy,0))+Math.min(Math.max(qx,qy),0)-radius;
+              val = 1-cpuSmoothstep(-soft,soft,sd*2);
+            } else if (shape === 'circle') {
+              const rx = sx0 * rep - Math.floor(sx0 * rep) - 0.5;
+              const ry = sy0 * rep - Math.floor(sy0 * rep) - 0.5;
               val = 1 - cpuSmoothstep(sz - soft, sz + soft, Math.hypot(rx, ry) * 2);
             } else if (shape === 'polygon') {
-              const rx = (u * rep - Math.floor(u * rep) - 0.5) * 2;
-              const ry = (v * rep - Math.floor(v * rep) - 0.5) * 2;
+              const rx = (sx0 * rep - Math.floor(sx0 * rep) - 0.5) * 2;
+              const ry = (sy0 * rep - Math.floor(sy0 * rep) - 0.5) * 2;
               const len = Math.hypot(rx, ry);
               let d = 0;
               if (len >= 1e-5) {
@@ -6792,8 +6956,8 @@ function evaluateTextureGraphFallback(
               if (sz >= 0.999) {
                 val = 1;
               } else {
-                const fx = u * rep - Math.floor(u * rep);
-                const fy = v * rep - Math.floor(v * rep);
+                const fx = sx0 * rep - Math.floor(sx0 * rep);
+                const fy = sy0 * rep - Math.floor(sy0 * rep);
                 const edge = Math.min(Math.min(fx, 1 - fx), Math.min(fy, 1 - fy)) * 2;
                 const thr = 1 - sz;
                 const lo = Math.max(0, thr - soft);
@@ -6805,9 +6969,9 @@ function evaluateTextureGraphFallback(
                 val = 1;
               } else {
                 const rows = rep * 2;
-                const sy = v * rows;
+                const sy = sy0 * rows;
                 const row = Math.floor(sy);
-                const sx = u * rep + (((row % 2) + 2) % 2) * 0.5;
+                const sx = sx0 * rep + (((row % 2) + 2) % 2) * 0.5;
                 const fx = sx - Math.floor(sx);
                 const fy = sy - Math.floor(sy);
                 const ex = Math.min(fx, 1 - fx) * 4;
@@ -6819,7 +6983,7 @@ function evaluateTextureGraphFallback(
                 val = thr <= 0.001 ? 1 : cpuSmoothstep(lo, hi, edge);
               }
             } else {
-              const fx = u * rep - Math.floor(u * rep);
+              const fx = sx0 * rep - Math.floor(sx0 * rep);
               const d = Math.abs(fx - 0.5) * 2;
               val = 1 - cpuSmoothstep(sz - soft, sz + soft, d);
             }
@@ -7246,7 +7410,7 @@ function evaluateTextureGraphFallback(
             let accG = 0;
             let accB = 0;
             let accA = 0;
-            let bestH = -1;
+            let bestH = -1, score = -1, data = 0;
             for (let j = -rad; j <= rad; j++) {
               const gy = baseY + j;
               const cy = ((gy % ty) + ty) % ty;
@@ -7299,6 +7463,14 @@ function evaluateTextureGraphFallback(
                     sb = nb;
                   }
                   const tileAlpha = falloff * maskVal * samp[3];
+                  if (params.output) {
+                    const h = (sr*0.299+sg*0.587+sb*0.114)*tileAlpha;
+                    if (tileAlpha > (blendMode==='height' ? 0.005 : 0) && (blendMode==='alpha' || h>=score)) {
+                      score = h;
+                      data = params.output==='id' ? rnd1[0] : params.output==='edge' ? 2*edgeDist : params.output==='x' ? su : sv;
+                    }
+                    continue;
+                  }
                   if (blendMode === 'alpha') {
                     accR = sr * tileAlpha + accR * (1 - tileAlpha);
                     accG = sg * tileAlpha + accG * (1 - tileAlpha);
@@ -7327,7 +7499,9 @@ function evaluateTextureGraphFallback(
                 }
               }
             }
-            if (blendMode === 'alpha') {
+            if (params.output) {
+              r = g = b = data;
+            } else if (blendMode === 'alpha') {
               if (accA > 1e-4) {
                 r = clamp01(accR / accA);
                 g = clamp01(accG / accA);
@@ -8267,12 +8441,21 @@ function evaluateTextureGraphFallback(
 
     buffers.set(node.id, out);
     if ((includeThumbs && !skipThumb(node.id)) || (targetNodeId && node.id === targetNodeId)) {
-      const nodeCanvas = bufToCanvas(out, size);
+      let nodeCanvas: HTMLCanvasElement;
+      if (size > thumbSize && node.id !== targetNodeId) {
+        const small = new Float32Array(thumbSize * thumbSize * 4);
+        for (let y = 0; y < thumbSize; y++) for (let x = 0; x < thumbSize; x++) {
+          const i = (Math.floor((y + 0.5) * size / thumbSize) * size + Math.floor((x + 0.5) * size / thumbSize)) * 4;
+          for (let c = 0; c < 4; c++) small[(y * thumbSize + x) * 4 + c] = out[i + c];
+        }
+        nodeCanvas = bufToCanvas(small, thumbSize);
+      } else nodeCanvas = bufToCanvas(out, size);
       nodeCanvases[node.id] = nodeCanvas;
       const dataUrl = nodeCanvas.toDataURL('image/png');
       nodeDataUrls[node.id] = dataUrl;
       if (includeThumbs) nodeThumbs[node.id] = dataUrl;
     }
+    consumed(node, release);
   }
 
   const outIn = outputNode ? incoming.get(outputNode.id) : undefined;
@@ -8298,10 +8481,10 @@ function evaluateTextureGraphFallback(
       if (wantRaw) channelRaw[ch] = o;
       return rawToCanvas(o, size);
     }
-    if (!wantRaw && nodeCanvases[id]) return nodeCanvases[id];
+    if (!wantRaw && nodeCanvases[id]?.width === size) return nodeCanvases[id];
     const raw = bufToRaw(buf, size);
     if (wantRaw) channelRaw[ch] = raw;
-    return nodeCanvases[id] || rawToCanvas(raw, size);
+    return nodeCanvases[id]?.width === size ? nodeCanvases[id] : rawToCanvas(raw, size);
   };
 
   const channels: Record<TextureOutputChannel, HTMLCanvasElement> = {
@@ -8963,7 +9146,7 @@ function evaluateExpanded(
 ): TextureEvalResult {
   const includeThumbs = opts.thumbs !== false;
   const glState = getGLState();
-  if (glState) {
+  if (glState && (glState.floatTargets || !nodes.some(n => n.data.nodeType === 'math'))) {
     try {
       return evaluateTextureGraphWebGL2(glState, nodes, edges, size, includeThumbs, opts.onImageReady, opts.targetNodeId, !!opts.raw, opts.height16);
     } catch (err) {

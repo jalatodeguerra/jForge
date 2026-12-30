@@ -13,7 +13,7 @@
  */
 import type { TextureNodeDef } from './types';
 import type { ExtraNodeSpec } from './textureNodesExtra';
-import { GLSL_LUT, LUT_N, curveLut, densityLut } from './rampCurve';
+import { GLSL_LUT, curveLut, densityLut } from './rampCurve';
 
 type P = Record<string, number | string>;
 export const num = (p: P, k: string, d: number): number => {
@@ -29,6 +29,10 @@ export const hex = (v: unknown): number[] => {
 };
 export const pick = (p: P, k: string, opts: string[], d: string): { i: number } => ({ i: Math.max(0, opts.indexOf(str(p, k, d))) });
 export const outIdx = (p: P) => pick(p, 'output', ['color', 'height', 'mask'], 'color');
+
+const LOCAL_PORTS = [{ id: 'x', label: 'Local X' }, { id: 'y', label: 'Local Y' }];
+export const CELL_PORTS = [{ id: 'id', label: 'Cell ID' }, { id: 'edge', label: 'Edge Dist' }, ...LOCAL_PORTS];
+export const CELL_PARAMS = Object.fromEntries(CELL_PORTS.map(({ id }) => [id, { output: id }]));
 
 export const OUTPUTS = [
   { id: 'out', label: 'Color' },
@@ -148,10 +152,56 @@ vec3 voro(vec2 uv, ivec2 per, float jit, int seed) {
 vec3 ramp(float h) {
   return h < 0.5 ? mix(u_colA, u_colB, h * 2.0) : mix(u_colB, u_colC, (h - 0.5) * 2.0);
 }
+// Measure from the winning site to the bisectors along both axes.
+// This maps the actual, warped plate to 0..1 even with jittered seeds.
+vec4 plateData(vec2 uv, ivec2 per, float jitter) {
+  vec2 p = fract(uv) * vec2(per);
+  ivec2 base = ivec2(floor(p)), win = base;
+  vec2 centre = vec2(0.);
+  float best = 10.;
+  for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++) {
+    ivec2 c = base + ivec2(i,j);
+    vec2 site = vec2(c) + 0.5 + (hash22(c,per,u_seed)-0.5)*jitter;
+    float d = length(p-site);
+    if(d < best) { best=d; win=c; centre=site; }
+  }
+  vec2 lo=vec2(-2.), hi=vec2(2.);
+  float edge = 2.;
+  for(int j=-2;j<=2;j++) for(int i=-2;i<=2;i++) {
+    if(i==0 && j==0) continue;
+    ivec2 c = win + ivec2(i,j);
+    vec2 axis = vec2(c) + 0.5 + (hash22(c,per,u_seed)-0.5)*jitter - centre;
+    float d = dot(centre + axis*0.5 - p, axis);
+    edge = min(edge,d/max(1e-6,length(axis)));
+    if(axis.x > 1e-6) hi.x=min(hi.x,d/axis.x);
+    if(axis.y > 1e-6) hi.y=min(hi.y,d/axis.y);
+    if(axis.x < -1e-6) lo.x=max(lo.x,d/axis.x);
+    if(axis.y < -1e-6) lo.y=max(lo.y,d/axis.y);
+  }
+  return vec4(hash22(win,per,u_seed+7).x, edge*2., -lo/max(hi-lo,vec2(1e-6)));
+}
 void main() {
   ivec2 per = ivec2(max(1.0, round(u_cols)), max(1.0, round(u_rows)));
   vec2 w = vec2(gradNoise(v_uv, ivec2(3, 3), u_seed + 5), gradNoise(v_uv, ivec2(3, 3), u_seed + 9)) - 0.5;
   vec2 uv = v_uv + w * u_warp * 0.25;
+  if (u_out >= 3) {
+    vec4 data;
+    if (u_type <= 1) data = plateData(uv, per, u_type==0 ? 0.85 : 0.7);
+    else {
+      // Continuous bark uses the warped pattern lattice. Match the dash
+      // frequency on birch and the alternating scar rows on palm trunks.
+      if (u_type==2) per.y *= 4;
+      if (u_type==4) per.y += per.y%2;
+      vec2 p=uv*vec2(per);
+      if (u_type==4) p.x += mod(floor(p.y),2.)*0.5;
+      ivec2 c=ivec2(floor(p));
+      vec2 f=fract(p), e=min(f,1.-f);
+      float id = u_type==4 ? hash22(c.yx,per.yx,u_seed).x : hash22(c,per,u_seed).x;
+      data=vec4(id,2.*min(e.x,e.y),f);
+    }
+    outColor=vec4(vec3(clamp(data[u_out-3],0.,1.)),1.);
+    return;
+  }
   float fine = fbm(uv, ivec2(per.x * 6, max(1, per.y * 2)), 4, u_seed + 40);
   float h = 0.5;
   float cell = 0.5;
@@ -390,8 +440,8 @@ uniform vec3 u_twigCol;
 uniform float u_shade;
 uniform float u_colorVar;
 uniform float u_backFill;
-uniform float u_dist[${LUT_N}];
-uniform float u_sizeAlong[${LUT_N}];
+uniform highp sampler2D u_dist;
+uniform highp sampler2D u_sizeAlong;
 ${GLSL_LUT}
 const float PI = 3.14159265;
 const int MAXN = 96;
@@ -634,8 +684,8 @@ const bark: ExtraNodeSpec = {
     label: 'Bark',
     category: 'Foliage',
     inputs: [],
-    outputs: OUTPUTS.map((o) => (o.id === 'mask' ? { id: 'mask', label: 'Lichen' } : o)),
-    portParams: PORT_PARAMS,
+    outputs: [...OUTPUTS.map((o) => (o.id === 'mask' ? { id: 'mask', label: 'Lichen' } : o)), ...CELL_PORTS],
+    portParams: { ...PORT_PARAMS, ...CELL_PARAMS },
     params: [
       {
         key: 'barkType',
@@ -681,7 +731,7 @@ const bark: ExtraNodeSpec = {
     u_lichen: num(p, 'lichen', 0),
     u_lichenCol: hex(p.lichenColor),
     u_seed: { i: Math.round(num(p, 'seed', 1)) },
-    u_out: outIdx(p),
+    u_out: pick(p, 'output', ['color','height','mask','id','edge','x','y'], 'color'),
   }),
 };
 
@@ -819,8 +869,8 @@ const leafClump: ExtraNodeSpec = {
     u_shade: num(p, 'shade', 0.5),
     u_colorVar: num(p, 'colorVar', 0.35),
     u_backFill: num(p, 'backFill', 0),
-    u_dist: { fv: densityLut(p.density ?? '[[0,0.5],[1,0.5]]') },
-    u_sizeAlong: { fv: curveLut(p.sizeAlong ?? '[[0,1],[1,1]]') },
+    u_dist: { table: densityLut(p.density ?? '[[0,0.5],[1,0.5]]') },
+    u_sizeAlong: { table: curveLut(p.sizeAlong ?? '[[0,1],[1,1]]') },
     u_seed: { i: Math.round(num(p, 'seed', 1)) },
     u_out: outIdx(p),
   }),

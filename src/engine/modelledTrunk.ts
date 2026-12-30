@@ -1,5 +1,5 @@
 import { Matrix4, Vector3 } from 'three';
-import { piecesOf, rand, seedOf, type Inst, type KitPiece, type PlantKit } from './plantKit';
+import { bodyOf, sample, piecesOf, rand, seedOf, type Inst, type KitPiece, type PlantKit } from './plantKit';
 
 const tipCache = new WeakMap<KitPiece, Vector3[]>();
 
@@ -65,7 +65,7 @@ function findTips(p: KitPiece): Vector3[] {
 }
 
 /** Preserve every local offset, including root flare and separate stems. */
-export function modelledTrunk(kit: PlantKit, seed: number, height: number) {
+export function modelledTrunk(kit: PlantKit, seed: number, height: number, extra = 0) {
   const pool = piecesOf(kit, 'trunk').filter(p => p.max.y - p.min.y > 1e-5);
   if (!pool.length) return null;
   const piece = pool[Math.floor(rand(seedOf(seed, 401)).next() * pool.length)];
@@ -75,5 +75,24 @@ export function modelledTrunk(kit: PlantKit, seed: number, height: number) {
   const local = piece.crowns?.length ? piece.crowns : findTips(piece);
   const tips = local.map(v => v.clone().applyMatrix4(m)).filter(v => v.lengthSq() > 1e-10);
   if (!tips.length) tips.push(new Vector3(0,height,0));
+  // Pick well-separated points on actual wood, including curved and offset limbs.
+  // Never interpolate a straight line through the air from a marker to the root.
+  if (extra > 0) {
+    const body = bodyOf(trunk);
+    const r = rand(seedOf(seed, 409));
+    const p = new Vector3(), n = new Vector3();
+    const low = Math.max(height * 0.35, Math.min(...tips.map(v => v.y)) - height * 0.3);
+    for (let i = 0; i < Math.min(64, Math.round(extra)); i++) {
+      let best = height * 0.025;
+      let at: Vector3 | undefined;
+      for (let j = 0; j < 64; j++) {
+        sample(body, r, p, n);
+        if (p.y < low || Math.abs(n.y) > 0.98) continue;
+        const distance = Math.min(...tips.map(v => v.distanceTo(p)));
+        if (distance > best) { best = distance; at = p.clone(); }
+      }
+      if (at) tips.push(at);
+    }
+  }
   return { trunk, tips };
 }

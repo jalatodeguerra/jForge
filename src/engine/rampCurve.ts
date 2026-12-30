@@ -7,15 +7,14 @@
  *   curve:    "[[0,0],[0.5,0.6],[1,1]]"            points (x, y) in 0..1
  *   gradient: "[[0,\"#112211\"],[1,\"#aacc66\"]]"   stops (pos, hex color)
  *
- * Shaders get them as baked lookup tables (LUT_N entries) via `{ fv }` and
- * `{ v3v }` uniforms, so one GLSL helper serves every node.
+ * Shaders read float lookup textures so multiple tables fit on mobile GPUs.
  */
 
 export type CurvePoint = [number, number];
 /** Gradient stop: [pos 0..1, "#rrggbb"] or [pos 0..1, "#rrggbb", alpha 0..1]. */
 export type GradientStop = [number, string] | [number, string, number];
 
-export const LUT_N = 64;
+export const LUT_N = 256;
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
@@ -287,19 +286,11 @@ export const GRADIENT_PRESETS: Array<{ id: string; label: string; value: string 
 
 /** GLSL helpers for baked LUTs; include once per shader that needs them. */
 export const GLSL_LUT = `
-float lutF(float lut[${LUT_N}], float x) {
+vec4 lutC4(highp sampler2D lut, float x) {
   float t = clamp(x, 0.0, 1.0) * float(${LUT_N - 1});
   int i = int(min(floor(t), float(${LUT_N - 2})));
-  return mix(lut[i], lut[i + 1], t - float(i));
+  return mix(texelFetch(lut, ivec2(i,0), 0), texelFetch(lut, ivec2(i+1,0), 0), t - float(i));
 }
-vec3 lutC(vec3 lut[${LUT_N}], float x) {
-  float t = clamp(x, 0.0, 1.0) * float(${LUT_N - 1});
-  int i = int(min(floor(t), float(${LUT_N - 2})));
-  return mix(lut[i], lut[i + 1], t - float(i));
-}
-vec4 lutC4(vec4 lut[${LUT_N}], float x) {
-  float t = clamp(x, 0.0, 1.0) * float(${LUT_N - 1});
-  int i = int(min(floor(t), float(${LUT_N - 2})));
-  return mix(lut[i], lut[i + 1], t - float(i));
-}
+float lutF(highp sampler2D lut, float x) { return lutC4(lut, x).r; }
+vec3 lutC(highp sampler2D lut, float x) { return lutC4(lut, x).rgb; }
 `;

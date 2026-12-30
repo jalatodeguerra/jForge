@@ -57,7 +57,7 @@ export const NodeKitSettings: React.FC<{ graph: GeoGraphData; node: GeoGraphNode
     onChange: (v: number) => write(node.id, key, v),
   });
 
-  const toggle = (key: 'kitBark' | 'kitHedge' | 'kitSingleLayer' | 'kitAutoLeafSize', label: string): ControlDef => ({
+  const toggle = (key: 'kitBark' | 'kitHedge' | 'kitSingleLayer' | 'kitAutoLeafSize' | 'kitBunchAround', label: string): ControlDef => ({
     t: 'b',
     key,
     label,
@@ -79,6 +79,9 @@ export const NodeKitSettings: React.FC<{ graph: GeoGraphData; node: GeoGraphNode
       if (nodeSetting(node.data, 'kitHedge')) push(controls, [['kitLength', 'Hedge length', 0.5, 12, 0.1]]);
     }
     push(controls, KIT_SLIDERS[shape]);
+    if (shape === 'palm') controls.push(toggle('kitBunchAround', 'Fruit around the stem'));
+    if (shape === 'tree' && nodeSetting(node.data, 'kitTrunk') === 'modelled')
+      push(controls, [['kitBranchClumps', 'Extra branch clumps', 0, 64, 1]]);
     if (shape === 'climber') {
       if (kitHas(kit, 'clump')) {
         controls.push(toggle('kitAutoLeafSize', 'Auto leaf size'));

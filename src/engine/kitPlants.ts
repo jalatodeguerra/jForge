@@ -187,6 +187,9 @@ export interface KitBushOptions {
   blossom: number;
   blossomSize: number;
   flowers: number;
+  flowerDepth: number;
+  flowerSides: number;
+  report?: (message: string) => void;
   tint: number;
 }
 
@@ -312,10 +315,17 @@ export function buildKitBush(kit: PlantKit, o: KitBushOptions): THREE.Mesh[] {
   take('clump', [heart], true);
   // Place fruit and blossoms only on clumps that survive the budget.
   const leaves = placed.map(c => o.lod === 0 ? c : { ...c, piece: o.lod === 1 ? thinOf(c.piece) : proxyOf(kit, c.piece) });
-  const clumps = take('clump', trimmed(kit, leaves, o.lod), true);
+  const flowersOn = piecesOf(kit, 'flower');
+  // Keep room for at least one head when possible, up to a quarter of the
+  // target for a flowering shrub. Don't reserve more than the requested flowers.
+  const heads = flowersOn.map(p => o.lod >= 2 && p.tris > 8 ? pipOf(kit, p) : p);
+  const headCost = Math.max(0, ...heads.map(piece => pieceCost(kit, { ...heart, piece }, 'flower')));
+  const desired = (n: number) => o.flowers > 0 && heads.length ? Math.max(1, Math.round(o.flowers * 1.6 * n)) : 0;
+  const reserve = Math.min(headCost * desired(leaves.length), Math.max(headCost, o.target * 0.25));
+  const foliage = trimmed(kit, leaves, o.lod);
+  const clumps = take('clump', foliage, true, reserve);
   const bodies = clumps.map(bodyOf);
 
-  const flowersOn = piecesOf(kit, 'flower');
   const fruits = piecesOf(kit, 'fruit');
   /** Is this point on the outer side of the shrub, and can it be seen from outside? */
   const outside = (p: THREE.Vector3, n: THREE.Vector3, out: THREE.Vector3) => {
@@ -352,6 +362,14 @@ export function buildKitBush(kit: PlantKit, o: KitBushOptions): THREE.Mesh[] {
     return got;
   };
   const nClumps = clumps.length;
+  const flowerCount = Math.ceil(desired(nClumps) * (o.lod >= 2 ? 0.25 : o.lod ? 0.5 : 1));
+  const flowers = scatter(flowerCount, heads, 73, 0.9 - 1.65 * o.flowerSides, (piece, p, out, rr) => {
+    const s = s0 * o.blossomSize * rr.range(0.85, 1.15) * (o.lod >= 2 ? 2.1 : 1.4);
+    const axis = out.clone().addScaledVector(UP, 1 - o.flowerSides).normalize();
+    const q = new THREE.Quaternion().setFromUnitVectors(UP, axis).multiply(yawQ(rr.next() * Math.PI * 2));
+    const at = p.clone().addScaledVector(axis, -(piece.min.y + (piece.max.y - piece.min.y) * o.flowerDepth) * s);
+    return { piece, m: matrix(at, q, s), tint: tintOf(tr, o.tint * 0.35), scale: s, r: halfWidth(piece) * s * 0.7, at: p.clone() };
+  });
   let fruit = scatter(Math.round(o.fruit * 2 * nClumps), fruits, 71, -0.35, (piece, p, out, rr) => {
     const s = s0 * o.fruitSize * rr.range(0.9, 1.1);
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rr.sym() * 0.2, rr.next() * Math.PI * 2, 0, 'YXZ'));
@@ -360,13 +378,6 @@ export function buildKitBush(kit: PlantKit, o: KitBushOptions): THREE.Mesh[] {
     const at = p.clone().addScaledVector(out, fr * 0.55);
     const origin = at.clone().sub(piece.min.clone().add(piece.max).multiplyScalar(0.5 * s).applyQuaternion(q));
     return { piece, m: matrix(origin, q, s), tint: tintOf(tr, o.tint * 0.6), scale: s, r: fr, at };
-  });
-  let flowers = scatter(Math.round(o.flowers * 1.6 * nClumps), flowersOn, 73, 0.35, (piece, p, out, rr) => {
-    const s = s0 * o.blossomSize * rr.range(0.85, 1.15) * 1.4;
-    const axis = out.clone().add(UP).normalize();
-    const q = new THREE.Quaternion().setFromUnitVectors(UP, axis).multiply(yawQ(rr.next() * Math.PI * 2));
-    const at = p.clone().addScaledVector(axis, -(piece.max.y - piece.min.y) * s * 0.45);
-    return { piece, m: matrix(at, q, s), tint: tintOf(tr, o.tint * 0.35), scale: s, r: halfWidth(piece) * s * 0.7, at: p.clone() };
   });
   let blossoms = placeBlossoms(
     kit,
@@ -378,18 +389,28 @@ export function buildKitBush(kit: PlantKit, o: KitBushOptions): THREE.Mesh[] {
 
   if (o.lod === 1) {
     fruit = fruit.slice(0, Math.ceil(fruit.length * 0.55));
-    flowers = flowers.slice(0, Math.ceil(flowers.length * 0.5));
     blossoms = blossoms.slice(0, Math.ceil(blossoms.length * 0.5));
   } else if (o.lod >= 2) {
     fruit = fruit.slice(0, Math.ceil(fruit.length * 0.35)).map((f) => ({ ...f, piece: pipOf(kit, f.piece) }));
-    flowers = [];
     blossoms = blossoms.slice(0, Math.ceil(blossoms.length * 0.25)).map((g) => [{ ...g[0], piece: pipOf(kit, g[0].piece) }]);
+  }
+  const kept = take('flower', trimmed(kit, flowers, o.lod));
+  const berries = take('fruit', fruit);
+  const petals = trimmed(kit, blossoms.flat(), o.lod);
+  const bloom = take('blossom', petals);
+  const dropped = foliage.length - clumps.length + fruit.length - berries.length + petals.length - bloom.length;
+  if (dropped || kept.length < flowerCount) {
+    const notes = [];
+    if (dropped) notes.push(`Triangle target left out ${dropped} bush pieces.`);
+    if (kept.length < flowers.length) notes.push(`Triangle target left out ${flowers.length - kept.length} flowers.`);
+    if (flowers.length < flowerCount) notes.push(`No exposed space for ${flowerCount - flowers.length} flowers.`);
+    o.report?.(notes.join(' '));
   }
   return meshes(
     emit(kit, 'clump', [heart, ...clumps], 'KitClumps'),
-    emit(kit, 'fruit', take('fruit', fruit), 'KitFruit'),
-    emit(kit, 'blossom', take('blossom', trimmed(kit, blossoms.flat(), o.lod)), 'KitBlossoms'),
-    emit(kit, 'flower', take('flower', trimmed(kit, flowers, o.lod)), 'KitFlowers')
+    emit(kit, 'fruit', berries, 'KitFruit'),
+    emit(kit, 'blossom', bloom, 'KitBlossoms'),
+    emit(kit, 'flower', kept, 'KitFlowers')
   );
 }
 
@@ -412,8 +433,11 @@ export interface KitPalmOptions {
   /** Fronds of one crown, their length, and how far up the young ones go and how much they droop (degrees) */
   count: number;
   length: number;
-  rise: number;
+  upper: number;
+  lower: number;
   droop: number;
+  roll: number;
+  around: boolean;
   bunch: number;
   bunchSize: number;
   tint: number;
@@ -432,25 +456,43 @@ export function buildKitPalm(kit: PlantKit, o: KitPalmOptions): THREE.Mesh[] {
   const distinct = slope(byAge[0]) - slope(byAge[byAge.length - 1]) > 0.18;
   const r = rand(seedOf(o.seed, 79));
   const tr = rand(seedOf(o.seed, 83));
+  const hearts: Inst[] = [];
+  const supplied = piecesOf(kit, 'heart');
+  if (!supplied.length) {
+    const g = new THREE.IcosahedronGeometry(1, 0);
+    supplied.push(solidPiece('heart', Array.from(g.attributes.position.array), toneOf(kit, pieces, 0.38)));
+    g.dispose();
+  }
   const fronds: Inst[] = [];
   const fruit: Inst[] = [];
   for (const crown of o.crowns) {
     const n = clamp(Math.round(o.count), 5, 48);
+    const heart = supplied[hearts.length % supplied.length];
+    const radius = Math.max(crown.rad * 1.65, o.length * 0.035);
+    const s = radius / Math.max(1e-4, halfWidth(heart));
+    const centre = crown.top.clone().addScaledVector(UP, crown.rad * 0.25);
+    const origin = centre.clone().addScaledVector(heart.min.clone().lerp(heart.max, 0.5), -s);
+    hearts.push({ piece: heart, m: matrix(origin, yawQ(0), s), tint: [1, 1, 1], scale: s });
     const off = r.next() * Math.PI * 2;
     for (let k = 0; k < n; k++) {
       // Youngest first: short and upright at the top, the old ones long, low and drooping
       const t = n > 1 ? k / (n - 1) : 0;
       const phi = off + k * 2.39996 + r.sym() * 0.25;
-      const rise = (lerp(o.rise + 24, o.rise - 62, t) + r.sym() * 9) * DEG;
+      const rise = lerp(o.upper, o.lower, t) * DEG;
       const source = distinct ? byAge[Math.round(t * (byAge.length - 1))] : pieces[k % pieces.length];
-      const piece = bentOf(source, o.droop * lerp(0.2, 0.75, t) + r.sym() * 8);
+      const piece = bentOf(source, o.droop * lerp(0.2, 0.75, t));
       const horiz = new THREE.Vector3(Math.cos(phi), 0, Math.sin(phi));
       const q = yawQ(-phi)
         .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), rise))
-        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), r.sym() * 0.28));
-      const at = crown.top.clone().addScaledVector(horiz, crown.rad * 0.4);
-      at.y += crown.rad * (0.9 - t * 1.1);
+        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), r.sym() * o.roll * DEG));
+      const at = centre.clone().addScaledVector(horiz, radius * 0.12);
+      at.y += (0.5 - t) * Math.min(radius, (heart.max.y - heart.min.y) * s * 0.45);
       fronds.push({ piece, m: matrix(at, q, scale), tint: tintOf(tr, o.tint), scale });
+    }
+    if (o.around && bunches.length && o.bunch > 0) {
+      const piece = bunches[Math.floor(r.next() * bunches.length)];
+      fruit.push({ piece, m: matrix(crown.top, yawQ(0), o.bunchSize), tint: tintOf(tr, o.tint * 0.5), scale: o.bunchSize });
+      continue;
     }
     const hung = bunches.length ? Math.min(7, Math.round(o.bunch * 8)) : 0;
     const turn = r.next() * Math.PI * 2;
@@ -469,9 +511,14 @@ export function buildKitPalm(kit: PlantKit, o: KitPalmOptions): THREE.Mesh[] {
   const list = o.lod ? fronds.map((f) => ({ ...f, piece: lodPiece(f.piece, o.lod) })) : fronds;
   // At a distance every other frond goes and the rest are widened
   const shown = o.lod >= 2 ? list.filter((_, i) => i % 3 !== 2).map((f) => ({ ...f, m: f.m.clone().scale(new THREE.Vector3(1.05, 1, 1.35)) })) : list;
-  const hung = o.lod >= 2 ? fruit.map((f) => ({ ...f, piece: pipOf(kit, f.piece) })) : fruit;
-  const take = plantBudget(kit, o.target);
-  return meshes(emit(kit, 'frond', take('frond',shown,true), 'KitFronds'), emit(kit, 'bunch', take('bunch',hung), 'KitBunches'));
+  const hung = o.lod >= 2 && !o.around ? fruit.map((f) => ({ ...f, piece: pipOf(kit, f.piece) })) : fruit;
+  const heartCost = hearts.reduce((sum, h) => sum + pieceCost(kit, h, 'heart'), 0);
+  const budget = plantBudget(kit, o.target - heartCost);
+  return meshes(
+    emit(kit, 'heart', hearts, 'KitHearts'),
+    emit(kit, 'frond', budget('frond', shown, true), 'KitFronds'),
+    emit(kit, 'bunch', budget('bunch', hung), 'KitBunches')
+  );
 }
 
 /**

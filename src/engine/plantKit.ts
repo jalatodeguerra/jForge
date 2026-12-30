@@ -14,7 +14,7 @@ import type { FacetPaint, RockPainter } from './riverRock';
 export type KitRole =
   | 'clump' | 'fruit' | 'blossom' | 'grass' | 'flower' | 'trunk' | 'rock' | 'moss' | 'none'
   | 'segment' | 'leader' | 'petal'
-  | 'frond' | 'bunch' | 'conifer' | 'fern' | 'vine' | 'pad' | 'waterflower' | 'reed' | 'mushroom';
+  | 'frond' | 'heart' | 'bunch' | 'conifer' | 'fern' | 'vine' | 'pad' | 'waterflower' | 'reed' | 'mushroom';
 
 export const KIT_ROLES: Record<string, KitRole> = {
   'Leaf clump': 'clump',
@@ -29,6 +29,7 @@ export const KIT_ROLES: Record<string, KitRole> = {
   'Rock (colour)': 'rock',
   'Moss (colour)': 'moss',
   'Palm frond': 'frond',
+  'Palm heart': 'heart',
   'Palm fruit bunch': 'bunch',
   'Conifer branch or tier': 'conifer',
   'Fern frond or plant': 'fern',
@@ -60,7 +61,7 @@ export interface KitRecord {
 export const ROLE_VERSION = 2;
 
 /** Roles whose pieces are leaves: seasons and the Leaf colour settings change them. */
-export const LEAF_ROLES: ReadonlySet<KitRole> = new Set<KitRole>(['clump', 'vine', 'grass', 'fern', 'conifer', 'pad', 'reed', 'frond', 'leader']);
+export const LEAF_ROLES: ReadonlySet<KitRole> = new Set<KitRole>(['clump', 'vine', 'grass', 'fern', 'conifer', 'pad', 'reed', 'frond', 'heart', 'leader']);
 /**
  * Which season colour each corner of an emitted leaf mesh takes (see kitColour). Kept beside the
  * geometry, not in its userData, which would be written into every exported GLB.
@@ -165,6 +166,7 @@ function guessPlant(name: string): KitRole | null {
   if (has('cattail', 'bulrush', 'seedhead') || is('reed', 'wheat') || (is('seed') && is('head'))) return 'reed';
   if (is('stalk', 'stem', 'sprig')) return null;
   if (has('fern') || is('bracken')) return 'fern';
+  if (has('heart') || (is('palm') && is('crown'))) return 'heart';
   if (has('frond') || (is('palm') && is('leaf', 'leaves'))) return 'frond';
   if (has('bunch') && (has('palm', 'coconut', 'date', 'banana', 'fruit') || is('dates'))) return 'bunch';
   if (is('tip', 'top', 'leader')) return 'leader';
@@ -486,6 +488,9 @@ function sheetOf(p: KitPiece, role: KitRole): Sheet {
       continue;
     }
     for (const i of [a, b, c]) {
+      // Leaf cards use their authored normals as the zero point of the
+      // crown control. The added reverse triangles share those vertices.
+      if (role === 'clump' && p.cards) continue;
       if (visited[i]) continue;
       visited[i] = 1;
       out.fromArray(p.pos, i * 3).sub(centre).setY(0).normalize().multiplyScalar(radial).add(UP).normalize();
@@ -1327,6 +1332,7 @@ export interface KitTreeOptions {
   lod: number;
   /** Where the clumps go: branch ends and points along the outer branches */
   anchors: THREE.Vector3[];
+  crownNormals?: number;
   wood: KitWood[];
   /** Horizontal half width a clump of average size gets, in metres */
   radius: number;
@@ -1578,15 +1584,14 @@ export function pieceCost(kit: PlantKit, it: Inst, role: KitRole) {
 /** Spend the triangle target on complete pieces, then decorations. Sample
  * across the placement order to avoid trimming one end of a hedge or vine row. */
 export function plantBudget(kit: PlantKit, target: number) {
-  let left = target;
-  return (role: KitRole, list: Inst[], required = false): Inst[] => {
+  let remaining = target;
+  return (role: KitRole, list: Inst[], required = false, reserve = 0): Inst[] => {
+    // Temporarily hold back room for a later role. Unused room stays available.
+    let left = remaining - reserve;
     if (!list.length) return [];
     const costs = list.map(it => pieceCost(kit, it, role));
     const sum = costs.reduce((a, b) => a + b, 0);
-    if (sum <= left) {
-      left -= sum;
-      return list;
-    }
+    if (sum <= left) { remaining -= sum; return list; }
     const count = Math.max(1, Math.floor(list.length * left / sum));
     const selected = new Set<number>();
     const take = (i: number) => {
@@ -1601,6 +1606,7 @@ export function plantBudget(kit: PlantKit, target: number) {
       selected.add(cheapest);
       left -= costs[cheapest];
     }
+    remaining = left + reserve;
     return list.filter((_, i) => selected.has(i));
   };
 }
@@ -1692,8 +1698,29 @@ export function buildKitCanopy(kit: PlantKit, o: KitTreeOptions): { clumps: THRE
     clumps = clumps.map((c) => ({ ...c, hidden: unseenOf(c.piece, share) }));
     blossoms = blossoms.map((g) => g.map((h) => ({ ...h, hidden: unseenOf(h.piece, share) })));
   }
+  // Bend the final vertex buffers (shared by preview, exporters and Unreal),
+  // using one centre across all atlas/material batches. Never modify kit data.
+  const leaves = emit(kit, 'clump', clumps, 'KitClumps');
+  const strength = THREE.MathUtils.clamp(o.crownNormals ?? 0, 0, 1);
+  if (strength && leaves.length) {
+    const box = new THREE.Box3();
+    for (const mesh of leaves) box.union(mesh.geometry.boundingBox!);
+    const centre = box.getCenter(new THREE.Vector3());
+    const radial = new THREE.Vector3(), n = new THREE.Vector3();
+    for (const { geometry } of leaves) {
+      const { position, normal } = geometry.attributes;
+      for (let i = 0; i < position.count; i++) {
+        radial.fromBufferAttribute(position, i).sub(centre);
+        if (radial.lengthSq() < 1e-14) continue;
+        n.fromBufferAttribute(normal, i).lerp(radial.normalize(), strength);
+        if (n.lengthSq() < 1e-12) n.copy(radial);
+        n.normalize();
+        normal.setXYZ(i, n.x, n.y, n.z);
+      }
+    }
+  }
   return {
-    clumps: emit(kit, 'clump', clumps, 'KitClumps'),
+    clumps: leaves,
     fruit: emit(kit, 'fruit', fruit, 'KitFruit'),
     blossoms: emit(kit, 'blossom', blossoms.flat(), 'KitBlossoms'),
   };
