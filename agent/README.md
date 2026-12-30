@@ -8,6 +8,189 @@ jForge exposes its asset generator, Geometry Nodes, Texture Maker, biomes, offsc
 
 Make sure `npm run build` has produced `dist/` if using headless mode.
 
+## CLI recipes
+
+Use Node 22 or later. Run `npm ci` and `npm run build` from the repository root. Set `JFORGE_CHROME` to a Chromium executable or `JFORGE_DIST` to another matching app build if needed. The recipe commands use a new temporary headless library per invocation and one browser for the entire job. They ignore `JFORGE_DATA_DIR` and desktop discovery. Omit `--data-dir` and desktop or auto backend flags.
+
+### Try a complete build
+
+The [mixed example](test/recipes/mixed.json) makes a twisted tower, an oak bark material, a winter spruce with bark applied and a [custom box graph](test/recipes/box.json). Run these commands from the repository root.
+
+```sh
+node agent/bin/jforge-cli.mjs doctor --json
+node agent/bin/jforge-cli.mjs describe geo --node mesh_cube --json
+node agent/bin/jforge-cli.mjs describe material --template "Oak Bark Material" --json
+node agent/bin/jforge-cli.mjs validate agent/test/recipes/mixed.json --offline --json
+node agent/bin/jforge-cli.mjs batch agent/test/recipes/mixed.json --out ./build/forest --resume --json
+node agent/bin/jforge-cli.mjs inspect ./build/forest/manifest.json --fields id,status,metrics --json
+node agent/bin/jforge-cli.mjs generate agent/test/recipes/mixed.json --only spruce.42 --out ./build/forest --json
+```
+
+Use `--json` for one stdout document, including on failure. Progress goes to stderr. The existing commands retain their default output. For example, `--backend headless create --mode tree --file tree.json --seed 0` takes its preset and other settings from the file. Explicit flags win. Keys in `--params` replace the matching file keys, including whole arrays. Use `--no-save` to suppress the explicit save. The older leading `--mode headless` form remains supported.
+
+### Write a recipe
+
+Start with the [v1 JSON Schema](src/cli/recipe-v1.schema.json). A document has `schemaVersion: 1` and an `items` array. Every item requires a unique `id`, `kind`, `source` and list of `outputs`. IDs use ASCII letters, numbers, underscores and hyphens, beginning with a letter or number. Relative files resolve from the recipe directory, or from the working directory when reading stdin with `-`.
+
+| Kind | Source | Outputs |
+| --- | --- | --- |
+| `asset` | `mode` of `tree`, `rock`, `grass` or `bush` with optional `preset`, `style`, `ps1`, `params` and local GLB `kitFile` | `glb`, `lod_bundle`, `preview` |
+| `geometry` | Studio `template` or `graphFile` with an asset graph | `glb`, `lod_bundle`, `preview` |
+| `material` | Studio `template` or `graphFile` with `kind: "texture"` | `texture_pack`, `preview` |
+
+- For presets, `seeds: [0, 7, 42]` produces three variants. The default seed is 1. For a graph, use `inputs` and `nodeParams` keyed by exact IDs. Named `variants` override those settings individually. A graph without variants uses `default`.
+- Use `describe tree` for controls, `describe geo --template "Twisted Tower"` for exposed inputs and node IDs, and `describe textures` for Texture Maker nodes and templates. Use `describe material` to list Studio material templates. A graph file contains native `nodes` and `edges` with optional `exposedInputs`. Embed groups and use self-contained graphs. Private library IDs from other sessions do not resolve.
+- For a preset, `bindings` applies Texture Maker templates or custom texture graphs to supported slots. Trees accept `bark` and `leaf`, bushes `leaf`, grass `grass` and rocks `rock`. The exported model contains the applied material. Binding IDs are temporary. For a separate set of maps, create a `material` item.
+- Material `texture` options include `size` (16–4096, default 1024), `normalFormat` (`graph`, `opengl` or `directx`), `orm` and `height16`. `checks.requiredChannels` checks connected source maps before packing. A scalar roughness can supply ORM without being a connected roughness map.
+- Mesh checks accept `minTriangles` and `maxTrianglesLOD0`. Use `checks.lodCount` with `lod_bundle`. The CLI compares actual exported scene counts with the LOD table. A single `glb` holds LOD0. A failed budget preserves the measurements and any completed preview.
+
+For example, build two towers from the same graph with these inputs.
+
+```json
+{
+  "schemaVersion": 1,
+  "items": [{
+    "id": "tower",
+    "kind": "geometry",
+    "source": { "template": "Twisted Tower" },
+    "variants": [
+      { "id": "straight", "inputs": { "twist_angle": 0 } },
+      { "id": "twisted", "inputs": { "twist_angle": 2.5 }, "nodeParams": { "cube": { "segs": 5 } } }
+    ],
+    "outputs": ["glb", "preview"]
+  }]
+}
+```
+
+### Validate, resume and inspect
+
+`validate --offline` checks the recipe, referenced files and graph endpoints without starting Chromium. Full `validate` also queries the running catalog and probes templates in scratch assets. Check `deferred` for work that still requires evaluation or export. Generation runs preflight automatically before writing a manifest.
+
+`generate` accepts one item, including all its variants. `batch` processes items sequentially and continues after an individual build failure unless given `--fail-fast`. Select one item or variant with `--only tower` or `--only tower.twisted`. Use one output directory per project. A lock excludes concurrent writers. Each variant is staged separately and the manifest is replaced atomically after each result. A normal interrupt leaves pending entries for the next run.
+
+Repeat a command with `--resume` to reuse passed variants whose recipe, dependencies, app build and file checksums match. A fully reusable run needs no browser. A changed graph, corrupt output or failed check causes a rebuild. The current `manifest.json` is authoritative. Paths are relative to its directory. Earlier artifact directories remain available after replacement, so read the manifest instead of scanning the directory.
+
+`inspect manifest.json --failed --json` reads saved diagnostics offline. `--fields` accepts comma-separated `id,item,status,metrics,paths,warnings,error`. The full manifest includes the resolved recipe per variant, fingerprint, engine digest, checksums and paths to the saved graphs or parameters. Use the original recipe and dependencies to rebuild.
+
+| Exit | Meaning for recipe commands and `--json` |
+| --- | --- |
+| 0 | Success |
+| 2 | Invalid input |
+| 3 | Runtime unavailable |
+| 4 | Graph, binding or artifact check failed |
+| 5 | Execution, interruption or I/O failure |
+
+A JSON response contains `version: 1`, `ok` and either `result` or `error`. A partial batch returns `ok: false` with per-item errors in `result.entries` and the highest applicable exit code. The CLI omits credentials, binary data and full graphs from the JSON response by default. To explicitly fetch the active graph, use `state --geo-graph`.
+
+### Review and revise a build
+
+Add `"preview": { "size": 768, "views": ["front", "side", "wireframe"] }` to an item with `preview` in its outputs. The standard three-quarter image remains `preview.png`. Extra files use names such as `preview-front.png`. Size is 128–1024 pixels, with 512 as the default. Also available are `top`, `back`, `uv`, `overdraw`, `lod1` and `lod2`. LOD views require a bundle. The CLI checks the requested level and triangle count against the exported scenes.
+
+The following example assumes the mixed build above exists. Save the original manifest beside the current one so its relative paths keep working. Artifact folders survive selective rebuilds.
+
+```sh
+cp build/forest/manifest.json build/forest/before.json
+node agent/bin/jforge-cli.mjs patch agent/test/recipes/mixed.json --only tower --inputs '{"twist_angle":0}' --preview '{"views":["front","side","wireframe"]}' --out agent/test/recipes/revision.json
+node agent/bin/jforge-cli.mjs batch agent/test/recipes/revision.json --out build/forest --resume
+node agent/bin/jforge-cli.mjs compare build/forest/before.json build/forest/manifest.json --json
+node agent/bin/jforge-cli.mjs render build/forest/manifest.json --before build/forest/before.json --out build/review.html
+```
+
+- `patch` writes a new JSON recipe after local and headless catalog checks. Choose an exact item ID, or a named graph variant for `--inputs` and `--node-params`. Node overrides are keyed by ID, for example `--node-params '{"box":{"size":[3,4,1]}}'`. Use `--params` for preset controls and `--texture` for map export settings. Arrays replace whole values. Graph and kit files stay untouched. Keep the revision beside the original for maximum reuse. Moving it can change relative paths and build fingerprints.
+- `compare` matches variant IDs and reports before/after paths, input changes, dependency hashes, triangle and material deltas, bounds, LODs and channels. A missing side is `null`. It reads stored measurements without assessing visual similarity.
+- `render` creates a standalone HTML contact sheet from saved PNGs and material maps. Add `--references ./targets` for a square PNG named after each selected item, e.g. `targets/tower.png`. The limit is 4096 pixels per side. Use `--before` for an earlier preview. Rerun the recipe with `batch --resume` to replace missing views. The sheet embeds the selected images, so use `--only` for large map sets.
+- Both review commands work offline and accept `--only`. Use a new output file for each revision and sheet. Existing files are never overwritten.
+
+### Shape and shade geometry from the CLI
+
+Use the [flask recipe](test/recipes/modeling.json) and its [profile graph](test/recipes/profile.json) as a starting point. Run these commands from the repository root.
+
+```sh
+node agent/bin/jforge-cli.mjs describe geo --node cli_profile --json
+node agent/bin/jforge-cli.mjs generate agent/test/recipes/modeling.json --out build/flask --json
+```
+
+These three recipe nodes work at the top level of a geometry `graphFile`. Set `data.nodeType` and `data.params` as shown below. All three expose a `geometry` output. The CLI expands each variant into native nodes before evaluation. The exported `graph.json` contains that expanded graph. Keep the original file to edit parameters or apply `source.nodeParams` and variant overrides.
+
+| Node | Example parameters | Behavior |
+| --- | --- | --- |
+| `cli_bevel_box` | `{"size":[2,1,1],"bevel":0.06}` | Centered solid with one chamfer per edge and 64 triangles. Use a positive inset smaller than half the shortest side. |
+| `cli_profile` | `{"rings":[[0,0.8],[0.7,1],[1,0.4]],"sides":12}` | Capped solid through 2–25 increasing Y levels. Each row is `[y,radiusX]` or `[y,radiusX,radiusZ]`. Both radii must be positive. The default section is a 12-sided circle. |
+| `cli_shade` | `{"smooth":false,"range":[0,1],"ramp":[[0,"#8899aa"],[1,"#ffffff"]]}` | Connect one `geometry` input after assigning the material. Select smooth or flat normals. Optionally multiply vertex colors by a tint gradient along Y in the incoming geometry's coordinates. |
+
+For a custom profile, replace `sides` with `"section":[[0,1],[1,0],[0,-1],[-1,0]]`. Use 3–48 XZ points in a single turn about the origin from +Z toward +X. Each ray from the origin must meet the perimeter once. The CLI scales this section at each level, with caps only at the two ends. This supports star shapes and tapered or elliptical solids. Vertex-index curves follow the installed Three.js cylinder layout, so build the CLI and engine from the same checkout.
+
+### Refine a silhouette against a reference
+
+Put a reference PNG named after each selected item in a directory such as `targets/flask.png`. Use a clear background with an empty upper-left corner, or a transparent background. References can be up to 4096 pixels per side, non-interlaced, 8-bit RGB or RGBA.
+
+```sh
+node agent/bin/jforge-cli.mjs refine agent/test/recipes/modeling.json --references targets --out build/fitted.json --json
+node agent/bin/jforge-cli.mjs batch build/fitted.json --out build/fitted --json
+```
+
+Use a geometry graph file with a `transform_geometry` node named `pose` near the output, or pass its ID with `--node`. Leave rotation and scale unconnected. Select a single item in a mixed recipe with `--only`. Each selected item needs a single source graph without named variants.
+
+The command renders the starting pose, tries yaw offsets of ±6° and ±12°, then tests three horizontal scale adjustments around the strongest yaw. It uses the recipe preview size or 512 pixels, LOD0 and the three-quarter camera. To try up to 32 explicit alternatives per item, use `--candidates choices.json` with a document such as `{"flask":[{"rotation":[0,10,0]},{"scale":[1.05,1,1.05]}]}`. Each candidate starts from the original transform. Items without a candidate list use the automatic search.
+
+The report includes each trial's transform, score, aspect ratio and triangle count. The first highest score wins. The CLI writes a new recipe with the selected transforms and rebased paths. It preserves the input files and refuses to overwrite an existing recipe.
+
+The score is the percentage intersection over union of the two centered silhouettes. The CLI keeps the largest four-connected area differing from the corner by more than 13 in any RGB channel, or with alpha above 13 for a transparent corner. It uniformly scales the longer side to 512 pixels. Shadows, disconnected parts, low contrast and camera differences can affect the result. Inspect the other views to check proportions, topology and details hidden from this camera.
+
+### Fit individual parts
+
+Use `refine --components parts.json` to fit selected parts while keeping the rest of the graph fixed. The [example component file](test/recipes/components.json) adjusts one ring on the [flask](test/recipes/profile.json). A file is keyed by item ID. Each item lists stages in the order to try. For example, the following search moves the axle and both wheels together, then adjusts a single plank.
+
+```json
+{
+  "cart": [
+    {
+      "name": "Wheel assembly",
+      "nodes": ["axle", "wheel_left", "wheel_right"],
+      "pivot": [0, 0.7, 0],
+      "candidates": [
+        { "translation": [0, 0, -0.08] },
+        { "translation": [0, 0, 0.08] },
+        { "rotation": [0, 4, 0] }
+      ]
+    },
+    { "name": "Front plank", "nodes": ["plank"], "step": 0.025 }
+  ]
+}
+```
+
+- List peer `transform_geometry` IDs in a common parent space. Keep the three transform inputs unconnected. Candidates are relative to the pose at the start of the stage. Use positive scale multipliers, XYZ rotation in degrees and translation in graph units. The pivot defaults to the mean of the node origins. Linked parts require uniform scale. Use a single node for nonuniform scaling.
+- Omit `candidates` to try eight alternatives. The CLI moves in both directions along each axis by `step` (default 0.05 units) and tries ±5% uniform scale. Explicit candidates replace that search.
+- For `cli_profile` nodes, use a separate stage with candidates such as `{"ringScale":[1,1.1,0.95,1]}`. Supply a positive multiplier per ring, bottom to top. This changes both radii and preserves height, cross section and triangle count. Group profiles only if they have the same number of rings. The CLI rebuilds the native curves for each trial.
+- Each stage starts with the best settings so far. A trial must improve the score to replace the winner. The search is greedy and order can affect the result. Review gaps, intersections and ground contact after fitting. A higher image score does not guarantee a mechanically valid assembly.
+- A search supports up to 32 stages per item, 32 candidates per stage and 256 total candidates per item. One render per requested view is needed for each distinct trial. Use `--only` to limit the cost. Run the single-pose search separately from `--components`.
+
+### Compare edges and multiple camera views
+
+`score` reads verified previews from saved manifests offline. It reports silhouette IoU, edge F1 and a weighted score per view, plus equal-weight means across the requested views and variants. Add `--before` to report changes per variant and `--maps` to write PNG overlays into a new directory. Pink marks unmatched reference edges, cyan marks unmatched model edges and white marks matched edges.
+
+```sh
+node agent/bin/jforge-cli.mjs refine agent/test/recipes/modeling.json --components agent/test/recipes/components.json --references targets --edge-weight 0.25 --out build/parts.json --json
+node agent/bin/jforge-cli.mjs batch build/parts.json --out build/parts --json
+node agent/bin/jforge-cli.mjs score build/parts/manifest.json --before build/flask/manifest.json --references targets --edge-weight 0.25 --maps build/edges --json
+```
+
+Both commands accept `--views 3/4,front,side` and `--edge-weight` between 0 and 1. The default uses the original three-quarter silhouette alone for selection. A weight of 0.25 gives IoU 75% and edge F1 25%. Supply a PNG for every requested angle and item. For offline scoring both builds need the corresponding shaded previews. Set `preview.views` to include additional views and request `preview` in the recipe outputs.
+
+| CLI angle | Reference for flask | Manifest artifact |
+| --- | --- | --- |
+| `3/4` | `flask.png` | `preview.png` |
+| `front` | `flask-front.png` | `preview-front.png` |
+| `side` | `flask-side.png` | `preview-side.png` |
+| `back` | `flask-back.png` | `preview-back.png` |
+| `top` | `flask-top.png` | `preview-top.png` |
+
+Edge detection uses luminance within the same normalized foreground as the silhouette. It downsamples to 256 pixels, applies a Sobel filter and thins the response. A model edge counts toward precision when a reference edge is within four pixels. The reverse gives recall. Edge F1 is their harmonic mean. Texture and lighting can create edges, so compare under similar lighting and inspect the overlays. Each view is centered and scaled independently.
+
+### CLI tests
+
+Run `node --test agent/test/cliRecipes.test.mjs agent/test/cliModeling.test.mjs` for fast offline checks. After building, run `node agent/test/cliHeadless.mjs` for mixed recipes and `node agent/test/cliResume.mjs` for the longer 20-seed interruption and recovery test. Windows runs the corruption and recovery portion without sending a Unix interrupt.
+
 ## MCP Setup
 
 ### Claude Code / Cursor / Antigravity / Codex

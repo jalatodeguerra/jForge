@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "items": [
+    {
+      "id": "tower",
+      "kind": "geometry",
+      "source": {
+        "template": "Twisted Tower",
+        "inputs": {
+          "twist_angle": 1.2
+        }
+      },
+      "outputs": [
+        "glb",
+        "preview"
+      ],
+      "checks": {
+        "minTriangles": 1
+      }
+    },
+    {
+      "id": "bark",
+      "kind": "material",
+      "source": {
+        "template": "Oak Bark Material"
+      },
+      "outputs": [
+        "texture_pack",
+        "preview"
+      ],
+      "texture": {
+        "size": 128,
+        "normalFormat": "directx",
+        "orm": true
+      },
+      "checks": {
+        "requiredChannels": [
+          "albedo",
+          "normal",
+          "ao",
+          "height"
+        ]
+      }
+    },
+    {
+      "id": "spruce",
+      "kind": "asset",
+      "source": {
+        "mode": "tree",
+        "preset": "Winter spruce",
+        "params": {
+          "lodCount": 3
+        }
+      },
+      "seeds": [
+        42
+      ],
+      "bindings": [
+        {
+          "slot": "bark",
+          "texture": {
+            "template": "Oak Bark"
+          }
+        }
+      ],
+      "outputs": [
+        "lod_bundle",
+        "preview"
+      ],
+      "checks": {
+        "maxTrianglesLOD0": 1500,
+        "lodCount": 3
+      }
+    },
+    {
+      "id": "box",
+      "kind": "geometry",
+      "source": {
+        "graphFile": "box.json"
+      },
+      "outputs": [
+        "glb",
+        "preview"
+      ]
+    }
+  ]
+}

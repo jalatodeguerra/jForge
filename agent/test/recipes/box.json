@@ -1,0 +1,12 @@
+{
+  "kind": "asset",
+  "nodes": [
+    { "id": "box", "position": { "x": 0, "y": 0 }, "data": { "nodeType": "mesh_cube", "params": { "size": [2, 4, 1], "segs": 1 } } },
+    { "id": "lift", "position": { "x": 300, "y": 0 }, "data": { "nodeType": "transform_geometry", "params": { "translation": [0, 2, 0] } } },
+    { "id": "out", "position": { "x": 600, "y": 0 }, "data": { "nodeType": "group_output", "params": {} } }
+  ],
+  "edges": [
+    { "id": "e1", "source": "box", "sourceHandle": "geometry", "target": "lift", "targetHandle": "geometry" },
+    { "id": "e2", "source": "lift", "sourceHandle": "geometry", "target": "out", "targetHandle": "geometry" }
+  ]
+}

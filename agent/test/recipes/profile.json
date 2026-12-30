@@ -1,0 +1,18 @@
+{
+  "kind": "asset",
+  "nodes": [
+    { "id": "vessel", "position": { "x": 0, "y": 0 }, "data": { "nodeType": "cli_profile", "params": {
+      "rings": [[0, 0.6], [1, 1], [1.75, 0.4], [2, 0.4]], "sides": 12
+    } } },
+    { "id": "finish", "position": { "x": 1600, "y": 700 }, "data": { "nodeType": "cli_shade", "params": {
+      "smooth": false, "range": [0, 2], "ramp": [[0, "#467c79"], [1, "#ffffff"]]
+    } } },
+    { "id": "pose", "position": { "x": 1900, "y": 700 }, "data": { "nodeType": "transform_geometry", "params": {} } },
+    { "id": "out", "position": { "x": 2200, "y": 700 }, "data": { "nodeType": "group_output", "params": {} } }
+  ],
+  "edges": [
+    { "id": "e1", "source": "vessel", "sourceHandle": "geometry", "target": "finish", "targetHandle": "geometry" },
+    { "id": "e2", "source": "finish", "sourceHandle": "geometry", "target": "pose", "targetHandle": "geometry" },
+    { "id": "e3", "source": "pose", "sourceHandle": "geometry", "target": "out", "targetHandle": "geometry" }
+  ]
+}
