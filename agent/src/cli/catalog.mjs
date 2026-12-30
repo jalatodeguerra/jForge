@@ -110,7 +110,13 @@ export function offlineCheck(jobs) {
     for (const [key, file] of Object.entries(files)) if (file.graph) graphCheck(file.graph, field + '.' + key);
     const g = files.graph?.graph;
     if (g) {
-      if ((g.kind || 'asset') !== (spec.kind === 'material' ? 'texture' : 'asset'))
+      const output = g.nodes.find(n => n.data.nodeType === 'output');
+      if (spec.kind === 'texture') {
+        if (!output || (g.kind && g.kind !== 'texture') || !g.edges.some(e => e.target === output.id))
+          invalid(field + '.source.graphFile', 'Expected a Texture Maker graph with a connected PBR Output');
+      } else if (spec.kind === 'material' && output) {
+        invalid(field + '.kind', 'Use kind "texture" for a Texture Maker graph');
+      } else if ((g.kind || 'asset') !== (spec.kind === 'material' ? 'texture' : 'asset'))
         invalid(field + '.source.graphFile', 'Graph kind does not match ' + spec.kind);
       validateInputs(spec.source, g.exposedInputs || [], g.nodes, field + '.source');
     }
@@ -189,6 +195,14 @@ export class Catalog {
           const textures = await this.get('textures');
           if (b.texture.template) known(field + '.bindings', b.texture.template, textures.templates, 'texture');
           else graphCheck(files[b.slot].graph, field + '.bindings.' + b.slot, byType(textures));
+        }
+      } else if (spec.kind === 'texture') {
+        const textures = await this.get('textures');
+        if (s.template) known(at + '.template', s.template, textures.templates, 'Texture Maker template');
+        else {
+          const catalog = byType(textures);
+          graphCheck(files.graph.graph, at + '.graphFile', catalog);
+          validateOverrides(s, files.graph.graph.nodes, catalog, at);
         }
       } else if (s.template) {
         const info = await this.template(s.template);

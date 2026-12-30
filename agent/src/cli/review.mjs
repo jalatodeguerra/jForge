@@ -91,7 +91,7 @@ function frames(file, entry, previous = false) {
   const images = [];
   for (const f of entry?.files || []) {
     const name = path.posix.basename(f.path);
-    if (name === 'preview.png') images.unshift(figure(previous ? 'Previous' : '3/4', artifact(path.dirname(file), f)));
+    if (name === 'preview.png') images.unshift(figure(previous ? 'Previous' : entry.recipe?.kind === 'texture' ? 'Albedo' : '3/4', artifact(path.dirname(file), f)));
     else if (!previous && /^preview-[a-z0-9]+\.png$/.test(name)) {
       images.push(figure(name.slice(8, -4), artifact(path.dirname(file), f)));
     } else if (!previous && name === 'maps.zip' && entry.metrics?.maps) {

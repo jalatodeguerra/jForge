@@ -19,7 +19,7 @@
       "required": ["id", "kind", "source", "outputs"],
       "properties": {
         "id": { "$ref": "#/$defs/id" },
-        "kind": { "enum": ["asset", "geometry", "material"] },
+        "kind": { "enum": ["asset", "geometry", "material", "texture"] },
         "source": {
           "type": "object",
           "additionalProperties": false,
@@ -72,7 +72,7 @@
             "size": { "type": "integer", "minimum": 128, "maximum": 1024 },
             "views": {
               "type": "array", "uniqueItems": true,
-              "items": { "enum": ["front", "side", "back", "top", "wireframe", "uv", "overdraw", "lod1", "lod2"] }
+              "items": { "enum": ["front", "side", "back", "top", "wireframe", "uv", "overdraw", "lod1", "lod2", "tiled"] }
             }
           }
         },
@@ -82,7 +82,9 @@
             "size": { "type": "integer", "minimum": 16, "maximum": 4096 },
             "normalFormat": { "enum": ["graph", "opengl", "directx"] },
             "orm": { "type": "boolean" },
-            "height16": { "type": "boolean" }
+            "height16": { "type": "boolean" },
+            "namePattern": { "$ref": "#/$defs/name" },
+            "tileSize": { "type": "number", "minimum": 0.01, "maximum": 1000 }
           }
         },
         "outputs": {

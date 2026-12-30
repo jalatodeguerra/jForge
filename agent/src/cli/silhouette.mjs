@@ -1,28 +1,11 @@
-import { pngRows, verify } from './artifacts.mjs';
-
-// PNG filters use the already reconstructed bytes to the left, above and upper left.
-function paeth(a, b, c) {
-  const x = Math.abs(b - c), y = Math.abs(a - c), z = Math.abs(a + b - 2 * c);
-  return x <= y && x <= z ? a : y <= z ? b : c;
-}
+import { verify } from './artifacts.mjs';
+import { decodeRgb } from './png.mjs';
 
 export function silhouette(data, withLuma = false) {
-  const { width, height, pixels, channels, depth } = pngRows(data);
-  verify(depth === 8 && [3, 4].includes(channels), 'Expected RGB or RGBA 8-bit PNG');
-  const stride = 1 + width * channels;
+  const { width, height, pixels, stride, channels } = decodeRgb(data);
   const mask = new Uint8Array(width * height);
   for (let y = 0; y < height; y++) {
-    const row = y * stride, filter = pixels[row];
-    verify(filter <= 4, 'Invalid PNG row filter');
-    for (let i = row + 1; i < row + stride; i++) {
-      const left = i > row + channels ? pixels[i - channels] : 0;
-      const up = y ? pixels[i - stride] : 0;
-      const diag = y && i > row + channels ? pixels[i - stride - channels] : 0;
-      if (filter === 1) pixels[i] += left;
-      if (filter === 2) pixels[i] += up;
-      if (filter === 3) pixels[i] += (left + up) >> 1;
-      if (filter === 4) pixels[i] += paeth(left, up, diag);
-    }
+    const row = y * stride;
     for (let x = 0; x < width; x++) {
       const i = row + 1 + x * channels;
       const delta = Math.max(Math.abs(pixels[i] - pixels[1]), Math.abs(pixels[i+1] - pixels[2]), Math.abs(pixels[i+2] - pixels[3]));

@@ -222,3 +222,31 @@ test('distance triangle budgets require exported levels', t => {
   write();
   assert.equal(readRecipe(file)[0].spec.checks.maxTrianglesLOD2,32);
 });
+
+test('Texture Maker recipes separate graph dialects and reject invalid preview and tile settings', t => {
+  const dir = temp(t);
+  const fixture = readFileSync(new URL('./recipes/texture.json', import.meta.url),'utf8');
+  const doc = JSON.parse(fixture);
+  const file = join(dir,'test.json');
+  const run = () => { writeFileSync(file, JSON.stringify(doc)); offlineCheck(readRecipe(file)); };
+  run();
+  const item = doc.items[0];
+  for(const size of [0,-5,1001,'20']) {
+    item.texture.tileSize=size;
+    assert.throws(run, {code:'INVALID_INPUT'});
+  }
+  item.texture.tileSize=0.25;
+  item.preview.views=['front'];
+  assert.throws(run,/tiled/);
+  item.preview.views=['tiled'];
+  item.source={graphFile:'graph.json'};
+  writeFileSync(join(dir,'graph.json'),JSON.stringify({
+    nodes:[{id:'color',data:{nodeType:'solid_color',params:{}}},{id:'out',data:{nodeType:'output',params:{}}}],
+    edges:[{source:'color',target:'out',targetHandle:'albedo'}],
+  }));
+  run();
+  item.kind='material';
+  delete item.preview;
+  delete item.texture;
+  assert.throws(run,/Use kind "texture"/);
+});

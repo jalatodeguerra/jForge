@@ -77,7 +77,7 @@ function reusable(dir, old, next) {
   const names = new Set(old.files.map(f => path.posix.basename(f.path)));
   const expected = next.recipe.outputs.map(format => filenames[format]);
   for (const view of next.recipe.preview?.views || []) expected.push('preview-' + view + '.png');
-  expected.push(next.recipe.kind === 'asset' ? 'params.json' : 'graph.json');
+  expected.push(next.recipe.kind === 'asset' ? 'params.json' : next.recipe.kind === 'texture' ? 'texture.json' : 'graph.json');
   if (next.dependencies.kit) expected.push('kit.glb');
   for (const binding of next.recipe.bindings) if (binding.texture.graphFile) expected.push(binding.slot + '.json');
   if (expected.some(name => !names.has(name))) return false;
