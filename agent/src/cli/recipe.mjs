@@ -144,7 +144,7 @@ export function resolveRecipe(doc, file, only) {
           resolved.nodeParams = model.nodeParams;
           // A variant can override the macro itself. Fingerprint what the engine will receive.
           const digest = hash(canonical(model.graph));
-          job.files = { ...files, graph: { graph: model.graph, digest } };
+          job.files = { ...files, graph: { graph: model.graph, digest, original: files.graph.graph } };
           job.dependencies = { ...dependencies, graph: digest };
         }
       }

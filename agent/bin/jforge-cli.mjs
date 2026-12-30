@@ -15,7 +15,8 @@ Recipe commands (isolated headless builds):
   inspect <manifest.json> [--failed] [--only <id>] [--fields id,status,metrics]
   render <manifest.json> --out <sheet.html> [--only <id>] [--before <manifest.json>] [--references <png-dir>]
   compare <before.json> <after.json> [--only <id>]
-  refine <recipe.json|-> --references <png-dir> --out <new.json> [--only <id>] [--node <id>] [--candidates <json-file>]
+  score <manifest.json> --references <png-dir> [--before <manifest.json>] [--views 3/4,front,side] [--edge-weight <0..1>] [--maps <dir>] [--only <id>]
+  refine <recipe.json|-> --references <png-dir> --out <new.json> [--only <id>] [--node <id>] [--candidates <json-file>] [--components <json-file>] [--views 3/4,front,side] [--edge-weight <0..1>]
   patch <recipe.json> --only <id> --out <new.json> [--inputs <json>] [--node-params <json>] [--params <json>] [--texture <json>] [--preview <json>]
 
 Existing commands:

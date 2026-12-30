@@ -137,6 +137,56 @@ The report includes each trial's transform, score, aspect ratio and triangle cou
 
 The score is the percentage intersection over union of the two centered silhouettes. The CLI keeps the largest four-connected area differing from the corner by more than 13 in any RGB channel, or with alpha above 13 for a transparent corner. It uniformly scales the longer side to 512 pixels. Shadows, disconnected parts, low contrast and camera differences can affect the result. Inspect the other views to check proportions, topology and details hidden from this camera.
 
+### Fit individual parts
+
+Use `refine --components parts.json` to fit selected parts while keeping the rest of the graph fixed. The [example component file](test/recipes/components.json) adjusts one ring on the [flask](test/recipes/profile.json). A file is keyed by item ID. Each item lists stages in the order to try. For example, the following search moves the axle and both wheels together, then adjusts a single plank.
+
+```json
+{
+  "cart": [
+    {
+      "name": "Wheel assembly",
+      "nodes": ["axle", "wheel_left", "wheel_right"],
+      "pivot": [0, 0.7, 0],
+      "candidates": [
+        { "translation": [0, 0, -0.08] },
+        { "translation": [0, 0, 0.08] },
+        { "rotation": [0, 4, 0] }
+      ]
+    },
+    { "name": "Front plank", "nodes": ["plank"], "step": 0.025 }
+  ]
+}
+```
+
+- List peer `transform_geometry` IDs in a common parent space. Keep the three transform inputs unconnected. Candidates are relative to the pose at the start of the stage. Use positive scale multipliers, XYZ rotation in degrees and translation in graph units. The pivot defaults to the mean of the node origins. Linked parts require uniform scale. Use a single node for nonuniform scaling.
+- Omit `candidates` to try eight alternatives. The CLI moves in both directions along each axis by `step` (default 0.05 units) and tries ±5% uniform scale. Explicit candidates replace that search.
+- For `cli_profile` nodes, use a separate stage with candidates such as `{"ringScale":[1,1.1,0.95,1]}`. Supply a positive multiplier per ring, bottom to top. This changes both radii and preserves height, cross section and triangle count. Group profiles only if they have the same number of rings. The CLI rebuilds the native curves for each trial.
+- Each stage starts with the best settings so far. A trial must improve the score to replace the winner. The search is greedy and order can affect the result. Review gaps, intersections and ground contact after fitting. A higher image score does not guarantee a mechanically valid assembly.
+- A search supports up to 32 stages per item, 32 candidates per stage and 256 total candidates per item. One render per requested view is needed for each distinct trial. Use `--only` to limit the cost. Run the single-pose search separately from `--components`.
+
+### Compare edges and multiple camera views
+
+`score` reads verified previews from saved manifests offline. It reports silhouette IoU, edge F1 and a weighted score per view, plus equal-weight means across the requested views and variants. Add `--before` to report changes per variant and `--maps` to write PNG overlays into a new directory. Pink marks unmatched reference edges, cyan marks unmatched model edges and white marks matched edges.
+
+```sh
+node agent/bin/jforge-cli.mjs refine agent/test/recipes/modeling.json --components agent/test/recipes/components.json --references targets --edge-weight 0.25 --out build/parts.json --json
+node agent/bin/jforge-cli.mjs batch build/parts.json --out build/parts --json
+node agent/bin/jforge-cli.mjs score build/parts/manifest.json --before build/flask/manifest.json --references targets --edge-weight 0.25 --maps build/edges --json
+```
+
+Both commands accept `--views 3/4,front,side` and `--edge-weight` between 0 and 1. The default uses the original three-quarter silhouette alone for selection. A weight of 0.25 gives IoU 75% and edge F1 25%. Supply a PNG for every requested angle and item. For offline scoring both builds need the corresponding shaded previews. Set `preview.views` to include additional views and request `preview` in the recipe outputs.
+
+| CLI angle | Reference for flask | Manifest artifact |
+| --- | --- | --- |
+| `3/4` | `flask.png` | `preview.png` |
+| `front` | `flask-front.png` | `preview-front.png` |
+| `side` | `flask-side.png` | `preview-side.png` |
+| `back` | `flask-back.png` | `preview-back.png` |
+| `top` | `flask-top.png` | `preview-top.png` |
+
+Edge detection uses luminance within the same normalized foreground as the silhouette. It downsamples to 256 pixels, applies a Sobel filter and thins the response. A model edge counts toward precision when a reference edge is within four pixels. The reverse gives recall. Edge F1 is their harmonic mean. Texture and lighting can create edges, so compare under similar lighting and inspect the overlays. Each view is centered and scaled independently.
+
 ### CLI tests
 
 Run `node --test agent/test/cliRecipes.test.mjs agent/test/cliModeling.test.mjs` for fast offline checks. After building, run `node agent/test/cliHeadless.mjs` for mixed recipes and `node agent/test/cliResume.mjs` for the longer 20-seed interruption and recovery test. Windows runs the corruption and recovery portion without sending a Unix interrupt.

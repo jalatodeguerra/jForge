@@ -16,7 +16,8 @@ const options = {
   inspect: ['failed', 'only', 'fields'],
   render: ['out', 'only', 'before', 'references'],
   compare: ['only'],
-  refine: ['only', 'out', 'node', 'references', 'candidates'],
+  score: ['only', 'before', 'references', 'views', 'maps', 'edge-weight'],
+  refine: ['only', 'out', 'node', 'references', 'candidates', 'components', 'views', 'edge-weight'],
   patch: ['only', 'out', 'inputs', 'params', 'node-params', 'texture', 'preview'],
 };
 export const commands = Object.keys(options);
@@ -54,6 +55,7 @@ async function start(client, dist) {
 export async function runRecipeCommand(args) {
   checkOptions(args);
   const { command, flags, positional: [file] } = args;
+  if (command === 'score') return (await import('./scoring.mjs')).score(file, flags);
   if (command === 'inspect') return (await import('./batch.mjs')).inspect(file, flags);
   if (command === 'compare') return (await import('./review.mjs')).compare(file, args.positional[1], flags.only);
   if (command === 'render') return (await import('./review.mjs')).render(file, flags);

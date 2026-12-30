@@ -1,0 +1,12 @@
+{
+  "flask": [
+    {
+      "name": "Belly width",
+      "nodes": ["vessel"],
+      "candidates": [
+        { "ringScale": [1, 0.9, 1, 1] },
+        { "ringScale": [1, 1.1, 1, 1] }
+      ]
+    }
+  ]
+}

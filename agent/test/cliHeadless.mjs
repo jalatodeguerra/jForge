@@ -94,12 +94,35 @@ try {
     fs.copyFileSync(new URL('./recipes/' + name, import.meta.url), join(root, name));
   }
   const modeling = join(root, 'modeling.json');
+  const source = read(modeling);
+  source.items[0].preview.views = ['front', 'side'];
+  write(modeling, source);
   const flask = cli(['generate', modeling, '--out', join(root, 'flask')]).entries[0];
   assert.deepEqual(flask.metrics.bounds.size, [2, 2, 2]);
   assert.equal(flask.metrics.triangles, 96);
   const saved = read(join(root, 'flask', flask.paths.find(p => p.endsWith('/graph.json'))));
   assert.ok(saved.nodes.every(n => !n.data.nodeType.startsWith('cli_')));
   fs.copyFileSync(join(root, 'flask', flask.paths.find(p => p.endsWith('/preview.png'))), join(root, 'flask.png'));
+  for (const suffix of ['-front', '-side']) {
+    const preview = flask.paths.find(p => p.endsWith('/preview' + suffix + '.png'));
+    fs.copyFileSync(join(root, 'flask', preview), join(root, 'flask' + suffix + '.png'));
+  }
+  const angles = ['--references', root, '--views', '3/4,front,side', '--edge-weight', '0.25'];
+  const report = cli(['score', join(root, 'flask', 'manifest.json'), ...angles, '--maps', join(root, 'maps')]);
+  assert.equal(report.results[0].after.edgeF1, 100);
+  assert.equal(fs.readdirSync(join(root, 'maps')).length, 3);
+  const profile = read(join(root, 'profile.json'));
+  const rings = profile.nodes[0].data.params.rings;
+  rings[1][1] = 0.8;
+  const narrow = join(root, 'narrow.json');
+  write(narrow, { ...source, items: [{ ...source.items[0], source: { graphFile: 'profile.json',
+    nodeParams: { vessel: { rings } } } }] });
+  const parts = join(root, 'parts.json');
+  write(parts, { flask: [{ nodes: ['vessel'], candidates: [{ ringScale: [1, 1.25, 1, 1] }] }] });
+  const fixed = cli(['refine', narrow, ...angles, '--components', parts, '--out', join(root, 'restored.json')]);
+  assert.equal(fixed.results[0].trials[1].views.length, 3);
+  assert.equal(fixed.results[0].trials[1].score, 100);
+  assert.equal(read(fixed.out).items[0].source.nodeParams.vessel.rings[1][1], 1);
   const stretched = read(modeling);
   stretched.items[0].source.nodeParams = { pose: { scale: [1, 2, 1] } };
   write(modeling, stretched);

@@ -6,7 +6,7 @@ function paeth(a, b, c) {
   return x <= y && x <= z ? a : y <= z ? b : c;
 }
 
-export function silhouette(data) {
+export function silhouette(data, withLuma = false) {
   const { width, height, pixels, channels, depth } = pngRows(data);
   verify(depth === 8 && [3, 4].includes(channels), 'Expected RGB or RGBA 8-bit PNG');
   const stride = 1 + width * channels;
@@ -29,11 +29,11 @@ export function silhouette(data) {
       mask[y * width + x] = channels === 4 && pixels[4] === 0 ? Number(pixels[i+3] > 13) : Number(delta > 13);
     }
   }
-  return normalize(mask, width, height);
+  return normalize(mask, width, height, withLuma && { pixels, stride, channels });
 }
 
 // Keep only the largest four-connected object, center its bounds and scale uniformly.
-function normalize(mask, w, h) {
+function normalize(mask, w, h, color) {
   const queue = new Int32Array(mask.length);
   let length, winner = new Int32Array();
   function enqueue(i) {
@@ -66,12 +66,19 @@ function normalize(mask, w, h) {
   const width = x1 - x0 + 1, height = y1 - y0 + 1, d = Math.max(width, height);
   const cx = (x0 + x1 + 1) / 2, cy = (y0 + y1 + 1) / 2;
   const norm = new Uint8Array(512 * 512);
+  const luma = color ? new Uint8Array(norm.length) : undefined;
   for (let i = 0; i < norm.length; i++) {
     const x = Math.floor(cx + ((i % 512 + 0.5) / 512 - 0.5) * d);
     const y = Math.floor(cy + ((Math.floor(i / 512) + 0.5) / 512 - 0.5) * d);
-    if (x >= 0 && y >= 0 && x < w && y < h) norm[i] = mask[y * w + x];
+    if (x < 0 || y < 0 || x >= w || y >= h || !mask[y * w + x]) continue;
+    norm[i] = 1;
+    if (color) {
+      const { pixels, stride, channels } = color;
+      const p = y * stride + 1 + x * channels;
+      luma[i] = (54 * pixels[p] + 183 * pixels[p+1] + 19 * pixels[p+2]) >> 8;
+    }
   }
-  return { norm, aspect: width / height };
+  return { norm, aspect: width / height, luma };
 }
 
 export function overlap(a, b) {

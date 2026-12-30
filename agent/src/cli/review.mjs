@@ -6,7 +6,7 @@ import { checkPng, verify } from './artifacts.mjs';
 import { invalid } from './contract.mjs';
 import { canonical, hash, object } from './recipe.mjs';
 
-function selected(file, only) {
+export function selected(file, only) {
   const rows = new Map();
   for (const e of readManifest(file)) {
     if (only && only !== e.item && only !== e.id) continue;
@@ -68,7 +68,7 @@ function escape(value) {
 }
 
 // Only read regular files under the manifest's own artifact directories.
-function artifact(root, record) {
+export function artifact(root, record) {
   const parts = record.path.split('/');
   if (parts.length !== 2 || parts.some(p => !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(p)))
     invalid('manifest', 'Invalid artifact path');
