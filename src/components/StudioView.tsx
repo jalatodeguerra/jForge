@@ -13,7 +13,6 @@ import {
   uiEvents,
   actions,
   addToGroup,
-  applyGeoTemplate,
   atlasKey,
   BUDGET_KEYS,
   busy,
@@ -107,6 +106,8 @@ import { getGeoNodeDef } from '../engine/geo';
 import { getHistory, historyJump, redo, undo } from '../engine/history';
 import type { ArrangeMode, Atlas, CamAngle, CamProj, EnvName, Piece, ScatterCam } from '../engine/types';
 import { useForgeStore, type StudioViewLayout } from '../store/useForgeStore';
+import { currentWorkspace, suspendWorkspace } from '../store/workspaceSessions';
+import { WorkspacePreview, WorkspaceSwitch } from './WorkspaceControls';
 import { Inspector } from './Inspector';
 import { StudioNodeGraph } from './StudioNodeGraph';
 import { updateGraphNodeParam } from './StudioNodeInspector';
@@ -428,6 +429,7 @@ export const StudioView: React.FC = () => {
   }, []);
 
   const handleBackToProject = () => {
+    suspendWorkspace(studioViewLayout);
     flushSave();
     if (scatterMode) exitScatter();
     if (groupMode) closeGroup(true);
@@ -492,7 +494,7 @@ export const StudioView: React.FC = () => {
   const isClumped = clumped(ak);
   const stripView = isClumped ? getStripView() : 'clumps';
   const activeAtlas = stripAtlas();
-  const hidePieces = isRock() || isSolid();
+  const hidePieces = P.mode === 'nodes' || isRock() || isSolid();
 
   // Group picker assets (project-scoped)
   const activeGroup = groupMode?.group;
@@ -507,6 +509,13 @@ export const StudioView: React.FC = () => {
   /** Node assets: the graph is the main area, preview and settings share the right column. */
   const nodeDock = P.mode === 'nodes' && !inScatter && !inGroup && studioViewLayout !== 'viewport';
   const nodeLayouts = P.mode === 'nodes' && !inGroup;
+  const workspace = currentWorkspace();
+  const workspaceKey = nodeLayouts ? workspace : 'classic';
+  useEffect(() => {
+    setViewToolsOpen(false);
+    setHistOpen(false);
+    setExportMenuOpen(false);
+  }, [workspaceKey]);
   const activeGeoPreviewId = P.mode === 'nodes' ? getGeoPreviewNodeId() : null;
   const activeGeoEval = P.mode === 'nodes' ? getLastGeoEval() : null;
   const activeGeoPreviewImage = activeGeoPreviewId ? activeGeoEval?.previewImage || null : null;
@@ -520,6 +529,7 @@ export const StudioView: React.FC = () => {
   return (
     <div
       id="app"
+      data-workspace={nodeLayouts ? workspace : undefined}
       className={`screen-studio${libCollapsed ? ' lib-collapsed' : ''}${nodeDock ? ' node-dock' : ''}${viewToolsOpen ? ' view-tools' : ''}`}
       style={{ '--dock-vp': `${dockViewHeight}px` } as React.CSSProperties}
     >
@@ -546,6 +556,7 @@ export const StudioView: React.FC = () => {
           jForge
         </div>
 
+        {nodeLayouts && <WorkspaceSwitch workspace={workspace} />}
         {(P.mode === 'nodes' || navStack.length > 0) && (
           <nav className="asset-crumbs" aria-label="Asset path">
             <button type="button" className="crumb" onClick={handleBackToProject} title="Open the project">
@@ -679,6 +690,7 @@ export const StudioView: React.FC = () => {
           className="btn"
           id="btnSave"
           onClick={() => {
+            window.dispatchEvent(new CustomEvent('jforge:flush-graph'));
             saveExplicit();
             showInfo('<b>Saved to library</b>', 2200);
           }}
@@ -737,6 +749,24 @@ export const StudioView: React.FC = () => {
             style={{ top: 'calc(100% + 6px)', right: 0 }}
             hidden={!exportMenuOpen}
           >
+            {nodeLayouts && workspace === 'materials' ? (
+              <>
+                {[512, 1024, 2048, 4096].map(size =>
+                  <button type="button" role="menuitem" key={size} onClick={() => {
+                    setExportMenuOpen(false);
+                    void exportStudioTexturePack(size);
+                  }}>Export PBR · {size} px</button>)}
+                <hr />
+                <button type="button" role="menuitem" onClick={() => {
+                  setExportMenuOpen(false);
+                  openTextureSend(P.geoGraph?.linkedTextureId || null);
+                }}>Texture settings and Unreal…</button>
+                <button type="button" role="menuitem" onClick={() => {
+                  setExportMenuOpen(false);
+                  void exportGLB();
+                }}>Export preview mesh (.glb)</button>
+              </>
+            ) : <>
             <button
               type="button"
               role="menuitem"
@@ -873,6 +903,7 @@ export const StudioView: React.FC = () => {
                 </button>
               </>
             )}
+            </>}
           </div>
         </div>
       </header>
@@ -927,6 +958,7 @@ export const StudioView: React.FC = () => {
       {bridgesOpen && <BridgesDialog inGroup={inGroup} onClose={() => setBridgesOpen(false)} />}
       <main>
         <StudioSidebar
+          key={workspaceKey}
           collapsed={libCollapsed}
           onToggleCollapsed={() => setLibCollapsed((v) => !v)}
           onExpand={() => setLibCollapsed(false)}
@@ -937,6 +969,7 @@ export const StudioView: React.FC = () => {
 
             {nodeDock && (
               <div className="dock-vp-tools">
+                <WorkspacePreview workspace={workspace} />
                 <button
                   type="button"
                   className={`btn sm glass${viewToolsOpen ? ' on' : ''}`}
@@ -1749,12 +1782,12 @@ export const StudioView: React.FC = () => {
                 : { flex: '1 1 auto', minHeight: 0 }
             }
           >
-            <StudioNodeGraph />
+            <StudioNodeGraph key={workspaceKey} />
           </div>
         )}
         </div>
 
-        <Inspector />
+        <Inspector key={'inspector-' + workspaceKey} />
       </main>
 
       <div id="shield" style={{ display: busyActive ? 'block' : 'none' }} />

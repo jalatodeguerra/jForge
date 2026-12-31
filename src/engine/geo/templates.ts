@@ -36,6 +36,25 @@ function textureTemplateGraph(name: string): GeoGraphData {
   return graph;
 }
 
+const materials = {
+  'Oak Bark Material': () => buildMaterialTextureGraph('oak_bark'),
+  'Mossy Stone Material': () => buildMaterialTextureGraph('mossy_stone'),
+  'Forest Floor Material': () => buildMaterialTextureGraph('forest_floor'),
+  ...Object.fromEntries(SURFACE_TEMPLATES.map(name => [name + ' Material', () => textureTemplateGraph(name)])),
+  'Wood Floor Material': () => textureTemplateGraph('Wood Floor'),
+  'Wood Wall Material': () => textureTemplateGraph('Wood Wall'),
+};
+
+const scenes = {
+  'Grove Scene': () => buildBiomeSceneGraph('forest', undefined, true),
+  'Forest Scene': () => buildBiomeSceneGraph('forest'),
+  'Forest Path Scene': () => buildForestPathSceneGraph(),
+  'Alpine Scene': () => buildBiomeSceneGraph('alpine'),
+  'Autumn Scene': () => buildBiomeSceneGraph('autumn'),
+  'Desert Scene': () => buildBiomeSceneGraph('desert'),
+  'Meadow Scene': () => buildBiomeSceneGraph('meadow'),
+};
+
 export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
   'Modular Tree': () => buildModularTreeGraph({ preset: 'Oak', style: 'lowpoly', seed: 1 }),
   'Textured Tree': () => buildModularTreeGraph({ preset: 'Oak', style: 'lowpoly', seed: 1, withProceduralBark: true }),
@@ -217,18 +236,8 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
       ],
     };
   },
-  'Oak Bark Material': () => buildMaterialTextureGraph('oak_bark'),
-  'Mossy Stone Material': () => buildMaterialTextureGraph('mossy_stone'),
-  'Forest Floor Material': () => buildMaterialTextureGraph('forest_floor'),
-  ...Object.fromEntries(SURFACE_TEMPLATES.map(name => [name + ' Material', () => textureTemplateGraph(name)])),
-  'Wood Floor Material': () => textureTemplateGraph('Wood Floor'),
-  'Wood Wall Material': () => textureTemplateGraph('Wood Wall'),
-  'Forest Scene': () => buildBiomeSceneGraph('forest'),
-  'Forest Path Scene': () => buildForestPathSceneGraph(),
-  'Alpine Scene': () => buildBiomeSceneGraph('alpine'),
-  'Autumn Scene': () => buildBiomeSceneGraph('autumn'),
-  'Desert Scene': () => buildBiomeSceneGraph('desert'),
-  'Meadow Scene': () => buildBiomeSceneGraph('meadow'),
+  ...materials,
+  ...scenes,
   'Mossy Rock': () => {
     const inp = createGeoNode('group_input', { x: -420, y: 60 }, { id: 'gi' });
     const rshape = createGeoNode('rock_shape', { x: -160, y: -40 }, {
@@ -1020,3 +1029,10 @@ export const GEO_TEMPLATES: Record<string, () => GeoGraphData> = {
 };
 
 export const GEO_TEMPLATE_NAMES = Object.keys(GEO_TEMPLATES);
+
+// Keep the complete, ordered registry available to existing graphs and the CLI.
+export const WORKSPACE_TEMPLATES = {
+  geometry: GEO_TEMPLATE_NAMES.filter(name => !(name in materials) && !(name in scenes)),
+  materials: Object.keys(materials),
+  scenes: Object.keys(scenes),
+};

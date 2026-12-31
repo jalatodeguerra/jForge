@@ -842,7 +842,8 @@ export function upgradeBiomeSource(node: GeoGraphNode): GeoGraphNode {
 
 export function buildBiomeSceneGraph(
   biomeKey: string,
-  linkedItems?: LinkedSceneItem[]
+  linkedItems?: LinkedSceneItem[],
+  compact = false
 ): GeoGraphData {
   const biome = BIOMES.find((b) => b.key === biomeKey) || BIOMES[0];
   const terrainHeight = biome.terrain?.height ?? 2.4;
@@ -890,7 +891,7 @@ export function buildBiomeSceneGraph(
         seed: idx + 1,
         density: it.density,
       }))
-    : biome.items.slice(0, 6).map((it, idx) => ({
+    : biome.items.slice(0, compact ? 2 : 6).map((it, idx) => ({
         isLinked: false as const,
         assetId: '',
         name: it.name,
@@ -917,7 +918,7 @@ export function buildBiomeSceneGraph(
   edges.push(medge('terrain', 'geometry', 'join', 'geometry'));
 
   sourceList.forEach((item, idx) => {
-    const y = 80 + idx * 175;
+    const y = compact ? 360 + idx * 540 : 80 + idx * 175;
     const srcId = `src_${idx}`;
     const scId = `sc_${idx}`;
     const modeKey = item.mode === 'rock' || item.mode === 'bush' || item.mode === 'grass' ? item.mode : 'tree';
@@ -948,7 +949,7 @@ export function buildBiomeSceneGraph(
         clumpScale: 8,
         minHeight: -10,
         maxHeight: 20,
-        maxCount: d.maxCount,
+        maxCount: compact ? 4 : d.maxCount,
         seed: item.seed + idx * 13,
       },
     });
@@ -982,7 +983,7 @@ export function buildBiomeSceneGraph(
   return {
     kind: 'scene',
     exposedInputs: [
-      { id: 'terrain_size', label: 'Terrain Size', type: 'float', default: 22, min: 8, max: 64, step: 2 },
+      { id: 'terrain_size', label: 'Terrain Size', type: 'float', default: compact ? 14 : 22, min: 8, max: 64, step: 2 },
       { id: 'terrain_height', label: 'Terrain Height', type: 'float', default: terrainHeight, min: 0, max: 12, step: 0.25 },
       { id: 'season', label: 'Season', type: 'float', default: defaultSeason, min: 0, max: 1, step: 0.05 },
       { id: 'snow', label: 'Snow', type: 'float', default: defaultSnow, min: 0, max: 1, step: 0.05 },

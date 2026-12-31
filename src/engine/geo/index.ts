@@ -12,3 +12,4 @@ export * from './nodes';
 export * from './evaluator';
 export * from './modularGraphs';
 export * from './templates';
+export * from './workspaces';

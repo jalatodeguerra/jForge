@@ -1,11 +1,12 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { KitsPanel } from './KitsPanel';
 import { NodePalette } from './NodePalette';
 import {
   addToGroup,
   applyScatterGroundTexture,
   applyTextureToAsset,
-  clickAsset,
+  clickAsset as activateAsset,
   collectStudioImages,
   createGroup,
   deleteAsset,
@@ -37,6 +38,7 @@ import {
 } from '../engine/forgeEngine';
 import type { AssetRecord, GroupRecord, TextureApplyTarget, TextureGraphRecord } from '../engine/types';
 import { loadGeoGroupLibrary, removeGeoGroupFromLibrary } from '../engine/geo';
+import { currentWorkspace, suspendWorkspace } from '../store/workspaceSessions';
 import { useForgeStore } from '../store/useForgeStore';
 
 export type SidebarTab = 'all' | 'scenes' | 'assets' | 'textures' | 'drafts';
@@ -170,9 +172,21 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
   const openGroupAsSceneGraph = useForgeStore((s) => s.openGroupAsSceneGraph);
   const studioViewLayout = useForgeStore((s) => s.studioViewLayout);
   const setStudioViewLayout = useForgeStore((s) => s.setStudioViewLayout);
+  const dispatchToGraph = (event: CustomEvent) => {
+    // Mount the canvas before dispatching. A delayed insert can land in a different workspace.
+    if (studioViewLayout === 'viewport') flushSync(() => setStudioViewLayout('split'));
+    window.dispatchEvent(event);
+  };
 
   const [query, setQuery] = useState('');
-  const [tab, setTab] = useState<SidebarTab>('all');
+  const [tab, setTab] = useState<SidebarTab>(() => {
+    if (P.mode !== 'nodes' || groupMode || scatterMode) return 'all';
+    return currentWorkspace() === 'materials' ? 'textures' : currentWorkspace() === 'scenes' ? 'scenes' : 'assets';
+  });
+  const clickAsset = (id: string) => {
+    suspendWorkspace(studioViewLayout);
+    return activateAsset(id);
+  };
   const [renaming, setRenaming] = useState<RenameTarget>(null);
   const [dragOverTarget, setDragOverTarget] = useState<string | null>(null);
   const [groupMenu, setGroupMenu] = useState<GroupMenuState | null>(null);
@@ -549,14 +563,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
       <aside id="lib" aria-label="Node library">
         {modeTabs}
         <NodePalette
-          onAdd={(type) => {
-            if (studioViewLayout === 'viewport') setStudioViewLayout('split');
-            // The graph may only just be mounting.
-            window.setTimeout(
-              () => window.dispatchEvent(new CustomEvent('jforge:add-geo-node', { detail: { type } })),
-              40
-            );
-          }}
+          onAdd={(type) => dispatchToGraph(new CustomEvent('jforge:add-geo-node', { detail: { type } }))}
         />
       </aside>
     );
@@ -573,7 +580,11 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
             value={projectId}
             onChange={(e) => {
               if (scatterMode) exitScatter();
-              selectProject(e.target.value);
+              if (P.mode === 'nodes' && !groupMode) {
+                void useForgeStore.getState().openWorkspace(currentWorkspace(), e.target.value);
+              } else {
+                selectProject(e.target.value);
+              }
             }}
           >
             {projects.map((p) => (
@@ -673,8 +684,8 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
         )}
       </div>
 
-      {/* Kits: under the filters so it is always in view */}
-      <KitsPanel variant="sidebar" />
+      {/* Kits belong to the asset library. */}
+      {(effectiveTab === 'all' || effectiveTab === 'assets') && <KitsPanel variant="sidebar" />}
 
       {/* Scenes Section */}
       {showScenes && (
@@ -1629,14 +1640,9 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
                       type="button"
                       className="btn sm"
                       title={`Insert "${grp.name}" into active graph`}
-                      onClick={() => {
-                        if (studioViewLayout === 'viewport') setStudioViewLayout('split');
-                        window.setTimeout(() => {
-                          window.dispatchEvent(
-                            new CustomEvent('jforge:insert-geo-group', { detail: { groupId: grp.id } })
-                          );
-                        }, 40);
-                      }}
+                      onClick={() => dispatchToGraph(
+                        new CustomEvent('jforge:insert-geo-group', { detail: { groupId: grp.id } })
+                      )}
                     >
                       + Add
                     </button>

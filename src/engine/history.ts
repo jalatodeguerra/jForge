@@ -98,3 +98,13 @@ export function getHistory() {
     canRedo: idx < entries.length - 1,
   };
 }
+
+/** One suspended undo stack per workspace. Never apply history to a changed document. */
+export function resumeHistory(saved: ReturnType<typeof getHistory>) {
+  if (!api || saved.entries[saved.index]?.snap !== take()) return;
+  clearTimeout(timer as any);
+  timer = 0;
+  entries = saved.entries;
+  idx = saved.index;
+  api.notify();
+}

@@ -36,7 +36,8 @@ import {
   GEO_NODE_LIST,
   GEO_SOCKET_TYPES,
   GEO_SUBCATEGORY_ORDER,
-  GEO_TEMPLATE_NAMES,
+  WORKSPACE_TEMPLATES,
+  workspaceNode,
   GEO_TEMPLATES,
   getGeoNodeDef,
   getGeoNodeSubcategory,
@@ -78,6 +79,8 @@ import {
   uiState,
 } from '../engine/forgeEngine';
 import { assetReaches } from '../engine/geo/assetRefs';
+import { NodeScope } from './NodePalette';
+import { currentWorkspace, initialCanvasView } from '../store/workspaceSessions';
 import { useForgeStore } from '../store/useForgeStore';
 import { GeoNode, GeoNodeActionsContext, type GeoFlowNode } from './GeoNode';
 
@@ -467,6 +470,9 @@ function reopenGroups(path: string[], root: GeoGraphData): OpenGroups {
 
 const StudioNodeGraphInner: React.FC = () => {
   const version = useForgeStore((s) => s.version);
+  const workspace = currentWorkspace();
+  const allNodes = useForgeStore(s => s.allNodes);
+  const [canvasView] = useState(initialCanvasView);
   const selectedGeoNodeId = useForgeStore((s) => s.selectedGeoNodeId);
   const setSelectedGeoNodeId = useForgeStore((s) => s.setSelectedGeoNodeId);
   const rf = useReactFlow<GeoFlowNode, Edge>();
@@ -479,7 +485,7 @@ const StudioNodeGraphInner: React.FC = () => {
   const isPreviewMode = P.mode !== 'nodes';
   const presetName = getCurrentPresetName();
   const geoRev = getGeoGraphRev();
-  const assetKey = `${ed.id || 'draft'}:${P.mode}`;
+  const assetKey = `${ed.id || P.geoGraph?.linkedTextureId || 'draft'}:${P.mode}`;
   const previewSig = useMemo(
     () => (isPreviewMode ? previewSignature() : ''),
     // P is mutated in place; `version` is bumped on every change to it
@@ -555,7 +561,7 @@ const StudioNodeGraphInner: React.FC = () => {
 
   useEffect(() => {
     setAddFocusIdx(0);
-  }, [addSearch, addMenu]);
+  }, [addSearch, addMenu, allNodes]);
 
   useEffect(() => {
     setAddMenuSubCat(null);
@@ -610,8 +616,9 @@ const StudioNodeGraphInner: React.FC = () => {
     }
   }, [syncKey, assetKey, rf]);
 
-  // Fit view nicely on first mount
+  // Fit a new graph, or keep the suspended canvas's exact zoom and pan.
   useEffect(() => {
+    if (canvasView) return;
     const id = window.setTimeout(() => {
       try {
         void rf.fitView({ padding: 0.18, duration: 0 });
@@ -1015,16 +1022,28 @@ const StudioNodeGraphInner: React.FC = () => {
 
   // Leaving this asset: apply an edit still waiting on its debounce timer.
   useEffect(() => {
-    const flush = () => {
+    const flush = (event: Event) => {
+      const { detail } = event as CustomEvent;
+      if (detail && !groupEditStackRef.current.length) detail.canvas = rf.getViewport();
       const pending = pendingCommitRef.current;
       if (!pending) return;
       window.clearTimeout(commitTimerRef.current);
       pendingCommitRef.current = null;
       pending();
     };
+    const focus = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      if (groupEditStackRef.current.length || !rf.getNode(id)) return;
+      setNodes(list => list.map(n => ({ ...n, selected: n.id === id })));
+      void rf.fitView({ nodes: [{ id }], padding: 0.3, maxZoom: 1, duration: 180 });
+    };
+    window.addEventListener('jforge:focus-node', focus);
     window.addEventListener('jforge:flush-graph', flush);
-    return () => window.removeEventListener('jforge:flush-graph', flush);
-  }, []);
+    return () => {
+      window.removeEventListener('jforge:focus-node', focus);
+      window.removeEventListener('jforge:flush-graph', flush);
+    };
+  }, [rf]);
 
   // Events from outside the canvas: Tab, and the library's Nodes tab.
   const addNodeRef = useRef<(type: string) => void>(() => {});
@@ -2098,7 +2117,7 @@ const StudioNodeGraphInner: React.FC = () => {
     const q = addSearch.trim().toLowerCase();
     const pending = addMenu?.pendingConn;
     return GEO_NODE_LIST.filter((d) => {
-      if (d.type === 'group_output') return false;
+      if (d.type === 'group_output' || (!allNodes && !workspaceNode(workspace, d))) return false;
       if (pending) {
         const compatible =
           pending.handleType === 'source'
@@ -2110,7 +2129,7 @@ const StudioNodeGraphInner: React.FC = () => {
       const sub = getGeoNodeSubcategory(d) || '';
       return `${d.label} ${d.category} ${sub} ${d.type} ${d.description || ''}`.toLowerCase().includes(q);
     });
-  }, [addSearch, addMenu]);
+  }, [addSearch, addMenu, workspace, allNodes]);
 
   const filteredGroups = useMemo(() => {
     const q = addSearch.trim().toLowerCase();
@@ -2190,13 +2209,15 @@ const StudioNodeGraphInner: React.FC = () => {
             if (P.mode !== 'nodes') {
               const fn = GEO_TEMPLATES[v];
               if (fn) promoteActiveAssetToModularGraph(fn(), v);
+            } else if (P.geoGraph?.linkedTextureId) {
+              useForgeStore.getState().openNewTextureInStudio(v);
             } else {
               applyGeoTemplate(v);
             }
           }}
         >
-          <option value="">Templates…</option>
-          {GEO_TEMPLATE_NAMES.map((name) => (
+          <option value="">{P.geoGraph?.linkedTextureId ? 'New from template…' : 'Templates…'}</option>
+          {WORKSPACE_TEMPLATES[workspace].map((name) => (
             <option key={name} value={name}>
               {name}
             </option>
@@ -2734,7 +2755,8 @@ const StudioNodeGraphInner: React.FC = () => {
                 nodeIds: ids,
               });
             }}
-            fitView
+            fitView={!canvasView}
+            defaultViewport={canvasView}
             zoomOnDoubleClick={false}
             minZoom={0.18}
             maxZoom={2.2}
@@ -2753,6 +2775,7 @@ const StudioNodeGraphInner: React.FC = () => {
             )}
             <Controls showInteractive={false} />
             <MiniMap
+              style={{ width: 144, height: 96 }}
               pannable
               zoomable
               nodeColor={(n) => {
@@ -2796,6 +2819,7 @@ const StudioNodeGraphInner: React.FC = () => {
             }}
             onContextMenu={(e) => e.preventDefault()}
           >
+            <NodeScope />
             {addMenu.pendingConn && (
               <div className="geo-add-pending">
                 <span
