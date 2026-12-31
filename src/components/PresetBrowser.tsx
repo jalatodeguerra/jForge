@@ -12,11 +12,12 @@ import {
   type PresetMeta,
   type PresetPack,
 } from '../engine/forgeEngine';
-import { GEO_TEMPLATE_NAMES } from '../engine/geo';
+import { GEO_TEMPLATE_NAMES, WORKSPACE_TEMPLATES, WORKSPACES, type Workspace } from '../engine/geo';
 import type { ForgeMode } from '../engine/types';
 
 export interface PresetBrowserProps {
   mode: ForgeMode;
+  workspace?: Workspace;
   currentPreset: string;
   onSelect: (name: string) => void;
 }
@@ -113,7 +114,7 @@ const ChevronRight = () => (
   </svg>
 );
 
-export const PresetBrowser: React.FC<PresetBrowserProps> = ({ mode, currentPreset, onSelect }) => {
+export const PresetBrowser: React.FC<PresetBrowserProps> = ({ mode, workspace, currentPreset, onSelect }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [pack, setPack] = useState<'all' | PresetPack>('all');
@@ -125,9 +126,9 @@ export const PresetBrowser: React.FC<PresetBrowserProps> = ({ mode, currentPrese
   const bodyRef = useRef<HTMLDivElement>(null);
 
   const allItems = useMemo<PresetMeta[]>(() => {
-    const names = presetNamesFor(mode);
+    const names = workspace ? WORKSPACE_TEMPLATES[workspace] : presetNamesFor(mode);
     return names.map((name) => getPresetMeta(mode, name));
-  }, [mode]);
+  }, [mode, workspace]);
 
   const currentIndex = useMemo(() => {
     const idx = allItems.findIndex((it) => it.name === currentPreset);
@@ -338,7 +339,7 @@ export const PresetBrowser: React.FC<PresetBrowserProps> = ({ mode, currentPrese
           >
             <div className="pb-drawer-hdr">
               <div className="pb-drawer-title">
-                <span>Presets</span>
+                <span>{workspace ? WORKSPACES[workspace].label + ' templates' : 'Presets'}</span>
                 <span className="pb-total-badge">{allItems.length}</span>
               </div>
               <button
@@ -351,7 +352,7 @@ export const PresetBrowser: React.FC<PresetBrowserProps> = ({ mode, currentPrese
               </button>
             </div>
 
-            <div className="pb-modes" role="tablist" aria-label="Preset mode">
+            {!workspace && <div className="pb-modes" role="tablist" aria-label="Preset mode">
               {MODE_TABS.map((tab) => {
                 const count = presetNamesFor(tab.id).length;
                 return (
@@ -368,7 +369,7 @@ export const PresetBrowser: React.FC<PresetBrowserProps> = ({ mode, currentPrese
                   </button>
                 );
               })}
-            </div>
+            </div>}
 
             <label className="pb-search">
               <SearchIcon />

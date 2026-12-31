@@ -2386,7 +2386,7 @@ export function syncMaterials(preview = true) {
   }
 
   applyTexLook(preview);
-  if (changed) notify();
+  if (changed && !swapLock) notify();
 }
 
 /* ------------------------------------------------- clump card composer */
@@ -2978,7 +2978,8 @@ export function applyClumps() {
     if (cur && cur !== b && cur.clumpOf && cur.tex) cur.tex.dispose();
     state.atlas[k] = want ? makeClumpAtlas(b) : b;
   }
-  notify();
+  // A nested generator can temporarily swap in classic parameters while rendering a scene.
+  if (!swapLock) notify();
 }
 
 export function setBase(key: 'grass' | 'leaf', a: Atlas) {
@@ -11936,7 +11937,7 @@ const rememberLast = (id: string | null) => {
   } catch {}
 };
 
-export function openTextureInStudio(textureId: string): boolean {
+export function openTextureInStudio(textureId: string, session?: { updated: number; graph: GeoGraphData }): boolean {
   const rec = lib.textures.get(textureId);
   if (!rec) return false;
   flushSave();
@@ -11946,7 +11947,8 @@ export function openTextureInStudio(textureId: string): boolean {
   ed.texLinks = undefined;
   P.mode = 'nodes';
   P.name = rec.name;
-  P.geoGraph = textureRecordToGeoGraph(rec);
+  P.geoGraph = session?.updated === rec.updated && session.graph.linkedTextureId === textureId
+    ? structuredClone(session.graph) : textureRecordToGeoGraph(rec);
   P.geoInputs = {};
   uiState.geoPreset = rec.name;
   geoPreviewNodeId = null;

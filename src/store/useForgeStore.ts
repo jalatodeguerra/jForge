@@ -9,7 +9,6 @@ import {
   ed,
   enterScatter,
   exitScatter,
-  flushSave,
   lib,
   groupMode,
   loadAsset,
@@ -23,7 +22,11 @@ import {
   selectProject,
   setType,
   subscribeEngine,
+  note,
 } from '../engine/forgeEngine';
+import { WORKSPACES, type Workspace } from '../engine/geo/workspaces';
+import { historyReset } from '../engine/history';
+import { currentWorkspace, restoreWorkspace, suspendWorkspace, workspaceTarget } from './workspaceSessions';
 import { clearGeoEvalCache } from '../engine/geo/evaluator';
 
 /** Studio entry points from the project grid start clean: a scatter scene or group left open on
@@ -53,6 +56,10 @@ export interface ForgeStoreState {
   openTextureSend: (textureId: string | null) => void;
   closeTextureSend: () => void;
   studioViewLayout: StudioViewLayout;
+  switchingWorkspace: boolean;
+  openWorkspace: (workspace: Workspace, projectId?: string) => Promise<void>;
+  allNodes: boolean;
+  setAllNodes: (all: boolean) => void;
   selectedGeoNodeId: string | null;
   activeNodeEditor: ActiveNodeEditor | null;
   /** Assets stepped through by opening a library asset from inside another graph (breadcrumb). */
@@ -96,6 +103,15 @@ const TEMPLATE_DEFAULT_NAME: Record<string, string> = {
   'Forest Floor Material': 'Forest Floor Material',
 };
 
+function startGraph(templateKey: string) {
+  newAsset();
+  setType('nodes');
+  applyGeoTemplate(templateKey);
+  P.name = TEMPLATE_DEFAULT_NAME[templateKey] || templateKey;
+  // The legacy defaults used to initialize a new asset are not an undo step.
+  historyReset('Created');
+}
+
 export const useForgeStore = create<ForgeStoreState>((set, get) => ({
   screen: 'welcome',
   version: 0,
@@ -104,11 +120,46 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
   openTextureSend: (textureId) => set({ textureSend: { textureId } }),
   closeTextureSend: () => set({ textureSend: null }),
   studioViewLayout: 'viewport',
+  switchingWorkspace: false,
+  allNodes: false,
+  setAllNodes: (allNodes) => set({ allNodes }),
+  openWorkspace: async (workspace, projectId = lib.projectId) => {
+    if (get().switchingWorkspace || groupMode || scatterMode) return;
+    const switchingProject = projectId !== lib.projectId;
+    if (!switchingProject && workspace === currentWorkspace()) return;
+    set({ switchingWorkspace: true });
+    try {
+      suspendWorkspace(get().studioViewLayout);
+      if (switchingProject && !selectProject(projectId)) return;
+      const { doc, saved } = workspaceTarget(workspace);
+      clearGeoEvalCache();
+      if (doc) {
+        const ok = doc.source === 'texture' ? openTextureInStudio(doc.id, saved?.linked) : await loadAsset(doc.id);
+        if (!ok) {
+          note('Could not open the saved ' + WORKSPACES[workspace].label + ' document.');
+          return;
+        }
+      } else {
+        startGraph(WORKSPACES[workspace].starter);
+      }
+      navHead = null;
+      set({
+        studioViewLayout: saved?.layout ?? 'split', selectedGeoNodeId: null,
+        activeTextureId: P.geoGraph?.linkedTextureId || null, activeNodeEditor: null, navStack: [],
+      });
+      restoreWorkspace(workspace, saved);
+    } finally {
+      set({ switchingWorkspace: false });
+    }
+  },
   selectedGeoNodeId: null,
   activeNodeEditor: null,
   navStack: [],
   setScreen: (s) => set({ screen: s }),
-  setStudioViewLayout: (layout) => set({ studioViewLayout: layout }),
+  setStudioViewLayout: (layout) => {
+    if (layout === 'viewport' && get().studioViewLayout !== 'viewport') suspendWorkspace(get().studioViewLayout);
+    set({ studioViewLayout: layout });
+  },
   setSelectedGeoNodeId: (nodeId) => set({ selectedGeoNodeId: nodeId }),
   setActiveNodeEditor: (editor) => set({ activeNodeEditor: editor }),
   openProjectView: (projectId) => {
@@ -125,8 +176,7 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
   },
   openChildAsset: async (assetId) => {
     if (!lib.assets.has(assetId) || assetId === ed.id) return false;
-    window.dispatchEvent(new CustomEvent('jforge:flush-graph'));
-    flushSave();
+    suspendWorkspace(get().studioViewLayout);
     // Read after the save: a brand new asset only gets its id then
     const parent = ed.id;
     const stack = get().navStack;
@@ -143,8 +193,7 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
     const stack = get().navStack;
     const id = stack[index];
     if (!id) return false;
-    window.dispatchEvent(new CustomEvent('jforge:flush-graph'));
-    flushSave();
+    suspendWorkspace(get().studioViewLayout);
     clearGeoEvalCache();
     navHead = id;
     const ok = await loadAsset(id);
@@ -152,11 +201,9 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
     return ok;
   },
   openNewAssetInStudio: (templateKey = 'Modular Tree') => {
+    if (get().screen === 'studio') suspendWorkspace(get().studioViewLayout);
     leaveStudioModes();
-    newAsset();
-    setType('nodes');
-    applyGeoTemplate(templateKey);
-    P.name = TEMPLATE_DEFAULT_NAME[templateKey] || templateKey;
+    startGraph(templateKey);
     set({ screen: 'studio', studioViewLayout: 'split', selectedGeoNodeId: null, activeTextureId: null, navStack: [] });
   },
   openKitAssetInStudio: (kitId, make) => {
@@ -165,19 +212,15 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
     set({ screen: 'studio', studioViewLayout: 'split', selectedGeoNodeId: null, activeTextureId: null, navStack: [] });
   },
   openNewSceneInStudio: (templateKey = 'Forest Scene', layout = 'split') => {
+    if (get().screen === 'studio') suspendWorkspace(get().studioViewLayout);
     leaveStudioModes();
-    newAsset();
-    setType('nodes');
-    applyGeoTemplate(templateKey);
-    P.name = templateKey;
+    startGraph(templateKey);
     set({ screen: 'studio', studioViewLayout: layout, selectedGeoNodeId: null, activeTextureId: null, navStack: [] });
   },
   openNewTextureInStudio: (templateKey = 'Oak Bark Material', layout = 'split') => {
+    if (get().screen === 'studio') suspendWorkspace(get().studioViewLayout);
     leaveStudioModes();
-    newAsset();
-    setType('nodes');
-    applyGeoTemplate(templateKey);
-    P.name = templateKey;
+    startGraph(templateKey);
     set({ screen: 'studio', studioViewLayout: layout, selectedGeoNodeId: null, activeTextureId: null, navStack: [] });
   },
   openBiomeSceneInStudio: async (biomeKey) => {
@@ -204,8 +247,7 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
   },
   openChildTexture: (textureId) => {
     if (!lib.textures.has(textureId)) return;
-    window.dispatchEvent(new CustomEvent('jforge:flush-graph'));
-    flushSave();
+    suspendWorkspace(get().studioViewLayout);
     const parent = ed.id;
     const stack = get().navStack;
     leaveStudioModes();
@@ -220,6 +262,7 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
     });
   },
   openTextureMaker: (id) => {
+    if (get().screen === 'studio') suspendWorkspace(get().studioViewLayout);
     leaveStudioModes();
     if (!openTextureInStudio(id)) return;
     set({ screen: 'studio', studioViewLayout: 'split', selectedGeoNodeId: null, activeTextureId: id, navStack: [] });
@@ -247,16 +290,16 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
     set({ screen: 'studio', studioViewLayout: 'split', selectedGeoNodeId: null, activeTextureId: null, navStack: [] });
   },
   openNewGeoNodes: (templateKey = 'Modular Tree') => {
+    if (get().screen === 'studio') suspendWorkspace(get().studioViewLayout);
     leaveStudioModes();
-    newAsset();
-    setType('nodes');
-    applyGeoTemplate(templateKey);
+    startGraph(templateKey);
     set({ screen: 'studio', studioViewLayout: 'split', selectedGeoNodeId: null, activeTextureId: null, navStack: [] });
   },
 }));
 
 let lastId: string | null = null;
 let lastNodes = false;
+let lastWorkspace = currentWorkspace();
 
 subscribeEngine(() => {
   const state = useForgeStore.getState();
@@ -264,12 +307,19 @@ subscribeEngine(() => {
   const linkedTex = P.mode === 'nodes' ? P.geoGraph?.linkedTextureId || null : null;
   if (linkedTex !== state.activeTextureId) patch.activeTextureId = linkedTex;
   const id = ed.id;
+  const workspace = currentWorkspace();
+  if (workspace !== lastWorkspace || linkedTex !== state.activeTextureId) {
+    patch.allNodes = false;
+    patch.selectedGeoNodeId = null;
+    patch.activeNodeEditor = null;
+    lastWorkspace = workspace;
+  }
   if (id !== lastId) {
     // Switched some other way (library card, project switch, agent): the breadcrumb no longer applies
     if (state.navStack.length && id !== navHead && !linkedTex) patch.navStack = [];
     // Classic and node assets each get their own default layout
     const nodes = P.mode === 'nodes';
-    if (nodes !== lastNodes && !groupMode && !scatterMode && state.screen === 'studio') {
+    if (!state.switchingWorkspace && nodes !== lastNodes && !groupMode && !scatterMode && state.screen === 'studio') {
       patch.studioViewLayout = nodes ? 'split' : 'viewport';
     }
     lastId = id;

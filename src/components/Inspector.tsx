@@ -33,13 +33,16 @@ import {
 } from '../engine/forgeEngine';
 import {
   defaultMaterialInputValue,
-  GEO_TEMPLATE_NAMES,
+  WORKSPACES,
+  WORKSPACE_TEMPLATES,
   type GeoMaterialInputValue,
 } from '../engine/geo';
 import { useForgeStore } from '../store/useForgeStore';
 import { GeoMaterialInputControl } from './GeoMaterialInputControl';
 import { ControlRow } from './InspectorControl';
 import type { TextureApplyTarget } from '../engine/types';
+import { WorkspaceInspector } from './WorkspaceControls';
+import { currentWorkspace } from '../store/workspaceSessions';
 import { PresetBrowser } from './PresetBrowser';
 import { ScatterPanel } from './ScatterPanel';
 import { GraphKitSettings } from './KitSettings';
@@ -204,9 +207,10 @@ export const Inspector: React.FC = () => {
     }
   }, [studioViewLayout, selectedGeoNodeId, P.mode]);
 
+  const workspace = currentWorkspace();
   const presetInfo = useMemo(() => {
     if (P.mode === 'nodes') {
-      const list = GEO_TEMPLATE_NAMES;
+      const list = WORKSPACE_TEMPLATES[workspace];
       const currentPreset = list.includes(uiState.geoPreset || '') ? uiState.geoPreset! : list[0];
       return { list, currentPreset };
     }
@@ -225,7 +229,7 @@ export const Inspector: React.FC = () => {
     const list = Object.keys(map[P.mode] || PRESETS);
     const currentPreset = list.includes(valMap[P.mode]) ? valMap[P.mode] : list[0];
     return { list, currentPreset };
-  }, [P.mode, uiState.rockPreset, uiState.bushPreset, uiState.grassPreset, uiState.preset, uiState.geoPreset]);
+  }, [P.mode, workspace, uiState.rockPreset, uiState.bushPreset, uiState.grassPreset, uiState.preset, uiState.geoPreset]);
 
   if (scatterMode) {
     return (
@@ -320,7 +324,7 @@ export const Inspector: React.FC = () => {
           <div className="sub">
             <span id="subTxt">
               {P.mode === 'nodes'
-                ? `${P.geoGraph?.kind === 'scene' ? 'Scene' : P.geoGraph?.kind === 'texture' ? 'Texture' : 'Nodes'} · ${uiState.geoPreset || P.name || presetInfo.currentPreset}`
+                ? `${WORKSPACES[workspace].label} · ${uiState.geoPreset || P.name || presetInfo.currentPreset}`
                 : `${NAMES[P.mode]} · ${STYLE_LABEL[P.style]} · ${presetInfo.currentPreset}`}
             </span>
             <span
@@ -337,7 +341,7 @@ export const Inspector: React.FC = () => {
       {showNodeTabs && (
         <div className="insp-node-tabs" role="tablist" aria-label="Inspector mode">
           {([
-            ['asset', 'Asset'],
+            ['asset', workspace === 'materials' ? 'Material' : workspace === 'scenes' ? 'Scene' : 'Geometry'],
             ['node', 'Node'],
             ['inputs', 'Inputs'],
           ] as const).map(([id, label]) => (
@@ -387,6 +391,7 @@ export const Inspector: React.FC = () => {
         </div>
       )}
 
+      {P.mode === 'nodes' && <WorkspaceInspector workspace={workspace} />}
       {P.mode === 'nodes' && (() => {
         const ch = getLastGeoEval()?.pbrChannels;
         if (!ch) return null;
@@ -426,11 +431,12 @@ export const Inspector: React.FC = () => {
 
       {P.mode === 'nodes' && P.geoGraph && <GraphKitSettings graph={P.geoGraph} />}
 
-      <PresetBrowser
+      {!(P.mode === 'nodes' && P.geoGraph?.linkedTextureId) && <PresetBrowser
+        workspace={P.mode === 'nodes' ? workspace : undefined}
         mode={P.mode}
         currentPreset={presetInfo.currentPreset}
         onSelect={handlePresetChange}
-      />
+      />}
 
       {P.mode === 'nodes' && (
         <div className="geo-studio-card" id="geoStudioCard">

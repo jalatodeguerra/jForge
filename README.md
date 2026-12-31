@@ -45,7 +45,17 @@ The following changes are available in the [web app](https://jalatodeguerra.gith
 
 ## Studio
 
-Version 0.2.0 brings geometry, texture and scene graphs into the same editor. The **Project** sidebar holds assets, textures, kits and scenes. Saved items autosave as you edit.
+Use the tabs at the top of Studio to switch between three workspaces in one project. Each has its own templates, node list and Inspector.
+
+| Workspace | First draft in an empty project | Tools |
+| --- | --- | --- |
+| **Geometry** | Modular Tree | Build meshes, inspect vertex and triangle counts and toggle wireframe. |
+| **Materials** | Oak Bark Material | Preview a surface on a sphere, plane, cube or cylinder, inspect channels and export PBR maps. |
+| **Scenes** | Grove Scene | Assemble terrain, assets and scatter layers. Click a layer to find its node or use **Top view** to check placement. |
+
+Switching tabs saves pending edits and returns to the last document in that workspace. During the session, Studio remembers its camera, canvas, **Graph** or **Preview** layout and undo history. On first use, a tab opens the most recently edited matching document in the project. If there isn't one, it starts the draft shown above. **+ New Scene** still opens the full Forest Scene.
+
+The **Project** sidebar gives you access to all assets, textures, kits and scenes. Existing mixed graphs keep their nodes. Choose **All nodes** in the **Nodes** sidebar or **+ Add Node** menu to add nodes from any workspace.
 
 - **Build a graph.** Press `Shift+A` or click **+ Add Node**. Insert nodes into existing wires, add reroutes, move selections together and organise related nodes in frames. Use **History**, `Ctrl+Z` and `Ctrl+Shift+Z` to revisit edits.
 - **Reuse a setup.** Group nodes into a subgraph, expose inputs and outputs, then save it to the project. Nest groups or pin frequently used settings in the Inspector.
@@ -210,7 +220,7 @@ npm ci
 npm run dev
 ```
 
-Open the URL printed by Vite. Run `npm run build` to type-check the project and create the static site in `dist/`. Run `npm run test:agent` for the agent smoke tests.
+Open the URL printed by Vite. Run `npm run build` to type-check the project and create the static site in `dist/`. Run `npm run test:agent` for the agent smoke tests. After building, run `node agent/test/studioWorkspaces.mjs` to exercise all three Studio workspaces in headless Chromium.
 
 ### Desktop app
 
